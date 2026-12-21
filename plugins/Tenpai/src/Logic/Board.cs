@@ -51,6 +51,8 @@ internal sealed record Reading
     public int[] Dora { get; init; } = [];
     public int Offered { get; init; } = -1;
     public int Selected { get; init; } = -1;
+    /// <summary>How the raised slots show it (checked, or lifted by so many pixels), for the log; numbers only.</summary>
+    public string Raise { get; init; } = "";
     /// <summary>0..3 from East, read from the game's own words for the winds; -1 when unread (no wind yaku, not dealer).</summary>
     public int SeatWind { get; init; } = -1;
     public int RoundWind { get; init; }

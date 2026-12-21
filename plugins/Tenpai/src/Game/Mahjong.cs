@@ -22,6 +22,11 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     private long? entered;
     private (long Hand, int Slot)? declared;
     private readonly PromptCycle cycle = new();
+    // Tells the player raising a tile from the game's own raise; fed from every reading of a readable turn.
+    private readonly RaiseWatch raise = new();
+    // What kept autoplay from sending on its turn, logged once per prompt and gate.
+    private (long Prompt, string Gate) waited;
+    private ((long, string) Key, long Prompt, int Count) raiseLogged;
     private long? unclear;
     private long shownPrompt = -1;
     // Own called sets only ever grow within a hand, so a flickering meld strip cannot fake a new prompt.
@@ -265,6 +270,14 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
             snapshot = snapshot with { DeclaredSlot = pending.Slot };
         }
         turn = snapshot;
+        raise.Observe(prompt, state, snapshot.Selected, now);
+        // What the game shows raised on the own turn, on change and at most four times a prompt: it tells a hover, the drawn
+        // tile's own place and a real highlight apart.
+        if (mine && (prompt, table.Raise) != raiseLogged.Key && (raiseLogged.Prompt != prompt || raiseLogged.Count < 4))
+        {
+            raiseLogged = ((prompt, table.Raise), prompt, raiseLogged.Prompt == prompt ? raiseLogged.Count + 1 : 1);
+            log.Information("Tenpai raise on the own turn: {Raise} (state {State}, read as {Selected})", table.Raise, state, snapshot.Selected);
+        }
         long key = snapshot.Key();
         plan = solver.Get(key, now, () => Placement.Choose(snapshot));
         if (plan == null)
@@ -319,7 +332,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
             return prompt;
         }
         disabledSince = null;
-        if (DiscardInput.Blocked(snapshot.Selected, slot)) { Stop(Reason.Raised, snapshot.Selected); return prompt; }
+        if (raise.Blocked(slot)) { Stop(Reason.Raised, raise.Choice); return prompt; }
+        if (raise.Unsettled) { Wait(prompt, $"a raise moved to slot {snapshot.Selected}; waiting to see if it stays"); return prompt; }
         // After Tenpai's own Riichi the game first takes the tile to declare with ([12, slot], 13 for the drawn tile, as
         // another plugin sends it), then the discard. If the pick already discarded, the state moves on and no discard follows.
         if (snapshot.DeclaredSlot >= 0 && pickedPrompt != prompt)
@@ -334,7 +348,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         // One input discards, as the window sends it for the player's own discard: no raise first. A discard the game
         // does not take leaves the gate waiting, and the turn goes to the player after its bound. While the last discard
         // has not landed, a flickering state that starts a new prompt must not send it twice.
-        if (MayAct(prompt + 2, now, true, key) && !landing.Pending)
+        if (landing.Pending) { Wait(prompt, "the last discard has not landed yet"); return prompt; }
+        if (MayAct(prompt + 2, now, true, key))
         {
             if (!Send(addon, DiscardInput.For(slot))) Stop(Reason.Refused);
             else
@@ -374,6 +389,22 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     }
 
     private unsafe bool Send(AtkUnitBase* addon, int code, int argument) => Send(addon, [code, argument]);
+
+    // Inputs the window sends together, in one tick and in order; the first one refused stops the rest.
+    private unsafe bool Send(AtkUnitBase* addon, int[][] inputs)
+    {
+        foreach (var input in inputs)
+            if (!Send(addon, input)) return false;
+        return true;
+    }
+
+    // A gate that kept autoplay from sending this prompt, logged once per prompt and gate.
+    private void Wait(long prompt, string gate)
+    {
+        if (waited == (prompt, gate)) return;
+        waited = (prompt, gate);
+        log.Information("Tenpai autoplay waits: {Gate}", gate);
+    }
 
     private unsafe bool Send(AtkUnitBase* addon, int[] input)
     {

@@ -14,7 +14,7 @@ internal static unsafe class Faces
 
     // Every visible slot is kept; one that cannot be decoded carries its raw icon so the reason can name it.
     // The face sits at button NodeList[4] under the slot's NodeList[0], as in the live-verified reference.
-    public static Slot[] Hand(AtkUnitBase* addon, out int selected)
+    public static Slot[] Hand(AtkUnitBase* addon, out int selected, out string raise)
     {
         Span<(int, bool, float)> buttons = stackalloc (int, bool, float)[14];
         List<Slot> slots = [];
@@ -31,6 +31,13 @@ internal static unsafe class Faces
             slots.Add(new(i, Target.Icon(image), button != null && button->OwnerNode != null && button->IsEnabled));
         }
         selected = Selection.Selected(buttons[..slots.Count]);
+        // How each raised slot shows it, for the log: the button's checked state or its face lifted above the others.
+        float baseline = float.MinValue;
+        foreach (var b in buttons[..slots.Count]) baseline = Math.Max(baseline, b.Item3);
+        List<string> how = [];
+        foreach (var (number, isChecked, y) in buttons[..slots.Count])
+            if (isChecked || baseline - y >= 3) how.Add($"slot {number} {(isChecked ? "checked" : "")}{(isChecked && baseline - y >= 3 ? ", " : "")}{(baseline - y >= 3 ? $"lifted {baseline - y:0} px" : "")}");
+        raise = how.Count == 0 ? "none" : string.Join("; ", how);
         return slots.ToArray();
     }
 

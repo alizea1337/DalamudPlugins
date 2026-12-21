@@ -276,7 +276,7 @@ internal sealed unsafe class EmjReader
         var options = Options(addon);
         // The list shows what the player sees: it wins over a value run that is empty or has a stale tail.
         if (list != null && options.Length != list->GetItemCount()) options = ListOptions(list);
-        var slots = Faces.Hand(addon, out int selected);
+        var slots = Faces.Hand(addon, out int selected, out string raise);
         return new Reading
         {
             State = state,
@@ -292,6 +292,7 @@ internal sealed unsafe class EmjReader
             Dora = Faces.Tiles(addon->GetNodeById(21)),
             Offered = offered,
             Selected = selected,
+            Raise = raise,
             SeatWind = Faces.Find(addon->GetNodeById(38), winds),
             RoundWind = RoundWind(addon, now),
         };

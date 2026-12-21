@@ -1,17 +1,59 @@
 namespace Tenpai.Logic;
 
 /// <summary>
-/// The one input that discards a tile, the same the Mahjong window sends when the player discards: [7, slot] for a slot
-/// of the hand, [8] (the game's own move when the turn runs out) for the drawn tile.
+/// The inputs that discard a tile, the ones the Mahjong window sends when the player discards (captured from manual play by
+/// another plugin's authors): [15, face] highlights the tile, which moves the turn from 6 to 30, then [7, slot] commits it.
+/// The drawn tile is slot 13.
 /// </summary>
 internal static class DiscardInput
 {
     public const int DrawnSlot = 13;
+    /// <summary>The game's state while a tile is highlighted for discarding.</summary>
+    public const int Selecting = 30;
 
-    public static int[] For(Slot tile) => tile.Number == DrawnSlot ? [8] : [7, tile.Number];
+    public static int[][] For(Slot tile) => [[15, tile.Icon], [7, tile.Number]];
 
     /// <summary>Another tile, or more than one, is raised: the player is choosing, so the turn is theirs.</summary>
     public static bool Blocked(int selected, Slot tile) => selected != -1 && selected != tile.Number;
+}
+
+/// <summary>
+/// Tells the player choosing a tile from the game's own raise. The game can show a tile raised from the start of the
+/// turn (the drawn tile, or the one under a resting cursor), so the raise the prompt first shows is never a choice; only
+/// a raise that moves to another tile and stays there for <see cref="Hold"/> while the game is in its selecting state
+/// (<see cref="DiscardInput.Selecting"/>, which a highlight moves it to) is. Autoplay then leaves the turn to the player
+/// unless that tile is the one it planned.
+/// </summary>
+internal sealed class RaiseWatch
+{
+    public const long Hold = 300;
+    private long prompt = long.MinValue;
+    private int first = -1;
+    private (int Selected, long Since)? moved;
+    private long last;
+
+    /// <summary>The raise the player moved to and held, or -1 while there is none.</summary>
+    public int Choice => moved is { } m && last - m.Since >= Hold ? m.Selected : -1;
+
+    /// <summary>One reading of the raised slot (-1 none, -2 more than one) in game state <paramref name="state"/> during <paramref name="prompt"/>.</summary>
+    public void Observe(long prompt, int state, int selected, long now)
+    {
+        last = now;
+        if (prompt != this.prompt)
+        {
+            this.prompt = prompt;
+            first = selected;
+            moved = null;
+            return;
+        }
+        if (state != DiscardInput.Selecting || selected == -1 || selected == first) moved = null;
+        else if (moved is not { } m || m.Selected != selected) moved = (selected, now);
+    }
+
+    public bool Blocked(Slot tile) => Choice != -1 && DiscardInput.Blocked(Choice, tile);
+
+    /// <summary>A raise has moved to another tile and is not yet held long enough to tell: wait before sending.</summary>
+    public bool Unsettled => moved != null && Choice == -1;
 }
 
 internal enum Landing { None, Waiting, Landed, Wrong, Unseen }
