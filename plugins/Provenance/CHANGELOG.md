@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.55.1
+## 0.56.0
+
+**Ocean Fishing**
+
+- A new Statistics card on the Ocean Fishing page: voyages, average and best points, points by route, fish per voyage and how often a spectral current showed, with your last 10 voyages next to your average. Every voyage you finish is saved, whether Provenance fished it or you did, and the records can be cleared.
 
 **Logbook**
 
