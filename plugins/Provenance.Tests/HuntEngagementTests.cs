@@ -340,6 +340,60 @@ public sealed class HuntEngagementTests
     }
 
     [Fact]
+    public void A_wait_is_limited_and_starts_over_once_its_reason_has_ended_or_the_step_changed()
+    {
+        var start = DateTime.UnixEpoch;
+        var hold = new HuntHold(TimeSpan.FromMinutes(2));
+        Assert.Equal(HuntWait.None, hold.Check(false, start));
+        Assert.Equal(HuntWait.Waiting, hold.Check(true, start.AddSeconds(10)));
+        Assert.Equal(HuntWait.Waiting, hold.Check(true, start.AddSeconds(129)));
+        Assert.Equal(HuntWait.Over, hold.Check(true, start.AddSeconds(130)));
+
+        Assert.Equal(HuntWait.None, hold.Check(false, start.AddSeconds(131)));
+        Assert.Equal(HuntWait.Waiting, hold.Check(true, start.AddSeconds(132)));
+        hold.Clear();
+        Assert.Equal(HuntWait.Waiting, hold.Check(true, start.AddSeconds(300)));
+    }
+
+    [Fact]
+    public void Low_health_holds_back_the_next_pull_for_forty_seconds_at_most()
+    {
+        var start = DateTime.UnixEpoch;
+        var rest = new HuntRest();
+        Assert.Equal(HuntPause.None, rest.Check(70, [], start));
+        Assert.Equal(HuntPause.Health, rest.Check(69, [], start));
+        Assert.Equal(HuntPause.Health, rest.Check(40, [], start.AddSeconds(39)));
+        Assert.Equal(HuntPause.None, rest.Check(40, [], start.AddSeconds(40)));
+        Assert.Equal(HuntPause.None, rest.Check(40, [], start.AddSeconds(90)));
+
+        // Health back in between: the next low spell is waited out again.
+        Assert.Equal(HuntPause.None, rest.Check(100, [], start.AddSeconds(91)));
+        Assert.Equal(HuntPause.Health, rest.Check(40, [], start.AddSeconds(92)));
+    }
+
+    [Theory]
+    [InlineData(43u)] // Weakness
+    [InlineData(44u)] // Brink of Death
+    public void The_weakness_of_a_knock_out_holds_back_the_next_pull_until_it_wears_off(uint status)
+    {
+        var start = DateTime.UnixEpoch;
+        var rest = new HuntRest();
+        Assert.Equal(HuntPause.Weak, rest.Check(100, [48, status], start));
+        Assert.Equal(HuntPause.Weak, rest.Check(100, [48, status], start.AddSeconds(119)));
+        Assert.Equal(HuntPause.None, rest.Check(100, [48, status], start.AddSeconds(120)));
+        Assert.Equal(HuntPause.None, new HuntRest().Check(100, [48], start));
+    }
+
+    [Theory]
+    [InlineData(false, false, 0, true)]  // a monster that leaves us alone: left at once
+    [InlineData(false, true, 1, false)]  // an attacker on a ledge may still come nearer
+    [InlineData(false, true, 14, false)]
+    [InlineData(false, true, 15, true)]
+    [InlineData(true, true, 1, true)]    // the player stopped the walk
+    public void No_way_to_an_attacker_ends_the_approach_only_after_some_seconds(bool byPlayer, bool attacking, int seconds, bool ends)
+        => Assert.Equal(ends, HuntEngagement.NoWayEnds(byPlayer, attacking, TimeSpan.FromSeconds(seconds)));
+
+    [Fact]
     public void A_fight_is_under_way_only_for_a_living_character_facing_an_attacker()
     {
         var start = new DateTime(2026, 1, 1);

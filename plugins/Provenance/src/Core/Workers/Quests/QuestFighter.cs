@@ -328,7 +328,7 @@ internal sealed unsafe class QuestFighter
         if (now - stepSince > ReachFor) { EndUndone(mob, L("couldn't reach it")); return; }
         // Provenance's own navigation couldn't make the walk it was given: that is the answer, not another walk.
         if (walking && !Navigator.Busy && Navigator.Failure is { Retryable: false } navWhy) { EndUndone(mob, L($"couldn't reach it ({navWhy.Text.TrimEnd('.')})")); return; }
-        Walk(mob.Position, Math.Max(1f, reach - 1f), now);
+        Walk(mob.Position, ComboChain.WalkWithin(reach, me.Position, mob.Position), now);
     }
 
     private void Fight(IGameObject me, IBattleNpc mob, DateTime now)
@@ -467,7 +467,7 @@ internal sealed unsafe class QuestFighter
         if (Vector3.Distance(me.Position, mob.Position) > reach)
         {
             if (now - stepSince > ReachFor) { EndUndone(mob, L("couldn't get close enough to use the quest's item on it")); return; }
-            Walk(mob.Position, Math.Max(1f, reach - 1f), now);
+            Walk(mob.Position, ComboChain.WalkWithin(reach, me.Position, mob.Position), now);
             return;
         }
         StopWalking();

@@ -9,19 +9,21 @@ namespace Provenance.Core.Logic.Combat;
 /// aims at the floor nearest the character's height; in a zone of floating islands that can be a ledge no way leads to (0.36.2
 /// report, Mists biast in The Churning Mists). A trip that can't get there is tried once more on the ground above the area's
 /// centre (what a monster flying over it is above); an area no trip reaches is left out for the rest of the hunt, and when none
-/// is left the hunt gives up at once instead of going round them again.
+/// is left the hunt gives up at once instead of going round them again. While the drops keep coming in, the rounds start over
+/// (<see cref="Counted"/>): a long order goes on as long as its areas give something.
 /// </summary>
 internal sealed class HuntSpots(int count)
 {
-    /// <summary>Rounds over the areas that are reached, searching each, before the hunt gives up on finding the monster.</summary>
+    /// <summary>Rounds over the areas that are reached, searching each, without a new drop before the hunt gives up on finding the monster.</summary>
     public const int Rounds = 3;
-    /// <summary>One extra local wait per drop order, rather than doing nothing at every empty spot.</summary>
+    /// <summary>One extra local wait per drop order (again after each new drop), rather than doing nothing at every empty spot.</summary>
     public static readonly TimeSpan RespawnSearch = TimeSpan.FromSeconds(90);
 
     private readonly HashSet<int> lost = new();
     private readonly HashSet<int> fromAbove = new();
     private int index;
     private (int Visit, DateTime Until)? respawn;
+    private int? most;
 
     private bool firstTrip = true;
 
@@ -42,6 +44,21 @@ internal sealed class HuntSpots(int count)
             if (!lost.Contains(next)) return false;
         respawn = (index, now + RespawnSearch);
         return true;
+    }
+
+    /// <summary>
+    /// How many of the drop there are now. More than ever before in this order: the areas still give it, so the rounds and the
+    /// respawn wait start over from the area in hand. Kills alone don't count: a monster that never drops the item would be
+    /// farmed without end. The highest count is what's compared with, as bags still loading read as empty.
+    /// </summary>
+    public void Counted(int have)
+    {
+        if (have > most)
+        {
+            index %= count;
+            respawn = null;
+        }
+        most = Math.Max(have, most ?? have);
     }
 
     /// <summary>The area to go to (an index into the order's spawn areas).</summary>

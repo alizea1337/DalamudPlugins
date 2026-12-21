@@ -36,6 +36,25 @@ public class HuntingPlanTests
         Assert.Same(High, HuntingPlan.Area(target, 1, 50));
     }
 
+    private static readonly HuntingArea Second = Field with { Name = "Second", Territory = 148 };
+    private static readonly HuntingArea Third = Field with { Name = "Third", Territory = 141 };
+
+    [Fact]
+    public void Of_several_areas_the_zone_the_character_is_in_comes_first_then_the_first_it_can_reach()
+    {
+        var target = Target(1, High, Field, Second, Third);
+        Assert.Same(Second, HuntingPlan.Area(target, 1, 20, _ => true, here: 148));
+        Assert.Same(Second, HuntingPlan.Area(target, 1, 20, zone => zone != 140, here: 153));
+        Assert.Same(Field, HuntingPlan.Area(target, 1, 20, _ => true, here: 153));
+        // Too high a level for the area in the zone at hand: not taken for being near.
+        Assert.Same(Field, HuntingPlan.Area(Target(1, High, Field), 1, 20, _ => true, here: 141));
+        // None in reach: still the first, so the trip says what is in the way.
+        Assert.Same(Field, HuntingPlan.Area(target, 1, 20, _ => false, here: 153));
+
+        var list = HuntingPlan.Huntable([new HuntingMark(target, 0)], 1, 19, 20, zone => zone == 141, here: 153);
+        Assert.Same(Third, Assert.Single(list).Area);
+    }
+
     [Fact]
     public void Without_a_combat_job_or_a_read_rank_nothing_is_huntable()
     {

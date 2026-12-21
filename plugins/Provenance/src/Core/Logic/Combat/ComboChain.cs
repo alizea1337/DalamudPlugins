@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Combat;
@@ -82,6 +83,21 @@ public static class ComboChain
     public static TimeSpan ApproachLimit(float distance, bool mounted, float mountSeconds, float rideSpeed)
         => !mounted ? ApproachLeast
             : TimeSpan.FromSeconds(Math.Clamp(mountSeconds + distance / Math.Max(1f, rideSpeed) + ApproachSpare, ApproachLeast.TotalSeconds, ApproachMost.TotalSeconds));
+
+    /// <summary>
+    /// How close (yalms, across) the walk to an enemy ends so that it's within <paramref name="reach"/>: a yalm inside it. The
+    /// reach is measured in a straight line and the walk's end across, so beside an enemy that stands higher or lower (a rock, a
+    /// terrace edge) and is still out of reach, the walk goes on until the height is allowed for. Further off the usual distance
+    /// stands: the height here says nothing about where the walk ends.
+    /// </summary>
+    /// <param name="reach">The kit's reach plus the enemy's hitbox.</param>
+    public static float WalkWithin(float reach, Vector3 from, Vector3 enemy)
+    {
+        var usual = Math.Max(1f, reach - 1f);
+        var up = MathF.Abs(enemy.Y - from.Y);
+        if (up >= reach || Vector2.Distance(new(from.X, from.Z), new(enemy.X, enemy.Z)) > reach) return usual;
+        return Math.Clamp(MathF.Sqrt(reach * reach - up * up) - 0.5f, 1f, usual);
+    }
 
     /// <summary>How much further than melee distance a ranged job first closes in when its actions don't hurt the enemy.</summary>
     public const float NearRange = 6f;
@@ -277,7 +293,7 @@ public sealed class CombatCalm(TimeSpan calm, TimeSpan limit)
 }
 
 /// <summary>A monster of the kind being farmed, as the hunter sees it while searching.</summary>
-/// <param name="Attackable">A living, targetable combatant eligible for the offensive action.</param>
+/// <param name="Attackable">A living, targetable combatant eligible for the offensive action, and no higher in level than the hunt takes.</param>
 /// <param name="FromSpot">How far it is from the spawn area's centre (on the ground).</param>
 /// <param name="FromMe">How far it is from the character.</param>
 /// <param name="InFate">The monster belongs to a FATE: never farmed (owner, 2026-12-21).</param>
@@ -294,6 +310,12 @@ public static class MobPick
     public static List<(T Npc, MobSeen Seen)> OfKind<T>(IEnumerable<T> loaded, uint kind,
         Func<T, uint> name, Func<T, MobSeen> observe)
         => loaded.Where(n => name(n) == kind).Select(n => (n, observe(n))).ToList();
+
+    /// <summary>
+    /// The level the monster itself has, against the character's: the same two levels above that a spawn area may have. An area's
+    /// level is the lowest seen there, so higher ones can stand in it or in the next area.
+    /// </summary>
+    public static bool LevelAllows(int monster, int character) => monster <= character + 2;
 
     public static bool Takes(MobSeen m) => m.Attackable && !m.InCombat && !m.GivenUp && !m.InFate;
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
@@ -13,12 +14,16 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Run;
 
-/// <summary>One visit to a gil merchant. Every physical stack is chosen afresh by the current run's ledger.</summary>
+/// <summary>
+/// One visit to a gil merchant, or to the next one when the nearest can't be reached or talked to. Every physical stack is chosen
+/// afresh by the current run's ledger.
+/// </summary>
 internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelection> next, Action<LogSaleSlot> forgetStack) : ILogSaleCounter
 {
     public static string CheckLastSale => L("Check your bags and the merchant's shop, then press Resume. If the last sale still cannot be confirmed, stop Logbook and start a new run.");
     private enum Step { Idle, Travel, Talk, Choose, Context, DismissContext, Receipt, Close, Done, Failed }
     private readonly Travel travel = new() { RoofAware = true, NoShards = true };
+    private readonly LogSaleMerchants merchants = new();
     private Step step;
     private VendorOffer? vendor;
     private ulong character, actor;
@@ -46,14 +51,33 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         if (!CheckGil(LogbookShop.Gil, first)) return;
         if (UnexpectedWindow(null))
         { Fail(L("Close the open shop or dialogue before Logbook visits a merchant.")); return; }
-        vendor = Merchant();
-        if (vendor == null) { Fail(L("Logbook could not find a gil merchant you can reach.")); return; }
+        if (merchants.First(Merchants(), m => m.NpcId) is not { } merchant)
+        { Fail(L("Logbook could not find a gil merchant you can reach.")); return; }
+        Visit(merchant);
+    }
+
+    private void Visit(VendorOffer merchant)
+    {
+        vendor = merchant;
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == vendor.NpcId);
         if (npc != null && Services.ClientState.TerritoryType == vendor.TerritoryId && Interact.InReach(npc) == true)
         { Move(Step.Talk, L($"Opening the shop at {vendor.NpcName}"), 30); return; }
         travel.GoTo(vendor.NpcName, vendor.TerritoryId, vendor.Position, 3.5f,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == vendor.NpcId)?.Position, useAethernet: false, variedEnd: true);
         Move(Step.Travel, L($"Visiting {vendor.NpcName} to sell Logbook items"), 360);
+    }
+
+    /// <summary>
+    /// The merchant can't be reached or talked to: on to the next one, or stop with the reason when the visit has tried enough of
+    /// them. Only before a shop was opened: a problem at the counter stops for the player.
+    /// </summary>
+    private void TryAnother(string reason)
+    {
+        var missed = vendor!.NpcId;
+        if (merchants.Next(missed, Merchants(), m => m.NpcId) is not { } merchant) { Fail(reason); return; }
+        DebugLog.Write("logbook", $"Merchant {missed} left out ({reason}); trying merchant {merchant.NpcId} in zone {merchant.TerritoryId}.");
+        Cancel();
+        Visit(merchant);
     }
 
     private bool Ready => LogbookCharacter.Ready && character != 0 && Services.PlayerState.ContentId == character;
@@ -66,24 +90,31 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
             question: question, ticket: question && trip?.HasTicketWindow == true);
     }
 
-    private VendorOffer? Merchant()
+    /// <summary>The merchants to sell to, best first: those in this zone by distance, then those a teleport reaches, the cheapest first.</summary>
+    private IEnumerable<VendorOffer> Merchants()
     {
-        if (core.Plans.Catalog is not { } catalog || Services.Objects.LocalPlayer is not { } me) return null;
+        if (core.Plans.Catalog is not { } catalog || Services.Objects.LocalPlayer is not { } me) return [];
         var shops = catalog.Vendors.Shops;
         var here = Services.ClientState.TerritoryType;
-        var local = shops.Where(s => s.TerritoryId == here).OrderBy(s => Vector2.DistanceSquared(s.Position, new(me.Position.X, me.Position.Z)))
-            .ThenBy(s => s.MenuLabels.Count).ThenBy(s => s.ShopId).FirstOrDefault();
-        if (local != null) return local;
+        return shops.Where(s => s.TerritoryId == here).OrderBy(s => Vector2.DistanceSquared(s.Position, new(me.Position.X, me.Position.Z)))
+            .ThenBy(s => s.MenuLabels.Count).ThenBy(s => s.ShopId)
+            .Concat(ByTeleport(shops));
+    }
 
+    // An iterator: the teleport list is read only when no merchant of this zone is left.
+    private static IEnumerable<VendorOffer> ByTeleport(IEnumerable<VendorOffer> shops)
+    {
         var gil = LogbookShop.Gil;
-        return (from destination in Teleporter.Unlocked()
+        var offers =
+                from destination in Teleporter.Unlocked()
                 where destination.GilCost <= gil && destination.Estate == null
                 let at = Teleporter.Position(destination.AetheryteId)
                 where at.HasValue
                 let position = at.GetValueOrDefault()
                 join shop in shops on destination.TerritoryId equals shop.TerritoryId
                 orderby destination.GilCost, Vector2.DistanceSquared(shop.Position, new(position.X, position.Z)), shop.MenuLabels.Count, shop.ShopId
-                select shop).FirstOrDefault();
+                select shop;
+        foreach (var offer in offers) yield return offer;
     }
 
     public void Tick()
@@ -107,7 +138,13 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
             { Fail(L("A dialogue opened on the way to the merchant. Close it before resuming.")); return; }
             travel.Tick();
             Status = travel.Status;
-            if (travel.Current == Travel.State.Failed) Fail(travel.Failure ?? L("Could not reach the merchant."));
+            if (travel.Current == Travel.State.Failed)
+            {
+                var why = travel.Failure ?? L("Could not reach the merchant.");
+                // Only a failure that is the merchant's own place; after a ticket question no other trip asks for a payment.
+                if (travel.SpotOutOfReach && !travel.StoppedByPlayer && travel.TicketFailure == null) TryAnother(why);
+                else Fail(why);
+            }
             else if (travel.Current == Travel.State.Arrived) Move(Step.Talk, L($"Opening the shop at {vendor!.NpcName}"), 30);
             return;
         }
@@ -165,8 +202,9 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         }
         if (spoke) return;
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId);
-        if (Services.ClientState.TerritoryType != offer.TerritoryId || npc == null) { Fail(L($"Could not find {offer.NpcName} here.")); return; }
-        if (Interact.Refusal(npc) is { } why) { Fail(why); return; }
+        if (Services.ClientState.TerritoryType != offer.TerritoryId) { Fail(L($"Could not find {offer.NpcName} here.")); return; }
+        if (npc == null) { TryAnother(L($"Could not find {offer.NpcName} here.")); return; }
+        if (Interact.Refusal(npc) is { } why) { TryAnother(why); return; }
         actor = npc.GameObjectId;
         spoke = Interact.TryStart(npc, useAethernet: false) == true;
         nextAction = now.AddSeconds(0.6);

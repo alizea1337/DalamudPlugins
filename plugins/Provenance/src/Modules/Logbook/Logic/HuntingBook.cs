@@ -70,9 +70,9 @@ internal sealed record HuntingArea(string Name, HuntingPlace Place, uint Territo
     public bool CanEngage(int rank, int currentLevel, uint territory, int actualLevel, bool inFate)
         => !inFate && Territory == territory && actualLevel > 0 && actualLevel <= Level && CanHunt(rank, currentLevel);
 
+    // A FATE's monster is never a mark, but one that attacks is fought off like any other.
     public HuntEnemy Enemy(bool matches, int rank, int level, uint territory, int actualLevel, bool inFate)
-        => inFate ? HuntEnemy.Excluded : matches && CanEngage(rank, level, territory, actualLevel, inFate)
-            ? HuntEnemy.Mark : HuntEnemy.Other;
+        => matches && CanEngage(rank, level, territory, actualLevel, inFate) ? HuntEnemy.Mark : HuntEnemy.Other;
 }
 
 internal sealed record HuntingTarget(uint Row, int Index, uint Npc, string Entry, string Name, int Needed,
@@ -111,6 +111,16 @@ internal sealed class HuntingCredit(int initial, int needed)
     private DateTimeOffset? unreadSince;
     private DateTimeOffset? changed;
 
+    /// <summary>A credited kill leaves the trip at least this long for the next one.</summary>
+    private static readonly TimeSpan AfterCredit = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// When the trip has to be over: later than <paramref name="deadline"/> only when the count has risen from
+    /// <paramref name="before"/>. The target needs a set number of kills, so this ends.
+    /// </summary>
+    public DateTimeOffset Deadline(DateTimeOffset deadline, int before, DateTimeOffset now)
+        => Count > before && now + AfterCredit > deadline ? now + AfterCredit : deadline;
+
     public void ResumeAfterStun(TimeSpan duration)
     {
         if (duration <= TimeSpan.Zero) return;
@@ -143,7 +153,7 @@ internal sealed class HuntingCredit(int initial, int needed)
     }
 }
 
-/// <summary>What a whole-book hunt works through: each open target with the first area this job's level can hunt it in.</summary>
+/// <summary>What a whole-book hunt works through: each open target with the area to hunt it in at this job's level.</summary>
 internal static class HuntingPlan
 {
     public static bool CanDefendBetweenEntries(bool whole, uint job, uint equipped)
@@ -153,16 +163,33 @@ internal static class HuntingPlan
     public static bool HoldAfterFailure(bool whole, bool unsafeToContinue, bool stillInCombat)
         => whole && (unsafeToContinue || stillInCombat);
 
-    /// <summary>The area to hunt the target in at this rank, or null when none (a dungeon, a FATE, too low, unknown).</summary>
-    public static HuntingArea? Area(HuntingTarget target, int rank, int level) => target.Areas.FirstOrDefault(a => a.CanHunt(rank, level));
+    /// <summary>
+    /// The area to hunt the target in at this rank, or null when none (a dungeon, a FATE, too low, unknown). Of several: the one
+    /// in the zone the character is in (<paramref name="here"/>), else the first in the log's order. One whose zone
+    /// <paramref name="canReach"/> rules out is taken only when there is no other, so the trip says what is in the way.
+    /// </summary>
+    public static HuntingArea? Area(HuntingTarget target, int rank, int level, Func<uint, bool>? canReach = null, uint here = 0)
+    {
+        HuntingArea? first = null, reachable = null;
+        foreach (var area in target.Areas)
+        {
+            if (!area.CanHunt(rank, level)) continue;
+            first ??= area;
+            if (canReach?.Invoke(area.Territory) == false) continue;
+            if (area.Territory == here) return area;
+            reachable ??= area;
+        }
+        return reachable ?? first;
+    }
 
     /// <summary>The open targets that can be hunted now, in the log's order; none without a combat job.</summary>
-    public static IReadOnlyList<(HuntingMark Mark, HuntingArea Area)> Huntable(IReadOnlyList<HuntingMark> open, int? rank, uint job, int level)
+    public static IReadOnlyList<(HuntingMark Mark, HuntingArea Area)> Huntable(IReadOnlyList<HuntingMark> open, int? rank, uint job, int level,
+        Func<uint, bool>? canReach = null, uint here = 0)
     {
         if (rank is not { } r || job == 0) return [];
         var list = new List<(HuntingMark, HuntingArea)>();
         foreach (var mark in open)
-            if (mark.Remaining > 0 && Area(mark.Target, r, level) is { } area) list.Add((mark, area));
+            if (mark.Remaining > 0 && Area(mark.Target, r, level, canReach, here) is { } area) list.Add((mark, area));
         return list;
     }
 

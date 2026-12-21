@@ -129,4 +129,63 @@ public sealed class HuntSpotsTests
         Assert.False(spots.WaitForRespawn(start.AddMinutes(5)));
     }
 
+    [Fact]
+    public void A_long_order_goes_on_past_the_three_rounds_while_the_areas_still_give_the_drop()
+    {
+        var spots = new HuntSpots(4);
+        spots.Counted(20); // what the bags held at the start
+        var held = 20;
+        for (var visit = 0; visit < 40; visit++)
+        {
+            Assert.Equal(visit % 4, spots.Spot);
+            spots.Counted(++held);
+            Assert.True(spots.NotFound());
+        }
+
+        // The drops stop. The last one came in at the fourth area of a first round: the two other rounds, then the hunt gives up.
+        var searches = 1;
+        while (spots.NotFound()) searches++;
+        Assert.Equal(8, searches);
+    }
+
+    [Fact]
+    public void A_drop_from_the_only_area_allows_another_respawn_wait()
+    {
+        var start = new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
+        var spots = new HuntSpots(1);
+        spots.Counted(0);
+        Assert.True(spots.WaitForRespawn(start));
+        Assert.False(spots.WaitForRespawn(start + HuntSpots.RespawnSearch));
+
+        spots.Counted(1);
+        Assert.True(spots.WaitForRespawn(start.AddMinutes(5)));
+        Assert.False(spots.WaitForRespawn(start.AddMinutes(5) + HuntSpots.RespawnSearch));
+    }
+
+    [Fact]
+    public void Bags_that_read_as_empty_for_a_moment_or_an_unchanged_count_renew_nothing()
+    {
+        var spots = new HuntSpots(2);
+        spots.Counted(5);
+        var searches = 1;
+        while (spots.NotFound())
+        {
+            searches++;
+            spots.Counted(0);
+            spots.Counted(5);
+        }
+        Assert.Equal(6, searches);
+    }
+
+    [Fact]
+    public void A_drop_leaves_an_area_no_trip_reached_out()
+    {
+        var spots = new HuntSpots(2);
+        spots.Counted(0);
+        Assert.True(spots.TravelFailed(false));
+        spots.Counted(1);
+        Assert.Equal(1, spots.Spot);
+        Assert.True(spots.NotFound());
+        Assert.Equal(1, spots.Spot);
+    }
 }

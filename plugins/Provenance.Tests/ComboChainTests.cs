@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using Provenance.Core.Logic.Combat;
 using Xunit;
 
@@ -54,6 +55,26 @@ public class ComboChainTests
         Assert.Equal(2.9f, ComboChain.UnhurtCloseIn(melee: true, distance: 3.5f, close: 2.9f, last: null)!.Value, 3);
         Assert.Null(ComboChain.UnhurtCloseIn(melee: true, distance: 3.2f, close: 2.9f, last: null));
     }
+
+    // Melee reach 2.6 + hitbox 0.5; the walk ends by the distance across, the reach is measured straight.
+    [Theory]
+    [InlineData(3.1f, 40f, 0f, 2.1f)]    // level ground
+    [InlineData(3.1f, 2.1f, 1f, 2.1f)]   // a small step: the usual walk is near enough
+    [InlineData(3.1f, 2.1f, 2.5f, 1.33f)] // on a rock: 1.33 across and 2.5 up is 2.8 straight
+    [InlineData(3.1f, 2.1f, -2.5f, 1.33f)] // or below a terrace edge
+    [InlineData(3.1f, 2.1f, 3f, 1f)]     // never nearer than a yalm
+    [InlineData(3.1f, 60f, 25f, 2.1f)]   // up a hill far away: the height here says nothing about the walk's end
+    [InlineData(3.1f, 2f, 30f, 2.1f)]    // on another floor right above: no spot down here reaches it
+    [InlineData(20.5f, 18f, 3f, 19.5f)]  // a ranged job hardly notices
+    public void The_walk_to_a_monster_higher_or_lower_ends_near_enough_to_reach_it(float reach, float across, float up, float within)
+        => Assert.Equal(within, ComboChain.WalkWithin(reach, new Vector3(5, 10, 5), new Vector3(5 + across, 10 + up, 5)), 2);
+
+    [Theory]
+    [InlineData(5, 3, true)]
+    [InlineData(6, 3, false)]
+    [InlineData(1, 100, true)]
+    public void A_monster_more_than_two_levels_above_the_character_is_not_farmed(int monster, int character, bool allowed)
+        => Assert.Equal(allowed, MobPick.LevelAllows(monster, character));
 
     // Owner's report 2026-12-20: a Grass Raptor 412 yalms away was walked to on foot and given up at the flat 45 s limit.
     [Theory]

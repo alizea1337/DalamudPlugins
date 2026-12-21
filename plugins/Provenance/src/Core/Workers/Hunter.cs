@@ -27,7 +27,7 @@ internal sealed record HuntOrder(uint ItemId, HuntGoal Goal, IReadOnlyList<MobSp
 /// </summary>
 internal sealed unsafe class Hunter
 {
-    private enum FailureKind { Ordinary, CalmTimeout, CannotDefend, Ticket }
+    private enum FailureKind { Ordinary, CalmTimeout, CannotDefend, Ticket, Steering }
     private FailureKind failureKind;
 
     private static readonly TimeSpan SearchFor = TimeSpan.FromSeconds(25);
@@ -45,6 +45,9 @@ internal sealed unsafe class Hunter
     // The Hunting Log also checks the live enemy's level, zone and FATE before pulling it.
     private readonly Func<IBattleNpc, HuntEnemy>? logEnemy;
     private HuntAttempts companion = new(), dismount = new();
+    /// <summary>In combat on another job: no gearset change until that's over, for as long as one fight may take.</summary>
+    private readonly HuntHold gearHold = new(HuntEngagement.Limit);
+    private HuntRest rest = new();
     private readonly HuntEngagement engagement = new();
     private bool struck;
     private Step step = Step.Idle;
@@ -150,6 +153,7 @@ internal sealed unsafe class Hunter
         calm.Reset();
         failureKind = FailureKind.Ordinary;
         companion = new();
+        rest = new();
         stanceSet = false;
         LeaveTarget();
         waitUntil = default;
@@ -266,6 +270,16 @@ internal sealed unsafe class Hunter
             LeaveTarget();
             Go(orders.Count == 0 ? Step.Calm : Step.Gear);
         }
+        // The game changes no gearset in combat: the time for the change starts once that's over. Before the attacker check, which
+        // waits on the wrong job.
+        switch (gearHold.Check(step == Step.Gear && currentJob != classJob && Services.Condition[ConditionFlag.InCombat], DateTime.UtcNow))
+        {
+            case HuntWait.Waiting:
+                stepSince = DateTime.UtcNow;
+                Status = L("Waiting for the fight to be over");
+                break;
+            case HuntWait.Over: GiveUpDefence(); return;
+        }
         var active = step is Step.Approach or Step.Fight;
         var target = active ? Target() : null;
         // Let Fight observe a dead mark before switching, so another attacker can't hide a kill.
@@ -285,6 +299,7 @@ internal sealed unsafe class Hunter
             return;
         }
 
+        if (orders.Count > 0) spots.Counted(count(Current.ItemId));
         if (orders.Count > 0 && Satisfied(Current) && !(active && (engagement.Defending || struck)) && step != Step.Loot)
         {
             travel.Cancel();
@@ -333,6 +348,8 @@ internal sealed unsafe class Hunter
                 if (travel.Current == Travel.State.Failed)
                 {
                     if (travel.TicketFailure is { } ticket) { Fail(ticket, FailureKind.Ticket); return; }
+                    // Something else steers the character: no trip to another area against it, the player decides.
+                    if (travel.SteeringConflict) { Fail(travel.Failure!, FailureKind.Steering); return; }
                     log(L($"Couldn't get to {Spot.Name} in {Spot.PlaceName}: {travel.Failure}"), true);
                     // Only a failure that belongs to the area (no way there, stuck all the way) leaves it out; a refused teleport, a
                     // timeout or the player's stop is passed over as before, so a monster of one area isn't lost to it.
@@ -379,7 +396,8 @@ internal sealed unsafe class Hunter
             var set = GameState.BestGearset(classJob);
             if (set < 0) { Fail(L($"No gearset saved for {Logic.Character.ClassJobs.Abbreviation(classJob)}.")); return; }
             if (DateTime.UtcNow - stepSince > TimeSpan.FromSeconds(8)) { Fail(L("Couldn't change into the combat gearset.")); return; }
-            if (!Services.Condition[ConditionFlag.InCombat]) GameState.EquipGearset(set);
+            if (Services.Condition[ConditionFlag.InCombat]) Status = L("Waiting for the fight to be over");
+            else GameState.EquipGearset(set);
             Wait(1.5);
             return;
         }
@@ -453,21 +471,33 @@ internal sealed unsafe class Hunter
     /// <summary>Ground this much higher than the floor already tried counts as other ground.</summary>
     private const float OtherGround = 3f;
 
-    private void Search(IGameObject me)
+    private void Search(IBattleChara me)
     {
         var spot = Spot;
         Status = L($"Looking for {spot.Name} ({Got(Current)}/{Current.Goal.Amount} {Name(Current.ItemId)})");
         if (Services.ClientState.TerritoryType != spot.TerritoryId) { StartTravel(); return; }
         if (Chocobos()) return;
         // Prefer monsters near the saved area or the character, but don't discard an eligible matching monster
-        // already loaded by the game just because its saved spawn area was inaccurate.
+        // already loaded by the game just because its saved spawn area was inaccurate. The Hunting Log judges the level itself.
         var kind = MobPick.OfKind(Services.Objects.OfType<IBattleNpc>(), spot.NameId, n => n.NameId,
-            n => new MobSeen(OffensiveTarget(n), n.StatusFlags.HasFlag(StatusFlags.InCombat), givenUp.Contains(n.GameObjectId),
-                Vector2.Distance(new Vector2(n.Position.X, n.Position.Z), spot.Position), Vector3.Distance(n.Position, me.Position),
-                ((FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)n.Address)->FateId != 0));
+            n => new MobSeen(OffensiveTarget(n) && (logEnemy != null || MobPick.LevelAllows(n.Level, me.Level)), n.StatusFlags.HasFlag(StatusFlags.InCombat), givenUp.Contains(n.GameObjectId),
+                Vector2.Distance(new Vector2(n.Position.X, n.Position.Z), spot.Position), Vector3.Distance(n.Position, me.Position), InFate(n)));
         var mob = MobPick.Ranked(kind, spot.Radius).FirstOrDefault();
-        if (mob != null) { Engage(mob, defend: false); return; }
         var now = DateTime.UtcNow;
+        if (mob != null)
+        {
+            // Ready for a fight of the hunter's own choosing first (Tick fights back whatever the health). Nothing is searched for
+            // meanwhile, so the rest doesn't use up the search's time.
+            var health = me.MaxHp > 0 ? (int)(me.CurrentHp * 100 / me.MaxHp) : 100;
+            switch (rest.Check(health, me.StatusList.Select(s => s.StatusId), now))
+            {
+                case HuntPause.Weak: Status = L("Waiting for the weakness after a knock-out to wear off"); break;
+                case HuntPause.Health: Status = L($"Getting your health back before the next fight ({health}%)"); break;
+                default: Engage(mob, defend: false); return;
+            }
+            stepSince = now;
+            return;
+        }
         if (now - stepSince > SearchFor)
         {
             if (spots.WaitForRespawn(now))
@@ -486,7 +516,7 @@ internal sealed unsafe class Hunter
     {
         var enemy = logEnemy?.Invoke(mob);
         if (enemy == HuntEnemy.Excluded || !engagement.Select(mob.GameObjectId, defend, DateTime.UtcNow,
-            enemy == HuntEnemy.Mark, interrupted: defend && logEnemy != null ? step : null)) return false;
+            enemy == HuntEnemy.Mark, interrupted: defend ? step : null)) return false;
         if (defend) travel.Cancel();
         if (defend && logEnemy != null)
         {
@@ -494,6 +524,7 @@ internal sealed unsafe class Hunter
             waitUntil = default;
         }
         dismount = new();
+        rest = new();
         struck = closingIn = false;
         refusedHere = 0;
         Services.Targets.Target = mob;
@@ -521,7 +552,7 @@ internal sealed unsafe class Hunter
         // A previously defensive target can switch to somebody else during the walk.
         var defending = engagement.Defending = AttackingParty(mob, me.GameObjectId, CompanionId);
         if (HuntEngagement.MayStrike(orders.Count > 0 && !Satisfied(Current),
-                mob.StatusFlags.HasFlag(StatusFlags.InCombat), defending) && (defending || OffensiveTarget(mob))) return true;
+                mob.StatusFlags.HasFlag(StatusFlags.InCombat), defending) && (defending || OffensiveTarget(mob) && !InFate(mob))) return true;
         Navigator.Stop();
         AfterFight();
         return false;
@@ -570,13 +601,15 @@ internal sealed unsafe class Hunter
             Go(Step.Fight);
             return;
         }
-        // Provenance's own navigation couldn't make the walk it was given: that is the answer, not another walk.
-        if (nextMove != default && !Navigator.Busy && Navigator.Failure is { Retryable: false } navWhy) { GiveUp(mob, me, L($"couldn't reach it ({navWhy.Text.TrimEnd('.')})")); return; }
+        // Provenance's own navigation couldn't make the walk it was given: that is the answer, not another walk. For an attacker,
+        // whose leaving ends the hunt, the walk is asked for again a while first.
+        if (nextMove != default && !Navigator.Busy && Navigator.Failure is { Retryable: false } navWhy
+            && HuntEngagement.NoWayEnds(navWhy.ByPlayer, AttackingParty(mob, me.GameObjectId, CompanionId), DateTime.UtcNow - stepSince)) { GiveUp(mob, me, L($"couldn't reach it ({navWhy.Text.TrimEnd('.')})")); return; }
         if (DateTime.UtcNow >= nextMove)
         {
             if (!mountUp || !Navigator.Busy || approachGoal is not { } sent || Vector3.Distance(sent, mob.Position) > MountedReaimFrom)
             {
-                Navigator.MoveCloseTo(mob.Position, mountUp, Math.Max(1f, Range(mob) - 1f), mayMount: mountUp);
+                Navigator.MoveCloseTo(mob.Position, mountUp, ComboChain.WalkWithin(Range(mob), me.Position, mob.Position), mayMount: mountUp);
                 approachGoal = mob.Position;
             }
             nextMove = DateTime.UtcNow.AddSeconds(1);
@@ -769,6 +802,9 @@ internal sealed unsafe class Hunter
         => Combatant(n).Farm(n.Address != 0 && kit != null && (logEnemy == null || logEnemy(n) == HuntEnemy.Mark) && ActionManager.CanUseActionOnTarget(kit.Combo[0],
             (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)n.Address));
 
+    /// <summary>A FATE's monster: fought off when it attacks, never picked.</summary>
+    private static bool InFate(IBattleNpc n) => ((FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)n.Address)->FateId != 0;
+
     private IBattleNpc? Target() => Services.Objects.SearchById(engagement.Target) as IBattleNpc;
 
     private void Go(Step next)
@@ -776,6 +812,7 @@ internal sealed unsafe class Hunter
         step = next;
         stepSince = DateTime.UtcNow;
         nextMove = default;
+        gearHold.Clear();
     }
 
     private void Fail(string message, FailureKind kind = FailureKind.Ordinary)

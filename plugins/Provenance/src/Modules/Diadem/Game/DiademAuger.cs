@@ -43,8 +43,10 @@ internal static unsafe class DiademAuger
         if (manager == null || DutyActions.Slot(Auger) < 0 || manager->IsRecastTimerActive(ActionType.Action, Auger)) return false;
         var level = GameState.JobLevel(goal.Job);
         var free = Stock.FreeSlots();
+        // A FATE's monster is never picked.
         foreach (var target in Services.Objects.OfType<IBattleNpc>()
-                     .Where(n => n.Address != 0 && n.IsTargetable && !n.IsDead && n.CurrentHp > 0 && n.BattleNpcKind == BattleNpcSubKind.Combatant
+                     .Where(n => n.Address != 0 && ((FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)n.Address)->FateId == 0
+                         && n.IsTargetable && !n.IsDead && n.CurrentHp > 0 && n.BattleNpcKind == BattleNpcSubKind.Combatant
                          && !n.StatusFlags.HasFlag(StatusFlags.InCombat) && Vector3.DistanceSquared(me.Position, n.Position) <= Range * Range)
                      .OrderBy(n => Vector3.DistanceSquared(me.Position, n.Position)))
         {

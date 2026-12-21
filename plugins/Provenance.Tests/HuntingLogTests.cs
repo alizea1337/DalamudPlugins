@@ -43,15 +43,42 @@ public sealed class HuntingLogTests
     }
 
     [Fact]
-    public void An_unrelated_enemy_is_defence_only_and_FATE_enemies_are_excluded_even_when_attacking()
+    public void An_unrelated_enemy_and_a_FATE_enemy_are_only_ever_fought_in_defence()
     {
         var area = new HuntingArea("Greentear", HuntingPlace.Field, 148, Level: 5);
         Assert.Equal(HuntEnemy.Mark, area.Enemy(true, 0, 10, 148, 5, false));
         Assert.Equal(HuntEnemy.Other, area.Enemy(false, 0, 10, 148, 5, false));
         Assert.Equal(HuntEnemy.Other, area.Enemy(true, 0, 10, 148, 6, false));
         Assert.Equal(HuntEnemy.Other, area.Enemy(true, 0, 10, 152, 5, false));
-        Assert.Equal(HuntEnemy.Excluded, area.Enemy(false, 0, 10, 148, 5, true));
-        Assert.Equal(HuntEnemy.Excluded, area.Enemy(true, 0, 10, 148, 5, true));
+        foreach (var matches in new[] { false, true })
+        {
+            var fate = area.Enemy(matches, 0, 10, 148, 5, inFate: true);
+            Assert.Equal(HuntEnemy.Other, fate);
+            var fight = new HuntEngagement();
+            var now = DateTime.UnixEpoch;
+            Assert.NotNull(fight.DefenceRank(1, fate));
+            fight.Select(1, true, now, eligible: fate == HuntEnemy.Mark);
+            Assert.Equal(HuntContact.Fight, fight.Contact(fate, fighting: true, attackingUs: true, noTarget: false, struck: false, now));
+            Assert.False(fight.CountLogFight(struck: true, deathSeen: true));
+            // Once it leaves us alone it is left alone too.
+            Assert.Equal(HuntContact.Leave, fight.Contact(fate, fighting: true, attackingUs: false, noTarget: false, struck: true, now));
+            Assert.Equal(HuntContact.Leave, fight.Contact(fate, fighting: false, attackingUs: false, noTarget: true, struck: true, now));
+        }
+    }
+
+    [Fact]
+    public void A_credited_kill_gives_the_trip_five_more_minutes_when_less_was_left()
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var end = start.AddMinutes(10);
+        var guard = new HuntingCredit(0, 8);
+        guard.Check(0, 0, start.AddMinutes(9), engaged: true);
+        Assert.Equal(end, guard.Deadline(end, 0, start.AddMinutes(9)));
+        guard.Check(1, 0, start.AddMinutes(9), engaged: true);
+        Assert.Equal(start.AddMinutes(14), guard.Deadline(end, 0, start.AddMinutes(9)));
+        Assert.Equal(end, guard.Deadline(end, 1, start.AddMinutes(9)));
+        // An early kill takes nothing away.
+        Assert.Equal(end, guard.Deadline(end, 0, start.AddMinutes(2)));
     }
 
     [Theory]

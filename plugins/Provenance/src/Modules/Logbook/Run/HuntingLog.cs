@@ -149,7 +149,9 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
             // The log may have moved to the next rank: read the book as it is now.
             picked = Views.FirstOrDefault(v => v.Book.Slot == picked.Book.Slot) ?? picked;
             var list = new List<LogEntry>();
-            foreach (var (mark, place) in HuntingPlan.Huntable(picked.Open, picked.Rank, picked.Job, picked.Level))
+            var reach = new Dictionary<uint, bool>();
+            bool CanReach(uint zone) => reach.TryGetValue(zone, out var can) ? can : reach[zone] = Teleporter.CanReach(zone);
+            foreach (var (mark, place) in HuntingPlan.Huntable(picked.Open, picked.Rank, picked.Job, picked.Level, CanReach, Services.ClientState.TerritoryType))
             {
                 var id = HuntingPlan.EntryId(mark.Target);
                 wholeTargets[id] = (mark.Target, place);
@@ -223,7 +225,9 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
             hunter?.ResumeAfterStun(now - stun);
             stunnedSince = null;
         }
-        var state = credit!.Check(ReadCount(), hunter?.SettledFights, now, hunter?.EngagedLogTarget == true);
+        var credited = credit!.Count;
+        var state = credit.Check(ReadCount(), hunter?.SettledFights, now, hunter?.EngagedLogTarget == true);
+        deadline = credit.Deadline(deadline, credited, now);
         if (state == HuntingState.Unavailable) { Fail(L("Could not read the Hunting Log. Check it in game.")); return; }
         if (Scene.Busy) interruptedSince ??= now.UtcDateTime;
         else if (interruptedSince is { } start)

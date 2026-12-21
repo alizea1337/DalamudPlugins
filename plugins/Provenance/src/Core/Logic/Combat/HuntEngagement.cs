@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Logic.Quests;
 
 namespace Provenance.Core.Logic.Combat;
 
@@ -124,6 +127,16 @@ internal sealed class HuntEngagement
         return closingIn && placement == 0 ? HuntMove.Stop : HuntMove.None;
     }
 
+    /// <summary>How long the way to an attacker is asked for again before "no way there" is taken as the answer.</summary>
+    private static readonly TimeSpan NoWayFor = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// The map has no way to the enemy: whether the approach (under way for <paramref name="trying"/>) ends with that. At once for
+    /// one that leaves us alone, and when the player stopped the walk. One that attacks (from a ledge, a rock) may still come
+    /// nearer, and leaving it ends the whole hunt.
+    /// </summary>
+    public static bool NoWayEnds(bool byPlayer, bool attackingUs, TimeSpan trying) => byPlayer || !attackingUs || trying >= NoWayFor;
+
     public static bool NoTarget(ulong target) => target is 0 or 0xE000_0000;
 
     public static bool Defends(bool live, bool fighting, ulong target, ulong player, ulong buddy, ulong castTarget = 0)
@@ -131,6 +144,47 @@ internal sealed class HuntEngagement
         if (!live || !fighting) return false;
         if (NoTarget(target)) target = castTarget;
         return !NoTarget(target) && (target == player || target == buddy);
+    }
+}
+
+internal enum HuntWait { None, Waiting, Over }
+
+/// <summary>
+/// A wait for something to pass (combat before a change of gearset, low health before a fight), for a limited time. Its clock
+/// starts over only once the reason has passed, or with <see cref="Clear"/>.
+/// </summary>
+internal sealed class HuntHold(TimeSpan limit)
+{
+    private DateTime? since;
+
+    public HuntWait Check(bool holds, DateTime now)
+    {
+        if (!holds) { since = null; return HuntWait.None; }
+        since ??= now;
+        return now - since < limit ? HuntWait.Waiting : HuntWait.Over;
+    }
+
+    public void Clear() => since = null;
+}
+
+internal enum HuntPause { None, Health, Weak }
+
+/// <summary>
+/// The rest before a fight the hunter picks itself (never before fighting back), by the quest fights' rules: until the
+/// weakness of a knock-out has worn off, then until the health is back to <see cref="StepRules.FightFromHp"/>. Both waits are
+/// limited, and the hunt goes on as it is after them. One of these per fight.
+/// </summary>
+internal sealed class HuntRest
+{
+    /// <summary>The weakness of a knock-out lasts under two minutes.</summary>
+    private static readonly TimeSpan WeakFor = TimeSpan.FromMinutes(2);
+
+    private readonly HuntHold weak = new(WeakFor), low = new(StepRules.RestFor);
+
+    public HuntPause Check(int health, IEnumerable<uint> statuses, DateTime now)
+    {
+        if (weak.Check(statuses.Any(StepRules.KnockOutStatuses.Contains), now) == HuntWait.Waiting) return HuntPause.Weak;
+        return low.Check(health < StepRules.FightFromHp, now) == HuntWait.Waiting ? HuntPause.Health : HuntPause.None;
     }
 }
 
