@@ -117,6 +117,9 @@ Both have their own page under *Expeditions*. Ocean Fishing registers for one sa
 adapts to spectral currents and shows the results. It aims for points unless you enable voyage missions.
 Start from Logbook’s Fishing tab to favour missing species. Registration must leave time for the whole voyage.
 With the run limit off, a Fish Guide voyage looks up to a day ahead.
+The page also keeps statistics of every voyage you finish, whether Provenance or you fished it: average and best
+points, points by route, fish per voyage, how often a stop had a spectral current, and your last ten voyages against
+the average. They are kept per character and can be cleared on the page.
 
 The Diadem gathers a selected material, including weather-dependent materials and fish. Flotpassant inspects
 full batches. Add an item from Enie to the shopping list to earn and spend Skybuilders’ Scrips for it.

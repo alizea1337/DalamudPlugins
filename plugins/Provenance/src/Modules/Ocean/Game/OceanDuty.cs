@@ -13,7 +13,10 @@ namespace Provenance.Modules.Ocean.Game;
 internal readonly record struct OceanMissionProgress(uint Id, int Count);
 
 /// <summary>A result that passed <see cref="VoyageResultCheck"/> on this read; the run still waits for it to hold still.</summary>
-internal sealed record OceanVoyageResult(VoyageResultSource Source, VoyageResultRead Read, IReadOnlyList<uint> Bonuses)
+/// <param name="Caught">Fish caught, unchecked: the result window's counts, or the player's row of the results table.</param>
+/// <param name="FishPoints">The fish's own points before bonuses, unchecked (the result window only).</param>
+internal sealed record OceanVoyageResult(VoyageResultSource Source, VoyageResultRead Read, IReadOnlyList<uint> Bonuses,
+    int? Caught = null, uint? FishPoints = null)
 {
     public uint Points => Read.Points;
     public uint Experience => Read.Experience;
@@ -78,14 +81,16 @@ internal static unsafe class OceanDuty
             var source = VoyageResultCheck.Choose(director, window,
                 (ship->AllResultSize, ship->LocalIndexInAllResult, ship->LocalPlayerAllResult.TotalPoints));
             if (source == VoyageResultSource.Director)
-                result = new(source, director, personal.Bonuses.ToArray().Where(b => b != 0).Select(b => (uint)b).ToArray());
+                result = new(source, director, personal.Bonuses.ToArray().Where(b => b != 0).Select(b => (uint)b).ToArray(),
+                    ship->LocalPlayerAllResult.CaughtFish);
             else if (source == VoyageResultSource.Window)
             {
                 // The agent's scrip names date from an older expansion: the first is the older scrip (purple), the second the newest (orange).
                 var bonuses = new List<uint>();
                 for (var i = 0; i < Math.Min((int)data->ContentBonusCount, data->ContentBonus.Length); i++)
                     if (data->ContentBonus[i].IKDContentBonusId is var id and not 0) bonuses.Add(id);
-                result = new(source, window!.Value, bonuses);
+                // Score is the fish's points before the bonuses TotalScore adds (unverified in game: the recorder drops it above the total).
+                result = new(source, window!.Value, bonuses, (int)(data->AvarageCaught + data->LargeCaught), data->Score);
             }
             raw = new(personal.TotalPoints, personal.ExperiencePoints, personal.Scrip1Amount, personal.Scrip2Amount, ship->AllResultSize,
                 ship->LocalIndexInAllResult, ship->LocalPlayerAllResult.TotalPoints, data != null, data == null ? 0 : data->Score,

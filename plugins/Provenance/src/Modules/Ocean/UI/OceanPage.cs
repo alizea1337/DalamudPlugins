@@ -12,15 +12,17 @@ using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
 using Provenance.Modules.Ocean.Data;
+using Provenance.Modules.Ocean.Game;
 using Provenance.Modules.Ocean.Logic;
 using Provenance.Modules.Ocean.Run;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Ocean.UI;
 
-internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), ICompactView
+internal sealed partial class OceanPage(CoreContext core, OceanRun run, VoyageJournal journal) : Page(core), ICompactView
 {
     private static string[] Families => [L("Indigo route"), L("Ruby route")];
+    private readonly VoyageJournal voyages = journal;
     private string? startProblem;
     private bool showAchievements;
     private DateTime watchUntil, readAfter;
@@ -79,6 +81,7 @@ internal sealed class OceanPage(CoreContext core, OceanRun run) : Page(core), IC
             return;
         }
         DrawSchedule(catalog, width);
+        DrawStatistics(catalog, width);
         DrawAchievements(width);
     }
 
