@@ -161,6 +161,13 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
         if (AnswerTravel()) return;
         if (Interact.Menu() is { } menu)
         {
+            // A menu entry is a callback: never while the game has scene tasks pending.
+            if (Scene.Busy)
+            {
+                if (DateTime.UtcNow > deadline) Fail(L("Couldn't use the Bestways Burrow aetheryte."));
+                else Wait(0.3);
+                return;
+            }
             // The target's entry first, then any planet's (that's the newest; Cruisingway takes it from there).
             var labels = new System.Collections.Generic.List<string> { BurrowText(target) };
             foreach (var p in Planets.All) labels.Add(BurrowText(p));

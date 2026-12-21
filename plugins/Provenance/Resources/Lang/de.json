@@ -5568,6 +5568,7 @@
  "Talking to the recipient": "Spreche mit dem Empfänger",
  "Couldn't find them here.": "Konnte die Person hier nicht finden.",
  "Couldn't talk to them: {0}.": "Konnte nicht mit der Person sprechen: {0}.",
+ "Couldn't talk to Researchingway: {0}.": "Das Gespräch mit Researchingway ließ sich nicht beginnen: {0}.",
  "Waiting for the counter window to list the leve": "Warte, bis das Fenster der Ausgabestelle den Freibrief listet",
  "Two leves share this name, so Provenance can't tell them apart. Accept it by hand.": "Zwei Freibriefe haben diesen Namen, daher kann Provenance sie nicht unterscheiden. Nimm ihn selbst an.",
  "The counter window couldn't be read. Nothing was accepted.": "Das Fenster der Ausgabestelle konnte nicht gelesen werden. Es wurde nichts angenommen.",
@@ -6195,5 +6196,6 @@
  "Clear records": "Aufzeichnungen löschen",
  "Deletes this character's voyage records. Voyages you finish afterwards are recorded again.": "Löscht die Reiseaufzeichnungen dieses Charakters. Reisen, die du danach beendest, werden wieder erfasst.",
  "The voyage records couldn't be read. Check that no other program has the file open.": "Die Reiseaufzeichnungen konnten nicht gelesen werden. Prüfe, ob ein anderes Programm die Datei geöffnet hat.",
- "A finished voyage couldn't be saved. Check that no other program has the file open.": "Eine beendete Reise konnte nicht gespeichert werden. Prüfe, ob ein anderes Programm die Datei geöffnet hat."
+ "A finished voyage couldn't be saved. Check that no other program has the file open.": "Eine beendete Reise konnte nicht gespeichert werden. Prüfe, ob ein anderes Programm die Datei geöffnet hat.",
+ "Stopped at Researchingway: {0}.": "Bei Researchingway gestoppt: {0}."
 }

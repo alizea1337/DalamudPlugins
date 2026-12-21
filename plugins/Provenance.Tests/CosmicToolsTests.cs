@@ -20,6 +20,21 @@ public class CosmicToolsTests
         UpgradeBox box, bool yesReady, ToolConfirmation expected)
         => Assert.Equal(expected, CosmicTools.Confirmation(box, yesReady));
 
+    [Fact]
+    public void AQuestionThatIsntResearchingwaysIsLeftToThePlayer()
+    {
+        // An invite or a trade offer, even one whose text happens to hold the class's name.
+        Assert.Equal(UpgradeQuestion.Leave, CosmicTools.Question(his: false, namesClass: false));
+        Assert.Equal(UpgradeQuestion.Leave, CosmicTools.Question(his: false, namesClass: true));
+    }
+
+    [Fact]
+    public void ResearchingwaysQuestionIsAnsweredForTheClassBeingUpgradedAndDeclinedForAnother()
+    {
+        Assert.Equal(UpgradeQuestion.Answer, CosmicTools.Question(his: true, namesClass: true));
+        Assert.Equal(UpgradeQuestion.Decline, CosmicTools.Question(his: true, namesClass: false));
+    }
+
     private static readonly CounterView Quiet = new(Talk: false, Menu: false, MenuLeavable: false, ClassList: false, Question: false,
         SceneBusy: false, Occupied: false, Talked: true, TimedOut: false);
 

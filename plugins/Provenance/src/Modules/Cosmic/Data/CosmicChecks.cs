@@ -51,7 +51,7 @@ internal sealed class CosmicChecks : ISelfCheckPart
         foreach (var item in GameChecks.AddonTexts(Feature, "the flight's question", asks, Run.PlanetTrip.TravelQuestionRows)) yield return item;
 
         const string menus = "that step falls back to English words or stops at the menu";
-        yield return GameChecks.RawSheet(Feature, "custom/009/CtsWksSdgAttendant_00920", "the tool upgrade's question isn't recognised, so it is declined and the upgrade stops");
+        yield return GameChecks.RawSheet(Feature, "custom/009/CtsWksSdgAttendant_00920", "the tool upgrade's question isn't recognised, so it is left open for the player and the run stops");
         yield return GameChecks.RawSheet(Feature, "custom/009/CtsWksLot_00918", menus);
         yield return GameChecks.RawSheet(Feature, "custom/009/CtsWksEntrance_00921", menus);
         yield return GameChecks.RawSheet(Feature, "custom/009/CtsWksTreasure_00966", menus);

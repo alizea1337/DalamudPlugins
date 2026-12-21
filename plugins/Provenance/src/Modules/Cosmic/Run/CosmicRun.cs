@@ -233,7 +233,8 @@ internal sealed unsafe class CosmicRun : IActivity
     }
     void IActivity.Unload()
     {
-        Stop(L("Provenance was unloaded."));
+        // As a problem: nothing ticks after this, so a craft under way can't be waited for.
+        Stop(L("Provenance was unloaded."), problem: true);
         // Nothing listens to the angler once the plugin goes, whether or not a rod was still coming in.
         gatherer.Release();
         fisher.Release();
@@ -477,6 +478,8 @@ internal sealed unsafe class CosmicRun : IActivity
         if (Crafting && crafter.FinishingCraft && !problem && !Paused)
         {
             stopAfterCraft = true;
+            // The stop takes the place of a pause asked for before it: the craft's own step ends the run.
+            Pausing = false;
             crafter.RequestPause();
             Status = L("Stopping after this craft");
             return;
@@ -611,6 +614,8 @@ internal sealed unsafe class CosmicRun : IActivity
     {
         boardReopens = 0;
         if (SettlePurchase() is { } receipt) { Finish(receipt, true); return; }
+        // Asked to stop during a craft that never came to its pause (it failed, or the mission ended first): no new mission.
+        if (stopAfterCraft) { Finish(L("Stopped."), false); return; }
         var data = Data!;
         placeTried = false;
         if (Game.Cosmic.ActiveMission is var active and not 0)
@@ -2213,6 +2218,8 @@ internal sealed unsafe class CosmicRun : IActivity
         if (!upgrade.Finished) return;
         if (upgrade.Failure is { } why)
         {
+            // A question left for the player is still open: the run stops there instead of going on with the class left out.
+            if (upgrade.LeftQuestion) { Finish(why, true); return; }
             var name = CosmicPlanner.JobName(upgrade.ClassJob);
             // A failure after the tool was upgraded (putting it on, leaving his counter) isn't a failed upgrade: say what happened.
             if (upgrade.Upgraded)

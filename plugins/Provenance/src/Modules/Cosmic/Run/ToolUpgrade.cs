@@ -23,8 +23,8 @@ namespace Provenance.Modules.Cosmic.Run;
 /// exchange, is then left through "Nothing." before the gearset changes, and his windows are closed whenever the
 /// upgrade ends (one that won't close stops it with a plain reason). Research comes in whether the tool is worn or not, so the
 /// new tool goes on (and the gearset is saved with it) only when its item level beats the gearset's main hand. Every
-/// wait is bounded and anything unexpected stops with the reason (and the texts seen, in the debug log). Ticked on the
-/// framework thread.
+/// wait is bounded and anything unexpected stops with the reason (and the menu entries seen, in the debug log; never a
+/// question's text). Ticked on the framework thread.
 /// <para>
 /// Two kinds of upgrade (his texts say which): most stages hand over a new tool ("obtain the corresponding cosmic tool",
 /// which needs a free bag slot), the v1.1 and v1.2 stages enhance the tool held ("have your hypersaw enhanced?"). An
@@ -76,6 +76,8 @@ internal sealed unsafe class ToolUpgrade
     public string? Failure { get; private set; }
     /// <summary>The class's tool was upgraded at Researchingway: a failure from then on (putting it on, leaving his counter) is no failed upgrade.</summary>
     public bool Upgraded { get; private set; }
+    /// <summary>It stopped at a question that isn't Researchingway's, left open for the player: the run can't go on past it.</summary>
+    public bool LeftQuestion { get; private set; }
     /// <summary>The class whose tool is being upgraded.</summary>
     public uint ClassJob => classJob;
     public bool Finished => step is Step.Done or Step.Failed;
@@ -114,6 +116,7 @@ internal sealed unsafe class ToolUpgrade
         tries = 0;
         Failure = null;
         Upgraded = false;
+        LeftQuestion = false;
         hisMenu = [];
         talked = false;
         afterLeave = null;
@@ -196,7 +199,8 @@ internal sealed unsafe class ToolUpgrade
     public void Cancel()
     {
         travel.Cancel();
-        foreach (var w in new[] { "SelectYesno", "SelectString", "SelectIconString" })
+        var atCounter = step is Step.Talk or Step.Report or Step.Class or Step.Confirm or Step.Wait or Step.Leave;
+        foreach (var w in CounterWindows.ToClose(atCounter, ownQuestion: Questions.Prompt() is { } asked && OwnQuestion(asked) >= 0))
             if (Interact.IsOpen(w)) Interact.Close(w);
         if (!Finished) step = Step.Idle;
     }
@@ -231,11 +235,12 @@ internal sealed unsafe class ToolUpgrade
         if (Interact.Ready("SelectString") != null) { To(Step.Report, 8); return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (Scene.Busy) { Wait(0.3); return; }
-        if (DateTime.UtcNow > deadline || ++tries > 6) { Fail(L("Couldn't talk to Researchingway.")); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => data.ResearcherIds.Contains(id));
         if (npc == null) { Fail(L("Couldn't find Researchingway here.")); return; }
-        Interact.With(npc);
-        talked = true;
+        if (Interact.Refusal(npc) is { } why) { Fail(L($"Couldn't talk to Researchingway: {why}.")); return; }
+        if (DateTime.UtcNow > deadline || tries >= 6) { Fail(L("Couldn't talk to Researchingway.")); return; }
+        // Only a click that went out counts as a try: the character may still be stepping nearer after a refused one.
+        if (Interact.TryStart(npc).HasValue) { tries++; talked = true; }
         Status = L("Talking to Researchingway");
         Wait(1.2);
     }
@@ -295,6 +300,7 @@ internal sealed unsafe class ToolUpgrade
     /// <summary>
     /// The confirmation ("Report N-6 Weaver Data and obtain the corresponding cosmic tool?"): Yes only when it's one of
     /// Researchingway's own questions (his talk sheet, the game's placeholders standing for anything) and names the class.
+    /// Any other question is left open for the player, and its text never goes into the debug log (it can name a player).
     /// </summary>
     private void Confirm()
     {
@@ -305,12 +311,17 @@ internal sealed unsafe class ToolUpgrade
             var row = OwnQuestion(text);
             var key = row >= 0 ? OwnQuestions()[row].Key : "";
             var named = text.Contains(CosmicPlanner.JobName(classJob), StringComparison.CurrentCultureIgnoreCase);
-            var known = row >= 0 && named;
+            var question = CosmicTools.Question(his: row >= 0, named);
             if (ticks == 0)
-                DebugLog.Write("tools", $"confirmation: \"{text.Trim()}\" -> {(known ? $"yes (his text {row}, {key})" : $"not on the list (his text {row}, names the class {named})")}");
-            if (!known)
+                DebugLog.Write("tools", $"confirmation: {question} (his text {row} of {OwnQuestions().Count}, {(key.Length > 0 ? key : "no key")}, names the class {named})");
+            if (question == UpgradeQuestion.Leave)
             {
-                if (row < 0) DebugLog.Write("tools", "his texts: " + string.Join(" | ", OwnQuestions().Select((q, i) => $"{i}: {string.Join(" ~ ", q.Pieces)}")));
+                LeftQuestion = true;
+                Fail(L($"Stopped at Researchingway: {Questions.NotOursReason}."));
+                return;
+            }
+            if (question == UpgradeQuestion.Decline)
+            {
                 Interact.No();
                 Fail(L("Researchingway asked something unexpected, so it was declined (see the debug log)."));
                 return;

@@ -69,9 +69,13 @@ internal sealed unsafe class FortuneDrawer
     {
         travel.Cancel();
         spun = false;
-        foreach (var w in new[] { "WKSLottery", "SelectYesno", "SelectString", "SelectIconString" })
+        var atCounter = step is Step.Talk or Step.Paying or Step.Wheel or Step.Spinning;
+        // A draw that failed, or whose wheels outlasted the wait for them, leaves them open.
+        if ((atCounter || Finished) && Interact.IsOpen("WKSLottery")) Interact.Close("WKSLottery");
+        foreach (var w in CounterWindows.ToClose(atCounter, ownQuestion: QuestionShape.AnyFits(Questions.Prompt(), DrawQuestions.Value)))
             if (Interact.IsOpen(w)) Interact.Close(w);
-        if (!Finished) step = Step.Idle;
+        // Those are closed once: wheels open later are the player's.
+        step = Step.Idle;
     }
 
     public void Tick()
@@ -98,6 +102,7 @@ internal sealed unsafe class FortuneDrawer
         if (Interact.Ready("WKSLottery") != null) { step = Step.Wheel; deadline = DateTime.UtcNow.AddSeconds(15); return; }
         // "Pay 1,000 … for a cosmic fortune?" and "Trade … for a Big Bang fortune?": yes.
         if (AnswerPrice()) return;
+        if (MenuBusy(L("Couldn't talk to Orbitingway."))) return;
         if (Interact.Menu() is { } menu && menu.Any(e => e.Text.Trim().TrimEnd('.').Equals(Text(26), StringComparison.CurrentCultureIgnoreCase)))
         {
             DebugLog.Write("fortune", "the pay question is up straight away: paying");
@@ -138,10 +143,23 @@ internal sealed unsafe class FortuneDrawer
         Wait(1.2);
     }
 
+    /// <summary>
+    /// A menu is up while the game has scene tasks pending: picking an entry is a callback, so the pick waits, until the
+    /// step's time is up and the draw fails with <paramref name="failure"/>. True when it took the step.
+    /// </summary>
+    private bool MenuBusy(string failure)
+    {
+        if (!Scene.Busy || Interact.Menu() == null) return false;
+        if (DateTime.UtcNow > deadline) Fail(failure);
+        else Wait(0.3);
+        return true;
+    }
+
     /// <summary>After a paid choice: yes to the price, then the wheels (whatever the credits now say).</summary>
     private void Paying()
     {
         if (Interact.Ready("WKSLottery") != null) { step = Step.Wheel; deadline = DateTime.UtcNow.AddSeconds(15); return; }
+        if (MenuBusy(L("The fortune wheels didn't show after paying."))) return;
         // "Pay 1,000 … credits for a cosmic fortune?" comes as a menu with Yes and No (a Yes/No window on some clients).
         if (Interact.Menu() != null && Interact.Choose(new[] { Text(26), "Yes" })) { DebugLog.Write("fortune", "answered yes to the price"); Wait(0.8); return; }
         if (AnswerPrice()) return;

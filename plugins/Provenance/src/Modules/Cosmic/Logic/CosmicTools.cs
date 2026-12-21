@@ -7,6 +7,9 @@ namespace Provenance.Modules.Cosmic.Logic;
 public enum ToolConfirmation { Tick, Wait, Confirm }
 public enum UpgradeBox { Hidden, Unavailable, Unticked, Ticked }
 
+/// <summary>What becomes of the Yes/No open while an upgrade waits for its confirmation (Leave: it is the player's to answer).</summary>
+public enum UpgradeQuestion { Answer, Decline, Leave }
+
 /// <summary>What leaving Researchingway's counter does next.</summary>
 public enum CounterLeave { Done, Wait, SkipTalk, PickLast, CloseClassList, GiveUp }
 
@@ -66,6 +69,13 @@ public sealed record WeightedClass(uint ClassJob, int Weight, long Progress, boo
 /// <summary>The cosmic tool grind's choices: pure, so it's tested without the game.</summary>
 public static class CosmicTools
 {
+    /// <summary>
+    /// One of Researchingway's own questions is answered when it names the class being upgraded and declined when it doesn't.
+    /// Any other question isn't the upgrade's: it is left for the player, whatever it names.
+    /// </summary>
+    public static UpgradeQuestion Question(bool his, bool namesClass)
+        => !his ? UpgradeQuestion.Leave : namesClass ? UpgradeQuestion.Answer : UpgradeQuestion.Decline;
+
     /// <summary>For a recognised upgrade question, a visible checkbox must be ticked and the game must enable Yes.</summary>
     public static ToolConfirmation Confirmation(UpgradeBox box, bool yesReady) => box switch
     {
