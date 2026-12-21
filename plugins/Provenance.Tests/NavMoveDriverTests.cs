@@ -52,6 +52,35 @@ public class NavMoveDriverTests
     }
 
     [Fact]
+    public void ATripThatMayTakeNoPaidLinkNeverCarriesOnAPlanThatMay()
+    {
+        var driver = new TripDriver();
+        var own = Request(Vector3.Zero, 85 * Vector3.UnitZ);
+        driver.Go(own, Zone, 0);
+        var forPlugin = own with { NoPaidLinks = true };
+        var (result, plan) = driver.Go(forPlugin, Zone, Frame);
+
+        // The running plan may hold a ferry with a fare: the trip for another plugin plans afresh without it.
+        Assert.Equal(GoResult.Started, result);
+        Assert.Same(forPlugin, plan);
+        Assert.True(driver.Trip!.Request.NoPaidLinks);
+    }
+
+    [Fact]
+    public void AShortWalkWithoutPaidLinksDoesNotBlockAnotherAttemptThatMayTakeThem()
+    {
+        var world = new World { At = new Vector3(30, -8, 100) };
+        var request = Request(world.At, new Vector3(22, -8, 100), 1f) with { NoPaidLinks = true };
+        var driver = new TripDriver(seed: 1);
+        driver.Go(request, Zone, world.T);
+        driver.Planned(Walk(world.At, new Vector3(26, -8, 100)), world.T);
+        for (var i = 0; i < 150 && driver.Busy; i++) world.Step(driver);
+        var retry = request with { From = world.At };
+        Assert.Equal(GoResult.AsCloseAsItGets, driver.Go(retry, Zone, world.T).Result);
+        Assert.Equal(GoResult.Started, driver.Go(retry with { NoPaidLinks = false }, Zone, world.T).Result);
+    }
+
+    [Fact]
     public void SightingTheNpcDuringAnOrdinaryLandingPlansImmediately()
     {
         var hover = TripPlanner.Hover * Vector3.UnitY;

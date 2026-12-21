@@ -964,7 +964,7 @@ internal sealed unsafe partial class Travel
                 if (Interact.Crystal(FoundationAetheryte) is { } crystal)
                 {
                     NoteCrystalReach(crystal);
-                    Interact.With(crystal, travels: true);
+                    Interact.With(crystal, travels: true, noPaidLinks: NoPaidLinks);
                 }
                 nextTry = DateTime.UtcNow.AddSeconds(1.5);
                 return;
@@ -1044,7 +1044,7 @@ internal sealed unsafe partial class Travel
                 {
                     var away = Interact.Distance(crystalObj);
                     NoteCrystalReach(crystalObj);
-                    var talked = Interact.With(crystalObj, travels: true);
+                    var talked = Interact.With(crystalObj, travels: true, noPaidLinks: NoPaidLinks);
                     if (talked && double.IsNaN(hopTalkAt)) (hopTalkAt, hopZone) = (Seconds, Services.ClientState.TerritoryType);
                     aethernetSaw = talked
                         ? L($"talking to the crystal ({away:0.0} yalms away) opened nothing")
@@ -2245,7 +2245,7 @@ internal sealed unsafe partial class Travel
             Enter(State.Walking);
             return;
         }
-        if (FirmamentShardObject(firmamentFrom) is { } shard) Interact.With(shard, travels: true);
+        if (FirmamentShardObject(firmamentFrom) is { } shard) Interact.With(shard, travels: true, noPaidLinks: NoPaidLinks);
         listSince = default;
         nextTry = DateTime.UtcNow.AddSeconds(2);
     }

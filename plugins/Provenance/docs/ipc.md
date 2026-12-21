@@ -32,7 +32,8 @@ zone and the player's settings allow, with the same handling for getting stuck, 
 choices for a trip to another zone. The trip shows in Provenance's compact window as "Moving for &lt;requester&gt;" with a Stop button.
 
 A trip for a plugin never takes a lift, ferry or other link that charges gil, in the zone or on the way to it (Provenance's own runs
-may take one when it is quicker). A trip to a spot that can only be reached that way ends with `failed` (no way is found). Check
+may take one when it is quicker). A spot that can only be reached that way can't be walked to: a `MoveTo` trip ends with `failed`,
+and a `TravelTo` trip may teleport within the zone instead (a teleport, which counts towards the player's gil limit). Check
 `Provenance.Nav.AvoidsPaidLinks` before you rely on this: builds before it took paid links (in La Noscea, for example).
 
 | Call | Signature | What it does |
@@ -113,7 +114,12 @@ public sealed class ProvenanceNav(IDalamudPluginInterface pi)
     public void Stop()
     {
         try { pi.GetIpcSubscriber<string, bool>("Provenance.Nav.StopMine").InvokeFunc(Me); }
-        catch (IpcNotReadyError) { }
+        catch (IpcNotReadyError)
+        {
+            // A build before StopMine: Nav.Stop ends the trip whichever plugin asked for it.
+            try { pi.GetIpcSubscriber<object>("Provenance.Nav.Stop").InvokeAction(); }
+            catch (IpcNotReadyError) { }
+        }
     }
 
     /// <summary>Trips never take a link that charges gil; false on builds before that.</summary>
