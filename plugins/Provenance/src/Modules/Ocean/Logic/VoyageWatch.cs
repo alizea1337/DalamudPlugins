@@ -35,7 +35,9 @@ public sealed class VoyageWatch(Func<uint, OceanRoute?> routes)
     private sealed class Draft
     {
         public uint Route;
-        public bool FromStart, Finished, Recorded, ByProvenance, ByPlayer;
+        /// <summary>Watched from the first stop: decided at the first fishing frame (null until then).</summary>
+        public bool? FromStart;
+        public bool Finished, Recorded, ByProvenance, ByPlayer;
         public readonly int[] Currents = new int[3];
         public int LastStop = -1;
         public bool LastSpectral;
@@ -75,11 +77,7 @@ public sealed class VoyageWatch(Func<uint, OceanRoute?> routes)
         if (draft == null || ship.RouteId != 0 && draft.Route != 0 && ship.RouteId != draft.Route)
         {
             settle.Reset();
-            draft = new Draft
-            {
-                FromStart = !ship.Finished && (!ship.Fishing && ship.StopIndex <= 0
-                    || ship.Fishing && ship.StopIndex == 0 && ship.SecondsLeft >= ship.StopSeconds - JoinedLate),
-            };
+            draft = new Draft { FromStart = ship.Finished ? false : null };
         }
         var d = draft;
         if (d.Recorded) return null;
@@ -96,6 +94,8 @@ public sealed class VoyageWatch(Func<uint, OceanRoute?> routes)
             }
             if (ship.Fishing)
             {
+                // Only the first stop seen with nearly its whole length ahead: a frame while sailing can't tell which leg it is.
+                d.FromStart ??= ship.StopIndex == 0 && ship.SecondsLeft >= ship.StopSeconds - JoinedLate;
                 if (provenance) d.ByProvenance = true;
                 else d.ByPlayer = true;
             }
@@ -117,7 +117,8 @@ public sealed class VoyageWatch(Func<uint, OceanRoute?> routes)
         var route = routes(d.Route);
         var read = outcome?.Read;
         var points = read?.Points;
-        VoyagePlayer? played = !d.FromStart ? null
+        var fromStart = d.FromStart == true;
+        VoyagePlayer? played = !fromStart ? null
             : d.ByProvenance && d.ByPlayer ? VoyagePlayer.Both
             : d.ByProvenance ? VoyagePlayer.Provenance
             : d.ByPlayer ? VoyagePlayer.Player : null;
@@ -125,7 +126,7 @@ public sealed class VoyageWatch(Func<uint, OceanRoute?> routes)
             route?.Stops.Select(s => s.ZoneId).ToArray() ?? [], route?.Stops.Select(s => s.TimeOfDay).ToArray() ?? [],
             points, outcome?.FishPoints is { } fish && fish <= points ? fish : null, outcome?.Bonuses.ToArray() ?? [],
             outcome?.Caught is { } caught and >= 0 and <= MaxCaught ? caught : null,
-            d.FromStart ? d.Currents.ToArray() : null, d.Missions.ToArray(), played,
+            fromStart ? d.Currents.ToArray() : null, d.Missions.ToArray(), played,
             read?.Experience, read?.PurpleScrips, read?.OrangeScrips);
     }
 }

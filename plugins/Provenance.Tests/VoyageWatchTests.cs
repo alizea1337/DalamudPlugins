@@ -147,6 +147,17 @@ public class VoyageWatchTests
     }
 
     [Fact]
+    public void A_voyage_first_seen_sailing_away_from_its_first_stop_counts_as_joined_part_way()
+    {
+        Assert.Null(See(Sailing(0)));
+        Assert.Null(See(Fishing(1, spectral: true)));
+        Assert.Null(See(Finished(Window)));
+        var record = See(Finished(Window), step: 1.1);
+        Assert.Null(record!.Currents);
+        Assert.Null(record.Played);
+    }
+
+    [Fact]
     public void A_voyage_seen_only_at_its_results_is_still_recorded()
     {
         Assert.Null(See(Finished(Window)));
