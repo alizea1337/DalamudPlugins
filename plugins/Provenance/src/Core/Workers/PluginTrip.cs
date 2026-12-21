@@ -19,7 +19,7 @@ namespace Provenance.Core.Workers;
 /// never runs alongside a run, the security checks and /prov stop stop it, and moving the character yourself ends it; it shows in
 /// the compact window with the requester's name. One trip at a time; the plugin whose trip it is may give it a new goal. It ends
 /// on arrival, after <see cref="TripLimit"/>, on a zone change (MoveTo), in combat, a duty, a knock-out or a character change.
-/// Framework thread, except <see cref="Request"/>, <see cref="RequestStop"/> and the snapshot reads, which any thread may call.
+/// Framework thread, except <see cref="Request"/>, <see cref="RequestStop"/>, <see cref="RequestStopMine"/> and the snapshot reads, which any thread may call.
 /// </summary>
 internal sealed class PluginTrip : IActivity, ICompactView, IFrameObserver
 {
@@ -255,8 +255,8 @@ internal sealed class PluginTrip : IActivity, ICompactView, IFrameObserver
         Note($"[!] not started: {why}");
         Status = why;
         log.Add(why, true);
-        Set(NavTripState.Failed, why);
         Release();
+        Set(NavTripState.Failed, why);
         Services.Chat.PrintError("[Provenance] " + why);
     }
 
@@ -266,9 +266,10 @@ internal sealed class PluginTrip : IActivity, ICompactView, IFrameObserver
         travel = null;
         Status = text;
         log.Add(text, problem);
+        // Released first: a StopMine racing with this end then finds no trip of its caller's, and the state it would wipe stays.
+        if (release) Release();
         Set(how, text);
         Note($"{(problem ? "[!] " : "")}end ({how}): {text}");
-        if (release) Release();
         if (quiet) return;
         if (problem) Services.Chat.PrintError("[Provenance] " + L($"Trip for {trip.Requester}: {text}"));
     }

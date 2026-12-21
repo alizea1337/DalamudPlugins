@@ -162,6 +162,9 @@ internal static class Navigator
     /// </summary>
     public static NavShort? Short => own?.Short;
 
+    /// <summary>The zone has a link that costs gil (a ferry with a fare), whether or not it can be taken now. Framework thread.</summary>
+    public static bool HasPaidLinks(uint zone) => own?.HasPaidLinks(zone) ?? false;
+
     /// <summary>
     /// For the teleport choice: the planned seconds from each of <paramref name="froms"/> to <paramref name="goal"/> in <paramref name="zone"/>,
     /// on the zone's live map or its saved one (<see cref="ZoneTravelTimes"/>), worked out on the thread pool; null for all when there is

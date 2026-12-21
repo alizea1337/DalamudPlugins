@@ -1860,7 +1860,7 @@ internal sealed unsafe partial class Travel
             // The shipped table's times are ridden: left out where the trip won't ride (a town), its straight lines walked there.
             var mayRide = MayMount && Nav.OwnNavigator.MayRideIn(territory);
             teleportAsk = TeleportAsk.ToAnotherZone(Options(unlocked), guess, Navigator.TimesIn(territory), mayFly, MapTimes(guess, mayFly),
-                mayRide ? Nav.ShippedTravelTimes.To(territory, guess, mayFly) : null, Seconds, mayRide);
+                mayRide ? ShippedTimes(guess, mayFly) : null, Seconds, mayRide);
         }
         if (teleportAsk.Tick(Seconds) is not { } pick) return null;
         Note($"{what}: {teleportAsk.Line}");
@@ -1977,7 +1977,7 @@ internal sealed unsafe partial class Travel
             var spendable = RunGil.Spendable(GilLeft?.Invoke(), GameState.BagCount(1));
             var mayRide = MayMount && Nav.OwnNavigator.MayRideIn(territory);
             teleportAsk = TeleportAsk.InThisZone(Options(inZoneOptions), me, goal, Navigator.TimesIn(territory), mayFly, spendable, MapTimes(goal, mayFly),
-                mayRide ? Nav.ShippedTravelTimes.To(territory, goal, mayFly) : null, Seconds, mayRide);
+                mayRide ? ShippedTimes(goal, mayFly) : null, Seconds, mayRide);
         }
         if (teleportAsk == null) return false;
         if (teleportAsk.Tick(Seconds) is not { } pick)
@@ -2014,6 +2014,13 @@ internal sealed unsafe partial class Travel
     /// <summary>The aetherytes as the teleport choice takes them: id, name, where it stands (from the game's data) and the price now.</summary>
     internal static List<TeleportOption> Options(IEnumerable<Teleporter.Destination> aetherytes)
         => aetherytes.Select(d => new TeleportOption(d.AetheryteId, d.Name, Teleporter.Position(d.AetheryteId), d.GilCost)).ToList();
+
+    /// <summary>
+    /// The shipped table's times for the teleport choice (<see cref="Nav.ShippedTravelTimes"/>). The table was worked out with the zone's
+    /// ferries, fares included: none where this trip takes no paid link and the zone has one (the choice then goes by the map or straight lines).
+    /// </summary>
+    private System.Threading.Tasks.Task<Func<TeleportOption, TravelTime?>?>? ShippedTimes(Vector3 goal, bool mayFly)
+        => NoPaidLinks && Navigator.HasPaidLinks(territory) ? null : Nav.ShippedTravelTimes.To(territory, goal, mayFly);
 
     /// <summary>The map's times for the teleport choice: asked of the navigator, from each place to <paramref name="goal"/> in the trip's zone.</summary>
     private Func<IReadOnlyList<Vector3>, System.Threading.CancellationToken, System.Threading.Tasks.Task<IReadOnlyList<float?>?>?> MapTimes(Vector3 goal, bool mayFly)
