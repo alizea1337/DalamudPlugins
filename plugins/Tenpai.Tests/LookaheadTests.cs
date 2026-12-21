@@ -195,6 +195,20 @@ public class LookaheadTests
     }
 
     [Fact]
+    public void TheTimerDrawnAsOneCounterPerDigitReadsAsTheWholeNumber()
+    {
+        // The live layout (2026-12-21): "Time remaining:" at 1644,833, the tens counter '1' at 1644,847 and the ones
+        // counter '5' at 1659,847. Read alone, the nearer '1' made a 15 s turn look like 1 s and the look-ahead never ran.
+        Assert.Equal(15, Clock.Nearest([("5", 1659, 847), ("1", 1644, 847), ("Pass", 1312, 859)], 1644, 833));
+        Assert.Equal(9, Clock.Nearest([("0", 1644, 847), ("9", 1659, 847)], 1644, 833));
+        // Below ten seconds the tens counter may be hidden: the ones digit alone.
+        Assert.Equal(7, Clock.Nearest([("7", 1659, 847)], 1644, 833));
+        // Digits on another row or far apart are separate numbers.
+        Assert.Equal(1, Clock.Nearest([("1", 1644, 847), ("5", 1659, 900)], 1644, 833));
+        Assert.Equal(1, Clock.Nearest([("1", 1644, 847), ("5", 1760, 847)], 1644, 833));
+    }
+
+    [Fact]
     public void TheLookaheadLeavesAtLeastHalfTheTurnToAct()
     {
         Assert.Equal(7500, Clock.Budget(15, 10));
@@ -207,6 +221,20 @@ public class LookaheadTests
         // An unread clock never gets the full ten seconds.
         Assert.Equal(4000, Clock.Budget(null, 10));
         Assert.Equal(2000, Clock.Budget(null, 2));
+    }
+
+    [Fact]
+    public void ATurnThatOpensWithLessThanAPlayableClockCountsAsUnread()
+    {
+        // 2026-12-21: a misread "1 s" at the start of every turn left the look-ahead no time at all. No turn opens that short
+        // (the shortest is ten seconds), so such a reading gets the unread budget instead of none.
+        Assert.Equal(Clock.UnreadMs, Clock.Opening(1, 10));
+        Assert.Equal(Clock.UnreadMs, Clock.Opening(5, 10));
+        Assert.Equal(Clock.UnreadMs, Clock.Opening(null, 10));
+        Assert.Equal(2000, Clock.Opening(1, 2));
+        Assert.Equal(1000, Clock.Opening(6, 10));
+        Assert.Equal(7500, Clock.Opening(15, 10));
+        Assert.Equal(0, Clock.Opening(1, 0));
     }
 
     [Fact]

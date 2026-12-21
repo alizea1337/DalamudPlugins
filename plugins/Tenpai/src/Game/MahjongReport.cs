@@ -12,7 +12,7 @@ internal sealed partial class Mahjong
         report.Line($"Table open: {Active}, handed to the player: {Manual}");
         report.Line($"Last reading problem: {logged.Item1} {logged.Item2} (state {logged.Item3}); now: {why} {detail}");
         report.Line($"Own called sets this hand: {sets}; danger gems by slot: {string.Join(",", risks)}");
-        report.Line($"Turn clock read: {clockSeen}; look-ahead budget {budget} ms, prompt {thinkPrompt}, engine's choice kept for prompt {fellBack}"
+        report.Line($"Turn clock at the last opening: {clockLogged}; look-ahead budget {budget} ms, prompt {thinkPrompt}, engine's choice kept for prompt {fellBack}"
             + (failureNoted != null ? $", last failure {failureNoted}" : ""));
         report.Line($"Own panel (0 = node 38): {own?.ToString() ?? "unsure"}; match {span.Phase}, final results shown {finalShown}");
         if (turn is { } t)

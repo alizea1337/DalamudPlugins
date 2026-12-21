@@ -43,7 +43,6 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     private long thinkPrompt = -1, deadline, budget;
     // The prompt on which the engine's choice was used because the look-ahead ran late: it stays for that prompt.
     private long fellBack = -1;
-    private bool clockNoted, clockSeen;
     private string? failureNoted;
     // A quiet ready hand chosen at the riichi prompt, carried past the Pass to its discard.
     private (long Prompt, Candidate Move)? follow;
@@ -74,23 +73,19 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         follow = null;
     }
 
-    // The look-ahead's budget at the start of a prompt, from a fresh reading of the turn timer.
+    // The look-ahead's budget at the start of a prompt, from a fresh reading of the turn timer. A reading too short for a
+    // turn to open with counts as unread. The reading and the digits it came from are logged when they change.
+    private string clockLogged = "";
     private unsafe long Budget(AtkUnitBase* addon, long now)
     {
         int? left = reader.TimeLeft(addon, now, fresh: true);
         if (reader.TakeClockLayout() is { } layout) log.Information("Tenpai turn timer nodes: {Layout}", layout);
-        long budget = Clock.Budget(left, Settings.ThinkSeconds);
-        if (left != null)
+        long budget = Clock.Opening(left, Settings.ThinkSeconds);
+        var key = $"{left?.ToString() ?? "unread"} ({reader.ClockDigits})";
+        if (key != clockLogged)
         {
-            // Numbers only. The first reading is worth seeing in the log: it shows whether this is the turn clock.
-            if (!clockSeen) log.Information("Tenpai read the turn clock: {Seconds} s left, look-ahead budget {Budget} ms", left, budget);
-            else log.Debug("Tenpai turn clock {Seconds} s, look-ahead budget {Budget} ms", left, budget);
-            clockSeen = true;
-        }
-        else if (!clockNoted)
-        {
-            clockNoted = true;
-            log.Information("Tenpai could not read the turn clock; the look-ahead thinks up to {Budget} ms per decision", budget);
+            clockLogged = key;
+            log.Information("Tenpai turn clock opens at {Clock} s, look-ahead budget {Budget} ms of the {Setting} s setting", key, budget, Settings.ThinkSeconds);
         }
         return budget;
     }

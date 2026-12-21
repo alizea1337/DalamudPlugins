@@ -26,6 +26,9 @@ internal sealed unsafe class EmjReader
     private long clockTried = Never;
     private bool clockLaidOut, rootLaidOut;
     private string? clockLayout;
+
+    /// <summary>The digits shown near the timer's label at the last search, with their places: numbers only, for the log.</summary>
+    public string ClockDigits { get; private set; } = "";
     // The letters of every text in the Emj sheet, so a counter's word ("Honba") is told in any client language.
     private readonly HashSet<string> sheetWords;
 
@@ -131,7 +134,9 @@ internal sealed unsafe class EmjReader
             clockLaidOut |= label != null;
             clockLayout = (label != null ? "label found: " : "label not found: ") + Layout(nodes);
         }
-        if (label == null) return null;
+        if (label == null) { ClockDigits = "no label"; return null; }
+        ClockDigits = string.Join(" ", shown.Where(s => s.Text.Length > 0 && s.Text.All(c => char.IsAsciiDigit(c) || c == ':'))
+            .Select(s => $"'{s.Text}'@{s.X - label->ScreenX:0},{s.Y - label->ScreenY:0}"));
         return Clock.Seconds(Shown(label) ?? "", clock) ?? Clock.Nearest(shown, label->ScreenX, label->ScreenY);
     }
 

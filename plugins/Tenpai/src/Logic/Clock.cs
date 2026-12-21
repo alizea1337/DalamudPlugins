@@ -43,21 +43,47 @@ internal static class Clock
         return seconds <= 300 ? seconds : null;
     }
 
+    // Digits drawn one counter each sit on one row (within this many pixels) at most this far apart.
+    private const float Row = 4, Step = 30;
+
     /// <summary>
     /// The seconds shown by the timer value nearest the label at (<paramref name="x"/>, <paramref name="y"/>), within
-    /// reach of it; null when none is shown there.
+    /// reach of it; null when none is shown there. The game draws the timer as one counter per digit ('1' and '5' side by
+    /// side for 15): single digits next to each other on one row are read as one number, placed at its first digit.
     /// </summary>
     public static int? Nearest(IEnumerable<(string Text, float X, float Y)> shown, float x, float y)
     {
         int? best = null;
         float distance = Reach * Reach;
-        foreach (var (text, cx, cy) in shown)
+        foreach (var (text, cx, cy) in Joined(shown))
         {
             if (Shown(text) is not { } seconds) continue;
             float d = (cx - x) * (cx - x) + (cy - y) * (cy - y);
             if (d <= distance) { distance = d; best = seconds; }
         }
         return best;
+    }
+
+    // Runs of single digits on one row, left to right and each within a step of the last, as one text; others as they are.
+    private static List<(string Text, float X, float Y)> Joined(IEnumerable<(string Text, float X, float Y)> shown)
+    {
+        List<(string Text, float X, float Y)> result = [];
+        var digits = shown.Where(s => s.Text.Length == 1 && char.IsAsciiDigit(s.Text[0])).OrderBy(s => s.Y).ThenBy(s => s.X).ToList();
+        result.AddRange(shown.Where(s => !(s.Text.Length == 1 && char.IsAsciiDigit(s.Text[0]))));
+        for (int i = 0; i < digits.Count;)
+        {
+            var (text, sx, sy) = digits[i];
+            float last = sx;
+            int j = i + 1;
+            for (; j < digits.Count && Math.Abs(digits[j].Y - sy) <= Row && digits[j].X - last is > 0 and <= Step; j++)
+            {
+                text += digits[j].Text;
+                last = digits[j].X;
+            }
+            result.Add((text, sx, sy));
+            i = j;
+        }
+        return result;
     }
 
     /// <summary>
@@ -72,4 +98,14 @@ internal static class Clock
         long ms = left * 1000L;
         return Math.Clamp(Math.Min(ms / 2, ms - 5000), 0, most);
     }
+
+    // The fewest seconds a turn can open with that is still believed: every turn opens with ten seconds or more.
+    private const int Playable = 6;
+
+    /// <summary>
+    /// The budget from the reading taken as a prompt opens. A turn never opens with less than <see cref="Playable"/>
+    /// seconds, so a shorter reading is a misread and counts as unread (<see cref="UnreadMs"/> at most), never as no time.
+    /// </summary>
+    public static long Opening(int? secondsLeft, int thinkSeconds) =>
+        Budget(secondsLeft is < Playable ? null : secondsLeft, thinkSeconds);
 }
