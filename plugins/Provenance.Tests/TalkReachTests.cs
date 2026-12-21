@@ -196,6 +196,18 @@ public class TalkTriesTests
     }
 
     [Fact]
+    public void AStepNearerCanBeEndedWithoutKnowingWhoseItIs()
+    {
+        // A visit that ends (stopped, failed) without its NPC at hand still ends the step under way, once.
+        var guard = new TalkTries();
+        Assert.False(guard.CancelStep());
+        Refused(guard, 0, Counter);
+        Assert.Equal(TalkMove.Step, guard.Next(At(1), Antoinaut, Counter, stepRunning: false).Move);
+        Assert.True(guard.CancelStep());
+        Assert.False(guard.CancelStep());
+    }
+
+    [Fact]
     public void ARefusedInteractionWaitsForAnotherWalkAndLeavesItRunningOnTimeout()
     {
         var guard = new TalkTries();

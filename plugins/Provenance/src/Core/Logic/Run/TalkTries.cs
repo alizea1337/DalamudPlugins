@@ -251,6 +251,9 @@ public sealed class TalkTries
         return true;
     }
 
+    /// <summary>The step nearer is over, whichever target it was for; false when none was running.</summary>
+    public bool CancelStep() => stepping && CancelStep(target);
+
     private static string EvenNearer => L("the game doesn't let the character do that from where it stands, even after stepping nearer");
 
     /// <summary>The game's last refusal heard for a click (its LogMessage id), for the debug log; 0 when none yet.</summary>

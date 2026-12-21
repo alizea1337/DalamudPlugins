@@ -294,6 +294,16 @@ internal static unsafe class Interact
         if (Tries.CancelStep(actor)) StopStep();
     }
 
+    /// <summary>
+    /// Stops the guarded walk whoever it was for, when a visit ends without its NPC at hand. A walk that isn't the guard's
+    /// own goes on, and nothing happens when there is none.
+    /// </summary>
+    public static void StopApproach()
+    {
+        Tries.CancelStep();
+        StopStep();
+    }
+
     private static void StopStep()
     {
         if (stepRequest is { } ours && Navigator.ActiveRequest == ours) Navigator.Stop();
