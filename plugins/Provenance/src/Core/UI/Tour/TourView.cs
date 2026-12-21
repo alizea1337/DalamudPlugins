@@ -334,7 +334,7 @@ internal sealed partial class TourView
             {
                 var cdl = ImGui.GetWindowDrawList();
                 var first = cdl.VtxBuffer.Size;
-                var cards = Ui.CardDepth;
+                var open = Ui.OpenNow;
                 try
                 {
                     if (step == TourStep.Done) DrawDone(seconds);
@@ -346,8 +346,8 @@ internal sealed partial class TourView
                 }
                 catch
                 {
-                    // The cards it left open belong to this child's draw list: closed here, before the child ends.
-                    Ui.UnwindCards(cards);
+                    // What it left open belongs to this child: closed here, before the child ends.
+                    Ui.Unwind(open);
                     throw;
                 }
                 ImGui.Dummy(new Vector2(0, 12 * s));

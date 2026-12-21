@@ -550,7 +550,8 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>
     /// /prov nav go flag|target: Provenance's own navigation takes the character to the map flag (in this zone) or the
     /// target, mounting and flying where that is allowed and worth it, and says in the chat how it ended; /prov nav stop
-    /// stops it. For trying the navigation outside a run; it needs the switch on the Navigation page.
+    /// stops it. For trying the navigation outside a run (it's refused while an activity is working); it needs the switch
+    /// on the Navigation page.
     /// </summary>
     private void NavCommand(string rest)
     {
@@ -569,6 +570,7 @@ public sealed class Plugin : IDalamudPlugin
             Services.Chat.Print("[Provenance] " + L("/prov nav go flag — to the map flag; /prov nav go target — to your target; /prov nav stop — stop."));
             return;
         }
+        if (RefusedWhileWorking()) return;
         System.Numerics.Vector3 to;
         float range;
         if (what == "flag")
@@ -634,9 +636,21 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    /// <summary>/prov flag: walks (or flies, when airborne) to the map flag.</summary>
-    private static void FlagCommand()
+    /// <summary>
+    /// A trip the player types would take the character from the activity working now (a run, a trip for another plugin),
+    /// which would still think it moves on its own way: it's refused with that activity's line in the chat. True when it was.
+    /// </summary>
+    private bool RefusedWhileWorking()
     {
+        if (Activities.Current is not { Working: true } busy) return false;
+        Services.Chat.PrintError("[Provenance] " + busy.BusyMessage);
+        return true;
+    }
+
+    /// <summary>/prov flag: walks (or flies, when airborne) to the map flag, unless an activity is working.</summary>
+    private void FlagCommand()
+    {
+        if (RefusedWhileWorking()) return;
         if (Navigator.FlagPoint is not { } point) { Services.Chat.PrintError("[Provenance] " + L("Place a map flag first.")); return; }
         var fly = Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight];
         if (Navigator.MoveTo(point, fly, floor: Core.Logic.Nav.Move.RouteFloor.Flag)) Services.Chat.Print("[Provenance] " + (fly ? L("Working out the way to the flag by air. Type /prov stop to stop.") : L("Working out the way to the flag. Type /prov stop to stop.")));
@@ -772,8 +786,10 @@ public sealed class Plugin : IDalamudPlugin
         // First: other plugins can't start a quest run on a plugin that's going.
         WithdrawIpc();
         Services.Framework.Update -= OnUpdate;
-        fishTimer.Dispose();
-        probe.Dispose();
+        try { fishTimer.Dispose(); }
+        catch (Exception e) { Services.Log.Error(e, "Stopping the fish timer failed"); }
+        try { probe.Dispose(); }
+        catch (Exception e) { Services.Log.Error(e, "Stopping the navigation probe failed"); }
         // The feed checks stop and the version notices go before the window they open does.
         try { updates.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Stopping the version notices failed"); }
@@ -798,8 +814,11 @@ public sealed class Plugin : IDalamudPlugin
         Services.Commands.RemoveHandler(Alias);
         try { serverBar?.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Removing the server info bar entry failed"); }
-        Config.Save();
-        windows.RemoveAllWindows();
+        // The settings file can be locked or the disk full; the rest still unloads.
+        try { Config.Save(); }
+        catch (Exception e) { Services.Log.Error(e, "Saving the settings on unload failed"); }
+        try { windows.RemoveAllWindows(); }
+        catch (Exception e) { Services.Log.Error(e, "Removing the windows on unload failed"); }
         // A trip from the Places page ends with the plugin, before the activities let go.
         try { PlaceTest.Stop(); }
         catch (Exception e) { Services.Log.Error(e, "Stopping the trip to a place on unload failed"); }
@@ -819,7 +838,8 @@ public sealed class Plugin : IDalamudPlugin
         // Whatever happened above, YesAlready and TextAdvance get to carry on.
         try { OtherPlugins.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Leaving the other plugins' stop lists on unload failed"); }
-        Plans.Dispose();
+        try { Plans.Dispose(); }
+        catch (Exception e) { Services.Log.Error(e, "Stopping the plans on unload failed"); }
         // The serve process (re-planning while crafting) ends with the plugin.
         try { Raphael.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Ending Raphael's serve process on unload failed"); }

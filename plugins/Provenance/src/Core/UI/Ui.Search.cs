@@ -36,7 +36,7 @@ internal static partial class Ui
 
     private static readonly List<SettingMark> Marks = new();
     private static readonly Stack<(string? Parent, bool Hidden, string? Note)> Revealing = new();
-    private static int cardsBeforeCollect;
+    private static (int Windows, int Cards) beforeCollect;
 
     // Looking for settings on the page being drawn: by name, where each was drawn this frame.
     private static readonly Dictionary<string, (Vector2 Min, Vector2 Max)?> Sought = new();
@@ -47,16 +47,16 @@ internal static partial class Ui
         Collecting = true;
         Marks.Clear();
         Revealing.Clear();
-        cardsBeforeCollect = Cards.Count;
+        beforeCollect = OpenNow;
     }
 
     /// <summary>
-    /// The page's settings in the order it drew them. Whatever of the widget kit's own a page left open (it threw
-    /// half-way through a card) is closed first, so the window carries on as it was.
+    /// The page's settings in the order it drew them. Whatever a page left open (it threw half-way through) is closed
+    /// first, so the window carries on as it was.
     /// </summary>
     internal static IReadOnlyList<SettingMark> EndCollect()
     {
-        UnwindCards(cardsBeforeCollect);
+        Unwind(beforeCollect);
         Collecting = false;
         Revealing.Clear();
         return Marks.ToArray();
@@ -78,6 +78,29 @@ internal static partial class Ui
             ImGui.EndGroup();
             ImGui.GetWindowDrawList().ChannelsMerge();
         }
+    }
+
+    /// <summary>What is open where a page starts drawing, read in the page's own child window: what <see cref="Unwind"/> goes back to.</summary>
+    internal static (int Windows, int Cards) OpenNow => (ImGui.GetCurrentContext().CurrentWindowStack.Size, Cards.Count);
+
+    /// <summary>
+    /// Closes everything a page left open when it threw: the popup or child window it was in, its cards, then the styles,
+    /// colours, groups, ids and disabled parts it pushed itself. ImGui keeps most of those for all windows, so left open
+    /// they would change what draws after the page, other plugins' windows too. Does nothing when nothing was left open.
+    /// </summary>
+    internal static void Unwind((int Windows, int Cards) open)
+    {
+        // The windows first, as the cards belong to the page's own.
+        // shortcut: no popup or child window inside a page draws cards; one that does needs its cards closed before it ends.
+        while (ImGui.GetCurrentContext().CurrentWindowStack.Size > open.Windows)
+        {
+            ImGuiP.ErrorCheckEndWindowRecover(null);
+            if ((ImGuiP.GetCurrentWindow().Flags & ImGuiWindowFlags.ChildWindow) != 0) ImGui.EndChild();
+            else ImGui.End();
+        }
+        // Then the cards, before ImGui's own clean-up: that closes their groups too, and they would be closed twice.
+        UnwindCards(open.Cards);
+        ImGuiP.ErrorCheckEndWindowRecover(null);
     }
 
     /// <summary>

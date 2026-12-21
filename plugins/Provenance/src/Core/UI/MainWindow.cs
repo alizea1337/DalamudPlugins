@@ -434,12 +434,12 @@ internal sealed class MainWindow : Window
             var dl = ImGui.GetWindowDrawList();
             var first = dl.VtxBuffer.Size;
             search.BeforePage(current);
-            var cards = Ui.CardDepth;
+            var open = Ui.OpenNow;
             try { pages[current].Draw(); }
             catch (Exception e)
             {
-                // The cards it left open are closed, so later frames and pages start with the card stack as it was.
-                Ui.UnwindCards(cards);
+                // What it left open is closed, so the footer, later frames and other windows draw as they should.
+                Ui.Unwind(open);
                 Services.Log.Error(e, "Page {Page} failed to draw", pages[current].Title);
                 Ui.Wrapped(L($"This page hit an error and couldn't be drawn: {e.Message}"), Palette.Danger);
             }

@@ -74,7 +74,7 @@ internal sealed class MateriaHelper
                     d == Discipline.Hand ? L("Open the materia helper, pick a crafter with checked stats and choose Edit stat targets.")
                     : L("Open the materia helper, pick a gatherer with checked stats and choose Edit stat targets.");
                 using var reveal = Ui.Reveal(visible, parent, note);
-                TargetFields(default, d);
+                TargetFields(default, d, out _);
             }
             return;
         }
@@ -290,18 +290,21 @@ internal sealed class MateriaHelper
         var targets = profile.MeldTargets.GetValueOrDefault(selected);
         if (!editTargets) return targets;
         Ui.Wrapped(L("Set an unbuffed total for each stat you want to prioritise. Zero uses the automatic priority."), Palette.TextMuted);
-        var edited = TargetFields(targets, discipline);
+        var edited = TargetFields(targets, discipline, out var finished);
         if (edited != targets)
         {
             if (edited == default) profile.MeldTargets.Remove(selected);
             else profile.MeldTargets[selected] = edited;
-            config.Save();
         }
+        // The plan follows every digit; saving waits for the end of the edit, as it writes the whole settings file.
+        if (finished) config.Save();
         return edited;
     }
 
-    private static MeldStats TargetFields(MeldStats targets, Discipline discipline)
+    /// <param name="finished">An edit in one of the fields ended this frame (the field was left, + or - let go).</param>
+    private static MeldStats TargetFields(MeldStats targets, Discipline discipline, out bool finished)
     {
+        finished = false;
         for (var stat = 0; stat < 3; stat++)
         {
             var name = ClassJobs.StatName(discipline, stat);
@@ -311,6 +314,7 @@ internal sealed class MateriaHelper
             ImGui.SetNextItemWidth(Math.Min(150 * Ui.S, Ui.RemainingWidth()));
             if (ImGui.InputInt(name + "##meldtarget", ref value, 1, 10))
                 targets = targets.With(stat, Math.Clamp(value, 0, 99_999));
+            finished |= ImGui.IsItemDeactivatedAfterEdit();
         }
         return targets;
     }

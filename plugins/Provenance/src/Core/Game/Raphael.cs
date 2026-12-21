@@ -334,6 +334,8 @@ internal sealed class Raphael : IDisposable
 
     private static async Task<RaphaelSolution> RunOne(RaphaelRequest request)
     {
+        // One that waited for its turn while Provenance unloaded starts no process.
+        unloading.Token.ThrowIfCancellationRequested();
         var exe = ExecutablePath() ?? throw new FileNotFoundException("raphael-cli.exe wasn't found next to Provenance.");
         var args = RaphaelCli.Arguments(request);
         Services.Log.Debug("Raphael: {Args}", args);

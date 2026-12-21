@@ -189,6 +189,7 @@ public sealed class Configuration : IPluginConfiguration
         if (c.Window.TextScale <= 0) c.Window.TextScale = c.Window.Scale;
         c.Window.Colors ??= new();
         c.Window.EmberColors ??= WindowSettings.NewEmberColors();
+        if (!Enum.IsDefined(c.Window.TooltipSize)) c.Window.TooltipSize = TooltipSize.Normal;
         c.Cosmic ??= new();
         c.Cosmic.Classes ??= new();
         c.Cosmic.Shopping ??= new();

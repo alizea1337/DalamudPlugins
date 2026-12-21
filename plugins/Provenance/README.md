@@ -394,7 +394,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   does a trip another plugin steers at the same time. After a game update that changed the game's movement, a run
   that moves the character doesn't start until a Provenance update; it says so.
 - **Travel tools**: `/prov tp <aetheryte>` teleports with Provenance's own teleport (no other
-  plugin), `/prov flag` walks or flies to the map flag. `/prov selfcheck` checks,
+  plugin), `/prov flag` walks or flies to the map flag (not while a run is working). `/prov selfcheck` checks,
   only by reading, what a game update can break under Provenance and says what it found.
 
 Something going wrong? *Copy bug report* (Settings, General) or `/prov bugreport` copies what Provenance knows
