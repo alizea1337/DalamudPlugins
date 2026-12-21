@@ -1,0 +1,21 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>1.0.0.0</Version>
+    <Author>alizea1337</Author>
+    <Name>Tenpai</Name>
+    <Punchline>Live Doman Mahjong tile advice and optional autoplay.</Punchline>
+    <Description>Live Doman Mahjong tile advice, optional autoplay and statistics. Open /tenpai to get started. Autoplay is off by default.</Description>
+    <RepoUrl>https://github.com/alizea1337/DalamudPlugins</RepoUrl>
+    <Tags>gold saucer;mahjong</Tags>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="images\icon.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Visible>false</Visible>
+    </Content>
+  </ItemGroup>
+  <Import Project="../TableUI/Shared.props" />
+</Project>

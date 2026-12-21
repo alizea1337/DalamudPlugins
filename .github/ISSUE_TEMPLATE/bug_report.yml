@@ -13,6 +13,8 @@ body:
       options:
         - Provenance
         - Keystroke
+        - Tenpai
+        - Gambit
     validations:
       required: true
   - type: input

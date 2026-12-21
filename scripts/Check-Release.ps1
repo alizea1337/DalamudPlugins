@@ -10,7 +10,7 @@
   PROVENANCE_REQUIRE_RAPHAEL=1. Exits non-zero on any failure; the folder is removed either way.
 
 .PARAMETER Plugin
-  Provenance or Keystroke.
+  Provenance, Keystroke, Tenpai or Gambit.
 .PARAMETER Version
   The version about to be tagged (optional); also checked against the csproj and the changelog.
 
@@ -18,7 +18,7 @@
   scripts/Check-Release.ps1 -Plugin Provenance
 #>
 param(
-    [Parameter(Mandatory)] [ValidateSet("Provenance", "Keystroke")] [string] $Plugin,
+    [Parameter(Mandatory)] [ValidateSet("Provenance", "Keystroke", "Tenpai", "Gambit")] [string] $Plugin,
     [string] $Version = ""
 )
 
@@ -74,8 +74,11 @@ try {
 
     if (Test-Path (Join-Path $src "plugins/$Plugin.Tests")) {
         Invoke-Step "Tests" {
-            $env:PROVENANCE_REQUIRE_RAPHAEL = "1"
-            $env:PROVENANCE_RAPHAEL_EXE = Join-Path $src "plugins/Provenance/Resources/raphael-cli.exe"
+            # Only Provenance's tests use the solver.
+            if ($Plugin -eq "Provenance") {
+                $env:PROVENANCE_REQUIRE_RAPHAEL = "1"
+                $env:PROVENANCE_RAPHAEL_EXE = Join-Path $src "plugins/Provenance/Resources/raphael-cli.exe"
+            }
             dotnet test (Join-Path $src "plugins/$Plugin.Tests") -c Release --disable-build-servers -nologo
         }
     } else {

@@ -1,0 +1,9 @@
+<Project>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)**/*.cs" />
+    <!-- The window's mark is the importing plugin's own icon, cut down to 64 px (images/mark.png). -->
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)/images/mark.png" LogicalName="TableUI.Mark.png" />
+    <Content Include="$(MSBuildThisFileDirectory)../Provenance/Resources/Fonts/Nunito-400.ttf;$(MSBuildThisFileDirectory)../Provenance/Resources/Fonts/Nunito-700.ttf;$(MSBuildThisFileDirectory)../Provenance/Resources/Fonts/Nunito-800.ttf;$(MSBuildThisFileDirectory)../Provenance/Resources/Fonts/LICENSE-Nunito.txt"
+             Link="Resources/Fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

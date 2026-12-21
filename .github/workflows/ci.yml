@@ -1,9 +1,9 @@
 name: CI
 
-# On pushes and pull requests to main, build Provenance and its tests in Release with warnings as errors.
-# Run the tests with the real solver. Feed commits (repo.json), docs-only and
-# Keystroke-only changes are skipped. The job uses no secrets and a read-only token, so pull requests from
-# forks run it the same way.
+# On pushes and pull requests to main, two jobs run. "Provenance" builds Provenance and its tests in Release with
+# warnings as errors and runs the tests with the real solver. "Tenpai and Gambit" builds both plugins, their tests and
+# Tenpai.Sim the same way and runs their tests. Feed commits (repo.json), docs-only and Keystroke-only changes are
+# skipped. The jobs use no secrets and a read-only token, so pull requests from forks run them the same way.
 on:
   push:
     branches:
@@ -74,3 +74,47 @@ jobs:
         run: |
           dotnet test plugins/Provenance.Tests -c Release --no-build
           if ($LASTEXITCODE -ne 0) { throw "Provenance tests failed" }
+
+  # Tenpai and Gambit: each plugin and its test project build in Release with warnings as errors, then the tests
+  # run. Their tests need neither Dalamud nor the solver; the plugins need Dalamud to build.
+  tables:
+    name: Tenpai and Gambit
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Download Dalamud
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile latest.zip
+          Expand-Archive -Force latest.zip "$env:AppData\XIVLauncher\addon\Hooks\dev"
+
+      - name: Build (warnings as errors)
+        shell: pwsh
+        run: |
+          foreach ($p in 'Tenpai', 'Gambit') {
+            dotnet build "plugins/$p/$p.csproj" -c Release -warnaserror
+            if ($LASTEXITCODE -ne 0) { throw "$p build failed" }
+            dotnet build "plugins/$p.Tests/$p.Tests.csproj" -c Release -warnaserror
+            if ($LASTEXITCODE -ne 0) { throw "$p test build failed" }
+          }
+          # The simulator compiles Tenpai's Logic folder too: a change there must not break it unseen.
+          dotnet build plugins/Tenpai.Sim/Tenpai.Sim.csproj -c Release -warnaserror
+          if ($LASTEXITCODE -ne 0) { throw "Tenpai.Sim build failed" }
+
+      - name: Test
+        shell: pwsh
+        run: |
+          foreach ($p in 'Tenpai', 'Gambit') {
+            dotnet test "plugins/$p.Tests" -c Release --no-build
+            if ($LASTEXITCODE -ne 0) { throw "$p tests failed" }
+          }

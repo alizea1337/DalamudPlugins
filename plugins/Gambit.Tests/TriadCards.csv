@@ -1,0 +1,476 @@
+# id,stars,top,right,bottom,left,type,name. All 475 cards from the ffxivcollect.com card API, read 2026-12-21. Type: 0 none, 1 Primal, 2 Scion, 3 Beastman, 4 Garlean.
+1,1,4,2,3,4,0,Dodo
+2,1,2,2,7,2,0,Tonberry
+3,1,4,3,3,3,0,Sabotender
+4,1,2,3,4,4,0,Spriggan
+5,1,2,4,3,5,0,Pudding
+6,1,3,4,3,3,0,Bomb
+7,1,4,2,5,3,0,Mandragora
+8,1,3,3,3,4,0,Coblyn
+9,1,5,2,5,2,0,Morbol
+10,1,2,5,2,5,0,Coeurl
+11,1,5,5,2,2,0,Ahriman
+12,1,2,5,5,2,0,Goobbue
+13,1,3,7,2,1,0,Chocobo
+14,1,1,4,7,1,3,Amalj'aa
+15,1,6,1,3,4,3,Ixal
+16,1,2,4,5,4,3,Sylph
+17,1,2,2,4,6,3,Kobold
+18,1,4,5,3,3,3,Sahagin
+19,1,7,2,3,2,2,Tataru Taru
+20,1,2,1,3,7,3,Moogle
+21,2,3,6,7,2,0,Siren
+22,2,2,3,6,7,0,Ultros & Typhon
+23,2,6,7,2,3,0,Demon Wall
+24,2,7,3,2,6,0,Succubus
+25,2,7,7,2,2,0,Chimera
+26,2,2,2,7,7,0,Blue Dragon
+27,2,6,6,2,6,3,Scarface Bugaal Ja
+28,2,7,5,5,3,0,Momodi Modi
+29,2,3,7,5,5,0,Baderon Tenfingers
+30,2,5,5,3,7,0,Mother Miounne
+31,2,3,7,7,1,4,Livia sas Junius
+32,2,7,1,3,7,4,Rhitahtyn sas Arvina
+33,2,5,3,7,5,0,Biggs & Wedge
+34,2,1,7,3,7,0,Gerolt
+35,2,6,2,6,6,3,Frixio
+36,2,2,6,6,6,3,Mutamix Bubblypots
+37,2,6,6,6,2,3,Memeroon
+38,3,7,8,4,2,0,Behemoth
+39,3,8,3,7,3,0,Gilgamesh & Enkidu
+40,3,7,1,6,7,1,Ifrit
+41,3,1,7,7,6,1,Titan
+42,3,7,6,1,7,1,Garuda
+43,3,7,6,7,1,1,Good King Moggle Mog XII
+44,3,5,6,6,6,0,Raya-O-Senna & A-Ruhn-Senna
+45,3,6,6,5,6,0,Godbert Manderville
+46,3,2,3,8,7,2,Thancred
+47,3,4,1,8,7,4,Nero tol Scaeva
+48,3,3,7,8,2,2,Papalymo & Yda
+49,3,7,8,1,4,2,Y'shtola
+50,3,8,1,4,7,2,Urianger
+51,4,7,8,9,1,4,Ultima Weapon
+52,4,8,8,1,8,1,Odin
+53,4,8,1,8,8,1,Ramuh
+54,4,8,8,8,1,1,Leviathan
+55,4,1,8,8,8,1,Shiva
+56,4,9,8,3,5,2,Minfilia
+57,4,4,9,4,8,0,Lahabrea
+58,4,5,9,9,2,0,Cid Garlond
+59,4,9,3,3,9,2,Alphinaud & Alisaie
+60,4,9,4,9,3,2,Louisoix Leveilleur
+61,5,9,5,9,6,1,Bahamut
+62,5,1,8,10,8,0,Hildibrand & Nashu Mhakaracca
+63,5,10,6,4,8,0,Nanamo Ul Namo
+64,5,4,10,5,9,4,Gaius van Baelsar
+65,5,5,9,10,3,0,Merlwyb Bloefhiswyn
+66,5,9,10,1,7,0,Kan-E-Senna
+67,5,6,2,9,10,0,Raubahn Aldynn
+68,5,10,2,5,10,0,Warrior of Light
+69,5,10,5,10,1,0,Firion
+70,5,8,2,8,10,0,Onion Knight
+71,5,4,10,4,10,0,Cecil Harvey
+72,5,4,4,10,10,0,Bartz Klauser
+73,5,10,10,2,5,0,Terra Branford
+74,5,9,3,9,8,0,Cloud Strife
+75,5,6,10,10,1,0,Squall Leonhart
+76,5,5,10,6,8,0,Zidane Tribal
+77,5,10,7,1,9,0,Tidus
+78,5,4,9,7,9,0,Shantotto
+79,5,1,7,10,9,0,Vaan
+80,5,9,1,7,10,0,Lightning
+81,1,4,1,1,7,0,Gaelicat
+82,2,2,6,4,7,3,Vanu Vanu
+83,2,6,3,7,3,3,Gnath
+84,2,7,7,1,3,0,Yugiri Mistwalker
+85,2,5,5,5,5,0,Fat Chocobo
+86,3,5,1,7,8,0,Griffin
+87,3,1,5,8,7,0,Tioman
+88,3,8,8,2,3,0,Estinien
+89,3,8,2,3,8,0,Lucia goe Junius
+90,3,4,8,8,1,0,Ysayle
+91,3,1,4,8,8,0,Hilda
+92,3,8,3,8,1,0,Matoya
+93,3,1,8,3,8,0,Count Edmont de Fortemps
+94,3,8,4,1,7,0,Byblos
+95,3,7,1,5,8,0,Haurchefant
+96,4,1,5,9,9,0,Aymeric
+97,4,9,7,8,1,1,Ravana
+98,4,1,9,7,8,1,Bismarck
+99,5,10,7,3,8,0,Nidhogg
+100,5,3,8,10,7,0,Midgardsormr
+101,1,1,3,7,2,0,Deepeye
+102,2,5,4,6,5,0,Archaeornis
+103,2,4,6,3,6,0,Paissa
+104,2,6,5,3,5,0,Dhalmel
+105,2,6,6,3,4,0,Bandersnatch
+106,2,7,7,3,2,0,Crawler
+107,2,6,3,7,3,0,Poroggo
+108,3,8,2,7,4,0,Vedrfolnir
+109,3,5,5,5,8,0,Coeurlregina
+110,3,6,6,3,6,0,Progenitrix
+111,3,3,7,3,7,0,Belladonna
+112,3,6,4,7,4,0,Echidna
+113,3,6,5,6,6,0,Pipin Tarupin
+114,3,6,6,5,7,0,Julyan Manderville
+115,3,8,5,4,5,3,Moglin
+116,3,7,8,4,3,0,Charibert
+117,3,2,2,8,8,3,Roundrox
+118,4,9,5,7,6,0,Senor Sabotender
+119,5,8,8,6,8,4,Regula van Hydrus
+120,5,7,1,10,9,0,Archbishop Thordan VII
+121,2,7,2,7,2,0,Honoroit
+122,2,2,7,2,7,2,Hoary Boulder & Coultenet
+123,3,8,4,5,4,0,Brachiosaur
+124,3,2,8,4,7,0,Darkscale
+125,3,7,3,6,4,0,Fenrir
+126,3,3,6,6,6,0,Kraken
+127,3,7,1,7,5,0,Vicegerent to the Warden
+128,3,3,7,2,8,3,Manxome Molaa Ja Ja
+129,3,4,6,8,4,0,Ferdiad
+130,3,6,6,6,3,0,Calcabrina
+131,3,8,3,2,7,0,Kuribu
+132,3,1,7,6,7,0,Phlegethon
+133,3,4,7,3,7,0,Artoirel de Fortemps
+134,3,7,4,7,3,0,Emmanellain de Fortemps
+135,4,9,4,6,7,0,Xande
+136,4,7,7,7,7,0,Brute Justice
+137,4,6,8,8,6,1,Sephirot
+138,4,9,7,3,7,2,F'lhaminn
+139,4,8,6,8,6,0,Vidofnir
+140,5,7,10,7,6,0,Cloud of Darkness
+141,2,4,3,7,3,0,Lolorito Nanarito
+142,2,2,6,3,6,0,Gibrillont
+143,2,7,6,3,3,0,Laniaitte de Haillenarte
+144,2,5,6,4,6,0,Rhoswen
+145,2,2,7,7,2,0,Carvallain de Gorgagne
+146,3,1,8,4,8,0,Kal Myhk
+147,3,1,6,7,7,0,Waukkeon
+148,3,4,6,4,7,0,Curator
+149,3,5,6,7,6,0,Mistbeard
+150,4,6,8,6,8,0,Unei & Doga
+151,4,9,6,5,6,0,Tiamat
+152,4,5,8,7,8,0,Calofisteri
+153,5,7,7,10,6,0,Hraesvelgr
+154,1,3,4,4,1,0,Apkallu
+155,1,6,1,4,1,0,Colibri
+156,1,4,3,2,3,4,Magitek Death Claw
+157,2,4,3,6,6,0,Liquid Flame
+158,2,7,3,4,5,0,Lost Lamb
+159,2,5,5,6,3,3,Delivery Moogle
+160,2,6,3,6,3,4,Magitek Colossus
+161,3,5,7,1,7,0,Strix
+162,3,7,6,6,2,3,Tozol Huatotl
+163,3,7,3,2,8,1,Alexander Prime
+164,3,4,7,6,5,0,Brendt, Brennan, & Bremondt
+165,4,8,1,7,9,2,Heavensward Thancred
+166,4,9,9,2,5,2,Heavensward Y'shtola
+167,4,3,9,3,9,4,Nael van Darnus
+168,5,10,8,5,6,1,Sophia
+169,1,1,4,2,6,0,Opo-opo
+170,2,5,7,4,4,0,Adamantoise
+171,2,3,5,4,7,4,Magitek Vanguard
+172,2,3,5,5,5,4,Magitek Gunship
+173,2,4,7,1,6,0,Gold Saucer Attendant
+174,3,3,8,5,5,0,Lava Scorpion
+175,3,5,7,4,5,4,Magitek Predator
+176,3,6,2,6,7,4,Magitek Sky Armor
+177,3,8,8,4,1,0,The Griffin
+178,3,2,7,8,3,0,Roland
+179,4,4,4,8,9,0,Diabolos Hollow
+180,4,3,5,9,7,4,Armored Weapon
+181,4,6,8,4,7,0,Gigi
+182,5,3,7,8,10,1,Zurvan
+183,1,1,6,1,5,3,Namazu
+184,2,4,5,5,4,3,Kojin
+185,2,3,7,5,2,3,Ananta
+186,2,4,1,4,7,0,M'naago
+187,2,5,6,2,6,0,Kotokaze
+188,3,6,3,8,3,0,Mammoth
+189,3,8,8,3,1,0,Phoebad
+190,3,2,8,3,8,1,Susano
+191,3,3,7,7,5,1,Lakshmi
+192,3,7,4,7,4,4,Grynewaht
+193,3,4,7,8,2,0,Rasho
+194,3,3,5,6,8,0,Cirina
+195,3,6,7,4,4,0,Magnai
+196,3,6,6,7,4,0,Sadu
+197,4,7,8,8,2,1,Shinryu
+198,4,9,2,8,6,4,Yotsuyu
+199,4,2,8,8,7,2,Krile
+200,4,6,9,1,8,2,Lyse
+201,5,6,6,7,10,4,Zenos yae Galvus
+202,5,2,10,5,10,0,Hien
+203,1,5,2,5,1,0,Mossling
+204,2,7,2,2,6,0,Chapuli
+205,2,1,5,7,5,3,Qiqirn Meateater
+206,3,2,7,6,7,0,Hrodric Poisontongue
+207,3,5,8,6,3,0,Fordola rem Lupis
+208,3,4,7,1,8,0,Rofocale
+209,4,9,2,5,8,0,Argath Thadalfus
+210,5,1,10,10,6,0,Raubahn & Pipin
+211,1,3,2,1,6,0,Koja
+212,2,4,2,7,4,0,Ango
+213,2,6,4,4,4,0,Guidance Node
+214,2,6,2,3,7,0,Tansui
+215,3,7,7,1,7,0,Genbu
+216,3,7,1,7,7,0,Byakko
+217,3,8,4,8,2,2,Arenvald Lentinus
+218,3,3,3,8,7,3,Lupin
+219,4,8,9,1,7,0,Hancock
+220,5,10,2,7,9,0,Hisui & Kurenai
+221,1,6,1,1,5,0,Wanyudo & Katasharin
+222,2,2,7,5,6,0,Hatamoto
+223,2,3,7,3,5,0,Yukinko
+224,3,3,8,4,8,0,Qitian Dasheng
+225,3,4,7,5,7,0,Hiruko
+226,3,3,8,7,3,0,Happy Bunny
+227,3,5,8,2,7,0,Louhi
+228,4,2,7,7,8,1,Tsukuyomi
+229,5,7,6,10,7,0,Yiazmat
+230,5,10,5,10,2,0,Gosetsu
+231,1,7,1,1,4,0,Karakuri Hanya
+232,2,3,7,1,7,0,Muud Suud
+233,3,2,6,6,7,0,Tokkapchi
+234,3,5,8,5,5,0,Mist Dragon
+235,3,1,7,7,7,0,Suzaku
+236,3,4,8,4,7,0,Pazuzu
+237,3,7,2,8,5,0,Penthesilea
+238,3,8,4,1,8,4,Asahi sas Brutus
+239,5,10,8,1,8,0,Yojimbo & Daigoro
+240,5,6,9,3,10,0,Omega
+241,1,1,4,1,7,2,Stormblood Tataru Taru
+242,2,4,5,3,7,0,Dvergr
+243,2,7,1,1,7,0,Ejika Tsunjika
+244,3,6,5,8,3,4,Prometheus
+245,3,7,4,4,8,0,Provenance Watcher
+246,3,7,7,7,1,0,Seiryu
+247,3,6,6,6,6,0,Alpha
+248,4,6,9,6,7,3,Great Gold Whisker
+249,4,9,4,8,4,0,Stormblood Gilgamesh
+250,5,6,10,7,7,0,Ultima, the High Seraph
+251,5,6,8,8,8,2,Stormblood Alphinaud & Alisaie
+252,5,7,10,9,1,0,Noctis Lucis Caelum
+253,1,1,7,2,3,0,Amaro
+254,1,7,2,2,2,0,Evil Weapon
+255,1,5,1,6,1,0,Lord and Lady Chai
+256,2,7,4,4,4,0,Gigantender
+257,2,7,5,5,1,3,Feo Ul
+258,2,6,4,7,1,0,Runar
+259,2,1,3,7,7,0,Grenoldt
+260,3,2,6,8,6,0,Philia
+261,3,8,6,6,2,0,Titania
+262,3,6,2,6,8,0,Eros
+263,3,6,8,2,6,0,Storge
+264,3,8,5,5,5,0,Formidable
+265,3,1,8,8,3,0,Lyna
+266,3,4,4,7,6,0,Jongleurs of Eulmore
+267,4,8,3,8,8,0,Innocence
+268,4,2,9,5,9,2,Shadowbringers Y'shtola
+269,4,9,2,5,9,2,Shadowbringers Urianger
+270,4,1,9,9,5,0,Ran'jit
+271,5,8,6,6,10,0,Hades
+272,5,1,9,9,9,0,Ardbert
+273,1,2,7,2,2,0,Hobgoblin
+274,1,1,2,6,4,0,Porxie
+275,2,3,5,6,5,0,Iguana
+276,2,7,6,2,4,3,Nu Mou
+277,2,7,4,6,2,3,Fuath
+278,3,8,7,2,4,0,Leannan Sith
+279,3,4,6,6,8,0,Seeker of Solitude
+280,4,7,7,9,4,0,Oracle of Light
+281,5,10,9,7,1,0,Archaeotania
+282,5,4,8,6,10,0,9S
+283,1,2,2,2,7,0,Flower Basket
+284,1,4,6,2,2,3,Qitari
+285,2,2,4,7,6,0,Gnoll
+286,2,5,5,6,4,0,Lizbeth
+287,3,6,2,8,6,0,Batsquatch
+288,3,8,7,1,6,0,Forgiven Obscenity
+289,3,7,5,8,2,0,Huaca
+290,3,5,6,3,8,0,Unknown
+291,4,8,7,1,9,4,Ruby Weapon
+292,5,9,9,2,9,0,Therion
+293,5,10,10,4,1,4,Varis yae Galvus
+294,1,2,4,6,2,3,Dwarf
+295,2,1,7,1,7,0,Ehll Tou
+296,2,6,4,2,6,0,Rolling Tankard
+297,3,5,4,7,7,0,Lugus
+298,3,8,4,6,6,4,Dawon
+299,3,6,1,7,8,0,Adrammelech
+300,4,8,4,9,4,0,Elidibus
+301,4,7,9,8,1,2,Shadowbringers Thancred
+302,4,1,9,8,7,4,Sapphire Weapon
+303,5,4,8,10,6,0,2P
+304,5,2,10,10,5,1,Shadowbringers Warrior of Light
+305,1,4,7,1,1,0,Great Azuro
+306,2,3,3,7,6,0,Mother Porxie
+307,3,6,1,8,7,0,Trinity Seeker
+308,3,8,7,6,1,0,Trinity Avowed
+309,3,4,8,6,6,0,Azulmagia
+310,3,6,6,4,8,0,Siegfried
+311,3,8,6,4,6,0,Gogo, Master of Mimicry
+312,4,7,1,9,8,4,Emerald Weapon
+313,4,7,9,7,1,0,Ryne
+314,4,5,9,1,9,0,Gaia
+315,5,10,5,8,6,0,Eden's Promise
+316,5,5,9,6,9,1,Phoenix
+317,2,5,4,4,7,0,Keeper of the Keys
+318,3,8,2,8,4,1,Lunar Bahamut
+319,3,7,5,8,3,4,Valens van Varro
+320,3,8,3,4,7,1,Lunar Ifrit
+321,3,1,6,7,8,0,4th-make Shemhazai
+322,3,8,1,7,6,0,4th-make Cuchulainn
+323,4,9,1,7,8,0,G-Warrior
+324,4,9,8,7,1,4,Diamond Weapon
+325,4,4,4,9,9,0,Diablo Armament
+326,5,6,10,4,8,0,2B
+327,1,4,4,3,4,0,Troll
+328,1,3,4,4,4,0,Pisaca
+329,1,5,4,1,4,0,Ea
+330,2,4,4,7,4,3,Arkasodara
+331,2,4,6,6,4,0,Loporrit
+332,2,7,3,7,1,0,Argos
+333,3,6,8,7,1,0,Hermes
+334,3,8,7,3,3,0,Amon the Undying
+335,3,5,8,5,6,0,Erichthonios
+336,3,4,1,8,8,1,Magus Sisters
+337,3,7,1,8,6,0,Meteion
+338,3,7,7,3,7,0,Fourchenault Leveilleur
+339,4,5,1,9,9,1,Anima
+340,4,9,3,6,8,4,Quintus van Cinna
+341,4,4,9,9,3,2,Endwalker Alphinaud & Alisaie
+342,4,7,9,6,6,0,Hythlodaeus
+343,4,9,3,7,7,0,Vrtra
+344,5,5,10,3,10,1,Zodiark
+345,5,10,3,10,5,1,Hydaelyn
+346,5,6,6,9,9,4,Zenos Galvus
+347,1,1,6,5,1,0,Rampart
+348,1,1,1,7,4,0,Hippo Cart
+349,2,4,7,4,4,3,Gajasura
+350,3,6,8,1,7,0,Rhalgr
+351,3,7,6,1,8,0,Azeyma
+352,3,8,1,6,7,0,Nald
+353,3,6,7,8,1,0,Thal
+354,4,8,1,9,7,0,Chi
+355,4,7,8,1,9,1,Daivadipa
+356,5,7,10,2,9,0,Endsinger
+357,1,1,5,1,6,0,N-7000
+358,2,2,4,6,6,0,Geryon the Steer
+359,2,7,2,5,5,0,Gladiator of Sil'dih
+360,2,4,7,2,6,0,Thorne Knight
+361,3,6,7,7,4,0,Beatrice
+362,3,1,6,8,7,0,Byregot
+363,3,2,8,8,2,3,Shadowcaster Zeless Gah
+364,4,7,6,8,7,0,Scarmiglione
+365,4,6,7,7,8,0,Barbariccia
+366,4,5,9,5,8,0,Chief Keyward Lahabrea
+367,5,9,4,10,5,0,Hephaistos
+368,1,6,3,1,3,0,Clockwork Onmyoji & Clockwork Yojimbo
+369,1,2,5,5,2,0,Dreamingway
+370,2,5,5,7,1,0,Felicitous Furball
+371,2,4,1,6,7,0,Anden
+372,3,5,7,5,6,0,Suprae-Lugae
+373,3,8,3,2,8,0,Gancanagh
+374,3,1,7,6,8,0,Menphina
+375,4,8,6,7,7,0,Cagnazzo
+376,4,7,8,6,7,0,Rubicante
+377,5,4,8,7,10,0,Venat
+378,1,4,5,1,4,0,Okuri Chochin
+379,2,7,2,6,4,0,Gorai the Uncaged
+380,2,3,6,7,3,0,Moko the Restless
+381,3,6,8,4,5,0,Octomammoth
+382,3,3,7,5,7,0,Proto-Carbuncle
+383,3,4,2,8,8,0,Goldor
+384,3,7,5,2,8,0,Shishio
+385,4,5,5,9,8,0,Themis
+386,4,8,5,5,9,0,Enenra
+387,5,10,5,2,10,0,Golbez
+388,5,9,5,10,4,0,Athena
+389,1,2,3,4,3,0,Ketuduke
+390,2,5,6,2,3,0,Lala
+391,2,4,4,5,5,0,Statice
+392,2,5,7,4,3,0,PuPu
+393,3,5,5,7,5,0,Loquloqui
+394,3,8,6,7,1,0,Nophica
+395,3,1,7,8,6,0,Althyk
+396,3,1,8,6,7,0,Nymeia
+397,3,1,8,7,6,0,Halone
+398,3,7,8,6,1,0,Thaliak
+399,3,7,8,1,6,0,Llymlaen
+400,3,7,6,8,1,0,Oschon
+401,3,7,6,6,6,0,Durante
+402,4,6,9,6,7,0,Eulogia
+403,4,9,5,7,6,1,Asura
+404,5,9,9,9,1,0,Zeromus
+405,5,10,7,8,5,0,Clive Rosfield
+406,1,5,3,4,2,3,Pelupelu
+407,1,3,5,3,3,0,Alpaca
+408,2,5,5,4,5,3,Moblin
+409,2,6,5,3,4,0,Branchbearer
+410,2,3,5,4,6,0,Rroneek
+411,2,4,6,4,5,0,Sentry R8
+412,2,5,3,6,5,0,Outrunner
+413,3,5,7,7,2,0,Gulool Ja Ja
+414,3,3,7,5,6,0,Drowsie
+415,3,6,6,4,6,0,Ryoqor Terteh
+416,3,7,7,4,4,0,Maulskull
+417,3,5,3,7,6,0,Ambrose
+418,4,7,5,6,8,0,Valigarmanda
+419,5,9,8,5,7,0,Zoraal Ja
+420,5,3,10,9,5,0,Queen Eternal
+421,3,7,3,3,8,0,Black Cat
+422,4,5,7,8,6,0,Otis
+423,4,8,8,5,5,0,Cahciua
+424,5,5,5,10,9,0,Wuk Lamat
+425,5,9,10,6,3,0,Sphene
+426,2,6,4,5,4,0,Overseer Kanilokka
+427,3,7,8,4,4,0,Ark Angel MR
+428,3,8,4,4,7,0,Ark Angel TT
+429,3,4,4,7,8,0,Ark Angel GK
+430,3,4,7,4,8,0,Ark Angel HM
+431,3,4,7,8,4,0,Ark Angel EV
+432,4,9,7,7,2,0,Ttokrrone
+433,4,8,2,9,6,0,Mica the Magical Mu
+434,4,6,8,8,5,0,Prishe of the Distant Chains
+435,5,10,10,4,4,0,Shadow Lord
+436,2,3,6,5,4,0,Valia Pira
+437,3,8,5,6,3,0,Ollier
+438,4,7,7,7,7,0,Zelenia
+439,5,7,9,1,10,0,Howling Blade
+440,4,8,6,5,8,0,Magitaur
+441,2,2,5,3,7,0,Blue Leafkin
+442,2,7,2,6,2,0,Wivre
+443,3,2,7,4,8,3,Doppro
+444,4,7,4,7,9,0,King Elmer III
+445,3,6,4,7,5,0,Immortal Remains
+446,3,5,8,2,7,0,Kam'lanaut
+447,4,8,6,8,6,0,Eald'narche
+448,4,5,9,7,6,1,Necron
+449,2,4,7,2,5,0,Vacuum Suit
+450,3,7,4,3,7,0,Namingway
+451,2,5,6,5,3,0,Rorrlo Teh
+452,2,2,6,6,4,0,Ornamental Leafman
+453,3,4,7,8,3,3,Fahrafahr
+454,5,2,8,10,8,2,Dawntrail Krile
+455,3,3,7,5,7,0,Thundergust Griffin
+456,4,6,8,7,7,0,Doomtrain
+457,5,10,7,8,4,0,Lindwurm
+458,2,5,4,4,6,0,Interstellar Dhalmel
+459,2,6,7,2,3,0,Rukhkh
+460,2,4,2,7,5,0,Genie of the Lamp
+461,3,5,4,6,8,0,Pari of Plenty
+462,3,6,5,7,6,0,Darya the Sea-maid
+463,3,8,7,4,4,0,Lone Swordmaster
+464,4,7,6,6,9,0,Deadly Dandan
+465,3,5,4,8,6,0,Nitowikwe
+466,3,4,7,6,7,0,Jullus pyr Norbanus
+467,3,6,6,3,8,0,Zero
+468,3,3,6,7,6,0,Malphas
+469,3,8,5,5,6,0,Shantotto the Demon
+470,3,7,4,5,7,0,Alexander Resurrected
+471,4,7,7,8,5,0,Enuo
+472,4,8,3,6,9,0,Promathia
+473,5,9,6,3,10,0,Shinryu (Vana'diel)
+474,2,3,6,6,4,0,Cosmic Armored Weapon Beta
+475,3,5,6,6,7,3,Tiisol Ja

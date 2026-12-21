@@ -4,7 +4,7 @@
   CHANGELOG.md and, when given, the release tag's version.
 
 .PARAMETER Plugin
-  The plugin folder under plugins/ (Provenance, Keystroke).
+  The plugin folder under plugins/ (Provenance, Keystroke, Tenpai, Gambit).
 .PARAMETER Version
   The tag's version without the "-testing" suffix (0.29.0 or 0.29.0.0). Optional.
 .PARAMETER Root

@@ -15,8 +15,10 @@ https://raw.githubusercontent.com/alizea1337/DalamudPlugins/main/repo.json
 
 | Plugin | Description | Status |
 |---|---|---|
+| [Gambit](plugins/Gambit) | Triple Triad match advice, optional autoplay, deck advice, an NPC tour and statistics. | stable |
 | [Keystroke](plugins/Keystroke) | Automates Keybound Brawler typing with humanized input, auto-queue and reward tracking. | stable |
 | [Provenance](plugins/Provenance) | Turns a Teamcraft list into finished items: gathers, buys and crafts every material for you. | stable |
+| [Tenpai](plugins/Tenpai) | Doman Mahjong tile advice, optional autoplay and statistics. | stable |
 
 ## Releasing
 
