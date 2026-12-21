@@ -356,12 +356,15 @@ internal sealed partial class PlanPage : Page
             favouriteSavedUntil = DateTime.UtcNow.AddSeconds(2);
         }
 
-        var armed = DateTime.UtcNow < clearArmedUntil;
+        // The run reads its stages from this order as it goes: cleared under it, it would call an unfinished order done.
+        var running = module.Runs.Active;
+        var armed = !running && DateTime.UtcNow < clearArmedUntil;
         var label = armed ? L("Click again to clear") : L("Clear order");
         var clearWidth = Ui.ButtonWidth(label, FontAwesomeIcon.TrashAlt);
         var y = saveWidth + 8 * s + clearWidth <= available ? actions.Y : ImGui.GetCursorScreenPos().Y;
         ImGui.SetCursorScreenPos(new Vector2(actions.X + MathF.Max(0, available - clearWidth), y));
-        if (Ui.Button(label, armed ? Ui.Kind.Danger : Ui.Kind.Ghost, FontAwesomeIcon.TrashAlt, id: "##clear"))
+        if (Ui.Button(label, armed ? Ui.Kind.Danger : Ui.Kind.Ghost, FontAwesomeIcon.TrashAlt, id: "##clear",
+                enabled: !running, tooltip: running ? L("An order run is going; stop it first.") : null))
         {
             if (armed)
             {

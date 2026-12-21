@@ -60,7 +60,10 @@ internal sealed partial class RunEngine
 
     private static bool InDuty => GameState.InDuty;
 
-    /// <summary>A duty pop takes over: pause gathering, fishing or crafting, carry on once the duty is over.</summary>
+    /// <summary>
+    /// A duty pop takes over: pause gathering, fishing or crafting, carry on once the duty is over. A run the player paused
+    /// stays paused through it, and says so.
+    /// </summary>
     private bool HandleDuty()
     {
         var inDuty = InDuty;
@@ -71,14 +74,14 @@ internal sealed partial class RunEngine
             Gather.Pause();
             if (Stage == RunStage.Gather) Fish.Pause();
             CancelNodeTrip();
-            Headline = L("Paused for a duty");
+            if (Phase != RunPhase.Paused) Headline = L("Paused for a duty");
             Add(L("Duty started; the run waits until it ends."), false);
             return true;
         }
         if (!pausedForDuty) return false;
         if (inDuty) return true;
         pausedForDuty = false;
-        Add(L("Duty over; carrying on."), false);
+        if (Phase != RunPhase.Paused) Add(L("Duty over; carrying on."), false);
         if (Phase == RunPhase.Running && Stage == RunStage.Gather && !craftingBetween) HandBackToGathering(log: false, interrupted: true);
         else if (Stage == RunStage.ToPlace) ResumeTripToPlace(); // back from the duty: the trip starts over from here
         return false;

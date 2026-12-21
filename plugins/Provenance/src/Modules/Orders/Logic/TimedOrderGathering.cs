@@ -7,7 +7,10 @@ using Provenance.Core.Logic.Run;
 
 namespace Provenance.Modules.Orders.Logic;
 
-/// <summary>Progress belongs to this character's saved order. Only gains at its gathering slots earn credit.</summary>
+/// <summary>
+/// Progress belongs to this character's saved order. Only gains at its gathering slots earn credit. The same slots give the
+/// tally of what this gathering stage brought in of every item, timed or not: only that may be thrown away as extras.
+/// </summary>
 internal sealed class TimedOrderGathering
 {
     private sealed class Entry(GatherTarget target, OrderLine[] lines, ulong character)
@@ -20,11 +23,12 @@ internal sealed class TimedOrderGathering
     }
 
     private readonly Dictionary<uint, Entry> tracked = new();
+    /// <summary>Per item, what came into the bags at the gatherer's own slots.</summary>
+    private readonly Dictionary<uint, int> brought = new();
     private readonly (OrderLine Line, int Quantity)[] batch;
     private uint observedItemId;
     private int before;
     public ulong Character { get; }
-    public bool HasTargets => tracked.Count != 0;
 
     public TimedOrderGathering(Order order, ulong character, IEnumerable<GatherTarget> targets)
     {
@@ -44,13 +48,17 @@ internal sealed class TimedOrderGathering
         if (observedItemId != 0)
         {
             var now = inBags(observedItemId);
-            if (now > before) changed = Credit(tracked[observedItemId], now - before, before);
+            if (now > before)
+            {
+                brought[observedItemId] = brought.GetValueOrDefault(observedItemId) + now - before;
+                if (tracked.TryGetValue(observedItemId, out var entry)) changed = Credit(entry, now - before, before);
+            }
             before = now;
         }
         if (nextItem is { } item && item != observedItemId)
         {
-            observedItemId = tracked.ContainsKey(item) ? item : 0;
-            if (observedItemId != 0) before = inBags(observedItemId);
+            observedItemId = item;
+            if (item != 0) before = inBags(item);
         }
         return changed;
     }
@@ -85,9 +93,17 @@ internal sealed class TimedOrderGathering
             ? Math.Max(entry.Goal - entry.Earned, entry.ForMaterials == 0 ? 0 : entry.ForMaterials - available(target.ItemId))
             : GatherTargets.Left(target, available);
 
-    /// <summary>Limits cleanup to surplus this run actually gathered at its nodes.</summary>
-    public int? ExtraGathered(GatherTarget target)
-        => tracked.TryGetValue(target.ItemId, out var entry) ? entry.Extra : null;
+    /// <summary>What this stage itself brought in over the amount it was after; <paramref name="caught"/> is the fisher's share.</summary>
+    public int ExtraGathered(GatherTarget target, int caught = 0)
+        => tracked.TryGetValue(target.ItemId, out var entry) ? entry.Extra
+            : Math.Max(0, brought.GetValueOrDefault(target.ItemId) + caught - target.Remaining);
+
+    /// <summary>
+    /// How many of a target the clean-up leaves in the bags: all but this stage's own surplus. Items that came in any other way
+    /// meanwhile (bought, from a retainer, picked by hand) stay, and without a tally everything does.
+    /// </summary>
+    public int Keep(GatherTarget target, GatherStock stock, int inBags, int caught = 0)
+        => Math.Max(stock.KeepNormal(target), inBags - ExtraGathered(target, caught));
 
     public bool Complete()
     {

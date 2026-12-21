@@ -48,6 +48,11 @@ internal sealed unsafe partial class Fisher
     private bool toNode;
     private Vector3 exploreAt;
     private int exploreRounds, openTries, approachWalks;
+    /// <summary>Clicks that opening a node may take, and how long it may take with the steps after a refused one.</summary>
+    private const int OpenClicks = 4;
+    private static readonly TimeSpan OpenFor = TimeSpan.FromSeconds(30);
+    /// <summary>Since when the node is being opened (a fight or a wait for the fish starts it over).</summary>
+    private DateTime? openingSince;
     private DateTime nextScan;
     /// <summary>Swimming shadows: the first predator to gig at its own spot, how many, and the count caught when this round began.</summary>
     private (uint Predator, int Need, int Start)? shadowPrep;
@@ -232,6 +237,7 @@ internal sealed unsafe partial class Fisher
         nodePoint = live.BaseId;
         toNode = true;
         openTries = approachWalks = landPresses = 0;
+        openingSince = null;
         travel.GoTo(L($"the {Name(fish!.ItemId)} node"), pool!.TerritoryId, Xz(live.Position), 2.5f, () => LiveNode()?.Position);
         nextCheck = DateTime.UtcNow.AddSeconds(5);
         Go(Step.SpearTravel);
@@ -369,16 +375,23 @@ internal sealed unsafe partial class Fisher
         if (!ContinueToNode()) return;
         if (LiveNode() is not { } live) { Go(Step.SpearFind, 0.5); return; }
         var c = Services.Condition;
-        if (c[ConditionFlag.InCombat]) { Status = L("In combat; spearfishing after the fight"); Wait(1); return; }
+        if (c[ConditionFlag.InCombat]) { openingSince = null; Status = L("In combat; spearfishing after the fight"); Wait(1); return; }
         if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { Go(Step.SpearApproach); return; }
         if (!SpotNodes.InReach(live.Position, me.Position) && approachWalks < 3) { Go(Step.SpearApproach); return; }
         if (GameState.CurrentJob != FishAccess.Fisher) { Go(Step.Gear); return; }
         // A pause asked for before this node was opened: it isn't opened at all.
         if (pausing && openTries == 0) { PauseOnceIn(); return; }
         if (current is { } ct && SetCollect(ct.ItemId)) return;
-        if (++openTries > 4) { GiveUpNode(live, L("Couldn't open the spearfishing node")); return; }
+        // The game kept refusing, from every spot the steps after a refusal reached: given up, with why.
+        if (Interact.Refusal(live) is { } refused) { GiveUpNode(live, L($"Couldn't open the spearfishing node: {refused}")); return; }
+        openingSince ??= DateTime.UtcNow;
+        if (openTries >= OpenClicks || DateTime.UtcNow - openingSince > OpenFor) { GiveUpNode(live, L("Couldn't open the spearfishing node")); return; }
         Status = L("Opening the node");
-        if (Interact.With(live) && ProtectManualGear) gear.Issued(FishingGear.Spear, DateTime.UtcNow);
+        // Only a click that went out counts: while the steps after a refusal are walked no click goes out, and counting those
+        // looks used the tries up before the steps were done.
+        var sent = Interact.TryStart(live);
+        if (sent != null) openTries++;
+        if (sent == true && ProtectManualGear) gear.Issued(FishingGear.Spear, DateTime.UtcNow);
         Wait(1.2);
     }
 
@@ -400,6 +413,7 @@ internal sealed unsafe partial class Fisher
         var table = Data.WeatherTable(p.TerritoryId);
         var now = GameState.ScheduleNow;
         if (!SpotNodes.NoneBite(wanted, table, now)) return false;
+        openingSince = null;
         if (DateTime.UtcNow >= nextCheck)
         {
             nextCheck = DateTime.UtcNow.AddSeconds(5);

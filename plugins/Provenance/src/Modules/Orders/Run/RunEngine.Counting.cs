@@ -37,12 +37,17 @@ internal sealed partial class RunEngine
 
     private int CountedAsGathered(uint itemId) => gathered.Counted(itemId);
 
-    private void ObserveTimedSlot(uint? item)
+    /// <summary>
+    /// What the gatherer's slots bring in: the timed order lines' progress, and the tally the extras are held to. A slot is let
+    /// go of while the bags can't be read, as a count taken from bags that haven't loaded would pass the player's own stock off
+    /// as gathered.
+    /// </summary>
+    private void ObserveSlot(uint? item)
     {
         if (timedOrderGathering == null) return;
         if (!Services.Framework.IsInFrameworkUpdateThread || !Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded
             || Services.PlayerState.ContentId != timedOrderGathering.Character || GameState.AreaLoads.Loading
-            || Services.Objects.LocalPlayer is not { IsDead: false })
+            || Services.Objects.LocalPlayer is not { IsDead: false } || !Core.Data.Stock.BagsReady())
         {
             timedOrderGathering.ForgetSlot();
             return;
@@ -101,15 +106,11 @@ internal sealed partial class RunEngine
     private IReadOnlySet<uint> ReduceNow() => reduceFor.Where(kv => Left(kv.Value) > 0).Select(kv => kv.Key).ToHashSet();
 
     private List<(uint ItemId, int Keep)> TargetExtras()
-        // Reduction results stay: how many a reduction gives is up to chance, and they're worth keeping.
-        => Targets.Where(t => !Items.IsCrystal(t.ItemId) && t.Supply != Supply.Reduce && (Settings.DiscardTimedExtras || !Windowed(t)))
-            .Select(t =>
-            {
-                var keep = gathered.KeepNormal(t);
-                if (timedOrderGathering?.ExtraGathered(t) is { } extra)
-                    keep = Math.Max(keep, BagNq(t.ItemId) - extra);
-                return (t.ItemId, keep);
-            }).ToList();
+        // No tally of what this stage brought in: nothing is known to be the run's own, so nothing goes.
+        => timedOrderGathering is not { } tally ? []
+            // Reduction results stay: how many a reduction gives is up to chance, and they're worth keeping.
+            : Targets.Where(t => !Items.IsCrystal(t.ItemId) && t.Supply != Supply.Reduce && (Settings.DiscardTimedExtras || !Windowed(t)))
+                .Select(t => (t.ItemId, tally.Keep(t, gathered, BagNq(t.ItemId), Fish.TargetCatches.GetValueOrDefault(t.ItemId)))).ToList();
 
     /// <summary>
     /// Fish caught on the side to throw away (Settings), each with how many to keep, in the same count as

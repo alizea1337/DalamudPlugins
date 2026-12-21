@@ -43,6 +43,16 @@ public sealed class OrderQueue
         if (!order.IsEmpty) Pending.Add(order);
     }
 
+    /// <summary>
+    /// An order meant to take the place of the one on Plan. A run reads the order on Plan as it goes, so while something runs
+    /// the new one waits here instead. True when it was held back: the order on Plan stays.
+    /// </summary>
+    public bool HoldBack(Order order, bool running)
+    {
+        if (running && !order.IsEmpty) Pending.Add(order);
+        return running;
+    }
+
     public bool ShouldContinue(bool running, bool hosted, bool failed) => running && !hosted && !failed && Pending.Count > 0;
 
     public string? Advance(string? interruption, Action<Order> prepare, Func<string?> start)

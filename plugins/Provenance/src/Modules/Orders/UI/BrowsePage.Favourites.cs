@@ -14,9 +14,9 @@ namespace Provenance.Modules.Orders.UI;
 
 /// <summary>
 /// Favourite orders on the Browse page, shown instead of the items while the Favourites chip is on: orders saved to
-/// use again. Each can be loaded (replacing the order), added to the order, copied as Teamcraft text, renamed in
-/// place, overwritten with the current order, or deleted. Replacing and deleting ask once (a second click within a
-/// few seconds), like clearing the order on the Plan page.
+/// use again. Each can be loaded (replacing the order; while something runs it joins the order queue instead), added to
+/// the order, copied as Teamcraft text, renamed in place, overwritten with the current order, or deleted. Replacing and
+/// deleting ask once (a second click within a few seconds), like clearing the order on the Plan page.
 /// </summary>
 internal sealed partial class BrowsePage
 {
@@ -107,11 +107,15 @@ internal sealed partial class BrowsePage
 
         // The actions, laid out from the right edge.
         var onOrder = Favourites.SameLines(f.Lines, Config.Order.Lines);
-        var replaceAsk = IsArmed(f, "load");
+        // A run reads the order on Plan as it goes, so while something runs loading another one queues it.
+        var running = Context.Activities.AnyActive;
+        var justQueued = queued is { } q && q.Id == f.Id && DateTime.UtcNow < q.Until;
+        var replaceAsk = !running && IsArmed(f, "load");
         var updateAsk = IsArmed(f, "update");
         var deleteAsk = IsArmed(f, "delete");
-        var loadLabel = onOrder ? L("On the order") : replaceAsk ? L("Replace the order?") : L("Load");
-        var loadW = Ui.ButtonWidth(loadLabel, onOrder ? FontAwesomeIcon.Check : FontAwesomeIcon.FolderOpen);
+        var loadLabel = onOrder ? L("On the order") : running ? L("Add to queue") : replaceAsk ? L("Replace the order?") : L("Load");
+        var loadIcon = onOrder || running && justQueued ? FontAwesomeIcon.Check : running ? FontAwesomeIcon.ListOl : FontAwesomeIcon.FolderOpen;
+        var loadW = Ui.ButtonWidth(loadLabel, loadIcon);
         var addLabel = L("Add");
         var overwriteLabel = L("Overwrite?");
         var deleteLabel = L("Delete?");
@@ -179,13 +183,14 @@ internal sealed partial class BrowsePage
             Ui.ShowTooltip(string.Join("\n", f.Lines.Where(l => l.Quantity > 0).Select(l =>
                 $"{l.Quantity:N0}× {catalog.ItemName(l.ItemId)}{(l.Hq && catalog.RecipesFor(l.ItemId).Count > 0 ? " (HQ)" : "")}")));
 
-        // Load: replaces the order (asks first when that would throw away a different one).
+        // Load: replaces the order (asks first when that would throw away a different one), or joins the queue while something runs.
         ImGui.SetCursorScreenPos(new Vector2(loadX, by));
-        if (onOrder) Ui.Button(loadLabel, Ui.Kind.Ghost, FontAwesomeIcon.Check, enabled: false, id: "##favload" + f.Id);
-        else if (Ui.Button(loadLabel, replaceAsk ? Ui.Kind.Danger : Ui.Kind.Secondary, FontAwesomeIcon.FolderOpen,
-                     tooltip: replaceAsk ? null : Config.Order.IsEmpty ? L("Makes this the order.") : L($"Makes this the order instead of \"{Config.Order.Name}\"."), id: "##favload" + f.Id))
+        if (onOrder) Ui.Button(loadLabel, Ui.Kind.Ghost, loadIcon, enabled: false, id: "##favload" + f.Id);
+        else if (Ui.Button(loadLabel, replaceAsk ? Ui.Kind.Danger : Ui.Kind.Secondary, loadIcon,
+                     tooltip: replaceAsk ? null : running ? ImportDialog.GoesToQueue : Config.Order.IsEmpty ? L("Makes this the order.") : L($"Makes this the order instead of \"{Config.Order.Name}\"."), id: "##favload" + f.Id))
         {
-            if (replaceAsk || Config.Order.IsEmpty)
+            if (running) AddToQueue();
+            else if (replaceAsk || Config.Order.IsEmpty)
             {
                 Config.Order = f.ToOrder();
                 armed = null;
@@ -205,16 +210,12 @@ internal sealed partial class BrowsePage
 
         // Queue: the run starts it after the current order (the Plan page shows the queue).
         ImGui.SetCursorScreenPos(new Vector2(queueX, iy));
-        var justQueued = queued is { } q && q.Id == f.Id && DateTime.UtcNow < q.Until;
         var waiting = Config.OrderQueue.Pending.Count(o => o.Name == f.Name);
         if (Ui.IconButton("##favqueue" + f.Id, justQueued ? FontAwesomeIcon.Check : FontAwesomeIcon.ListOl,
                 justQueued ? L("Added to the order queue")
                 : waiting > 0 ? L($"Add it to the order queue again (it is there {waiting} times)")
                 : L("Add it to the order queue: the run starts it after the current order")))
-        {
-            Queue(f.ToOrder());
-            queued = (f.Id, DateTime.UtcNow.AddSeconds(2));
-        }
+            AddToQueue();
 
         // Copy as Teamcraft text: one "10x Item" per line.
         ImGui.SetCursorScreenPos(new Vector2(copyX, iy));
@@ -258,6 +259,12 @@ internal sealed partial class BrowsePage
 
         ImGui.SetCursorScreenPos(new Vector2(pos.X, pos.Y + h + 8 * s));
         ImGui.Dummy(new Vector2(w, 0));
+
+        void AddToQueue()
+        {
+            Queue(f.ToOrder());
+            queued = (f.Id, DateTime.UtcNow.AddSeconds(2));
+        }
     }
 
     /// <summary>Up to four item icons in a square: one fills it, more share it two by two.</summary>

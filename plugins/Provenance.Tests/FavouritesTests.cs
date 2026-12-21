@@ -92,6 +92,21 @@ public class FavouritesTests
         Assert.Equal(7, Assert.Single(queue.TakeNext()!.Lines).Quantity);
         Assert.Null(queue.TakeNext());
     }
+
+    [Fact]
+    public void An_order_brought_in_while_something_runs_waits_behind_the_queue_instead_of_replacing_the_one_on_Plan()
+    {
+        var queue = new OrderQueue();
+        queue.Add(Favourites.OfItem(9, 3, 42, true, "Tools", DateTime.UnixEpoch));
+        var imported = Favourites.OfItem(1, 10, 0, false, "Teamcraft list", DateTime.UnixEpoch).ToOrder();
+        Assert.False(queue.HoldBack(imported, running: false));
+        Assert.Single(queue.Pending);
+        Assert.True(queue.HoldBack(imported, running: true));
+        Assert.Equal(["Tools", "Teamcraft list"], queue.Pending.Select(o => o.Name));
+        Assert.True(queue.HoldBack(new Order(), running: true)); // nothing to queue, and still nothing to replace
+        Assert.Equal(2, queue.Pending.Count);
+    }
+
     [Fact]
     public void A_starred_item_is_a_favourite_of_its_own()
     {

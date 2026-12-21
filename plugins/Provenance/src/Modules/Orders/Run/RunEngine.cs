@@ -527,8 +527,11 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         NoteSettingsChange();
         var player = Services.Objects.LocalPlayer;
         if (player == null) return; // zoning
-        if (HandleKnockOut(player.IsDead)) return;
+        // A duty first: a knock-out in there is the player's own business, not the run's.
         if (HandleDuty()) return;
+        // Nor is one while the run is paused. Resumed still down, it counts as a new one with its full time to get up.
+        if (Phase == RunPhase.Paused) { knockedOut = false; revivedAt = default; }
+        else if (HandleKnockOut(player.IsDead)) return;
         var maxMinutes = core.Config.Security.MaxRunMinutes;
         if (limits.Expired(maxMinutes, DateTime.Now) && Phase == RunPhase.Running)
         {
@@ -552,7 +555,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         }
         var bagsFull = bagStep == ScripBagStep.Ready && FullBags.SlotStop(free, MinFreeSlots, turnInFirst && Stage == RunStage.TurnIn);
         if (Phase == RunPhase.Running && (bagsFull || scripYieldForRoom) && TryTurnInForCraftRoom()) return;
-        if (bagsFull && Phase != RunPhase.Stopping && !(scripYieldForRoom && Phase is RunPhase.Pausing or RunPhase.Paused) && !ExtractingMateria)
+        // A paused run takes no slot: the player has until a moment after resuming to make room.
+        if (bagsFull && Phase is not (RunPhase.Stopping or RunPhase.Paused) && !(scripYieldForRoom && Phase == RunPhase.Pausing) && !ExtractingMateria)
         { Stop(L($"Only {MinFreeSlots} inventory slots left."), true); return; }
 
         switch (Stage)
@@ -658,7 +662,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// target (what the bags held when gathering started plus what the order still needed) less what crafting
     /// meanwhile already used up. The crafter takes normal-quality materials before high-quality ones, so this
     /// never drops below what the bags held before gathering, less what crafting took of it: only what this
-    /// gathering stage brought in over the order's amount goes. Crystals always stay.
+    /// gathering stage brought in over the order's amount goes, by its own tally (<see cref="TimedOrderGathering.Keep"/>),
+    /// so items bought or taken out of a retainer meanwhile stay too. Crystals always stay.
     /// </summary>
     /// <summary>
     /// For the gatherer, a reduction target is the collectables it comes from (source item → the target). A
@@ -692,6 +697,9 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             {
                 Services.Log.Error(e, "Stopping the run on unload failed");
             }
+            // The crafter listens to the chat during a craft and holds the solver's process. The checkpoint stays for the next start.
+            try { Crafter.Release("the plugin was unloaded"); }
+            catch (Exception e) { Services.Log.Error(e, "Letting go of the crafter failed"); }
         }
         try { Fish.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Letting go of the fisher failed"); }

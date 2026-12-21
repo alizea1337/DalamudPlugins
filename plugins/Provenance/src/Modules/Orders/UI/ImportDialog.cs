@@ -31,12 +31,16 @@ internal sealed class ImportDialog
     private const double OpenSeconds = 0.16;
     private const float Slide = 10f;
     private static string[] ModeLabels => [L("Replace the order"), L("Add to the order")];
+    /// <summary>Said where an order is about to go to the queue, or went there, instead of taking the place of the one on Plan.</summary>
+    internal static string GoesToQueue => L("Something is running, so this goes to the order queue instead of replacing the order.");
 
     private readonly CoreContext core;
     private string input = "";
     private Task<ImportResult>? pending;
     private CancellationTokenSource? cancel;
     private ImportResult? last;
+    /// <summary>The last import went to the order queue, because something was running.</summary>
+    private bool queued;
     private bool openRequested;
     private bool isOpen;
     private bool focusField;
@@ -61,7 +65,7 @@ internal sealed class ImportDialog
 
     /// <summary>
     /// Every frame from the main window while Browse is shown, open or not: an import that finishes after the
-    /// dialog was closed still lands in the order. True while the dialog is up.
+    /// dialog was closed still lands in the order (or its queue, while something runs). True while the dialog is up.
     /// </summary>
     public bool Draw(Vector2 windowPos, Vector2 windowSize, Vector2 pageMin, Vector2 pageSize)
     {
@@ -167,6 +171,7 @@ internal sealed class ImportDialog
         }
         var mode = Config.Import.Replace ? 0 : 1;
         if (Ui.Segmented("##importmode", ModeLabels, ref mode)) { Config.Import.Replace = mode == 0; core.Changed(); }
+        if (Config.Import.Replace && core.Activities.AnyActive) Ui.Wrapped(GoesToQueue, Palette.TextMuted, width);
 
         if (last is { Ok: false } failed) DrawFailure(failed, width);
 
@@ -250,6 +255,7 @@ internal sealed class ImportDialog
         var catalog = core.Plans.Catalog;
         Header(r.ListName.Length > 0 ? L($"Imported {r.Lines.Count} items from “{r.ListName}”") : L($"Imported {r.Lines.Count} items"), width);
         var notes = new List<string>();
+        if (queued) notes.Add(GoesToQueue);
         if (r.MaterialsSkipped > 0) notes.Add(L($"{r.MaterialsSkipped} pasted materials were left out because the final items already need them."));
         if (r.AlreadyDone > 0) notes.Add(L($"{r.AlreadyDone} items Teamcraft marks as done were skipped."));
         foreach (var n in notes) Ui.Wrapped(n, Palette.TextMuted, width);
@@ -315,17 +321,27 @@ internal sealed class ImportDialog
             : new ImportResult { Error = task.IsCanceled ? L("The import was stopped, or Teamcraft took too long to answer. Try again.") : L($"The import failed: {task.Exception?.GetBaseException().Message}") };
         if (!last.Ok) return;
 
-        if (Config.Import.Replace)
-            Config.Order = new Order { Name = last.ListName.Length > 0 ? last.ListName : "Teamcraft list" };
-        else if (Config.Order.IsEmpty && last.ListName.Length > 0)
-            Config.Order.Name = last.ListName;
         foreach (var line in last.Lines) line.Hq = Config.Crafting.AimForHq;
-        Config.Order.Merge(last.Lines);
-        core.Changed();
+        queued = false;
+        if (Config.Import.Replace)
+        {
+            var order = new Order { Name = last.ListName.Length > 0 ? last.ListName : "Teamcraft list" };
+            order.Merge(last.Lines);
+            // Asked now, not when the import was started: a run may have begun while the list was downloading.
+            queued = Config.OrderQueue.HoldBack(order, core.Activities.AnyActive);
+            if (!queued) Config.Order = order;
+        }
+        else
+        {
+            if (Config.Order.IsEmpty && last.ListName.Length > 0) Config.Order.Name = last.ListName;
+            Config.Order.Merge(last.Lines);
+        }
+        if (queued) Config.Save();
+        else core.Changed();
         Services.Notifications.AddNotification(new Notification
         {
             Title = "Provenance",
-            Content = L($"Imported {last.Lines.Count} items into the order."),
+            Content = queued ? L($"Imported {last.Lines.Count} items into the order queue.") : L($"Imported {last.Lines.Count} items into the order."),
             Type = NotificationType.Success,
         });
     }

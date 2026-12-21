@@ -136,6 +136,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     // The run so far.
     private readonly Dictionary<uint, int> caught = new();
     private readonly Dictionary<uint, int> byCatch = new();
+    private readonly Dictionary<uint, int> targetCatches = new();
     /// <summary>Fish caught for reduction that came in as normal fish (see <see cref="ObservePlainCatches"/>).</summary>
     private readonly PlainCatchWatch plainCatches = new();
     private DateTime plainCheckAt;
@@ -239,6 +240,11 @@ internal sealed unsafe partial class Fisher : IDisposable
     public IReadOnlyCollection<uint> Unreachable => unreachable.Keys;
     /// <summary>Fish caught on the side that the order doesn't need (item id → count), for throwing away afterwards.</summary>
     public IReadOnlyDictionary<uint, int> ByCatch => byCatch;
+    /// <summary>
+    /// Target fish the fisher landed as normal fish and didn't use as bait since (item id → count): the most of them that may be
+    /// thrown away as extras. One that came in as a collectable, or may have, isn't counted: it isn't in the normal stacks.
+    /// </summary>
+    public IReadOnlyDictionary<uint, int> TargetCatches => targetCatches;
     /// <summary>What the Run page shows; null when not fishing for anything.</summary>
     public FishingView? View
     {
@@ -338,6 +344,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         bait = 0;
         caught.Clear();
         byCatch.Clear();
+        targetCatches.Clear();
         plainCatches.Clear();
         RestockBait = 0;
         sessionStart = null;
@@ -841,6 +848,8 @@ internal sealed unsafe partial class Fisher : IDisposable
         amissLeaves = 0;
         noBaitStreak = 0;
         if (!Needed(itemId)) byCatch[itemId] = byCatch.GetValueOrDefault(itemId) + amount;
+        else if (!(collectable ?? (CollectOn || spear.Collect)) && targets.Any(t => t.ItemId == itemId))
+            targetCatches[itemId] = targetCatches.GetValueOrDefault(itemId) + amount;
         // Meant as a collectable only when it was the fish being fished or the glove was on: by-catch caught with the glove
         // off while another fish is fished comes in normal as it should.
         if (current?.ItemId == itemId || CollectOn) plainCatches.Landed(itemId, amount);
@@ -910,13 +919,14 @@ internal sealed unsafe partial class Fisher : IDisposable
     }
 
     /// <summary>
-    /// A caught fish left the bags as bait (mooched, or banked as swimbait). By-catch used that way isn't
-    /// there to throw away any more. A target fish isn't reported through <see cref="consumed"/>: the game
+    /// A caught fish left the bags as bait (mooched, or banked as swimbait). By-catch or a target fish used that way
+    /// isn't there to throw away any more. A target fish isn't reported through <see cref="consumed"/>: the game
     /// only mooches the catch that just came in, so the bags are back where they were before it and
     /// counting it as caught would leave the order short (and the clean-up would throw needed fish away).
     /// </summary>
     private void OnUsedAsBait(uint itemId)
     {
+        if (targetCatches.TryGetValue(itemId, out var landed)) targetCatches[itemId] = Math.Max(0, landed - 1);
         if (step is Step.Idle or Step.Paused or Step.Ending || !byCatch.TryGetValue(itemId, out var n)) return;
         if (n <= 1) byCatch.Remove(itemId);
         else byCatch[itemId] = n - 1;

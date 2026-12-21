@@ -37,7 +37,7 @@ internal sealed partial class RunEngine
         timedOrderGathering = !hosted && !scripPhase && Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != 0
             ? new(plans.Order, Services.PlayerState.ContentId, plans.CountFinishedTargets ? Array.Empty<GatherTarget>() : targets)
             : null;
-        Gather.ObserveGatheringSlot = timedOrderGathering is { HasTargets: true } ? ObserveTimedSlot : null;
+        Gather.ObserveGatheringSlot = timedOrderGathering != null ? ObserveSlot : null;
         Targets = targets;
         BeginScripGathering();
         if (NoRoomForScripRound())
@@ -154,8 +154,9 @@ internal sealed partial class RunEngine
             return;
         }
 
-        // A pending stop or pause must reach TickCraftingBetween before StartCrafting can resume the queue.
-        if (Interleave.MayFinishGathering(Targets.All(t => Left(t) == 0), craftingBetween, Phase == RunPhase.Running))
+        // A pending stop or pause must reach TickCraftingBetween, or the pause below, before StartCrafting can set off or
+        // resume the queue.
+        if (Interleave.MayFinishGathering(Targets.All(t => Left(t) == 0), Phase == RunPhase.Running))
         {
             if (craftingBetween && Crafter.FinalRepairPending) return;
             SayScripRoundEnd();

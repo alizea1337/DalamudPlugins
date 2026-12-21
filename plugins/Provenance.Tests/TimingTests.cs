@@ -17,12 +17,11 @@ public class TimingTests
     }
 
     [Fact]
-    public void Satisfied_gathering_targets_cannot_resume_crafting_over_a_pending_pause_or_stop()
+    public void Satisfied_gathering_targets_cannot_move_a_run_on_over_a_pause_or_a_pending_stop()
     {
-        Assert.False(Interleave.MayFinishGathering(targetsMet: true, craftingBetween: true, running: false));
-        Assert.True(Interleave.MayFinishGathering(targetsMet: true, craftingBetween: true, running: true));
-        Assert.True(Interleave.MayFinishGathering(targetsMet: true, craftingBetween: false, running: true));
-        Assert.False(Interleave.MayFinishGathering(targetsMet: false, craftingBetween: true, running: true));
+        Assert.False(Interleave.MayFinishGathering(targetsMet: true, running: false));
+        Assert.True(Interleave.MayFinishGathering(targetsMet: true, running: true));
+        Assert.False(Interleave.MayFinishGathering(targetsMet: false, running: true));
     }
 
     [Fact]

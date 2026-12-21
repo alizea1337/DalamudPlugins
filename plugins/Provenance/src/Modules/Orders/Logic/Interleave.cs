@@ -48,8 +48,11 @@ public sealed record GatherDecision(GatherMode Mode, TimeSpan? NextWindow)
 /// <summary>Decides whether to keep gathering, craft while waiting for timed nodes, or just wait.</summary>
 public static class Interleave
 {
-    internal static bool MayFinishGathering(bool targetsMet, bool craftingBetween, bool running)
-        => targetsMet && (!craftingBetween || running);
+    /// <summary>
+    /// The gathering stage may end: throw the extras away, then go and craft. Only while the run is running: a paused run
+    /// stays where it is, also when the player buys or picks the rest meanwhile, and goes on once it is resumed.
+    /// </summary>
+    internal static bool MayFinishGathering(bool targetsMet, bool running) => targetsMet && running;
 
     public static GatherDecision Decide(IEnumerable<ScheduledTarget> targets, DateTimeOffset now, TimeSpan lead, bool canCraft,
         bool makeRoom = false)

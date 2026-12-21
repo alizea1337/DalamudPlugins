@@ -101,7 +101,8 @@ internal sealed class RunCompact : ICompactView
             var now = DateTime.UtcNow;
             if (now - timing.At >= TimeSpan.FromSeconds(1))
             {
-                TimeSpan? elapsed = runs.StartedAt is { } at ? (runs.EndedAt ?? now) - at : null;
+                // The run's start and end are in local time.
+                TimeSpan? elapsed = runs.StartedAt is { } at ? (runs.EndedAt ?? DateTime.Now) - at : null;
                 timing = (now, CompactText.Timing(runs.Active ? runs.TimeLeft() : null, elapsed));
             }
             CompactNow? current = null;

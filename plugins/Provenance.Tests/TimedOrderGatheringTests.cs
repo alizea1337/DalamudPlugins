@@ -129,6 +129,91 @@ public class TimedOrderGatheringTests
         Assert.Equal(3, run.ExtraGathered(target));
     }
 
+    /// <summary>An ordinary node's item: <paramref name="owned"/> in the bags at the start, 20 still needed.</summary>
+    private static (TimedOrderGathering Run, GatherStock Stock, GatherTarget Target, Dictionary<uint, int> Bags) Ordinary(int owned, Supply supply = Supply.Gather)
+    {
+        var bags = new Dictionary<uint, int> { [Log] = owned };
+        var stock = new GatherStock(id => bags.GetValueOrDefault(id));
+        var target = new GatherTarget(Log, supply, 20, (uint)(stock.AtDispatch(Log) + 20));
+        var order = new Order();
+        order.Add(Log, 20);
+        return (new TimedOrderGathering(order, 1, [target]), stock, target, bags);
+    }
+
+    private static void Swing(TimedOrderGathering run, Dictionary<uint, int> bags, int amount)
+    {
+        run.ObserveSlot(Log, id => bags.GetValueOrDefault(id));
+        bags[Log] += amount;
+        run.ObserveSlot(0, id => bags.GetValueOrDefault(id));
+    }
+
+    private static int Discarded(TimedOrderGathering run, GatherStock stock, GatherTarget target, Dictionary<uint, int> bags, int caught = 0)
+        => Math.Max(0, bags[Log] - run.Keep(target, stock, bags[Log], caught));
+
+    [Fact]
+    public void An_ordinary_nodes_overshoot_is_the_only_thing_thrown_away()
+    {
+        var (run, stock, target, bags) = Ordinary(owned: 7);
+        Swing(run, bags, 12);
+        Swing(run, bags, 11);
+        Assert.Equal(3, Discarded(run, stock, target, bags));
+    }
+
+    [Fact]
+    public void A_stack_bought_or_taken_from_a_retainer_during_the_stage_is_never_thrown_away()
+    {
+        var (run, stock, target, bags) = Ordinary(owned: 7);
+        Swing(run, bags, 12);
+        bags[Log] += 99; // between two nodes, or while the run was paused
+        Assert.Equal(0, Discarded(run, stock, target, bags));
+        Swing(run, bags, 11);
+        Assert.Equal(3, Discarded(run, stock, target, bags)); // the run's own overshoot, not the 20 the order needs
+    }
+
+    [Fact]
+    public void Nothing_is_thrown_away_without_a_tally_of_what_the_run_brought_in()
+    {
+        var (run, stock, target, bags) = Ordinary(owned: 7);
+        bags[Log] += 99;
+        Assert.Equal(0, Discarded(run, stock, target, bags));
+    }
+
+    [Fact]
+    public void A_slot_let_go_of_while_the_bags_cannot_be_read_counts_nothing()
+    {
+        var (run, stock, target, bags) = Ordinary(owned: 7);
+        run.ObserveSlot(Log, _ => 0);
+        run.ForgetSlot();
+        bags[Log] += 99;
+        run.ObserveSlot(null, id => bags.GetValueOrDefault(id));
+        run.ObserveSlot(0, id => bags.GetValueOrDefault(id));
+        Assert.Equal(0, Discarded(run, stock, target, bags));
+    }
+
+    [Fact]
+    public void Materials_crafted_between_windows_leave_the_run_only_its_own_overshoot_to_throw_away()
+    {
+        var recipe = new FakeCatalog().RecipesFor(Lumber).Single(); // three logs
+        var (run, stock, target, bags) = Ordinary(owned: 0);
+        Swing(run, bags, 24);
+        stock.Crafted(recipe, [target]);
+        bags[Log] -= 3;
+        Assert.Equal(4, Discarded(run, stock, target, bags));
+        bags[Log] += 99;
+        Assert.Equal(4, Discarded(run, stock, target, bags));
+    }
+
+    [Fact]
+    public void Fish_over_the_amount_go_only_as_far_as_the_fisher_caught_them()
+    {
+        var (run, stock, target, bags) = Ordinary(owned: 5, Supply.Fish);
+        bags[Log] += 22;
+        Assert.Equal(2, Discarded(run, stock, target, bags, caught: 22));
+        bags[Log] += 99;
+        Assert.Equal(2, Discarded(run, stock, target, bags, caught: 22));
+        Assert.Equal(0, Discarded(run, stock, target, bags, caught: 15));
+    }
+
     [Fact]
     public void The_second_swing_can_choose_another_wanted_item_at_the_same_node()
     {
