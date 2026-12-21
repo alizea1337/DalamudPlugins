@@ -84,7 +84,8 @@ public readonly record struct TripOrder(bool Move, float Heading, float Pitch, T
 /// the game side, waiting for its word (bounded on its own); a link that fails is left out of one new way, and a second
 /// failure ends the trip with its reason. Steering is smooth (<see cref="Steering"/>), with a short pause at a sharp
 /// corner on foot and an arrival spot that varies a little within the trip's range. The stuck guard
-/// (<see cref="StuckGuard"/>) judges the walking and flying: stuck once, a step aside and a new path; again, a reason.
+/// (<see cref="StuckGuard"/>) judges the walking and flying: stuck once, a step aside and a new path; again before it got
+/// well further on, a reason.
 /// The whole trip has a time limit from its length. It is done within its range of the goal itself, or at the way's end
 /// when the goal is out of reach (<see cref="ShortBy"/> says by how much). Pure: the game side senses, presses and steers.
 /// </summary>
@@ -102,6 +103,8 @@ public sealed partial class Trip
     private const double LoadingAllowance = 60;
     /// <summary>Each try of mounting, taking off and landing gets this long; there are two tries.</summary>
     private const double MountTry = 5, TakeOffTry = 3, LandTry = 4;
+    /// <summary>No cast this long after pressing Mount: the game lost the press (seen right after a teleport within the zone).</summary>
+    private const double MountLost = 1;
     /// <summary>At a link, a busy character (getting off the mount) is waited for this long at most; then the link is handed over anyway.</summary>
     private const double LinkBusyWait = 10;
     private const int Tries = 2;
@@ -110,6 +113,13 @@ public sealed partial class Trip
     private const double AirborneRetryInterval = 0.12;
     private const int AirbornePressLimit = 2;
     private const double StepAsideFor = 1.2;
+    /// <summary>A step aside with less room than this (yalms) on the map isn't made.</summary>
+    private const float AsideLeast = 1.5f;
+    /// <summary>
+    /// The map is asked about this much more than a step aside goes: it first puts both ends on the ground within a yalm each way, so its
+    /// yes can reach past the edge by that much.
+    /// </summary>
+    private const float AsideMargin = 1.5f;
     /// <summary>A walk leg followed this long while the mount flies (or the character dives) is worked out again from there.</summary>
     private const double WalkInAirFor = 1.0;
     /// <summary>A trip worked out again this many times in a row for a walk leg in the air ends: the ways keep coming back on the ground.</summary>
@@ -211,6 +221,8 @@ public sealed partial class Trip
     private double deadline = double.MaxValue;
     private int tries;
     private bool mountOrJumpPending;
+    /// <summary>The character was seen busy (casting, mounting) since Mount was last pressed; the one free repeat of a lost press is used up.</summary>
+    private bool mountCast, mountRepeated;
     private double triedAt;
     private enum Hop { None, Pressed, Crouching, Airborne, FollowUpIssued }
     private Hop hop;
@@ -252,6 +264,9 @@ public sealed partial class Trip
     private float rideSpeed = TripTimeModel.StartingRideSpeed;
     private bool rideSpeedSeen;
     private float asideHeading;
+    /// <summary>Where the step aside began, and how far it may go: as far as the map has ground for it (no limit but its time in the air, or with no map to ask).</summary>
+    private Vector3 asideFrom;
+    private float asideLength;
     /// <summary>Since when a walk leg has been followed in the air or under water (NaN: it isn't).</summary>
     private double walkInAirSince = double.NaN;
     private int walkInAirReplans;
@@ -282,7 +297,10 @@ public sealed partial class Trip
     /// this trip's own refusals still get their re-plan and are the only ones it names.
     /// </summary>
     private readonly Vector3? refusedBefore;
-    /// <summary>Landings the game refused on earlier days near the goal, from the persisted store (null: none): kept away from like <see cref="refusedBefore"/>.</summary>
+    /// <summary>
+    /// Landings near the goal the game refused on earlier days, from the persisted store, and the last trip's second one (null: none):
+    /// kept away from like <see cref="refusedBefore"/>.
+    /// </summary>
     private readonly IReadOnlyList<Vector3>? refusedKnown;
     /// <summary>Still up after a refused landing: the way to land elsewhere is being worked out.</summary>
     private bool upAfterRefusal;
@@ -292,6 +310,11 @@ public sealed partial class Trip
 
     /// <summary>The landing the game wouldn't set the mount down on this trip (null: none): the driver hands it to its next trip to the same place.</summary>
     internal Vector3? RefusedLanding => refusedLanding;
+    /// <summary>
+    /// The second landing refused, which ended the trip (null: none, or one so near the first that it is the same place refused once more:
+    /// one bad moment there must not count twice in <see cref="RefusedLandings"/>).
+    /// </summary>
+    internal Vector3? RefusedAgain { get; private set; }
     /// <summary>The time real time was last counted up to (<see cref="Clock"/>), and whether the character was mounted then.</summary>
     private double clockAt = double.NaN;
     private bool clockMounted;
@@ -325,14 +348,14 @@ public sealed partial class Trip
     /// The trip's seed: for the small variations of the movement (the wander, pauses, where it stops) and, as
     /// <see cref="Variation"/>, for every plan of the trip.
     /// </param>
-    /// <param name="openAhead">Whether the map says one walks straight from a to b (for naming a closed gate); null: never said.</param>
+    /// <param name="openAhead">Whether the map says one walks straight from a to b (for naming a closed gate, and which way to step aside); null: never said.</param>
     /// <param name="exact">Exact mode was on when the trip was asked for (it keeps it to the end).</param>
     /// <param name="asidesBefore">
     /// The steps aside earlier trips took (a retry after one got stuck): exact mode goes on taking them left and right by
     /// turns, so a retry doesn't step into the same wall.
     /// </param>
     /// <param name="refusedBefore">A landing the game refused an earlier trip to the same place (null: none): no plan comes down near it.</param>
-    /// <param name="refusedKnown">Landings the game refused on earlier days near the goal (null: none): no plan comes down near them.</param>
+    /// <param name="refusedKnown">Landings near the goal the game refused on earlier days, and the last trip's second one (null: none): no plan comes down near them.</param>
     public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead, bool exact = false, int asidesBefore = 0,
         Vector3? refusedBefore = null, IReadOnlyList<Vector3>? refusedKnown = null)
     {
@@ -722,7 +745,8 @@ public sealed partial class Trip
         var length = 0f;
         foreach (var l in legs) length += l.Length;
         var limit = Math.Min(LongestLimit, BaseLimit + 3 * length / SlowSpeed);
-        if (again) deadline += BaseLimit;
+        // A new way may be far longer than the first (round a link that failed): it gets the time its own length needs, and never less than before.
+        if (again) deadline = Math.Max(deadline + BaseLimit, now + limit);
         else if (swap) deadline = Math.Max(deadline, now + limit);
         else
         {
@@ -927,6 +951,8 @@ public sealed partial class Trip
         var now = s.Time;
         EndSpeedStretch();
         if (Phase == TripPhase.StepAside) observedRecovery = null;
+        // The mount's own cast is held here, not ticked.
+        mountCast |= s.Busy;
         var dt = double.IsNaN(lastSeen) ? 0 : Math.Max(0, now - lastSeen);
         lastSeen = now;
         lastTime = now;
@@ -1061,7 +1087,7 @@ public sealed partial class Trip
             TripPhase.TakeOff => TakingOff(s),
             TripPhase.Land => Land(s),
             TripPhase.Cruise or TripPhase.Walk => Following(s, before),
-            TripPhase.StepAside => SteppingAside(s),
+            TripPhase.StepAside => SteppingAside(s, before),
             TripPhase.Link => Linking(s),
             TripPhase.Crossing => CrossLedge(s, before),
             TripPhase.Door => ThroughDoor(s),
@@ -1107,7 +1133,7 @@ public sealed partial class Trip
         return new TripOrder(false, 0, 0, TripPress.None, false, link);
     }
 
-    // Keep the attempt in the retry budget. A refused press started no cast.
+    // Keep the attempt in the retry budget. A refused press started no cast, so the one free repeat covers it like a lost one.
     public void MountRefused() => mountOrJumpPending = false;
 
     private TripOrder Mounting(TripSense s)
@@ -1125,13 +1151,28 @@ public sealed partial class Trip
             if (!StartOnFoot(s.Time)) ReplanAfterTransfer(s.Time);
             return TripOrder.Still();
         }
+        mountCast |= s.Busy;
+        // A press the game lost is repeated without waiting out its try, once per mounting and outside the two tries.
+        if (tries > 0 && !mountCast && !mountRepeated && !WaitingForTransfer && !s.Occupied
+            && s.Time - triedAt is >= MountLost and < MountTry)
+        {
+            mountRepeated = mountOrJumpPending = true;
+            triedAt = s.Time;
+            // More than one press: how long mounting took can't be told.
+            StopStep();
+            return TripOrder.Still(TripPress.Mount);
+        }
         var press = Try(s, MountTry, TripPress.Mount);
         if (press == null)
         {
             if (!StartOnFoot(s.Time)) Fail(L("Couldn't mount up to fly there."));
             return TripOrder.Still();
         }
-        if (press == TripPress.Mount) MountPressed(s.Time);
+        if (press == TripPress.Mount)
+        {
+            mountCast = false;
+            MountPressed(s.Time);
+        }
         return TripOrder.Still(press.Value);
     }
 
@@ -1535,6 +1576,7 @@ public sealed partial class Trip
             if (refusedLanding is { } before)
             {
                 LandingRefused = true;
+                if (Vector3.Distance(before, spot) >= LandingChoice.AwayFromRefused) RefusedAgain = spot;
                 Fail(NavText.Where(before) == NavText.Where(spot) ? L($"Couldn't land at {NavText.Where(spot)}")
                     : L($"The game wouldn't let the mount land at {NavText.Where(before)}, nor at {NavText.Where(spot)}."));
                 return TripOrder.Still();
@@ -1805,6 +1847,8 @@ public sealed partial class Trip
                 var left = variation.Exact ? asides % 2 == 0 : rng.Next(2) == 0;
                 asides++;
                 asideHeading = Heading.Wrap(wanted + (left ? 1 : -1) * MathF.PI / 2);
+                (asideFrom, asideLength) = (s.Position, float.MaxValue);
+                if (!f.Flying && openAhead != null) KeepAsideOnTheMap(s, openAhead);
                 stuckReplan = true;
                 asideForShortcut = snag;
                 if (snag) BlockShortcut(s);
@@ -2225,11 +2269,32 @@ public sealed partial class Trip
         return ahead >= way.Length() ? null : Heading.Of(from + d * ahead - at);
     }
 
-    private TripOrder SteppingAside(TripSense s)
+    /// <summary>
+    /// A step aside on the ground goes only where the map has ground all the way (not off a pier or a cliff path): to the side drawn,
+    /// else to the other. Where neither has room for the whole step (a narrow street) a shorter one is looked for; with none for
+    /// <see cref="AsideLeast"/> the step has no length and the way is worked out again at once.
+    /// </summary>
+    private void KeepAsideOnTheMap(TripSense s, Func<Vector3, Vector3, bool> open)
+    {
+        var drawn = asideHeading;
+        var whole = (s.Mounted ? TripTimeModel.StartingRideSpeed : TripTimeModel.StartingRunSpeed) * (float)StepAsideFor;
+        for (asideLength = whole; asideLength >= AsideLeast; asideLength /= 2)
+        {
+            var asked = asideLength + AsideMargin;
+            if (open(s.Position, s.Position + Heading.Direction(drawn) * asked)) return;
+            asideHeading = Heading.Wrap(drawn + MathF.PI);
+            if (open(s.Position, s.Position + Heading.Direction(asideHeading) * asked)) return;
+            asideHeading = drawn;
+        }
+        asideLength = 0;
+    }
+
+    private TripOrder SteppingAside(TripSense s, Vector3 before)
     {
         // The game reports last frame's input. The first step is still to be issued.
         if (asideIssued && (!s.MayLearn || s.Occupied || s.Flying || s.Diving)) observedRecovery = null;
-        if (s.Time - phaseSince >= StepAsideFor)
+        // Over when its time is up, or when another stride like the last would carry it further than the map has ground for it.
+        if (s.Time - phaseSince >= StepAsideFor || Across(s.Position, asideFrom) + Across(s.Position, before) >= asideLength)
         {
             if (!asideIssued) observedRecovery = null;
             Enter(TripPhase.Replanning, s.Time);
@@ -2473,7 +2538,7 @@ public sealed partial class Trip
         phaseSince = now;
         surfacingSince = null;
         tries = 0;
-        mountOrJumpPending = false;
+        mountOrJumpPending = mountRepeated = false;
         descentLow = float.NaN;
         hop = Hop.None;
         rampTurning = rampFaced = false;

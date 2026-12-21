@@ -443,8 +443,59 @@ public class NavMoveTripTests
         var trip = Started(sim, Request(new Vector3(0, 0, 100)), plan);
         sim.Run(trip, 60);
         Assert.Equal(TripPhase.Done, trip.Phase);
-        Assert.Equal(2, sim.Presses.Count(p => p == TripPress.Mount));
+        // Two tries, and the one free repeat of a press that started no cast.
+        Assert.Equal(3, sim.Presses.Count(p => p == TripPress.Mount));
         Assert.Contains("on foot", trip.Note);
+    }
+
+    [Fact]
+    public void AMountPressTheGameLostIsRepeatedAfterASecond()
+    {
+        // Right after a teleport within the zone the game takes the press and starts no cast.
+        var sim = new Sim { MountWorks = false };
+        var trip = Started(sim, Request(new Vector3(0, 0, 100)), Walk(Vector3.Zero, new Vector3(0, 0, 100)) with { MountFirst = true });
+        Assert.Equal(TripPress.Mount, sim.Step(trip).Press);
+        var pressed = sim.T;
+        sim.MountWorks = true;
+        sim.Run(trip, 10, _ => sim.Presses.Count == 2);
+        Assert.InRange(sim.T - pressed, 0.9, 1.2);
+        sim.Run(trip, 30);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.True(sim.Mounted);
+        Assert.Equal(2, sim.Presses.Count(p => p == TripPress.Mount));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMountWhoseCastWasBrokenOffWaitsOutItsTry(bool casting)
+    {
+        // Seen casting (the driver holds the trip for a cast) or mounting: the press was no lost one, and whatever broke it off may still be there.
+        var sim = new Sim { MountWorks = false };
+        var trip = Started(sim, Request(new Vector3(0, 0, 100)), Walk(Vector3.Zero, new Vector3(0, 0, 100)) with { MountFirst = true });
+        Assert.Equal(TripPress.Mount, sim.Step(trip).Press);
+        for (var i = 0; i < 10; i++, sim.T += Frame)
+        {
+            var busy = sim.Sense() with { Busy = true };
+            if (casting) trip.Wait(busy);
+            else trip.Tick(busy);
+        }
+        var broken = sim.T;
+        sim.Run(trip, 10, _ => sim.Presses.Count == 2);
+        Assert.InRange(sim.T - broken, 4, 5.2);
+    }
+
+    [Fact]
+    public void ALostMountPressIsNotRepeatedWhileANewGoalWaitsForTheMount()
+    {
+        var sim = new Sim { MountWorks = false };
+        var trip = Started(sim, Request(new Vector3(0, 0, 100)), Walk(Vector3.Zero, new Vector3(0, 0, 100)) with { MountFirst = true });
+        Assert.Equal(TripPress.Mount, sim.Step(trip).Press);
+        Assert.True(trip.DeferUntilTransferEnds(Request(new Vector3(20, 0, 100))));
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Single(sim.Presses);
+        Assert.InRange(sim.T, 4.9, 5.2);
     }
 
     private static TripPlan Flight(bool mountFirst = true)
@@ -861,7 +912,8 @@ public class NavMoveTripTests
         sim.Run(trip, 20);
         Assert.False(trip.TakeOffRefused);
         Assert.Equal(TripPhase.Failed, trip.Phase);
-        Assert.Equal(2, sim.Presses.Count(p => p == TripPress.Mount));
+        // Two tries, and the one free repeat of a press that started no cast.
+        Assert.Equal(3, sim.Presses.Count(p => p == TripPress.Mount));
         Assert.DoesNotContain(sim.Orders, o => o.Move);
     }
 
@@ -1921,6 +1973,97 @@ public class NavMoveTripTests
         Assert.Equal(StuckCause.BlockedWhereOpen, trip.GroundFailure?.Cause);
     }
 
+    /// <summary>Stuck at a wall across the way, on ground that reaches from <paramref name="least"/> to <paramref name="most"/> across it: how far the step aside went.</summary>
+    private static (Sim Sim, Trip Trip, float Least, float Most) StepAsideOn(float least, float most, int seed = 3, bool mounted = false, bool exact = false)
+    {
+        var sim = new Sim { WallAtZ = 10, Mounted = mounted, Speed = mounted ? 16f : 6f };
+        var goal = new Vector3(0, 0, 100);
+        // The map puts both ends of the line on the ground within a yalm first, so it says yes up to a yalm past the edge.
+        var trip = new Trip(Request(goal, mounted: mounted), seed, (_, to) => to.X >= least - 1 && to.X <= most + 1, exact);
+        trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+        sim.Run(trip, 20, t => t.Phase == TripPhase.StepAside);
+        Assert.Equal(TripPhase.StepAside, trip.Phase);
+        var (left, right) = (sim.At.X, sim.At.X);
+        sim.Run(trip, 5, t =>
+        {
+            (left, right) = (MathF.Min(left, sim.At.X), MathF.Max(right, sim.At.X));
+            return t.Phase == TripPhase.Replanning;
+        });
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Equal(1, trip.Asides);
+        return (sim, trip, left, right);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStepAsideGoesToTheSideTheMapHasGroundOn(bool mounted)
+    {
+        // A cliff path: the ground ends a yalm off the way, whichever side the draw picks.
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var right = StepAsideOn(-1, 50, seed, mounted);
+            Assert.True(right.Least >= -1 && right.Most > 3, $"seed {seed}: from {right.Least} to {right.Most}");
+            var left = StepAsideOn(-50, 1, seed, mounted);
+            Assert.True(left.Most <= 1 && left.Least < -3, $"seed {seed}: from {left.Least} to {left.Most}");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStepAsideEndsWhereTheCheckedGroundDoes(bool mounted)
+    {
+        // A pier or a narrow street, two and a half yalms to either side: a short step, never the whole one.
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var (_, _, least, most) = StepAsideOn(-2.5f, 2.5f, seed, mounted);
+            Assert.True(least >= -2.5f && most <= 2.5f && most - least > 0.8f, $"seed {seed}: from {least} to {most}");
+        }
+    }
+
+    [Fact]
+    public void WithNoGroundToEitherSideTheWayIsWorkedOutAgainWithoutAStep()
+    {
+        var (sim, trip, least, most) = StepAsideOn(-0.5f, 0.5f);
+        Assert.Equal(0, most - least, 3);
+        Assert.True(sim.Orders[^1].Replan);
+        // Nothing was tried here, so a second stop is no proof that a side step doesn't help.
+        trip.Planned(Walk(sim.At, new Vector3(0, 0, 100)), sim.T);
+        sim.Run(trip, 20);
+        Assert.True(trip.NoHeadway);
+        Assert.Null(trip.GroundFailure);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnOpenGroundTheStepAsideKeepsTheSideDrawn(bool exact)
+    {
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var sim = new Sim { WallAtZ = 10 };
+            var blind = new Trip(Request(new Vector3(0, 0, 100)), seed, null, exact);
+            blind.Planned(Walk(Vector3.Zero, new Vector3(0, 0, 100)), sim.T);
+            sim.Run(blind, 20, t => t.Phase == TripPhase.Replanning);
+            var open = StepAsideOn(-50, 50, seed, exact: exact).Sim;
+            Assert.Equal(MathF.Sign(sim.At.X), MathF.Sign(open.At.X));
+            Assert.InRange(MathF.Abs(open.At.X), MathF.Abs(sim.At.X) - 1, MathF.Abs(sim.At.X) + 0.1f);
+        }
+    }
+
+    [Fact]
+    public void AStepAsideInTheAirDoesNotAskForGround()
+    {
+        var sim = new Sim { Mounted = true, Flying = true, Speed = 15f, WallAtZ = 30, At = new Vector3(0, 30, 0) };
+        var goal = new Vector3(0, 30, 200);
+        var trip = Started(sim, Request(goal, mayFly: true, mounted: true) with { From = sim.At, Flying = true },
+            new TripPlan([new TripLeg(LegKind.Fly, [sim.At, goal])], false, "", null), open: (_, _) => false);
+        sim.Run(trip, 30, t => t.Phase == TripPhase.Replanning);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.True(MathF.Abs(sim.At.X) > 3, $"at {sim.At}");
+    }
+
     [Fact]
     public void ANewPathThatCantBeFoundEndsTheTripWithItsReason()
     {
@@ -1959,6 +2102,24 @@ public class NavMoveTripTests
         sim.Run(trip, 25);
         Assert.Equal(TripPhase.Failed, trip.Phase);
         Assert.Null(trip.GroundFailure);
+    }
+
+    [Fact]
+    public void ASecondSnagFarDownALongWayIsSteppedAsideFromAsWell()
+    {
+        var goal = new Vector3(0, 0, 200);
+        var sim = new Sim { WallAtZ = 10 };
+        var trip = Started(sim, Request(goal), Walk(Vector3.Zero, goal));
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+        sim.WallAtZ = 100;
+        trip.Planned(Walk(sim.At, goal), sim.T);
+        sim.Run(trip, 40, t => t.Phase == TripPhase.Replanning);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Equal(2, trip.Asides);
+        sim.WallAtZ = null;
+        trip.Planned(Walk(sim.At, goal), sim.T);
+        sim.Run(trip, 60);
+        Assert.Equal(TripPhase.Done, trip.Phase);
     }
 
     [Fact]
@@ -2331,6 +2492,21 @@ public class NavMoveTripTests
         trip.LinkFailed("The lift's attendant isn't there.", sim.T);
         Assert.Equal(TripPhase.Failed, trip.Phase);
         Assert.Equal("The lift's attendant isn't there.", trip.Failure);
+    }
+
+    [Fact]
+    public void ALongWayRoundAfterAFailedLinkGetsTheTimeItsOwnLengthNeeds()
+    {
+        // The first way is short (a few steps to the lift, a few from it), the way without the lift is 600 yalms on foot.
+        var goal = new Vector3(0, 0, 30);
+        var sim = new Sim();
+        var trip = Started(sim, Request(goal), ByLift());
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+        trip.LinkFailed("The lift's attendant isn't there.", sim.T);
+        sim.Step(trip);
+        trip.Planned(Walk(sim.At, new Vector3(300, 0, 10), new Vector3(300, 0, 30), goal), sim.T);
+        sim.Run(trip, 200);
+        Assert.True(trip.Phase == TripPhase.Done, $"{trip.Failure} Stopped at {sim.At}.");
     }
 
     [Fact]

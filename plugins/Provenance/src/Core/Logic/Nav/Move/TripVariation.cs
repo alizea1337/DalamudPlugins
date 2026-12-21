@@ -117,7 +117,8 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     public Vector3? RefusedBefore { get; init; }
 
     /// <summary>
-    /// The landings the game refused on earlier days near the goal (null: none), from the persisted store (<see cref="RefusedLandings"/>):
+    /// The landings near the goal the game refused on earlier days, from the persisted store (<see cref="RefusedLandings"/>), and the last
+    /// trip's second one (null: none):
     /// no plan comes down near any (<see cref="LandingChoice.AwayFromRefused"/>), as with <see cref="RefusedBefore"/>.
     /// </summary>
     public IReadOnlyList<Vector3>? RefusedKnown { get; init; }

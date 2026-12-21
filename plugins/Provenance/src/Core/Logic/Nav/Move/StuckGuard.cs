@@ -8,7 +8,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 public enum StuckVerdict : byte
 {
     Fine,
-    /// <summary>No headway: step aside and find the way again (once a trip).</summary>
+    /// <summary>No headway: step aside and find the way again (once a snag, a few times a trip).</summary>
     StepAside,
     /// <summary>Give up; <see cref="StuckGuard.Cause"/> says why.</summary>
     Fail,
@@ -45,6 +45,8 @@ public readonly record struct StuckLimits(TimeSpan Window, float Headway, float 
 /// Watches a trip's headway: the way left along the path must shrink. No headway for <see cref="StuckLimits.Window"/>
 /// means one short recovery (a step aside and a new path), and no headway again means giving up, with the cause:
 /// where the map says the way straight on is open, it is named a closed gate or door (the map counts gates as open).
+/// A snag well further on (<see cref="HeadwayForAnother"/>) is another one and gets its own recovery, at most
+/// <see cref="MostRecoveries"/> in all.
 /// Independently, the character moving fast in a direction well off the one it is steered along for a while means
 /// something else is steering it at the same time (another plugin): that stops the trip at once. Steps that don't move
 /// along the path (mounting, taking off, landing) are held: they have bounds of their own.
@@ -53,10 +55,16 @@ public sealed class StuckGuard
 {
     /// <summary>The speed and direction actually moved are taken over this much time.</summary>
     private const double SpeedSpan = 0.4;
+    /// <summary>This much headway (yalms) since the last recovery earns another one.</summary>
+    private const float HeadwayForAnother = 30f;
+    /// <summary>A trip never has more recoveries than this: each new path adds to its time limit, so long ways back to the same blocked place must end.</summary>
+    private const int MostRecoveries = 3;
     private readonly StuckLimits limits;
     private readonly Queue<(double At, Vector3 Pos)> recent = new();
     private double headwaySince = double.NaN;
     private float best = float.MaxValue;
+    /// <summary>The headway made since the last recovery. A pause or a new path (<see cref="Hold"/>) keeps it.</summary>
+    private float gained;
     private double elsewhereSince = double.NaN;
 
     public StuckGuard(StuckLimits limits) => this.limits = limits;
@@ -92,14 +100,16 @@ public sealed class StuckGuard
 
         if (best == float.MaxValue || remaining <= best - limits.Headway)
         {
+            if (best != float.MaxValue) gained += best - remaining;
             best = remaining;
             headwaySince = now;
             return StuckVerdict.Fine;
         }
         if (now - headwaySince < limits.Window.TotalSeconds) return StuckVerdict.Fine;
-        if (Recoveries == 0)
+        if (Recoveries == 0 || Recoveries < MostRecoveries && gained >= HeadwayForAnother)
         {
             Recoveries++;
+            gained = 0;
             Hold(now);
             return StuckVerdict.StepAside;
         }

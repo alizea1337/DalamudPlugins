@@ -1200,6 +1200,80 @@ public class NavMoveDriverTests
         Assert.Null(plan);
     }
 
+    [Fact]
+    public void ComingNearerToTheSameGoalIsTakenWhileTheWalkGoesOn()
+    {
+        // A quest item used from three yalms, on an enemy walked to from fifteen: the enemy hasn't moved, the reach has shrunk.
+        var w = new World();
+        var enemy = new Vector3(0, 0, 40);
+        var d = new TripDriver(seed: 1);
+        d.Go(Request(w.At, enemy, 15f), Zone, w.T);
+        d.Planned(Walk(w.At, enemy), w.T);
+        for (var i = 0; i < 10; i++) w.Step(d);
+
+        var (result, plan) = d.Go(Request(w.At, enemy, 3f), Zone, w.T);
+        Assert.Equal(GoResult.Retargeted, result);
+        Assert.Equal(3f, plan!.Range);
+        for (var i = 0; i < 5; i++) Assert.True(w.Step(d).Move, $"stood still while the way was worked out ({i})");
+        d.Planned(Walk(w.At, enemy), w.T);
+        // Asked again, or from further away once more: the walk that comes nearer carries on.
+        Assert.Equal(GoResult.Same, d.Go(Request(w.At, enemy, 3f), Zone, w.T).Result);
+        Assert.Equal(GoResult.Same, d.Go(Request(w.At, enemy, 15f), Zone, w.T).Result);
+
+        for (var i = 0; i < 400 && d.Busy; i++) w.Step(d);
+        Assert.True(d.TakeEnd()!.Arrived);
+        Assert.InRange(Vector3.Distance(w.At, enemy), 0, 3);
+    }
+
+    [Fact]
+    public void ANearerReachMetBeforeItsWayIsThereEndsInsideItAsOneToAskForAgain()
+    {
+        // As for a goal that moved: the old way leads on into the new reach, and the way asked for meanwhile comes too late.
+        var w = new World();
+        var enemy = new Vector3(0, 0, 40);
+        var d = new TripDriver(seed: 1);
+        d.Go(Request(w.At, enemy, 15f), Zone, w.T);
+        d.Planned(Walk(w.At, enemy), w.T);
+        for (var i = 0; i < 10; i++) w.Step(d);
+        Assert.Equal(GoResult.Retargeted, d.Go(Request(w.At, enemy, 3f), Zone, w.T).Result);
+        for (var i = 0; i < 400 && d.Busy; i++) w.Step(d);
+        Assert.InRange(Vector3.Distance(w.At, enemy), 0, 3);
+        Assert.True(d.Failure!.Retryable);
+        Assert.False(d.Failure.NoHeadway);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFirstSearchStillGoingTakesANearerReachToTheSameGoal(bool searching)
+    {
+        var goal = new Vector3(0, 0, 40);
+        var d = new TripDriver(seed: 1);
+        d.Go(Request(Vector3.Zero, goal, 15f), Zone, 0);
+        if (searching) d.Trip!.ReleaseQuery(0);
+        var nearer = Request(Vector3.Zero, goal, 3f);
+        var (result, plan) = d.Go(nearer, Zone, Frame);
+        Assert.Equal(GoResult.Retargeted, result);
+        // The search under way is judged by the new reach when it comes back; one not begun yet starts with it.
+        Assert.Same(searching ? null : nearer, plan);
+        Assert.Equal(3f, d.Trip!.Request.Range);
+    }
+
+    [Fact]
+    public void ANearerReachDoesNotBreakOffMountingUp()
+    {
+        var goal = new Vector3(0, 0, 100);
+        var far = Request(Vector3.Zero, goal, 15f) with { MayMount = true };
+        var d = new TripDriver(seed: 1);
+        d.Go(far, Zone, 0);
+        d.Planned(Walk(Vector3.Zero, goal) with { MountFirst = true }, 0);
+        var trip = d.Trip;
+        Assert.Equal(TripPress.Mount, d.Tick(new NavWorld(new TripSense(Frame, Vector3.Zero, 0, false, false, false, false), Zone)).Press);
+        Assert.Equal(GoResult.Same, d.Go(far with { Range = 3f }, Zone, 2 * Frame).Result);
+        Assert.Same(trip, d.Trip);
+        Assert.Equal(TripPhase.Mount, trip!.Phase);
+    }
+
     [Theory]
     [InlineData(0, GoResult.Same)]
     [InlineData(4, GoResult.Retargeted)]
@@ -1586,5 +1660,60 @@ public class NavMoveDriverTests
         driver.Stop(now: t);
         driver.Go(Flying(spot), Zone + 1, t);
         Assert.Null(driver.Trip!.Variation.RefusedBefore);
+    }
+
+    /// <summary>One trip to <paramref name="first"/> on which the game refuses the landing there and the one tried next at <paramref name="second"/>.</summary>
+    private static double RefusedAtBoth(TripDriver driver, Vector3 first, Vector3 second)
+    {
+        var over = new Vector3(0, TripPlanner.Hover, 0);
+        TripPlan DownAt(Vector3 spot) => new([new TripLeg(LegKind.Fly, [spot + over, spot + over], AirMode.Fly, Land: true)], false, "", null);
+        var at = first + over;
+        driver.Go(new TripRequest(at, first, 1, true, true, true, true, false), Zone, 0);
+        driver.Planned(DownAt(first), 0);
+        var t = 0.0;
+        for (; t < 60 && driver.Busy; t += Frame)
+        {
+            var order = driver.Tick(new NavWorld(new TripSense(t, at, 0, Mounted: true, Flying: true, Diving: false, Busy: false), Zone));
+            if (order.Plan == null) continue;
+            at = second + over;
+            driver.Planned(DownAt(second), t);
+        }
+        Assert.True(driver.Failure!.LandingRefused, driver.Failure.Text);
+        return t;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BothLandingsRefusedOnOneTripAreKeptAwayFromOnTheNext(bool kept)
+    {
+        var (first, second) = (new Vector3(0, 0, 50), new Vector3(6, 0, 50));
+        var store = kept ? new RefusedLandings() : null;
+        var driver = new TripDriver(refusals: store, unixSeconds: () => 1000);
+        var t = RefusedAtBoth(driver, first, second);
+        if (store != null) Assert.Equal(2, store.Count);
+
+        TripRequest Again(Vector3 to) => new(first, to, 1, true, true, true, true, false);
+        driver.Go(Again(first), Zone, t);
+        Assert.Equal(first, driver.Trip!.Variation.RefusedBefore);
+        Assert.Equal([second], driver.Trip.Variation.RefusedKnown);
+        driver.Stop(now: t);
+        // Another place, or another zone: neither says anything there.
+        driver.Go(Again(first + new Vector3(40, 0, 0)), Zone, t);
+        Assert.Null(driver.Trip!.Variation.RefusedKnown);
+        driver.Stop(now: t);
+        driver.Go(Again(first), Zone + 1, t);
+        Assert.Null(driver.Trip!.Variation.RefusedKnown);
+    }
+
+    [Fact]
+    public void TheSameLandingRefusedTwiceOnOneTripCountsOnce()
+    {
+        // One bad moment (lag, a player standing there) refuses both tries: that alone doesn't rule the spot out for days.
+        var spot = new Vector3(0, 0, 50);
+        var store = new RefusedLandings();
+        RefusedAtBoth(new TripDriver(refusals: store, unixSeconds: () => 1000), spot, spot + new Vector3(0.3f, 0, 0));
+        Assert.Equal(1, store.Count);
+        Assert.Empty(store.Near(Zone, spot, 40, 1000));
     }
 }
