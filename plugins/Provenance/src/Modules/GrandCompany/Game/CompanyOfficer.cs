@@ -181,7 +181,7 @@ internal sealed unsafe partial class CompanyOfficer
     // Stop may be called while another worker is travelling or a stranger's prompt is open.
     public void Cancel()
     {
-        if (step == Step.Travel) travel.Cancel();
+        StopMoving();
         if (actor != 0 && WithOfficer() && !Scene.Busy) DismissOwned();
         ReleaseHold();
         actor = 0;
@@ -272,6 +272,10 @@ internal sealed unsafe partial class CompanyOfficer
     private static bool OtherWindow() => Interact.IsOpen("SelectString") || Interact.IsOpen("SelectIconString")
         || Interact.IsOpen("Talk") || Interact.IsOpen("Request") || Interact.IsOpen("ContextIconMenu")
         || Interact.IsOpen("SelectYesno") || Interact.IsOpen(RewardWindow);
+    /// <summary>Which of the officer's windows are open, for the debug log.</summary>
+    private static string OpenWindows()
+        => string.Join(", ", new[] { "SelectYesno", "ContextIconMenu", "Request", RewardWindow, "SelectString", "SelectIconString", "Talk", BoardWindow }
+            .Where(Interact.IsOpen).Select(w => Interact.Ready(w) != null ? w : w + " (not ready)"));
     private bool SameMenuText(string text) => menuText.Length > 0 && text.Trim().Replace("\u00ad", "") == menuText.Replace("\u00ad", "");
     public CompanyDay? ReadBoard()
     {
@@ -309,17 +313,24 @@ internal sealed unsafe partial class CompanyOfficer
     {
         if (DateTime.UtcNow < deadline) return DateTime.UtcNow >= nextAction;
         if (step == Step.Verify) DebugLog.Write("gc-supply", $"[!] hand-in confirmation timed out: {verifyWait}");
+        if (step == Step.Leave) DebugLog.Write("gc-supply", $"[!] leaving timed out: scene busy {Scene.Busy}, in the talk {Services.Condition[ConditionFlag.OccupiedInQuestEvent]}, windows [{OpenWindows()}]");
         Fail(L($"Timed out. {Status}."));
         return false;
     }
     private void Delay() => nextAction = DateTime.UtcNow.AddMilliseconds(350);
     private void Fail(string reason)
     {
-        if (step == Step.Travel) travel.Cancel();
+        StopMoving();
         if (holding && actor != 0 && WithOfficer() && !Scene.Busy) DismissOwned();
         ReleaseHold();
         Failure = Status = reason;
         step = Step.Failed;
+    }
+    /// <summary>Only the visit's own movement: its trip, or a refused talk's step nearer to the officer.</summary>
+    private void StopMoving()
+    {
+        if (step == Step.Travel) travel.Cancel();
+        if (step == Step.Talk) Interact.StopApproach();
     }
     private void ReleaseHold()
     {

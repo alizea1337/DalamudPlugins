@@ -38,6 +38,11 @@ internal sealed unsafe class OceanBoarding
     private OceanRegistration? registration;
     private uint routeId;
     private bool spoke;
+    /// <summary>Where Dryskthota stands, for the trip to her and the way back when the player walked off meanwhile.</summary>
+    private uint registrarZone;
+    private Vector3 registrarAt;
+    private int tripsBack;
+    private const int MaxTripsBack = 2;
     private int? loggedQueue;
 
     public string Status { get; private set; } = "";
@@ -91,9 +96,17 @@ internal sealed unsafe class OceanBoarding
         spoke = false;
         loggedQueue = null;
         nextClick = default;
+        registrarZone = place.Territory.RowId;
+        registrarAt = new Vector3(place.X, place.Y, place.Z);
+        tripsBack = 0;
+        SetOut(now);
+    }
+
+    private void SetOut(DateTimeOffset now)
+    {
         step = Step.Travel;
         deadline = now.AddMinutes(7);
-        travel.GoTo("Dryskthota", place.Territory.RowId, new Vector2(place.X, place.Z), 3f, () => FindRegistrar()?.Position, place.Y, variedEnd: true);
+        travel.GoTo("Dryskthota", registrarZone, new Vector2(registrarAt.X, registrarAt.Z), 3f, () => FindRegistrar()?.Position, registrarAt.Y, variedEnd: true);
         Status = L("Travelling to Dryskthota");
     }
 
@@ -134,17 +147,35 @@ internal sealed unsafe class OceanBoarding
         }
     }
 
+    /// <summary>One of the windows a talk with her shows is open.</summary>
+    private static bool Talking => Interact.IsOpen("Talk") || Interact.IsOpen("SelectString") ||
+        Interact.IsOpen("SelectIconString") || Interact.IsOpen("SelectYesno");
+
     private static IGameObject? FindRegistrar() => Interact.Nearest(ObjectKind.EventNpc, id => id == Registrar);
 
     private void TickRegistrar(DateTimeOffset now)
     {
         if (registration == null) return;
+        // The registration stays open for fifteen minutes (Tick ends it then): one click that came to nothing doesn't lose the sailing.
+        if (spoke && registration.TalkAgain(!Scene.Busy && !Talking, now.ToUnixTimeSeconds()))
+        {
+            spoke = false;
+            deadline = now.AddSeconds(35);
+            DebugLog.Write("ocean", "the talk to Dryskthota came to nothing: talking to her again");
+        }
         var npc = FindRegistrar();
-        if (npc == null || Interact.Distance(npc) > 6f) return;
+        if (npc == null || Interact.Distance(npc) > 6f)
+        {
+            // The player may have strolled off during the wait at the docks.
+            if (spoke || tripsBack >= MaxTripsBack) return;
+            tripsBack++;
+            DebugLog.Write("ocean", $"Dryskthota isn't at hand for the registration: back to her ({tripsBack} of {MaxTripsBack})");
+            SetOut(now);
+            return;
+        }
         if (!spoke)
         {
-            if (Scene.Busy || Interact.IsOpen("Talk") || Interact.IsOpen("SelectString") ||
-                Interact.IsOpen("SelectIconString") || Interact.IsOpen("SelectYesno")) return;
+            if (Scene.Busy || Talking) return;
             if (Interact.Refusal(npc) is { } reason) { Fail(reason); return; }
             spoke = Interact.With(npc);
             nextClick = now.AddSeconds(1);
@@ -259,6 +290,8 @@ internal sealed unsafe class OceanBoarding
     public string? Stop()
     {
         if (step == Step.Travel) travel.Cancel();
+        // A refused talk's own step nearer to her.
+        if (step == Step.Register) Interact.StopApproach();
         string? status = null;
         if (step == Step.Queue && registration?.Confirmed == true)
         {

@@ -128,7 +128,7 @@ Pick the left stamp for second to fourth prize, the right side for a chance at f
 
 ### Can I queue several orders?
 
-On **Plan**, open **Order queue** and add favourite orders in the order you want to run them. With an empty order, the first favourite becomes the current one. Start the current order as usual. The queue keeps a copy of each favourite. A failed or stopped order holds the remaining queue for you. The time, gil and knock-out limits cover the whole queue. A pause at the end of an order holds the queue. Use **Load next order** on Plan to continue when ready. The trip home follows the last order, or a blocked order when the character can still travel safely.
+On **Plan**, open **Order queue** and add favourite orders in the order you want to run them. With an empty order, the first favourite becomes the current one. Start the current order as usual. The queue keeps a copy of each favourite. While something is running, a favourite you load or a Teamcraft list you import to replace the order goes to the queue instead. A failed or stopped order holds the remaining queue for you. The time, gil and knock-out limits cover the whole queue. A pause at the end of an order holds the queue. Use **Load next order** on Plan to continue when ready. The trip home follows the last order, or a blocked order when the character can still travel safely.
 
 ### Can two favourites share a gathering trip?
 
@@ -544,7 +544,8 @@ If it cannot finish defending you, **Hunt every target** pauses for you to take 
 Only kills the game credits to the entry count. If you're stunned, asleep or petrified, the hunter waits for it to wear off
 and checks the target again. A knock-out ends the run.
 
-Each target has a ten-minute limit including travel and stuns. Once the first fight with an eligible
+Each target has a ten-minute limit including travel and stuns; a credited kill leaves at least five more
+minutes for the next one. Once the first fight with an eligible
 target starts, the hunt stops after six minutes without progress or two eligible kills without credit.
 If the game stops showing the count, Provenance waits up to five seconds for it to return. These shorter
 timers pause during a stun, and so do the short waits while searching.
@@ -605,6 +606,7 @@ would take items you already had or leave you short for a craft, the whole stack
 Your minimum free-slot setting still applies when there is nothing spare to sell.
 
 Logbook can teleport to the merchant's town and walks to the shop without using the local aethernet.
+If it can't get to a merchant or talk to them, it tries up to two others before it pauses for you.
 It waits for the shop to finish updating between stacks. If an inventory menu never appears, Logbook
 can ask for that menu once more before selling. If payment is uncertain, it pauses for you to check
 your bags and gil. It won't send the sale again.

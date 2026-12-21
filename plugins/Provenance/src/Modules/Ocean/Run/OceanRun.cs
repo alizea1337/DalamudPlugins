@@ -322,8 +322,8 @@ internal sealed class OceanRun(CoreContext core) : IActivity
                 if (catalog.Route(progress!.RouteId) is not { } route) { Stop(L("The selected voyage could not be found."), true); return false; }
                 foreach (var id in OceanTargets.TackleFor(catalog, route, missing,
                              bait => GameState.BagCount(bait) > 0 || HarbourOffer(bait) != null, fish => CanFish(fish, level)))
-                    if (GameState.BagCount(id) == 0 && HarbourOffer(id) is { } offer)
-                        needed.Add(new(id, Math.Clamp(20 + core.Config.Fishing.SpareBait, 20, 99), offer));
+                    if (OceanTargets.BaitToBuy(GameState.BagCount(id), core.Config.Fishing.SpareBait) is > 0 and var amount && HarbourOffer(id) is { } offer)
+                        needed.Add(new(id, amount, offer));
                 if (needed.Count > 0)
                 {
                     tackleShop = new Shopper(core, (text, _) => Note(text),
@@ -377,7 +377,9 @@ internal sealed class OceanRun(CoreContext core) : IActivity
         }
         if (preset == null)
         {
-            angler.Stop();
+            // Stopping only asks for the reel-in; its own tick carries it out, within its time limit.
+            if (angler.ReelingIn) angler.TickStopping();
+            else angler.Stop();
             Stage(L("Waiting for a catch with usable bait at this stop"));
             Detail = L("The next fishing ground and changes in weather or current are checked automatically.");
             return;

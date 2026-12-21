@@ -1531,6 +1531,34 @@ public class StepRulesTests
         Assert.Equal(0, StepRules.ChooseEntry("What will you consume?", entries, q, m, Array.Empty<string>()));
     }
 
+    [Fact]
+    public void ATalkIsTriedOutAfterThreeClicksOrOnceTheGameRefusesItFromEverySpot()
+    {
+        Assert.False(StepRules.TriedOut(StepKind.Talk, 2, refused: false));
+        Assert.True(StepRules.TriedOut(StepKind.Talk, 3, refused: false));
+        // No click goes out any more, so none would be counted.
+        Assert.True(StepRules.TriedOut(StepKind.Talk, 0, refused: true));
+        // A key item isn't clicked on: a talk refused there earlier says nothing about it.
+        Assert.False(StepRules.TriedOut(StepKind.UseItem, 2, refused: true));
+        Assert.True(StepRules.TriedOut(StepKind.UseItem, 3, refused: true));
+    }
+
+    [Fact]
+    public void AQuestionInALaterStateGetsEveryAnswerThereToo()
+    {
+        var q = MenuQuest();
+        var entries = q.MenuAnswers.Take(2).ToList();
+        var m = new StepMemory();
+        m.Observe("a", T0);
+        StepRules.Answered("What will you consume?", entries, 0, m);
+        m.Observe("b", T0.AddSeconds(3));
+        Assert.Equal(0, StepRules.ChooseEntry("What will you consume?", entries, q, m, Array.Empty<string>()));
+        StepRules.Answered("What will you consume?", entries, 0, m);
+        Assert.Equal(1, StepRules.ChooseEntry("What will you consume?", entries, q, m, Array.Empty<string>()));
+        StepRules.Answered("What will you consume?", entries, 1, m);
+        Assert.Equal(-1, StepRules.ChooseEntry("What will you consume?", entries, q, m, Array.Empty<string>()));
+    }
+
     [Theory]
     [InlineData("Commence “Marks of Friendship”?", "Marks of Friendship")]
     [InlineData("Commence  “A Feast of Indecision”? ", "A Feast of Indecision")]

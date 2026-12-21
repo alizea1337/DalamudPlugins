@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Text.Json;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Run;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -196,7 +199,7 @@ public sealed class StepMemory
     /// <summary>Attempts at the current step's interactions, cleared by progress.</summary>
     public Dictionary<string, Attempt> Attempts { get; } = new();
     /// <summary>
-    /// The /say and emotes sent. The stepper hands every quest the day's shared store (<see cref="PublicAttemptStore.Shared"/>),
+    /// The /say and emotes sent. The stepper hands every quest the character's book of the day (<see cref="PublicAttemptStore.For"/>),
     /// so stopping and starting again never sends one twice; a dry run (the watch, the tests) gets its own.
     /// </summary>
     public PublicAttemptStore Public { get; init; } = new();
@@ -383,17 +386,74 @@ public sealed class StepMemory
 }
 
 /// <summary>
-/// The /say and emotes sent, per quest, to-do line and quest state, for the game day (the daily reset at 15:00 UTC
-/// starts a new one). They're public and can't be taken back, so neither a new run nor a new stepper sends one again.
+/// One character's /say and emotes sent, per quest, to-do line and quest state, for the game day (the daily reset at 15:00 UTC
+/// starts a new one). They're public and can't be taken back, so neither a new run nor a new stepper sends one again, nor does
+/// the plugin after a reload or an update: the book is kept in a small file, written as each one is counted. A file that can't
+/// be read or written stops nothing: the day then starts fresh, and only this session remembers what it sends.
 /// </summary>
 public sealed class PublicAttemptStore
 {
-    /// <summary>The store the stepper uses (one for the plugin).</summary>
-    public static PublicAttemptStore Shared { get; } = new();
-
+    private const int Format = 1;
+    private const int MaxFileBytes = 256 * 1024;
+    private static readonly JsonSerializerOptions Json = new() { IncludeFields = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private static readonly TimeSpan ResetHour = TimeSpan.FromHours(15);
+
+    /// <summary>The books handed out, by their file: one per character for the plugin's life.</summary>
+    private static readonly Dictionary<string, PublicAttemptStore> Books = new();
+
     private readonly Dictionary<string, Attempt> book = new();
+    private readonly StoreFile file = new();
+    private string? path;
+    private Action<string>? log;
     private DateTime day;
+
+    private sealed record FileData(int V, DateTime Day, Dictionary<string, Attempt?>? Sent);
+
+    /// <summary>The character's book, the same one every time (one for the plugin).</summary>
+    /// <param name="character">The content id: it names the file and goes nowhere else. 0 (nobody logged in) has no file.</param>
+    /// <param name="folder">Where the books are kept.</param>
+    /// <param name="log">Takes a line for the debug log when the file can't be read or written.</param>
+    public static PublicAttemptStore For(ulong character, string folder, Action<string>? log = null)
+    {
+        var path = Path.Combine(folder, $"{character}.json");
+        lock (Books)
+        {
+            if (!Books.TryGetValue(path, out var store)) Books[path] = store = character == 0 ? new() : Load(path, log);
+            return store;
+        }
+    }
+
+    /// <summary>The book as its file has it; empty when there is none or it can't be used.</summary>
+    internal static PublicAttemptStore Load(string path, Action<string>? log = null)
+    {
+        var store = new PublicAttemptStore { path = path, log = log };
+        var read = store.file.Load(path, MaxFileBytes, Format, store.Restore);
+        if (read is not (StoreFileRead.Missing or StoreFileRead.Read)) log?.Invoke($"[!] the day's /say and emotes sent couldn't be read ({read}): starting afresh");
+        return store;
+    }
+
+    private bool Restore(JsonElement root)
+    {
+        if (root.Deserialize<FileData>(Json) is not { Sent: { } sent } saved) throw new InvalidDataException();
+        day = saved.Day;
+        foreach (var (key, a) in sent)
+            if (a is { Count: > 0 }) book[key] = a;
+        return true;
+    }
+
+    /// <summary>Written at once, with the count: a later save could miss it.</summary>
+    private void Save()
+    {
+        if (path == null || file.Preserve) return;
+        try
+        {
+            file.Save(path, () => (stream => JsonSerializer.Serialize(stream, new FileData(Format, day, book!), Json), () => { }));
+        }
+        catch (Exception e)
+        {
+            log?.Invoke($"[!] the /say or emote just counted couldn't be saved ({e.GetType().Name}): only this session knows of it");
+        }
+    }
 
     public Attempt? Get(string key, DateTime now)
     {
@@ -412,6 +472,7 @@ public sealed class PublicAttemptStore
             if (!book.TryGetValue(key, out var a)) book[key] = a = new Attempt();
             a.Count++;
             a.Last = now;
+            Save();
             return a;
         }
     }
@@ -501,6 +562,13 @@ public static class StepRules
     public static readonly TimeSpan PublicRetryAfter = TimeSpan.FromSeconds(15);
     /// <summary>Interactions with the same object, without anything changing, before it counts as tried.</summary>
     public const int InteractTries = 3;
+
+    /// <summary>
+    /// A target is done with after <see cref="InteractTries"/> tries. A talk also once the game refused it from every spot the
+    /// character got to (<paramref name="refused"/>): no click goes out any more, so no try would be counted.
+    /// </summary>
+    internal static bool TriedOut(StepKind kind, int tries, bool refused) => tries >= InteractTries || kind == StepKind.Talk && refused;
+
     /// <summary>No progress at all for this long while working: hand the step to the player.</summary>
     public static readonly TimeSpan NoProgressLimit = TimeSpan.FromMinutes(5);
     /// <summary>How close to get to say a phrase or emote at someone.</summary>
@@ -1609,7 +1677,8 @@ public static class StepRules
     public static void Answered(string prompt, IReadOnlyList<string> entries, int index, StepMemory m)
     {
         var key = Normal(prompt) + "|" + string.Join("|", entries.Select(Normal));
-        var times = m.Answers.TryGetValue(key, out var before) ? before.Times : 0;
+        // What was answered before the quest moved on doesn't count against the answers left now.
+        var times = m.Answers.TryGetValue(key, out var before) && before.Signature == m.Signature ? before.Times : 0;
         m.Answers[key] = (times + 1, index, m.Signature);
     }
 

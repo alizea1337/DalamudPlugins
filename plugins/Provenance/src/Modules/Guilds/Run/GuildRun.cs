@@ -27,7 +27,7 @@ namespace Provenance.Modules.Guilds.Run;
 /// </summary>
 internal sealed unsafe class GuildRun : IActivity
 {
-    private enum Phase { Travel, Accept, Play }
+    private enum Phase { Travel, Accept, Play, Left }
 
     /// <summary>One class at most, from setting out to the unlock.</summary>
     private static readonly TimeSpan ClassLimit = TimeSpan.FromMinutes(10);
@@ -51,6 +51,9 @@ internal sealed unsafe class GuildRun : IActivity
     private QuestAccept? accept;
     private Phase phase;
     private DateTime classDeadline, travelUntil, waitUntil, settleUntil;
+    /// <summary>The class under way is the player's (<see cref="Phase.Left"/>): why, and since when its question or window is waited for.</summary>
+    private string leftWhy = "";
+    private DateTime leftSince;
     private int giverTrips, yesAnswers;
     /// <summary>The Yes/No questions of the current class's two quests, from their text sheets.</summary>
     private IReadOnlyList<string> questions = Array.Empty<string>();
@@ -136,7 +139,8 @@ internal sealed unsafe class GuildRun : IActivity
             NextClass(now);
             return;
         }
-        if (now >= classDeadline) { Skip(L("it took more than 10 minutes"), now); return; }
+        // A class already left to the player has its own limit.
+        if (now >= classDeadline && phase != Phase.Left) { Skip(L("it took more than 10 minutes"), now); return; }
         if (GameState.InDuty) { Stop(L("You entered a duty, so the class unlocking stopped."), true); return; }
         if (Services.Objects.LocalPlayer is { IsDead: true }) { Stop(L("You were knocked out, so the class unlocking stopped."), true); return; }
         if (phase is Phase.Travel or Phase.Accept && QuestSteps.InCombat) { Stop(L("You were attacked, so the class unlocking stopped."), true); return; }
@@ -152,6 +156,7 @@ internal sealed unsafe class GuildRun : IActivity
             case Phase.Travel: TickTravel(now); break;
             case Phase.Accept: TickAccept(now); break;
             case Phase.Play: TickPlay(now); break;
+            case Phase.Left: TickLeft(now); break;
         }
     }
 
@@ -212,14 +217,62 @@ internal sealed unsafe class GuildRun : IActivity
     /// <summary>Gives up on the class under way and goes on with the next.</summary>
     private void Skip(string why, DateTime now)
     {
-        if (current is { } guild)
-        {
-            Note($"[!] class {guild.Job} skipped: {why}");
-            skipped.Add((guild.Job, why));
-            var which = $"{ClassJobs.Abbreviation(guild.Job)} ({why})";
-            log.Add(L($"Not unlocked: {which}."), true);
-        }
+        CountSkipped(why);
         NextClass(now);
+    }
+
+    private void CountSkipped(string why)
+    {
+        if (current is not { } guild) return;
+        Note($"[!] class {guild.Job} skipped: {why}");
+        skipped.Add((guild.Job, why));
+        log.Add(NotUnlocked(guild.Job, why), true);
+    }
+
+    private static string NotUnlocked(uint job, string why)
+    {
+        var which = $"{ClassJobs.Abbreviation(job)} ({why})";
+        return L($"Not unlocked: {which}.");
+    }
+
+    /// <summary>A question, a conversation or a window that holds the character is still open.</summary>
+    private static bool SomethingOpen => Interact.IsOpen("SelectYesno") || QuestSteps.Occupied || OtherWindow() != null;
+
+    /// <summary>
+    /// Gives the class under way to the player: skipped as any other when nothing is open, otherwise the trip waits for the player to
+    /// answer first, bounded (<see cref="GuildUnlockPlan.AfterLeaving"/>). It counts as skipped once the wait is over, so an answer
+    /// that unlocks it still counts.
+    /// </summary>
+    private void LeaveToPlayer(string why, DateTime now)
+    {
+        if (!SomethingOpen) { Skip(why, now); return; }
+        stepper.Stop();
+        travel.Cancel();
+        phase = Phase.Left;
+        leftWhy = why;
+        leftSince = now;
+        settleUntil = default;
+        Status = NotUnlocked(current!.Job, why) + " " + L("Answer the open question or close the window yourself, then the trip goes on.");
+        Note($"[!] class {current.Job} left to the player with something open: waiting ({why})");
+        Services.Chat.PrintError("[Provenance] " + Status);
+    }
+
+    private void TickLeft(DateTime now)
+    {
+        switch (GuildUnlockPlan.AfterLeaving(SomethingOpen, now - leftSince))
+        {
+            case LeftClass.Wait:
+                settleUntil = default;
+                return;
+            case LeftClass.GoOn:
+                // The player's answer may go on to another window, or complete the quest a moment later.
+                if (settleUntil == default) { settleUntil = now.AddSeconds(2); return; }
+                if (now >= settleUntil) Skip(leftWhy, now);
+                return;
+            case LeftClass.Stop:
+                Stop(L($"A question or window stayed open for {GuildUnlockPlan.AnswerLimit.TotalMinutes:0} minutes, so the class unlocking stopped."), true);
+                return;
+        }
     }
 
     private void ToTravel(uint questId, DateTime now)
@@ -333,7 +386,7 @@ internal sealed unsafe class GuildRun : IActivity
                 // A window or question the run doesn't answer, or the giver's refusal (the level 10 class quest not done:
                 // the talks run out): this class is the player's, the trip goes on.
                 Note($"[!] quest {quest}: {d.Reason}");
-                Skip(L("its quest couldn't be taken on (a requirement not met, or a window Provenance doesn't answer)"), now);
+                LeaveToPlayer(L("its quest couldn't be taken on (a requirement not met, or a window Provenance doesn't answer)"), now);
                 return;
         }
 
@@ -390,7 +443,7 @@ internal sealed unsafe class GuildRun : IActivity
                 if (settleUntil == default) { settleUntil = now.AddSeconds(2); return; }
                 if (now < settleUntil) return;
                 Note($"[!] steps ended {state} without the unlock: {stepper.Problem}");
-                Skip(L($"“{QuestName(quest)}” went as far as Provenance can take it without being completed: finish it yourself"), now);
+                LeaveToPlayer(L($"“{QuestName(quest)}” went as far as Provenance can take it without being completed: finish it yourself"), now);
                 return;
             default:
                 Note($"[!] steps ended {state}: {stepper.Problem}");
@@ -407,7 +460,7 @@ internal sealed unsafe class GuildRun : IActivity
     {
         if (QuestSteps.Question() is not { } question || !GuildUnlockPlan.OwnPrompt(questions, question)) return false;
         if (Scene.Busy) { waitUntil = now.AddSeconds(0.3); return true; }
-        if (yesAnswers >= MaxYes) { Skip(L("the guild kept asking its question"), now); return true; }
+        if (yesAnswers >= MaxYes) { LeaveToPlayer(L("the guild kept asking its question"), now); return true; }
         // Only a click that went through counts: the button can be not ready yet while the window fades in.
         if (QuestSteps.Yes()) Note($"quest {quest}: answered Yes to the guild's own question ({++yesAnswers} of {MaxYes})");
         waitUntil = now.AddSeconds(1);
@@ -435,6 +488,7 @@ internal sealed unsafe class GuildRun : IActivity
         if (!Active) return;
         stepper.Stop();
         travel.Cancel();
+        if (phase == Phase.Left) CountSkipped(leftWhy);
         current = null;
         todo.Clear();
         anchor = null;

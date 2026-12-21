@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Types;
 using Provenance.Core;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Nav;
 using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Quests;
@@ -89,7 +91,7 @@ internal sealed record GatherNeed(uint ItemId, int Remaining, uint PointBase, ui
 /// Safety, from the research: the quest's script is asked nothing while the game is busy or just after a zone change
 /// (<see cref="QuestSteps.Snapshot"/>); nothing that's an addon callback is sent while the game has scene tasks pending
 /// (only clicks on enabled buttons); a /say is sent once per step and an emote once more only after 15 seconds with
-/// nothing changing, both for the whole day (<see cref="PublicAttemptStore.Shared"/>), then the step is the player's;
+/// nothing changing, both per character for the whole day (<see cref="PublicAttemptStore"/>), then the step is the player's;
 /// Yes is answered only to questions on the game's own list (the high-quality hand-over, the trade confirmation, the
 /// warp the stepper is taking); the character doesn't move while a cast is under way; a menu is answered only when it's
 /// the quest's own question or its title; a reward is picked (<see cref="RewardChoice"/>) only in the quest's own reward
@@ -166,7 +168,7 @@ internal sealed unsafe class QuestStepper
 
     private QuestScript? script;
     private StepOptions options = new(false, false);
-    private StepMemory memory = new() { Public = PublicAttemptStore.Shared };
+    private StepMemory memory = new();
     private Phase phase;
     private StepPlan? plan;
     private float? siteFloor;
@@ -308,7 +310,7 @@ internal sealed unsafe class QuestStepper
     public void Begin(uint questRowId, StepOptions stepOptions)
     {
         if (questRowId is > 0 and < 65536) questRowId += 65536;
-        Reset(stepOptions.Carryover);
+        Reset(stepOptions.Carryover, PublicBook());
         options = stepOptions;
         Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
@@ -423,7 +425,13 @@ internal sealed unsafe class QuestStepper
         nextSnap = default;
     }
 
-    private void Reset(CarryoverHandIn? carryover = null)
+    /// <summary>The logged-in character's book of the day's /say and emotes, kept in the plugin's config folder.</summary>
+    private static PublicAttemptStore PublicBook()
+        => PublicAttemptStore.For(NavigationExperience.Character,
+            Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "public_attempts"), text => DebugLog.Write("steps", text));
+
+    /// <param name="sent">The book of /say and emotes the next quest counts in; one of its own when nothing is started.</param>
+    private void Reset(CarryoverHandIn? carryover = null, PublicAttemptStore? sent = null)
     {
         State = StepperState.Idle;
         Status = "";
@@ -432,7 +440,7 @@ internal sealed unsafe class QuestStepper
         Gather = null;
         Paused = false;
         script = null;
-        memory = new StepMemory { Public = PublicAttemptStore.Shared, Carryover = carryover };
+        memory = new StepMemory { Public = sent ?? new(), Carryover = carryover };
         phase = Phase.Decide;
         plan = null;
         lastPlan = "";
@@ -1028,9 +1036,11 @@ internal sealed unsafe class QuestStepper
                 Status = L($"Talking to {target!.Name.TextValue}");
                 lastTalkedKey = p.Target!.Key;
                 lastTalkedBase = target.BaseId;
-                if (!QuestSteps.Talk(target, travels: script!.Territories.Count > 0,
-                    mayRide: !p.OnFoot && !StepRules.RidingQuestMount(script!, snap), mayStep: p.MayStepCloser))
-                    Note($"talking to {target.Name.TextValue} didn't start");
+                var talked = QuestSteps.Talk(target, travels: script!.Territories.Count > 0,
+                    mayRide: !p.OnFoot && !StepRules.RidingQuestMount(script!, snap), mayStep: p.MayStepCloser);
+                if (talked != true) Note($"talking to {target.Name.TextValue} didn't start");
+                // Only a click that went out is a try: while the talk guard waits or steps nearer, the click from there is still to come.
+                if (!talked.HasValue) return;
                 memory.Note(p.Key, now);
                 Note($"talk {target.Name.TextValue} ({target.BaseId}) {Interact.Distance(target):0.0} yalms away, try {memory.Count(p.Key)}");
                 return;
@@ -1252,14 +1262,16 @@ internal sealed unsafe class QuestStepper
                 Note($"used item {p.Id} in the marked area (level {p.Level}) {StepRules.InteractTries} times without anything changing; trying something else");
             }
         }
-        else if (!p.Public && p.Target != null && memory.Count(p.Key) >= StepRules.InteractTries)
+        else if (!p.Public && p.Target != null
+                 && StepRules.TriedOut(p.Kind, memory.Count(p.Key), LiveTarget(p) is { } asked && Interact.Refusal(asked) != null))
         {
+            var count = memory.Count(p.Key);
             if (snap.InCombat)
             {
                 // Under attack the game may refuse a talk or an item: those tries don't count against the target (the
                 // busy watch bounds how long this goes on).
                 memory.Attempts.Remove(p.Key);
-                Note($"{p.Kind} on {p.Target.Name} ({p.Target.BaseId}) {StepRules.InteractTries} times while in combat without anything changing; trying again");
+                Note($"{p.Kind} on {p.Target.Name} ({p.Target.BaseId}) {count} times while in combat without anything changing; trying again");
             }
             else
             {
@@ -1270,7 +1282,7 @@ internal sealed unsafe class QuestStepper
                     memory.Unreached[p.Target.Key] = why.TrimEnd('.') + ".";
                     Note($"{p.Kind} on {p.Target.Name} ({p.Target.BaseId}): out of reach ({why})");
                 }
-                Note($"{p.Kind} on {p.Target.Name} ({p.Target.BaseId}) {StepRules.InteractTries} times without anything changing; trying something else");
+                Note($"{p.Kind} on {p.Target.Name} ({p.Target.BaseId}) {count} times without anything changing; trying something else");
             }
         }
         phase = Phase.Decide;

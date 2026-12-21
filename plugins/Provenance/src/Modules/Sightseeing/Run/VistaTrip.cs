@@ -769,7 +769,8 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
 
     public void Stop(string? reason = null, bool problem = false, bool now = false)
     {
-        if (!Active) return;
+        // A tour's end comes between two vistas, when none is under way.
+        if (!Active && tour == null) return;
         unlock.Stop();
         TakeReturn();
         EndVista();

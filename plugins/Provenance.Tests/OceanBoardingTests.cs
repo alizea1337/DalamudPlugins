@@ -375,4 +375,40 @@ public class OceanBoardingTests
         Assert.Null(reg.QueueProblem(DutyQueueState.Queued, 110, 101));
         Assert.Equal("The game has no active registration for this sailing.", reg.QueueProblem(DutyQueueState.None, 111));
     }
+
+    [Fact]
+    public void A_talk_that_opened_nothing_is_tried_again_twice_after_five_quiet_seconds()
+    {
+        var reg = new OceanRegistration("Register", "Ruby", "Sail to Ruby?", "", 952);
+        Assert.False(reg.TalkAgain(true, 100));
+        Assert.False(reg.TalkAgain(true, 104));
+        Assert.True(reg.TalkAgain(true, 105));
+        Assert.False(reg.TalkAgain(true, 106)); // a new wait for the new talk
+        Assert.False(reg.TalkAgain(false, 110)); // a window is up, or the game is busy
+        Assert.False(reg.TalkAgain(true, 112));
+        Assert.True(reg.TalkAgain(true, 117));
+        Assert.False(reg.TalkAgain(true, 200));
+        Assert.False(reg.TalkAgain(true, 300));
+    }
+
+    [Fact]
+    public void Talking_again_starts_at_her_first_menu()
+    {
+        var reg = new OceanRegistration("Register", "Ruby", "Sail to Ruby?", "", 952);
+        Assert.True(reg.TrySelect(["Register"], _ => { }));
+        Assert.False(reg.TrySelect(["Register"], _ => { }));
+        Assert.False(reg.TalkAgain(true, 100));
+        Assert.True(reg.TalkAgain(true, 105));
+        Assert.True(reg.TrySelect(["Register"], _ => { }));
+        Assert.True(reg.TryConfirm("Sail to Ruby?", () => true, 110));
+    }
+
+    [Fact]
+    public void She_is_never_talked_to_again_once_the_voyage_is_confirmed()
+    {
+        var reg = ConfirmRuby();
+        Assert.False(reg.TalkAgain(true, 101));
+        Assert.False(reg.TalkAgain(true, 200));
+        Assert.True(reg.Confirmed);
+    }
 }

@@ -118,6 +118,19 @@ public class OceanTargetsTests
         Assert.Equal(weather, OceanTargets.ForStop(catalog, Rhotano.Id, 0, true, false, _ => true, 8)?.Target);
     }
 
+    // Nothing sells bait at sea, so a few pieces left from the last voyage don't make do.
+    [Theory]
+    [InlineData(0, 20, 40)]
+    [InlineData(1, 20, 39)]
+    [InlineData(19, 20, 21)]
+    [InlineData(20, 20, 0)]
+    [InlineData(300, 20, 0)]
+    [InlineData(5, 0, 15)]
+    [InlineData(0, 999, 99)]
+    [InlineData(19, 999, 80)]
+    public void A_voyage_bait_below_twenty_is_topped_up(int held, int spare, int buy)
+        => Assert.Equal(buy, OceanTargets.BaitToBuy(held, spare));
+
     private static OceanFish Entry(uint item, uint spot, int points, int yield, Tug tug, uint bait = 29714)
     {
         var fish = MissionCatch.AnyFishInfo(bait) with

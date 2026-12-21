@@ -20,6 +20,21 @@ public class TribeGiverApproachTests
         Assert.False(GiverApproach.Reached(false, true, GiverAction.WalkToGiver, arrivedFor: StepKind.Go));
     }
 
+    [Fact]
+    public void ATalkIsThereWhenTheGameAllowsItFromWhereTheTripEnded()
+    {
+        // Behind a deep counter or below a dais: further than a talk's own distance, and no trip gets nearer.
+        Assert.True(GiverApproach.Reached(false, false, null, arrivedFor: StepKind.Talk, gameReach: true));
+        Assert.False(GiverApproach.Reached(false, false, null, arrivedFor: StepKind.Talk, gameReach: false));
+        // The check isn't there (a patch moved it): the distance decides, as before.
+        Assert.False(GiverApproach.Reached(false, false, null, arrivedFor: StepKind.Talk, gameReach: null));
+        // Only for a talk whose trip is over, and never in place of a giver's own approach.
+        Assert.False(GiverApproach.Reached(false, false, null, gameReach: true));
+        Assert.False(GiverApproach.Reached(false, false, null, arrivedFor: StepKind.Emote, gameReach: true));
+        Assert.False(GiverApproach.Reached(false, false, GiverAction.Approach, arrivedFor: StepKind.Talk, gameReach: true));
+        Assert.False(GiverApproach.Reached(false, true, GiverAction.WalkToGiver, arrivedFor: StepKind.Talk, gameReach: true));
+    }
+
     [Theory]
     [InlineData(StepKind.Say)]
     [InlineData(StepKind.UseItem)]

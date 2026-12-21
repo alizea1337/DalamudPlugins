@@ -16,8 +16,11 @@ public static class GiverApproach
     private static readonly Vector3 Qhoterl = new(787f, -45.9f, -218.6f);
     private static readonly Vector3 TableApproach = new(788f, -45.8f, -214f);
 
-    internal static bool Reached(bool nearSpot, bool goingToLanding, GiverAction? action, StepKind? arrivedFor = null)
-        => nearSpot || !goingToLanding && (action is GiverAction.Talk or GiverAction.Dismount || action == null && arrivedFor == StepKind.Go);
+    /// <param name="arrivedFor">The step whose trip just ended here, where Travel's own arrival may stand; null otherwise.</param>
+    /// <param name="gameReach">The game's own reach check for the one to talk to; null when it can't be asked.</param>
+    internal static bool Reached(bool nearSpot, bool goingToLanding, GiverAction? action, StepKind? arrivedFor = null, bool? gameReach = null)
+        => nearSpot || !goingToLanding && (action is GiverAction.Talk or GiverAction.Dismount
+            || action == null && (arrivedFor == StepKind.Go || arrivedFor == StepKind.Talk && gameReach == true));
 
     public static GiverAction Next(float? distance, bool flying, bool mounted, bool? inReach, bool atLanding = false)
     {

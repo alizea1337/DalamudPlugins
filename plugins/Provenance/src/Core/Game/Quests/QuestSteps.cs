@@ -777,10 +777,10 @@ internal static unsafe class QuestSteps
         return true;
     }
 
-    /// <summary>Talks to (interacts with) an object of the quest.</summary>
+    /// <summary>Talks to (interacts with) an object of the quest. Null when no click was sent, otherwise the game's answer (<see cref="Interact.TryStart"/>).</summary>
     /// <param name="mayRide">A step nearer may mount up and fly (the stepper's talks, not while carrying something a mount would drop).</param>
-    public static bool Talk(IGameObject o, bool travels = false, bool mayRide = false, bool mayStep = true)
-        => Interact.With(o, travels, mayRide, mayStep);
+    public static bool? Talk(IGameObject o, bool travels = false, bool mayRide = false, bool mayStep = true)
+        => Interact.TryStart(o, travels, mayRide, mayStep);
 
     /// <summary>Says the quest's phrase in /say, as typed in the chat box. Once per call; the caller keeps the count.</summary>
     public static bool Say(string phrase)

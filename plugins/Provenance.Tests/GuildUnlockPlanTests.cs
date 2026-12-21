@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Modules.Guilds.Logic;
@@ -114,5 +115,15 @@ public sealed class GuildUnlockPlanTests
         var questions = GuildUnlockPlan.Questions(lines);
         Assert.True(GuildUnlockPlan.OwnPrompt(questions, question));
         Assert.False(GuildUnlockPlan.OwnPrompt(questions, "Do you perchance have aspirations to become a goldsmith?"));
+    }
+
+    [Fact]
+    public void After_a_class_left_to_the_player_the_trip_waits_for_its_open_question()
+    {
+        Assert.Equal(LeftClass.GoOn, GuildUnlockPlan.AfterLeaving(open: false, TimeSpan.Zero));
+        Assert.Equal(LeftClass.Wait, GuildUnlockPlan.AfterLeaving(open: true, TimeSpan.Zero));
+        Assert.Equal(LeftClass.Wait, GuildUnlockPlan.AfterLeaving(open: true, TimeSpan.FromSeconds(119)));
+        Assert.Equal(LeftClass.GoOn, GuildUnlockPlan.AfterLeaving(open: false, TimeSpan.FromSeconds(119)));
+        Assert.Equal(LeftClass.Stop, GuildUnlockPlan.AfterLeaving(open: true, TimeSpan.FromMinutes(2)));
     }
 }

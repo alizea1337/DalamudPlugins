@@ -23,6 +23,9 @@ public sealed record GuildUnlockInput(Func<uint, int> Level, int CombatLevel, Fu
 /// <summary>A class not yet unlocked, and why it can't be unlocked now (null: it can).</summary>
 public sealed record GuildUnlockEntry(uint Job, GuildCity City, string? Why);
 
+/// <summary>What the trip does after a class it left to the player.</summary>
+public enum LeftClass { GoOn, Wait, Stop }
+
 /// <summary>Which crafting and gathering classes a trip can unlock, and in which order it visits their guilds.</summary>
 public static class GuildUnlockPlan
 {
@@ -43,6 +46,16 @@ public static class GuildUnlockPlan
         new(17, 65729, 65539, GuildCity.Gridania),
         new(18, 66670, 66643, GuildCity.LimsaLominsa),
     ];
+
+    /// <summary>How long a question or window left to the player may stay open before the trip stops.</summary>
+    public static readonly TimeSpan AnswerLimit = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// After a class left to the player: the next one sets out once nothing is <paramref name="open"/> any more (under an open question
+    /// the character can neither walk nor teleport), and the trip stops when that takes longer than <see cref="AnswerLimit"/>.
+    /// </summary>
+    public static LeftClass AfterLeaving(bool open, TimeSpan waited)
+        => !open ? LeftClass.GoOn : waited < AnswerLimit ? LeftClass.Wait : LeftClass.Stop;
 
     public static GuildQuestPair? For(uint job) => Guilds.FirstOrDefault(g => g.Job == job);
 

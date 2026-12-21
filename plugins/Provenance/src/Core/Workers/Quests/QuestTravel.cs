@@ -32,7 +32,7 @@ internal sealed class QuestTravel
 
     /// <summary>Legs in one trip at most (a portal, the walk on, another portal ...).</summary>
     private const int MaxLegs = 6;
-    /// <summary>Talks to a portal before it counts as not working.</summary>
+    /// <summary>Clicks sent to a portal before it counts as not working.</summary>
     private const int PortalTries = 3;
 
     /// <summary>Quest NPCs stand indoors and on raised floors: the buildings rules are on for every Tribes trip.</summary>
@@ -215,7 +215,15 @@ internal sealed class QuestTravel
             case State.ToPortal:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { Fail(L($"couldn't get to the portal: {travel.Failure}")); return; }
+                if (travel.Current == Travel.State.Failed)
+                {
+                    // A portal the ground doesn't lead to is no better than one that doesn't work: another way may do. What stops any
+                    // trip (the player, another plugin steering, a ticket choice, a teleport) still ends this one.
+                    if (travel.SpotOutOfReach && !travel.StoppedByPlayer && !travel.SteeringConflict && travel.TicketFailure == null)
+                        GiveUpOnPortal(leg!.Portal, $"couldn't be reached ({travel.Failure})");
+                    else Fail(L($"couldn't get to the portal: {travel.Failure}"));
+                    return;
+                }
                 if (travel.Current != Travel.State.Arrived) return;
                 tries = 0;
                 sawLoading = false;
@@ -289,7 +297,12 @@ internal sealed class QuestTravel
         GiverAction? action = VisitingGiver ? ActionAtGiver(actor, giverLanding.HasValue) : null;
         // Travel may project a journal marker horizontally onto the walkable floor. Its arrival there finishes
         // the search leg. The stepper rechecks exact sites against the same floor before looking around.
-        if (here == territory && GiverApproach.Reached(nearSpot, giverLanding.HasValue, action, afterTrip && exact == null ? step?.Kind : null))
+        // Someone to talk to, behind a deep counter or on a dais: Travel ends as close as the ground gets when the game allows
+        // the talk from there, so the game is asked here too (another leg would end on the same ground).
+        var talk = afterTrip && action == null && step?.Kind == StepKind.Talk ? exact?.Invoke() : null;
+        var gameReach = talk is { } them && Interact.At(them) is { } there ? Interact.InReach(there) : null;
+        if (here == territory && GiverApproach.Reached(nearSpot, giverLanding.HasValue, action,
+                afterTrip && (exact == null || talk != null) ? step?.Kind : null, gameReach))
         {
             if (action == GiverAction.Dismount)
             {
@@ -398,14 +411,22 @@ internal sealed class QuestTravel
             return;
         }
         if (DateTime.UtcNow < nextTry || QuestSteps.Busy) return;
-        if (++tries > PortalTries)
+        // Not in view yet: looked for again until the time runs out, without costing a try.
+        if (Holder(p) is not { } obj) { nextTry = DateTime.UtcNow.AddSeconds(1); return; }
+        if (Interact.Refusal(obj) is { } refused)
+        {
+            GiveUpOnPortal(p, $"couldn't be talked to ({refused})");
+            return;
+        }
+        if (tries >= PortalTries)
         {
             GiveUpOnPortal(p, "didn't take the character");
             return;
         }
-        if (Holder(p) is not { } obj) { nextTry = DateTime.UtcNow.AddSeconds(1); return; }
-        Interact.With(obj, travels: true);
-        nextTry = DateTime.UtcNow.AddSeconds(3);
+        // Only a click that went out is a try: while the talk guard waits or steps nearer, the click from there is still to come.
+        var sent = Interact.TryStart(obj, travels: true).HasValue;
+        if (sent) tries++;
+        nextTry = DateTime.UtcNow.AddSeconds(sent ? 3 : 0.5);
     }
 
     /// <summary>The portal doesn't work this trip: another way (or, with none, the ordinary trip, which says why it can't).</summary>

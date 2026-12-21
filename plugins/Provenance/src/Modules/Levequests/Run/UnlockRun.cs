@@ -198,7 +198,7 @@ internal sealed unsafe class UnlockRun
         Result = text;
         Problem = problem;
         Status = text;
-        Note((problem ? "[!] " : "") + "end: " + (problem ? "problem" : "done"));
+        Note((problem ? "[!] " : "") + "end: " + text);
     }
 
     // ------------------------------------------------------------------ travel and accept (after the guild unlocks)

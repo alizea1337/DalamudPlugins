@@ -14,6 +14,10 @@ public sealed class OceanRegistration(string register, string destination, strin
 
     private enum Step { Register, Destination, Question, Confirmed, HandedOff }
     private Step step;
+    private const long QuietFor = 5;
+    private const int MostTalksAgain = 2;
+    private long? quietSince;
+    private int talksAgain;
     /// <summary>The registrar's queue rules, timed from the click; made when the click confirms the voyage.</summary>
     private NpcDutyRegistration? queue;
 
@@ -51,6 +55,28 @@ public sealed class OceanRegistration(string register, string destination, strin
         if (!click()) return false;
         step = Step.Confirmed;
         queue = new(dutyId, confirmedAt, BoardingLimit);
+        return true;
+    }
+
+    /// <summary>
+    /// After a click on her that the game took: whether to click her again, because nothing of the conversation has been up for
+    /// <see cref="QuietFor"/> seconds. At most <see cref="MostTalksAgain"/> times, and never once the voyage is confirmed. The new
+    /// conversation starts at her first menu.
+    /// </summary>
+    /// <param name="quiet">None of her windows is open and the game isn't busy with a scene.</param>
+    /// <param name="now">The server time (seconds).</param>
+    public bool TalkAgain(bool quiet, long now)
+    {
+        if (!quiet || step is Step.Confirmed or Step.HandedOff)
+        {
+            quietSince = null;
+            return false;
+        }
+        quietSince ??= now;
+        if (now - quietSince < QuietFor || talksAgain >= MostTalksAgain) return false;
+        talksAgain++;
+        quietSince = null;
+        step = Step.Register;
         return true;
     }
 

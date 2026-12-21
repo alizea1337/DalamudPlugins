@@ -1627,6 +1627,8 @@ internal sealed unsafe class LeveRun : IActivity
     private void End(string text, bool problem)
     {
         travel.Cancel();
+        // A refused talk's own step nearer to the NPC.
+        Interact.StopApproach();
         stopAfterAction = null;
         bagsBy = default;
         phase = Phase.Idle;
@@ -1634,7 +1636,7 @@ internal sealed unsafe class LeveRun : IActivity
         pickedHere.Clear();
         Status = text;
         Log(text, problem);
-        Note((problem ? "[!] " : "") + "end: " + (problem ? "problem" : "done"));
+        Note((problem ? "[!] " : "") + "end: " + text);
         if (problem) Services.Chat.PrintError("[Provenance] " + text);
         else if (core.Config.ChatUpdates) Services.Chat.Print("[Provenance] " + text);
     }

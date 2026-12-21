@@ -32,7 +32,7 @@ Adapted files:
   after `GatherBuddy/AutoGather/AutoGather.Movement.cs` (`ForceLandAndDismount`).
 - `src/Core/Workers/Appraiser.cs`: the collectable appraiser window callbacks (job tab, row, submit, the
   scrip-cap prompt) and reading its item list, from `GatherBuddy/AutoGather/Collectables/`.
-- `tools/VendorTable`: corrected positions of two collectable appraisers, from
+- `tools/VendorTable`: corrected position of a collectable appraiser, from
   `GatherBuddy/Vulcan/Vendors/VendorNpcLocationCache.cs`.
 - `src/Core/Workers/Fishing/Fisher.cs`, `Fisher.Choose.cs`, `Fisher.Rod.cs` and `Fisher.Spear.cs` (the fishing
   driver), with `src/Core/Logic/Fishing/SpotChoice.cs`, `SpotStands.cs` and `SpotNodes.cs`: choosing the

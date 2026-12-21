@@ -38,6 +38,16 @@ public static class OceanTargets
         return needed;
     }
 
+    /// <summary>Fewer than this many of a bait don't last a voyage, and nothing sells it at sea.</summary>
+    private const int EnoughBait = 20;
+
+    /// <summary>
+    /// How many of a voyage bait to buy on top of the <paramref name="held"/> ones before boarding: none while enough are left (a
+    /// failed shopping trip stops the run, so it isn't sent for a few pieces), otherwise up to twenty and the spare ones.
+    /// </summary>
+    public static int BaitToBuy(int held, int spare)
+        => held >= EnoughBait ? 0 : Math.Clamp(EnoughBait + spare, EnoughBait, 99) - held;
+
     private sealed record Choice(OceanFish Entry, uint Bait, string? Blocker)
     {
         public int Points => (Entry.Angling?.Voyage?.Points ?? 0) * DoubleHook;

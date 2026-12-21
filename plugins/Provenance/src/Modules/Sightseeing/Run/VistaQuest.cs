@@ -135,7 +135,8 @@ internal sealed unsafe class VistaQuest
         // game holds the character (a talk, a cutscene, a loading screen) it may place it elsewhere: measured again afterwards.
         if (phase is Phase.Class or Phase.Accept)
         {
-            if (QuestSteps.Occupied || QuestSteps.InCutscene || QuestSteps.Loading) anchor = null;
+            // The talk's own step to another side of the giver (a refused talk) moves the character too: measured again after it.
+            if (QuestSteps.Occupied || QuestSteps.InCutscene || QuestSteps.Loading || Navigator.Busy) anchor = null;
             else if (anchor == null) anchor = Services.Objects.LocalPlayer?.Position;
             else if (Moved())
             {
