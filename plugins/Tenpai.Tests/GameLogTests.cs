@@ -22,11 +22,21 @@ public sealed class GameLogTests
         Standing = standing,
     };
 
+    // A log that has seen the hand's tiles being dealt.
+    private static GameLog Dealt()
+    {
+        var log = new GameLog();
+        log.Observe(new Reading { State = EmjState.Deal, Rivers = [[], [], [], []], Melds = [[], [], [], []], Riichi = new bool[4] });
+        return log;
+    }
+
     [Fact]
     public void AMatchStartsByNamingThePlayersByTheirSeatsOnly()
     {
         var lines = new GameLog().Start();
         Assert.Contains(lines, l => l.Contains("Player 1 is this client's own seat") && l.Contains("turn order"));
+        // What the table doesn't show is said once instead of being guessed at in every line.
+        Assert.Contains(lines, l => l.Contains("only told for Player 1's hand and draws") && l.Contains("Whether another player discards the tile it drew is not known"));
     }
 
     [Fact]
@@ -49,7 +59,7 @@ public sealed class GameLogTests
         // Player 3 declares riichi with 1s; Player 4 calls pon on it, and its river slot is left without a face.
         var riichi = log.Observe(Table("123m 456p 789s 1122z", state: 15, rivers: [River("5z"), River("9m"), River("1s"), []],
             riichi: [false, false, true, false], standing: scores));
-        Assert.Equal(["Player 3 discards 1s", "Player 3 declares riichi"], riichi);
+        Assert.Equal(["Player 3 declares riichi", "Player 3 discards 1s"], riichi);
         var pon = log.Observe(Table("123m 456p 789s 1122z", state: 15, rivers: [River("5z"), River("9m"), [[]], []],
             melds: [[], [], [], [HandTests.Hand("111s")]], riichi: [false, false, true, false], standing: scores));
         Assert.Equal(["Player 4 calls pon 111s from Player 3"], pon);
@@ -68,7 +78,7 @@ public sealed class GameLogTests
     public void ADiscardFromTheHandAndAnUnknownStandingAreSaidSo()
     {
         var log = new GameLog();
-        Assert.Equal(["Hand starts: East ?, honba ?, sticks ?, dealer unknown; scores unknown; dora shown 3p; Player 1 holds 123m 456p 789s 1122z"],
+        Assert.Equal(["Hand starts: round unread, honba ?, sticks ?, dealer unknown; scores unknown; dora shown 3p; Player 1 holds 123m 456p 789s 1122z"],
             log.Observe(Table("123m 456p 789s 1122z", state: 15)));
         log.Observe(Table("123m 456p 789s 1122z 5z", drawn: true));
         Assert.Equal(["Player 1 discards 1z (from hand)"],
@@ -93,7 +103,7 @@ public sealed class GameLogTests
         var plan = Placement.Choose(turn);
         var look = new Look(plan, [new Tally(new Candidate(Call.Discard, 31), 512, 1200, 0.23, 0.04),
             new Tally(new Candidate(Call.Discard, 28), 512, 800, 0.20, 0.05)], 512, 7480, true, new Candidate(Call.Discard, 31));
-        var lines = GameLog.Decision(turn, plan, look, engine: null, 7512, "autoplay on");
+        var lines = GameLog.Decision(turn, plan, plan, look, engine: null, 7512, "autoplay on");
         Assert.Equal("Player 1 decides (own turn, 0 discards so far): 123m 456p 789s 1122z + 5z drawn; autoplay on", lines[0]);
         Assert.Contains(lines, l => l.StartsWith("  engine: 5z ready, accepts ") && l.Contains("risk 0%"));
         Assert.Contains("  look-ahead (512 hands, 7480 ms): 5z win 23% deal-in 4% +1,200; 2z win 20% deal-in 5% +800", lines);
@@ -105,16 +115,20 @@ public sealed class GameLogTests
     {
         var log = new GameLog();
         log.Observe(Table("123m 456p 789s 1122z", state: 15, standing: new Standing([25000, 25000, 25000, 25000], Dealer: 0, Hand: 3, Honba: 0, Sticks: 0)));
+        log.Observe(Table("123m 456p 789s 1122z", state: 27));
         Assert.Equal(["Match ends: scores 33000 / 25000 / 17000 / 25000 (Players 1-4), change +8000 / 0 / -8000 / 0 since the last hand started"],
             log.Finish([33000, 25000, 17000, 25000]));
         Assert.Equal(["Match ends: scores unread"], new GameLog().Finish([null, 25000, null, null]));
+        // The results screen can go before all four scores are read: those last seen at the table are told as that.
+        Assert.Equal(["Match ends: scores as last read at the table 33000 / 25000 / 17000 / 25000 (Players 1-4)"],
+            new GameLog().Finish([null, 25000, null, null], atTable: [33000, 25000, 17000, 25000]));
     }
 
     [Fact]
     public void TheEnginesOwnChoiceSaysWhyNoLookAheadDecided()
     {
         var turn = Board.Read(Table("123m 456p 789s 1122z 5z", drawn: true), out _, out _)!;
-        var lines = GameLog.Decision(turn, Placement.Choose(turn), null, "the turn clock left no time", 3, "autoplay off");
+        var lines = GameLog.Decision(turn, Placement.Choose(turn), Placement.Choose(turn), null, "the turn clock left no time", 3, "autoplay off");
         Assert.EndsWith("; autoplay off", lines[0]);
         Assert.DoesNotContain(lines, l => l.Contains("look-ahead ("));
         Assert.Equal("  chooses discard 5z: the engine's choice, the turn clock left no time; decided in 3 ms", lines[^1]);
@@ -128,9 +142,10 @@ public sealed class GameLogTests
             64, 900, true, new Candidate(Call.Pass));
         Assert.Equal([
             "Player 1 decides (answering 1z, 0 discards so far, offered Pon/Pass): 123m 456p 789s 1122z; autoplay on",
+            "  engine: pass",
             "  look-ahead (64 hands, 900 ms): pon win 31% deal-in 6% +900; pass win 30% deal-in 5% +850",
             "  chooses pass: the engine's choice, the look-ahead saw nothing clearly better; decided in 950 ms",
-        ], GameLog.Decision(turn, look.Choice, look, null, 950, "autoplay on"));
+        ], GameLog.Decision(turn, look.Choice, look.Choice, look, null, 950, "autoplay on"));
     }
 
     [Fact]
@@ -188,7 +203,7 @@ public sealed class GameLogTests
     [Fact]
     public void KansAreToldApartAndAnOwnOneDrawsAReplacement()
     {
-        var log = new GameLog();
+        var log = Dealt();
         log.Observe(Table("123m 456p 789s 1122z", state: 15, rivers: [[], River("9m"), [], []]));
         // Player 2 pons Player 4's tile, then adds the fourth; Player 3 shows a closed quad as two faces.
         Assert.Equal(["Player 4 discards 5p", "Player 2 calls pon 555p from Player 4"],
@@ -205,7 +220,7 @@ public sealed class GameLogTests
         Assert.Equal(["Player 1 draws 1m"], own.Observe(Table("111m 456p 789s 1122z 1m", drawn: true)));
         var replaced = Table("456p 789s 1122z 9p", melds: [[HandTests.Hand("11m")], [], [], []]);
         replaced = replaced with { Slots = replaced.Slots.Select((s, i) => i == 10 ? s with { Number = 13 } : s).ToArray(), Dora = HandTests.Hand("3p 5s") };
-        Assert.Equal(["Dora shown: 3p 5s", "Player 1 declares a closed kan 1111m", "Player 1 draws 9p"], own.Observe(replaced));
+        Assert.Equal(["Player 1 declares a closed kan 1111m", "Dora shown: 3p 5s", "Player 1 draws 9p"], own.Observe(replaced));
     }
 
     [Fact]
@@ -242,5 +257,111 @@ public sealed class GameLogTests
         Assert.Equal(2, next.Length);
         Assert.Equal("Hand ends: result not read", next[0]);
         Assert.StartsWith("Hand starts: ", next[1]);
+    }
+
+    [Fact]
+    public void ALookAheadThatOverrulesTheEngineShowsBothChoices()
+    {
+        var turn = Board.Read(Table("123m 456p 789s 1122z 5z", drawn: true), out _, out _)!;
+        var prior = Placement.Choose(turn);
+        // The look-ahead's pick comes first in its own decision; the engine's line keeps the engine's order.
+        var second = prior.Moves[1];
+        string engines = turn.Slots[prior.Moves[0].Index].Tile.ToString(), looks = turn.Slots[second.Index].Tile.ToString();
+        var pick = new Candidate(Call.Discard, turn.Slots[second.Index].Tile.Kind);
+        var plan = prior with { Moves = [second, prior.Moves[0], .. prior.Moves[2..]] };
+        var look = new Look(plan, [new Tally(pick, 512, 1200, 0.23, 0.04), new Tally(new Candidate(Call.Discard, turn.Slots[prior.Moves[0].Index].Tile.Kind), 512, 800, 0.20, 0.05)],
+            512, 7480, true, pick);
+        var lines = GameLog.Decision(turn, prior, plan, look, null, 7512, "autoplay on");
+        Assert.Contains(lines, l => l.StartsWith($"  engine: {engines} "));
+        Assert.Equal($"  chooses discard {looks}: the look-ahead's best, over the engine's discard {engines}; decided in 7512 ms", lines[^1]);
+    }
+
+    [Fact]
+    public void ALookAheadThatPlayedNoHandIsNoReason()
+    {
+        var turn = Board.Read(Table("123m 456p 789s 1122z 5z", drawn: true), out _, out _)!;
+        var plan = Placement.Choose(turn);
+        var look = new Look(plan, [new Tally(new Candidate(Call.Discard, 31), 0, 0, 0, 0), new Tally(new Candidate(Call.Discard, 28), 0, 0, 0, 0)],
+            0, 12, true, new Candidate(Call.Discard, 31));
+        var lines = GameLog.Decision(turn, plan, plan, look, null, 20, "autoplay on");
+        Assert.DoesNotContain(lines, l => l.Contains("look-ahead ("));
+        Assert.Equal("  chooses discard 5z: the engine's choice, the look-ahead had no time; decided in 20 ms", lines[^1]);
+    }
+
+    [Fact]
+    public void ARiverThatReadsShorterForAMomentTellsNothingTwice()
+    {
+        var log = new GameLog();
+        log.Observe(Table("123m 456p 789s 1122z", state: 15));
+        log.Observe(Table("123m 456p 789s 1122z", state: 15, rivers: [[], River("9m"), [], []]));
+        log.Observe(Table("123m 456p 789s 1122z", state: 15, rivers: [[], River("9m"), River("1p"), []]));
+        Assert.Empty(log.Observe(Table("123m 456p 789s 1122z", state: 15, rivers: [[], [], River("1p"), []])));
+        Assert.Empty(log.Observe(Table("123m 456p 789s 1122z", state: 15, rivers: [[], River("9m"), River("1p"), []])));
+    }
+
+    [Fact]
+    public void PlayMissedBetweenTwoReadingsIsToldWithoutAnInventedOrder()
+    {
+        var log = new GameLog();
+        log.Observe(Table("123m 456p 789s 1122z", state: 15));
+        log.Observe(Table("123m 456p 789s 1122z", state: 15, rivers: [[], River("9m"), [], []]));
+        // The table was hidden for a whole go-around: who took whose tile is not known.
+        Assert.Equal(["Play missed while the table could not be read: Player 1 discarded 5z; Player 2 discarded 1m 2m; Player 3 discarded 7s", "Player 4 calls pon 777s"],
+            log.Observe(Table("123m 456p 789s 1122z", state: 15, rivers: [River("5z"), River("9m 1m 2m"), River("7s"), []],
+                melds: [[], [], [], [HandTests.Hand("777s")]])));
+        Assert.Equal(["Player 3 discards 8s"], log.Observe(Table("123m 456p 789s 1122z", state: 15,
+            rivers: [River("5z"), River("9m 1m 2m"), River("7s 8s"), []], melds: [[], [], [], [HandTests.Hand("777s")]])));
+    }
+
+    [Fact]
+    public void AHandFirstSeenInItsFirstGoAroundIsJoinedUnlessItsDealWasSeen()
+    {
+        var first = Table("123m 456p 789s 1122z", state: 15, rivers: [[], River("9m"), River("1s"), []]);
+        Assert.StartsWith("Hand joined under way: ", Assert.Single(new GameLog().Observe(first)));
+        var lines = Dealt().Observe(first);
+        Assert.StartsWith("Hand starts: ", lines[0]);
+        Assert.Equal(["Player 2 discards 9m", "Player 3 discards 1s"], lines[1..]);
+    }
+
+    [Fact]
+    public void ATileWithItsEqualInTheHandIsNotSaidToBeTheDrawnOne()
+    {
+        var log = new GameLog();
+        log.Observe(Table("123m 456p 789s 1122z", state: 15));
+        log.Observe(Table("123m 456p 789s 1122z 2z", drawn: true));
+        Assert.Equal(["Player 1 discards 2z (drawn tile or its equal in hand)"],
+            log.Observe(Table("123m 456p 789s 1122z", state: 15, rivers: [River("2z"), [], [], []])));
+    }
+
+    [Fact]
+    public void AnUnreadHonbaIsAQuestionMarkUntilItIsRead()
+    {
+        var log = new GameLog();
+        var unread = new Standing([25000, 25000, 25000, 25000], Dealer: 1, Hand: 1, Sticks: 0, HonbaRead: false);
+        Assert.StartsWith("Hand starts: East 2, honba ?, sticks 0", log.Observe(Table("123m 456p 789s 1122z", state: 15, standing: unread))[0]);
+        Assert.Equal(["Honba now read: 2"], log.Observe(Table("123m 456p 789s 1122z", state: 15, standing: unread with { Honba = 2, HonbaRead = true })));
+        Assert.Empty(log.Observe(Table("123m 456p 789s 1122z", state: 15, standing: unread with { Honba = 2, HonbaRead = true })));
+    }
+
+    [Fact]
+    public void ASecondWinnersResultIsToldToo()
+    {
+        var log = new GameLog();
+        var over = Table("123m 456p 789s 1122z", state: 29);
+        log.Observe(over with { State = 15 });
+        Assert.Equal(["Hand ends: Called Ron 1"], log.Observe(over, "Called Ron 1"));
+        Assert.Empty(log.Observe(over, "Called Ron 1"));
+        Assert.Equal(["Also: Called Ron 2"], log.Observe(over, "Called Ron 2"));
+        Assert.Empty(log.Observe(over, "Called Ron 1"));
+        Assert.Empty(log.Observe(over with { State = 27 }, "Called Ron 2"));
+    }
+
+    [Fact]
+    public void AMatchThatClosesInTheMiddleOfAHandSaysSo()
+    {
+        var log = new GameLog();
+        log.Observe(Table("123m 456p 789s 1122z", state: 15));
+        log.Add(["  chooses"]);
+        Assert.Equal(["  chooses", "Hand ends: the table closed", "Match ends: scores unread"], log.Finish([null, null, null, null]));
     }
 }

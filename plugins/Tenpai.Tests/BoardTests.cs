@@ -196,6 +196,16 @@ public class KanFlowTests
         Assert.NotEqual(before, after);
         Assert.Equal(after, cycle.Observe(30, 1));
     }
+
+    [Fact]
+    public void AFourthTileOnAnOwnTripletIsANewSetToo()
+    {
+        // The triplet becomes a quad: still one meld on the table, but a replacement tile and a new decision.
+        Assert.Equal(1, PromptCycle.Sets([[9, 9, 9]]));
+        Assert.Equal(2, PromptCycle.Sets([[9, 9, 9, 9]]));
+        Assert.Equal(3, PromptCycle.Sets([[1, 2, 3], [9, 9, 9, 9]]));
+        Assert.Equal(0, PromptCycle.Sets([]));
+    }
 }
 
 public class ReviewTests
@@ -207,6 +217,26 @@ public class ReviewTests
         long prompt = cycle.Observe(15, 0);
         Assert.Equal(prompt, cycle.Observe(15, 1));
         Assert.NotEqual(prompt, cycle.Observe(6, 1));
+    }
+
+    [Fact]
+    public void EachDiscardOfAnotherPlayerIsAQuestionOfItsOwn()
+    {
+        // The state stays 15 from one opponent's discard to the next: a pass on the first must not use up the answer to the second.
+        var cycle = new PromptCycle();
+        long first = cycle.Observe(15, 0, discards: 7);
+        Assert.Equal(first, cycle.Observe(15, 0, 7));
+        long second = cycle.Observe(15, 0, 8);
+        Assert.NotEqual(first, second);
+        // A river read short for a moment, and read whole again, is the same question.
+        Assert.Equal(second, cycle.Observe(15, 0, 5));
+        Assert.Equal(second, cycle.Observe(15, 0, 8));
+        // The own turn never restarts on a river.
+        long own = cycle.Observe(6, 0, 8);
+        Assert.Equal(own, cycle.Observe(6, 0, 9));
+        // The next hand's rivers start short again.
+        long next = cycle.Observe(15, 0, 1);
+        Assert.NotEqual(next, cycle.Observe(15, 0, 2));
     }
 
     [Fact]

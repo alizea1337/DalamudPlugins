@@ -83,12 +83,34 @@ public class DecisionTests
     public void FreshDiscardRequiresExactlyOneNewOpponentTile()
     {
         var river = new Rivers();
-        Assert.Equal(-1, river.Update([[], [2], [], []], 0));
-        Assert.Equal(31, river.Update([[], [2,31], [], []], 200));
-        Assert.Equal(31, river.Update([[], [2,31], [], []], 600));
-        Assert.Equal(-1, river.Update([[], [2,31], [], []], 5000));
-        Assert.Equal(-1, river.Update([[], [2,31,9], [3], []], 5200));
-        Assert.Equal(-1, river.Update([[3], [2,31,9], [3], []], 5500));
+        Assert.Equal(-1, river.Update([[], [2], [], []], 0, asking: false));
+        Assert.Equal(31, river.Update([[], [2,31], [], []], 200, asking: false));
+        Assert.Equal(31, river.Update([[], [2,31], [], []], 600, asking: false));
+        Assert.Equal(-1, river.Update([[], [2,31], [], []], 5000, asking: false));
+        Assert.Equal(-1, river.Update([[], [2,31,9], [3], []], 5200, asking: false));
+        Assert.Equal(-1, river.Update([[3], [2,31,9], [3], []], 5500, asking: false));
+    }
+
+    [Fact]
+    public void ATileOnOfferStaysOnOfferForAsLongAsTheGameAsks()
+    {
+        // The look-ahead can think for longer than an offer is remembered: while the game still asks, the tile must not be
+        // forgotten, or a planned call turns into a pass.
+        var river = new Rivers();
+        river.Update([[], [2], [], []], 0, asking: false);
+        Assert.Equal(31, river.Update([[], [2,31], [], []], 200, asking: false));
+        Assert.Equal(31, river.Update([[], [2,31], [], []], 1000, asking: true));
+        for (long now = 1100; now <= 9000; now += 100) Assert.Equal(31, river.Update([[], [2,31], [], []], now, asking: true));
+        // The list may flicker away for a moment; once it is gone for good, the offer runs out as it always did.
+        Assert.Equal(31, river.Update([[], [2,31], [], []], 9100, asking: false));
+        Assert.Equal(-1, river.Update([[], [2,31], [], []], 12100, asking: false));
+        Assert.Equal(-1, river.Update([[], [2,31], [], []], 12200, asking: true));
+        // An offer already too old when the game asks was not for this prompt.
+        Assert.Equal(9, river.Update([[], [2,31], [9], []], 13000, asking: false));
+        Assert.Equal(-1, river.Update([[], [2,31], [9], []], 17000, asking: true));
+        // Rivers that change while the game asks are read anew.
+        Assert.Equal(4, river.Update([[], [2,31,4], [9], []], 18000, asking: true));
+        Assert.Equal(-1, river.Update([[], [2,31,4,5], [9,6], []], 18100, asking: true));
     }
 
     [Fact]
@@ -234,12 +256,34 @@ public class DecisionTests
     }
 
     [Fact]
-    public void OnlyOneRaisedOrCheckedButtonIdentifiesTheSelectedSlot()
+    public void EveryCheckedOrLiftedButtonIsRaised()
     {
-        Assert.Equal(-1, Selection.Selected([(0, false, 50), (13, false, 50)]));
-        Assert.Equal(13, Selection.Selected([(0, false, 50), (13, true, 50)]));
-        Assert.Equal(13, Selection.Selected([(0, false, 50), (13, false, 42)]));
-        Assert.Equal(-2, Selection.Selected([(0, true, 50), (13, false, 42)]));
+        Assert.Empty(Selection.Raised([(0, false, 50), (13, false, 50)]));
+        Assert.Equal([13], Selection.Raised([(0, false, 50), (13, true, 50)]));
+        Assert.Equal([13], Selection.Raised([(0, false, 50), (13, false, 42)]));
+        Assert.Equal([0, 13], Selection.Raised([(0, true, 50), (13, false, 42)]));
+    }
+
+    [Fact]
+    public void TheLogSaysHowEachSlotIsRaisedAsTheAdviceReadsIt()
+    {
+        Assert.Equal("none", Selection.Describe([(0, false, 50), (13, false, 48)]));
+        Assert.Equal("slot 13 lifted", Selection.Describe([(0, false, 50), (13, false, 42)]));
+        // The same raise a frame later, higher up, is the same text.
+        Assert.Equal("slot 13 lifted", Selection.Describe([(0, false, 50), (13, false, 38)]));
+        Assert.Equal("slot 0 checked; slot 13 checked and lifted", Selection.Describe([(0, true, 50), (13, true, 42)]));
+    }
+
+    [Fact]
+    public void ALineIsLoggedOncePerPromptAndOnlySoManyOfThem()
+    {
+        var log = new PromptLog<(int, string)>(2);
+        Assert.True(log.First(8, (6, "slot 13 lifted")));
+        Assert.False(log.First(8, (6, "slot 13 lifted")));
+        // The same raise in another state is new: that move is what the line is for.
+        Assert.True(log.First(8, (30, "slot 13 lifted")));
+        Assert.False(log.First(8, (30, "slot 4 lifted")));
+        Assert.True(log.First(12, (6, "slot 13 lifted")));
     }
 
     [Fact]

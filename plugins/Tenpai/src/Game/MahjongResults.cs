@@ -12,7 +12,6 @@ internal sealed partial class Mahjong
 {
     // After every hand: 32 the end of the hand, 29 its result, 27 the scores moving. The match ends only at the game's
     // final result windows (EmjRankResult, EmjTotalResult).
-    private const int ScoreTransfer = 27;
     private static readonly int[] KnownStates = [2, 6, 7, 9, 12, 15, 22, 27, 28, 29, 30, 32];
     private readonly MatchSpan span = new();
     private readonly MatchTrack standing = new();
@@ -57,6 +56,7 @@ internal sealed partial class Mahjong
         var was = span.Gone();
         if (was == MatchPhase.Over && !written) Write(1);
         else if (was == MatchPhase.Playing && MahjongStats.EndedAfterHand(lastState)) Write(2);
+        else if (was == MatchPhase.Playing) Story(() => story.Finish(new int?[4], standing.Scores));
     }
 
     private unsafe void Track(AtkUnitBase* addon, int state, long now)
@@ -77,7 +77,9 @@ internal sealed partial class Mahjong
             standing.Start(EastOnly(row));
             standingLogged = "";
             probedStates.Clear();
-            foreach (var line in story.Start()) game.Debug("{Line}", line);
+            untold = false;
+            storyLines = 0;
+            Story(story.Start);
         }
         Probe(addon, state);
         if (span.Phase == MatchPhase.Playing)
@@ -86,7 +88,8 @@ internal sealed partial class Mahjong
             if (Settings.Autoplay && !draft.Autoplay) draft = draft with { Autoplay = true };
             if (draft.Duty == 0 && duty.ContentFinderCondition.RowId is var row and not 0) draft = draft with { Duty = row, Ranked = MahjongStats.IsRanked(row) };
             standing.Length(EastOnly(draft.Duty));
-            if (now - seatsRead >= 1000) { seatsRead = now; ReadSeats(addon, false); }
+            // The last hand's scores are only at the table for a moment.
+            if (now - seatsRead >= (state == EmjState.ScoreTransfer ? 250 : 1000)) { seatsRead = now; ReadSeats(addon, false); }
         }
         else if (span.Phase == MatchPhase.Over && !written)
         {
@@ -165,7 +168,7 @@ internal sealed partial class Mahjong
         written = true;
         // Only the final results give a placement: a table that closed between hands may have been left mid-match.
         if (end != 1) scores = new int?[4];
-        foreach (var line in story.Finish(scores)) game.Debug("{Line}", line);
+        Story(() => story.Finish(scores, standing.Scores));
         int? mine = own is { } o ? scores[o] : null;
         int? placement = mine is { } m && scores.All(s => s != null)
             ? MahjongStats.Placement(m, scores.Where((_, i) => i != own).Select(s => s!.Value).ToArray()) : null;
@@ -178,28 +181,31 @@ internal sealed partial class Mahjong
         records.Add(match with { Character = records.Character });
     }
 
+    // The player panels and the winner's line show names: a probe never looks into them. What they hold besides is read by
+    // ReadSeats and the reader's Result.
+    private static readonly uint[] Named = [38, 40, 42, 44, 57];
+
     // Diagnostic for the result screens: a hand's result (29) and a state not known yet, the shown numbers and labels, each
     // logged once.
     private unsafe void Probe(AtkUnitBase* addon, int state)
     {
-        if (state == 2) probedStates.Remove(29);
-        if (state != 29 && KnownStates.Contains(state) || !probedStates.Add(state)) return;
+        if (state == EmjState.Deal) probedStates.Remove(EmjState.Result);
+        if (state != EmjState.Result && KnownStates.Contains(state) || !probedStates.Add(state)) return;
         labels ??= Readout.Labels(data.GetExcelSheet<EmjAddon>().Select(r => r.Text.ExtractText()));
-        log.Information("Tenpai result probe (state {State}, match {Phase}): {Texts}", state, span.Phase, TableUI.Probe.Texts(addon, labels));
+        log.Information("Tenpai result probe (state {State}, match {Phase}): {Texts}", state, span.Phase, TableUI.Probe.Texts(addon, labels, Named));
     }
 
     // Diagnostic: other Emj windows (a results or rank window may be its own) while the result shows and for ten seconds
-    // after, their numbers and labels logged once a second when they change.
+    // after, their numbers logged once a second when they change. Where these windows show names isn't known, so no words.
     private unsafe void ProbeOthers(long now)
     {
         if (now >= othersUntil || now - othersRead < 1000) return;
         othersRead = now;
-        labels ??= Readout.Labels(data.GetExcelSheet<EmjAddon>().Select(r => r.Text.ExtractText()));
         var text = new System.Text.StringBuilder();
         foreach (var name in TableUI.Probe.Windows("Emj").Split(',', StringSplitOptions.RemoveEmptyEntries))
         {
             if (name == "Emj") continue;
-            text.Append($"[{name}] {TableUI.Probe.Texts((AtkUnitBase*)Gui.GetAddonByName(name).Address, labels)}");
+            text.Append($"[{name}] {TableUI.Probe.Texts((AtkUnitBase*)Gui.GetAddonByName(name).Address, [])}");
         }
         var seen = text.ToString();
         var key = Readout.ProbeKey(seen);

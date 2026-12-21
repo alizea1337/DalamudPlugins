@@ -6,7 +6,7 @@ internal readonly record struct Slot(int Number, int Icon, bool Enabled = true)
     public Tile Tile => Tile.Decode(Icon);
 }
 internal sealed record Situation(Slot[] Slots, int[] Visible, int[] OwnRiver, int[][] Threats,
-    int[] Bonus, Call[] Options, bool Locked = false, int Offered = -1, int DeclaredSlot = -1, int Selected = -1,
+    int[] Bonus, Call[] Options, bool Locked = false, int Offered = -1, int DeclaredSlot = -1, int[]? Raised = null,
     Meld[]? Melds = null, int SeatWind = 0, int RoundWind = 0, Opponent[]? Opponents = null, Standing? Standing = null, int Turn = -1)
 {
     public Meld[] Sets => Melds ?? [];

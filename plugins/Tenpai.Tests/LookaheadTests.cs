@@ -206,15 +206,17 @@ public class LookaheadTests
         // Digits on another row or far apart are separate numbers.
         Assert.Equal(1, Clock.Nearest([("1", 1644, 847), ("5", 1659, 900)], 1644, 833));
         Assert.Equal(1, Clock.Nearest([("1", 1644, 847), ("5", 1760, 847)], 1644, 833));
+        // Two digits of one number may stand a fraction of a pixel apart in height.
+        Assert.Equal(15, Clock.Nearest([("5", 1659, 846.6f), ("1", 1644, 847)], 1644, 833));
     }
 
     [Fact]
     public void TheLookaheadLeavesAtLeastHalfTheTurnToAct()
     {
         Assert.Equal(7500, Clock.Budget(15, 10));
-        Assert.Equal(5000, Clock.Budget(10, 10));
-        Assert.Equal(1000, Clock.Budget(6, 10));
-        Assert.Equal(3000, Clock.Budget(8, 10));
+        Assert.Equal(4500, Clock.Budget(10, 10));
+        Assert.Equal(500, Clock.Budget(6, 10));
+        Assert.Equal(2500, Clock.Budget(8, 10));
         Assert.Equal(0, Clock.Budget(5, 10));
         Assert.Equal(3000, Clock.Budget(15, 3));
         Assert.Equal(0, Clock.Budget(15, 0));
@@ -223,18 +225,123 @@ public class LookaheadTests
         Assert.Equal(2000, Clock.Budget(null, 2));
     }
 
+    private static TurnClock Opened(int? seconds, int think = 10)
+    {
+        var clock = new TurnClock();
+        clock.Open(8, seconds, think, now: 0, since: 0);
+        return clock;
+    }
+
     [Fact]
     public void ATurnThatOpensWithLessThanAPlayableClockCountsAsUnread()
     {
         // 2026-12-21: a misread "1 s" at the start of every turn left the look-ahead no time at all. No turn opens that short
         // (the shortest is ten seconds), so such a reading gets the unread budget instead of none.
-        Assert.Equal(Clock.UnreadMs, Clock.Opening(1, 10));
-        Assert.Equal(Clock.UnreadMs, Clock.Opening(5, 10));
-        Assert.Equal(Clock.UnreadMs, Clock.Opening(null, 10));
-        Assert.Equal(2000, Clock.Opening(1, 2));
-        Assert.Equal(1000, Clock.Opening(6, 10));
-        Assert.Equal(7500, Clock.Opening(15, 10));
-        Assert.Equal(0, Clock.Opening(1, 0));
+        Assert.Equal(Clock.UnreadMs, Opened(1).Budget);
+        Assert.Equal(Clock.UnreadMs, Opened(5).Budget);
+        Assert.Equal(Clock.UnreadMs, Opened(null).Budget);
+        Assert.Equal(2000, Opened(1, think: 2).Budget);
+        Assert.Equal(500, Opened(6).Budget);
+        Assert.Equal(7500, Opened(15).Budget);
+        Assert.Equal(0, Opened(1, think: 0).Budget);
+    }
+
+    [Fact]
+    public void AMisreadClockTakesNoTimeAwayOnTheNextReadingsEither()
+    {
+        var clock = Opened(1);
+        for (long now = 100; now < 3000; now += 100) clock.Read(1, now);
+        Assert.Equal(4000, clock.Deadline);
+        // The same for a turn that opened well and is misread for a moment.
+        clock = Opened(15);
+        clock.Read(1, 1000);
+        Assert.Equal(7500, clock.Deadline);
+        // One digit of two caught ("10" read as "1") on readings that follow each other closely: the next second gives it away.
+        for (long now = 5200; now < 6100; now += 100) clock.Read(1, now);
+        Assert.Equal(7500, clock.Deadline);
+        clock.Read(9, 6200);
+        Assert.Equal(7500, clock.Deadline);
+        // Readings a second apart that agree on when the turn ends shorten the search, and none makes it longer.
+        clock = Opened(15);
+        clock.Read(8, 2000);
+        Assert.Equal(7500, clock.Deadline);
+        clock.Read(7, 3000);
+        Assert.Equal(4500, clock.Deadline);
+        clock.Read(15, 3100);
+        clock.Read(14, 4100);
+        Assert.Equal(4500, clock.Deadline);
+    }
+
+    [Fact]
+    public void AnUnreadTurnIsCountedFromWhereItBegan()
+    {
+        // The hand was unreadable and the engine solved it first: 900 ms of the shortest turn are gone when the clock opens.
+        var clock = new TurnClock();
+        clock.Open(8, null, 10, now: 1900, since: 1000);
+        Assert.Equal(3100, clock.Budget);
+        Assert.Equal(5000, clock.Deadline);
+        Assert.True(clock.Late(8, 8500));
+        // A timer that was read says itself what is left.
+        clock.Open(12, 14, 10, now: 1900, since: 1000);
+        Assert.False(clock.Late(12, 13300));
+        Assert.True(clock.Late(12, 13400));
+    }
+
+    [Fact]
+    public void TheTurnIsHandedOverWhileThePlayerCanStillPlayIt()
+    {
+        var clock = Opened(10);
+        Assert.False(clock.Late(8, 7400));
+        Assert.True(clock.Late(8, 7500));
+        // Another prompt's clock says nothing about this one.
+        Assert.False(clock.Late(12, 7500));
+        // An unread turn counts as the shortest one, until the timer can be read.
+        clock = Opened(null);
+        Assert.True(clock.Late(8, 7500));
+        clock = Opened(null);
+        clock.Read(15, 0);
+        clock.Read(14, 1000);
+        Assert.False(clock.Late(8, 12400));
+        Assert.True(clock.Late(8, 12500));
+        // A misread never ends a turn early.
+        clock = Opened(null);
+        clock.Read(1, 5500);
+        Assert.False(clock.Late(8, 5600));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(6)]
+    [InlineData(8)]
+    [InlineData(10)]
+    [InlineData(11)]
+    [InlineData(15)]
+    [InlineData(20)]
+    public void EvenASearchThatRunsLateLeavesTimeForBothInputsOfADiscard(int? seconds)
+    {
+        // The slowest way to a discard: the whole budget, a second's grace, the gate settling, a highlight the game never
+        // acknowledges, the gate settling again. It must be over before the turn would be handed to the player.
+        const long Settle = 400;
+        var clock = Opened(seconds);
+        long committed = clock.Deadline + TurnClock.Grace + Settle + DiscardSteps.Acknowledge + Settle;
+        Assert.False(clock.Late(8, committed), $"committed at {committed} ms");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(10)]
+    [InlineData(11)]
+    [InlineData(15)]
+    [InlineData(20)]
+    public void ARiichiLeavesTimeForItsFourInputs(int? seconds)
+    {
+        // Riichi, the tile picked, its highlight and its commit, each after the gate settled; the call list closing and the hand
+        // solved again in between; a highlight the game never acknowledges.
+        const long Settle = 400, Again = 500;
+        var clock = new TurnClock();
+        clock.Open(8, seconds, 10, 0, 0, calls: true);
+        long committed = clock.Deadline + TurnClock.Grace + Settle + Again + Settle + Settle + DiscardSteps.Acknowledge + Settle;
+        Assert.False(clock.Late(8, committed), $"committed at {committed} ms");
     }
 
     [Fact]

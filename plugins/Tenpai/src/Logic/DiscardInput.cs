@@ -8,52 +8,133 @@ namespace Tenpai.Logic;
 internal static class DiscardInput
 {
     public const int DrawnSlot = 13;
-    /// <summary>The game's state while a tile is highlighted for discarding.</summary>
-    public const int Selecting = 30;
 
-    public static int[][] For(Slot tile) => [[15, tile.Icon], [7, tile.Number]];
+    public static int[] Highlight(Slot tile) => [15, tile.Icon];
+    public static int[] Commit(Slot tile) => [7, tile.Number];
 
-    /// <summary>Another tile, or more than one, is raised: the player is choosing, so the turn is theirs.</summary>
-    public static bool Blocked(int selected, Slot tile) => selected != -1 && selected != tile.Number;
+    /// <summary>The tile is highlighted already (the player took it): highlighting it again could lower it.</summary>
+    public static bool IsHighlighted(int state, int[] raised, Slot tile) => state == EmjState.Selecting && raised.Contains(tile.Number);
+}
+
+internal enum Commit { Wait, Send, Unseen, Sent }
+
+/// <summary>
+/// A discard's two inputs on separate readings: the highlight first, then the commit once the game shows it took the
+/// highlight. The tile highlighted is the one committed, even when the plan changes in between.
+/// </summary>
+internal sealed class DiscardSteps
+{
+    /// <summary>
+    /// How long the commit waits for the game to show the highlight. The commit names its tile by itself, so after this it is
+    /// sent anyway: one the game ignores leaves the tile where it is, and the turn goes to the player.
+    /// </summary>
+    public const long Acknowledge = 600;
+    private (long Prompt, Slot Tile, long At)? taken;
+    private long? sent;
+
+    /// <summary>The tile highlighted in this prompt, or null.</summary>
+    public Slot? Tile(long prompt) => taken is { } t && t.Prompt == prompt ? t.Tile : null;
+
+    public void Highlighted(long prompt, Slot tile, long now) => (taken, sent) = ((prompt, tile, now), null);
+
+    public void Committed(long now) => sent = now;
+
+    /// <summary>The commit went out a moment ago: its tile may be on its way to the river.</summary>
+    public bool Landing(long prompt, long now) => Tile(prompt) != null && now - sent < 1000;
+
+    public void Clear() => taken = null;
+
+    /// <summary>What a later reading of the table means for the commit; never one while the slot shows another tile.</summary>
+    public Commit Next(int state, IEnumerable<Slot> hand, long now)
+    {
+        if (sent != null || taken is not { } t) return Commit.Sent;
+        if (!hand.Any(s => s.Number == t.Tile.Number && s.Icon == t.Tile.Icon)) return Commit.Wait;
+        if (state == EmjState.Selecting) return Commit.Send;
+        return now - t.At >= Acknowledge ? Commit.Unseen : Commit.Wait;
+    }
 }
 
 /// <summary>
-/// Tells the player choosing a tile from the game's own raise. The game can show a tile raised from the start of the
-/// turn (the drawn tile, or the one under a resting cursor), so the raise the prompt first shows is never a choice; only
-/// a raise that moves to another tile and stays there for <see cref="Hold"/> while the game is in its selecting state
-/// (<see cref="DiscardInput.Selecting"/>, which a highlight moves it to) is. Autoplay then leaves the turn to the player
-/// unless that tile is the one it planned.
+/// Tells the player choosing a tile from the game's own raise and from Tenpai's. The game can show a tile raised from the
+/// start of the turn (the drawn tile, or the one under a resting cursor), so the raise the prompt first shows is no choice
+/// until the game goes on to its selecting state without Tenpai's doing. A raise that moves to another tile is one once it
+/// stays there for <see cref="Hold"/>, or never comes to rest for <see cref="Restless"/>. Autoplay then leaves the turn to
+/// the player unless that tile is the one it planned; a tile the player puts down again gives the turn back.
 /// </summary>
 internal sealed class RaiseWatch
 {
-    public const long Hold = 300;
-    private long prompt = long.MinValue;
-    private int first = -1;
+    public const long Hold = 300, Restless = 2000;
+    /// <summary>How long a tile the player let go of keeps the turn: a tile just discarded comes down before the table shows it.</summary>
+    public const long Release = 1000;
+    // The game may go on to selecting by itself as a turn opens; later than this only an input does it.
+    private const long Opening = 1000;
+    private long prompt = long.MinValue, opened, last;
+    private int[] first = [];
+    private int firstState;
+    private long? selecting, moving, released;
+    private bool restarted;
     private (int Selected, long Since)? moved;
-    private long last;
+    // The slots Tenpai's own input can raise: its tile and those with the same face.
+    private int[]? own;
 
-    /// <summary>The raise the player moved to and held, or -1 while there is none.</summary>
-    public int Choice => moved is { } m && last - m.Since >= Hold ? m.Selected : -1;
+    /// <summary>The slot the player moved the raise to and held, -2 for a raise that doesn't come to rest, or -1 while there is none.</summary>
+    public int Choice => moved is not { } m ? -1 : last - m.Since >= Hold ? m.Selected : last - moving >= Restless ? -2 : -1;
 
-    /// <summary>One reading of the raised slot (-1 none, -2 more than one) in game state <paramref name="state"/> during <paramref name="prompt"/>.</summary>
-    public void Observe(long prompt, int state, int selected, long now)
+    /// <summary>One reading of the slots the game shows raised in game state <paramref name="state"/> during <paramref name="prompt"/>.</summary>
+    public void Observe(long prompt, int state, int[] raised, long now)
     {
         last = now;
-        if (prompt != this.prompt)
+        if (prompt != this.prompt || restarted)
         {
-            this.prompt = prompt;
-            first = selected;
+            (this.prompt, opened, first, firstState) = (prompt, now, raised, restarted ? EmjState.Selecting : state);
+            restarted = false;
+            selecting = moving = released = null;
             moved = null;
+            own = null;
+        }
+        if (state == EmjState.Selecting) selecting ??= now;
+        int taken = Taken(state, raised);
+        if (taken == -1)
+        {
+            if (Choice != -1) released = now;
+            moved = null;
+            moving = null;
             return;
         }
-        if (state != DiscardInput.Selecting || selected == -1 || selected == first) moved = null;
-        else if (moved is not { } m || m.Selected != selected) moved = (selected, now);
+        moving ??= now;
+        if (moved?.Selected != taken) moved = (taken, now);
     }
 
-    public bool Blocked(Slot tile) => Choice != -1 && DiscardInput.Blocked(Choice, tile);
+    // The raised slot that is the player's doing: -1 none, -2 more than one.
+    private int Taken(int state, int[] raised)
+    {
+        if (raised.Length == 0 || state is not (EmjState.Selecting or EmjState.AfterCall)) return -1;
+        // The tile the turn opened with can stay up beside the one taken, and so can Tenpai's own.
+        var others = raised.Where(s => !first.Contains(s) && own?.Contains(s) != true).ToArray();
+        if (others.Length > 0) return others.Length == 1 ? others[0] : -2;
+        bool chosen = own == null && state == EmjState.Selecting && firstState != EmjState.Selecting && selecting - opened >= Opening;
+        return !chosen ? -1 : raised.Length == 1 ? raised[0] : -2;
+    }
 
-    /// <summary>A raise has moved to another tile and is not yet held long enough to tell: wait before sending.</summary>
-    public bool Unsettled => moved != null && Choice == -1;
+    /// <summary>
+    /// Tenpai has answered the turn's call list (a riichi, a pass): the game may go on to its tile selection by itself, so
+    /// what it shows next is what the rest of the turn opens with.
+    /// </summary>
+    public void Restart() => restarted = true;
+
+    /// <summary>Tenpai is about to raise <paramref name="tile"/> itself; the same face elsewhere in the hand may be shown instead.</summary>
+    public void Own(Slot tile, IEnumerable<Slot> hand)
+    {
+        own = hand.Where(s => s.Icon == tile.Icon).Select(s => s.Number).Append(tile.Number).ToArray();
+        moved = null;
+        moving = null;
+    }
+
+    /// <summary>The player has chosen a tile other than the planned one, or any tile when none is planned (a win, a quad).</summary>
+    public bool Blocked(Slot? tile) => Choice != -1 && Choice != tile?.Number;
+
+    /// <summary>A raise has moved to another tile and is not yet held long enough to tell, or was let go of only now: wait before sending.</summary>
+    public bool Unsettled => moved != null && Choice == -1 || moved == null && last - released < Release;
 }
 
 internal enum Landing { None, Waiting, Landed, Wrong, Unseen }

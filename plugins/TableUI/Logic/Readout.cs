@@ -31,13 +31,13 @@ internal static class Readout
     }
 
     /// <summary>
-    /// What a probe line is compared by to tell a change: each "#path=text@x,y; " entry without its screen place, a
-    /// countdown ("0:12") as "m:ss", and the entries at <paramref name="skip"/> paths (a clock that always changes) left out.
+    /// What a probe line is compared by to tell a change: each "#path=text@x,y; " entry without its screen place, and a
+    /// countdown ("0:12") as "m:ss".
     /// </summary>
-    public static string ProbeKey(string seen, params string[] skip)
+    public static string ProbeKey(string seen)
     {
         var key = System.Text.RegularExpressions.Regex.Replace(seen, @"#([^=;]+)=(.*?)@-?\d+,-?\d+; ",
-            m => Array.IndexOf(skip, m.Groups[1].Value) >= 0 ? "" : $"#{m.Groups[1].Value}={m.Groups[2].Value}; ",
+            m => $"#{m.Groups[1].Value}={m.Groups[2].Value}; ",
             System.Text.RegularExpressions.RegexOptions.Singleline);
         return System.Text.RegularExpressions.Regex.Replace(key, @"\d+:\d\d", "m:ss");
     }

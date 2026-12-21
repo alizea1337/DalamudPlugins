@@ -65,47 +65,101 @@ internal static class Clock
     }
 
     // Runs of single digits on one row, left to right and each within a step of the last, as one text; others as they are.
+    // Two digits of one number can stand a fraction of a pixel apart in height.
     private static List<(string Text, float X, float Y)> Joined(IEnumerable<(string Text, float X, float Y)> shown)
     {
-        List<(string Text, float X, float Y)> result = [];
-        var digits = shown.Where(s => s.Text.Length == 1 && char.IsAsciiDigit(s.Text[0])).OrderBy(s => s.Y).ThenBy(s => s.X).ToList();
-        result.AddRange(shown.Where(s => !(s.Text.Length == 1 && char.IsAsciiDigit(s.Text[0]))));
-        for (int i = 0; i < digits.Count;)
+        List<(string Text, float X, float Y)> result = [], digits = [];
+        foreach (var s in shown) (s.Text.Length == 1 && char.IsAsciiDigit(s.Text[0]) ? digits : result).Add(s);
+        digits.Sort((a, b) => a.X.CompareTo(b.X));
+        while (digits.Count > 0)
         {
-            var (text, sx, sy) = digits[i];
+            var (text, sx, sy) = digits[0];
+            digits.RemoveAt(0);
             float last = sx;
-            int j = i + 1;
-            for (; j < digits.Count && Math.Abs(digits[j].Y - sy) <= Row && digits[j].X - last is > 0 and <= Step; j++)
+            for (int i; (i = digits.FindIndex(d => Math.Abs(d.Y - sy) <= Row && d.X - last is > 0 and <= Step)) >= 0;)
             {
-                text += digits[j].Text;
-                last = digits[j].X;
+                text += digits[i].Text;
+                last = digits[i].X;
+                digits.RemoveAt(i);
             }
             result.Add((text, sx, sy));
-            i = j;
         }
         return result;
     }
 
     /// <summary>
     /// Milliseconds the look-ahead may think: at most <paramref name="thinkSeconds"/>, and when the timer shows
-    /// <paramref name="secondsLeft"/>, at most half of it and never the last five seconds: the gate's settling, the search's
-    /// grace second and the timer's whole-second rounding still fit, and the move lands in time.
+    /// <paramref name="secondsLeft"/>, at most half of it and never the last five and a half seconds: the search's grace
+    /// second, both inputs of a discard with the gate's settling before each, and the timer's whole-second rounding still
+    /// fit, and the move lands before the turn would be handed over (<see cref="TurnClock.Late"/>).
     /// </summary>
-    public static long Budget(int? secondsLeft, int thinkSeconds)
+    /// <param name="calls">The own turn has a call list: a riichi takes two more inputs, which need two seconds more.</param>
+    public static long Budget(int? secondsLeft, int thinkSeconds, bool calls = false)
     {
-        long most = Math.Clamp(thinkSeconds, 0, 10) * 1000L;
-        if (secondsLeft is not { } left) return Math.Min(most, UnreadMs);
+        long most = Math.Clamp(thinkSeconds, 0, 10) * 1000L, more = calls ? 2000 : 0;
+        if (secondsLeft is not { } left) return Math.Min(most, UnreadMs - more);
         long ms = left * 1000L;
-        return Math.Clamp(Math.Min(ms / 2, ms - 5000), 0, most);
+        return Math.Clamp(Math.Min(ms / 2, ms - 5500 - more), 0, most);
     }
+}
 
+/// <summary>
+/// The time one prompt gives: until when the look-ahead may think, and when a turn autoplay has not finished goes to the
+/// player. It takes every reading of the game's timer and tells a misread from a real one: no turn is shorter than
+/// <see cref="Playable"/> seconds, so a reading that would make this one shorter, the time already gone by included, counts
+/// as unread; and after the first one, two readings a second apart must agree on when the turn ends.
+/// </summary>
+internal sealed class TurnClock
+{
+    /// <summary>How long past its deadline a search may still answer.</summary>
+    public const long Grace = 1000;
     // The fewest seconds a turn can open with that is still believed: every turn opens with ten seconds or more.
     private const int Playable = 6;
+    // The shortest turn there is, for one whose timer can't be read.
+    private const long Shortest = 10_000;
+    // The time the player needs to pick a tile and confirm it themselves.
+    private const long HandOver = 2500;
 
-    /// <summary>
-    /// The budget from the reading taken as a prompt opens. A turn never opens with less than <see cref="Playable"/>
-    /// seconds, so a shorter reading is a misread and counts as unread (<see cref="UnreadMs"/> at most), never as no time.
-    /// </summary>
-    public static long Opening(int? secondsLeft, int thinkSeconds) =>
-        Budget(secondsLeft is < Playable ? null : secondsLeft, thinkSeconds);
+    private long prompt = long.MinValue, opened, end;
+    private int think;
+    private bool known, calls;
+    // When the turn ends by an earlier reading, and when that was read.
+    private (long Ends, long At)? seen;
+
+    /// <summary>Milliseconds the look-ahead got as the prompt opened.</summary>
+    public long Budget { get; private set; }
+    /// <summary>When the look-ahead must have an answer.</summary>
+    public long Deadline { get; private set; }
+
+    public bool Opened(long prompt) => this.prompt == prompt;
+
+    /// <param name="since">When the prompt began: a turn whose timer can't be read is counted from there.</param>
+    /// <param name="calls">The own turn has a call list (<see cref="Clock.Budget"/>).</param>
+    public void Open(long prompt, int? seconds, int thinkSeconds, long now, long since, bool calls = false)
+    {
+        (this.prompt, opened, think, this.calls) = (prompt, now, thinkSeconds, calls);
+        known = seconds >= Playable;
+        end = known ? now + seconds!.Value * 1000L : since + Shortest;
+        seen = known ? (end, now) : null;
+        Budget = Clock.Budget(known ? seconds : null, think, calls);
+        if (!known) Budget = Math.Max(0, Budget - (now - since));
+        Deadline = now + Budget;
+    }
+
+    /// <summary>A later reading in the same prompt. It only ever shortens the search; the turn's end is taken from the first one believed.</summary>
+    public void Read(int? seconds, long now)
+    {
+        if (seconds is not { } left || now - opened + left * 1000L < Playable * 1000L) return;
+        // One digit of two caught ("10" read as "1") shows the same for as long as it lasts; a real timer counts on.
+        long ends = now + left * 1000L;
+        if (seen is not { } before || Math.Abs(ends - before.Ends) >= 1000) { seen = (ends, now); return; }
+        if (now - before.At < 1000) return;
+        Deadline = Math.Min(Deadline, now + Clock.Budget(left, think, calls));
+        if (known || left < Playable) return;
+        known = true;
+        end = ends;
+    }
+
+    /// <summary>So little of this prompt's time is left that the player must have the turn now to play it themselves.</summary>
+    public bool Late(long prompt, long now) => this.prompt == prompt && end - now <= HandOver;
 }

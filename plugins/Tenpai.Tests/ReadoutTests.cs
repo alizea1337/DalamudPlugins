@@ -69,10 +69,9 @@ public sealed class ProbeKeyTests
     [Fact]
     public void AMovedWindowOrTheDutyClockIsNoNewProbeLine()
     {
-        string a = "#44/13/3=025000@1001,697; #15=Time remaining until new hand: 79 \nminutes@1925,443; #94=Time until next hand: 0:29@1220,883; ";
-        string b = "#44/13/3=025000@860,687; #15=Time remaining until new hand: 78 \nminutes@1784,429; #94=Time until next hand: 0:27@1220,883; ";
-        Assert.Equal(TableUI.Logic.Readout.ProbeKey(a, "15"), TableUI.Logic.Readout.ProbeKey(b, "15"));
-        Assert.NotEqual(TableUI.Logic.Readout.ProbeKey(a, "15"), TableUI.Logic.Readout.ProbeKey(a.Replace("025000", "024191"), "15"));
-        Assert.DoesNotContain("79", TableUI.Logic.Readout.ProbeKey(a, "15"));
+        string a = "#44/13/3=025000@1001,697; #94=Time until next hand: 0:29@1220,883; ";
+        string b = "#44/13/3=025000@860,687; #94=Time until next hand: 0:27@1220,883; ";
+        Assert.Equal(TableUI.Logic.Readout.ProbeKey(a), TableUI.Logic.Readout.ProbeKey(b));
+        Assert.NotEqual(TableUI.Logic.Readout.ProbeKey(a), TableUI.Logic.Readout.ProbeKey(a.Replace("025000", "024191")));
     }
 }

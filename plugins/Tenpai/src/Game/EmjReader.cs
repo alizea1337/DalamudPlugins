@@ -141,7 +141,7 @@ internal sealed unsafe class EmjReader
     private int? ReadClock(AtkUnitBase* addon)
     {
         var root = addon->GetNodeById(104);
-        if (Target.Visibility(root) != true) return null;
+        if (Target.Visibility(root) != true) { ClockDigits = "timer hidden"; return null; }
         List<(nint Node, string Path)> nodes = [];
         Collect(root, "104", 0, nodes, []);
         AtkResNode* label = null;
@@ -163,7 +163,10 @@ internal sealed unsafe class EmjReader
         if (label == null) { ClockDigits = "no label"; return null; }
         ClockDigits = string.Join(" ", shown.Where(s => s.Text.Length > 0 && s.Text.All(c => char.IsAsciiDigit(c) || c == ':'))
             .Select(s => $"'{s.Text}'@{s.X - label->ScreenX:0},{s.Y - label->ScreenY:0}"));
-        return Clock.Seconds(Shown(label) ?? "", clock) ?? Clock.Nearest(shown, label->ScreenX, label->ScreenY);
+        // Measured at the window's normal size, whatever scale the player gave it.
+        float width = Target.Read(root).Size.X, scale = width > 0 && root->Width > 0 ? width / root->Width : 1;
+        return Clock.Seconds(Shown(label) ?? "", clock) ??
+            Clock.Nearest(shown.Select(s => (s.Text, (s.X - label->ScreenX) / scale, (s.Y - label->ScreenY) / scale)), 0, 0);
     }
 
     // The node and every node of the components under it, each once, with its path of node ids.
@@ -284,7 +287,8 @@ internal sealed unsafe class EmjReader
     {
         var rivers = new int[4][][];
         for (int seat = 0; seat < 4; seat++) rivers[seat] = Slots(addon, (uint)(118 + 3 * seat), 25);
-        int offered = history.Update(rivers.Select(Board.River).ToArray(), now);
+        var list = ActionList(addon);
+        int offered = history.Update(rivers.Select(Board.River).ToArray(), now, asking: list != null);
 
         var melds = new int[4][][];
         var riichi = new bool[4];
@@ -298,11 +302,10 @@ internal sealed unsafe class EmjReader
 
         var declared = declarations.Update(rivers, riichi);
 
-        var list = ActionList(addon);
         var options = Options(addon);
         // The list shows what the player sees: it wins over a value run that is empty or has a stale tail.
         if (list != null && options.Length != list->GetItemCount()) options = ListOptions(list);
-        var slots = Faces.Hand(addon, out int selected, out string raise);
+        var slots = Faces.Hand(addon, out int[] raised, out string raise);
         return new Reading
         {
             State = state,
@@ -317,7 +320,7 @@ internal sealed unsafe class EmjReader
             Declared = declared,
             Dora = Faces.Tiles(addon->GetNodeById(21)),
             Offered = offered,
-            Selected = selected,
+            Raised = raised,
             Raise = raise,
             SeatWind = Faces.Find(addon->GetNodeById(38), winds),
             RoundWind = RoundWind(addon, now),

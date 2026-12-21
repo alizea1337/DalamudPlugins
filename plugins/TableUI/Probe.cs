@@ -15,8 +15,11 @@ internal static unsafe class Probe
 {
     private static string Plain(AtkTextNode* node) => new ReadOnlySeStringSpan(node->NodeText.AsSpan()).ExtractText().Trim();
 
-    /// <summary>"#top/inner=text@x,y" for every visible text with a digit or a label's words, components included.</summary>
-    public static string Texts(AtkUnitBase* addon, HashSet<string> labels, int most = 80)
+    /// <summary>
+    /// "#top/inner=text@x,y" for every visible text with a digit or a label's words, components included. The nodes in
+    /// <paramref name="skip"/> (those that show a player's name) are left out with everything in them.
+    /// </summary>
+    public static string Texts(AtkUnitBase* addon, HashSet<string> labels, uint[]? skip = null, int most = 80)
     {
         var text = new StringBuilder();
         if (addon == null) return "";
@@ -24,7 +27,7 @@ internal static unsafe class Probe
         int count = 0;
         var list = addon->UldManager.NodeList;
         for (int n = 0; list != null && n < addon->UldManager.NodeListCount && n < 2000; n++)
-            Visit(list[n], list[n] == null ? "" : list[n]->NodeId.ToString(), 0, labels, seen, text, ref count, most);
+            if (list[n] == null || skip == null || Array.IndexOf(skip, list[n]->NodeId) < 0) Visit(list[n], list[n] == null ? "" : list[n]->NodeId.ToString(), 0, labels, seen, text, ref count, most);
         if (count >= most) text.Append($"(cut at {most} texts)");
         return text.ToString();
     }

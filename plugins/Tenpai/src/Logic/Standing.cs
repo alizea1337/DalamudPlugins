@@ -7,7 +7,8 @@ namespace Tenpai.Logic;
 /// the table. <see cref="Hand"/> and <see cref="EastOnly"/> are null when they could not be read.
 /// Ranked play scores only the placement: the rating moves +30/+10/-10/-30, so every place is worth 20.
 /// </summary>
-internal sealed record Standing(int[] Scores, int Dealer, int? Hand = null, bool? EastOnly = null, int Honba = 0, int? Sticks = null)
+internal sealed record Standing(int[] Scores, int Dealer, int? Hand = null, bool? EastOnly = null, int Honba = 0, int? Sticks = null,
+    bool HonbaRead = true)
 {
     /// <summary>The rating change for 1st..4th.</summary>
     public static readonly int[] Rating = [30, 10, -10, -30];
@@ -267,13 +268,16 @@ internal sealed class MatchTrack
     /// <summary>The match length, once the Duty Finder entry is read.</summary>
     public void Length(bool? eastOnly) => this.eastOnly ??= eastOnly;
 
+    /// <summary>The scores last read whole at the table, own panel first; null before the first such reading.</summary>
+    public int[]? Scores => scores;
+
     /// <summary>The honba counter from the banner shown when a hand is dealt.</summary>
     public void Banner(int count) { if (count >= 0) honba = count; }
 
     /// <summary>One reading: the Emj state, the player's seat wind (-1 unread) and the four panels' scores (null unread).</summary>
     public void Observe(int state, int seatWind, IReadOnlyList<int?> shown)
     {
-        if (state == 2 && this.state != 2) honba = null;
+        if (state == EmjState.Deal && this.state != EmjState.Deal) honba = null;
         this.state = state;
         if (seatWind is >= 0 and <= 3)
         {
@@ -297,6 +301,6 @@ internal sealed class MatchTrack
     public Standing? Standing()
     {
         if (scores == null || wind is not { } w || known != true || eastOnly == null) return null;
-        return new((int[])scores.Clone(), (4 - w) % 4, turns, eastOnly, honba ?? 0, (Total - scores.Sum()) / 1000);
+        return new((int[])scores.Clone(), (4 - w) % 4, turns, eastOnly, honba ?? 0, (Total - scores.Sum()) / 1000, honba != null);
     }
 }

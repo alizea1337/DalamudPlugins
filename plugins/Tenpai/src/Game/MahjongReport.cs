@@ -12,13 +12,13 @@ internal sealed partial class Mahjong
         report.Line($"Table open: {Active}, handed to the player: {Manual}");
         report.Line($"Last reading problem: {logged.Item1} {logged.Item2} (state {logged.Item3}); now: {why} {detail}");
         report.Line($"Own called sets this hand: {sets}; danger gems by slot: {string.Join(",", risks)}");
-        report.Line($"Turn clock at the last opening: {clockLogged}; look-ahead budget {budget} ms, prompt {thinkPrompt}, engine's choice kept for prompt {fellBack}"
+        report.Line($"Turn clock at the last opening: {clockLogged}; look-ahead budget {clock.Budget} ms, prompt {shownPrompt}, engine's choice kept for prompt {fellBack}"
             + (failureNoted != null ? $", last failure {failureNoted}" : ""));
         report.Line($"Own panel (0 = node 38): {own?.ToString() ?? "unsure"}; match {span.Phase}, final results shown {finalShown}");
         if (turn is { } t)
         {
             report.Line($"Hand (slot:kind): {string.Join(" ", t.Slots.Select(s => $"{s.Number}:{s.Tile.Kind}{(s.Tile.Red ? "r" : "")}{(s.Enabled ? "" : "x")}"))}");
-            report.Line($"Options: {string.Join(",", t.Options)}; offered {t.Offered}, selected {t.Selected}, declared slot {t.DeclaredSlot}, "
+            report.Line($"Options: {string.Join(",", t.Options)}; offered {t.Offered}, raised {string.Join("+", t.Raised ?? [])}, declared slot {t.DeclaredSlot}, "
                 + $"seat wind {t.SeatWind}, round wind {t.RoundWind}, bonus kinds {string.Join(",", t.Bonus)}, own sets {string.Join(" ", t.Sets.Select(m => $"{m.Kind}:{m.Tile}"))}");
             report.Line($"Seen tiles: {t.Visible.Length}, own river {string.Join(",", t.OwnRiver)}");
         }

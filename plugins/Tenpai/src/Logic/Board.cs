@@ -50,7 +50,7 @@ internal sealed record Reading
     public Declared[] Declared { get; init; } = [Logic.Declared.Unknown, Logic.Declared.Unknown, Logic.Declared.Unknown, Logic.Declared.Unknown];
     public int[] Dora { get; init; } = [];
     public int Offered { get; init; } = -1;
-    public int Selected { get; init; } = -1;
+    public int[] Raised { get; init; } = [];
     /// <summary>How the raised slots show it (checked, or lifted by so many pixels), for the log; numbers only.</summary>
     public string Raise { get; init; } = "";
     /// <summary>0..3 from East, read from the game's own words for the winds; -1 when unread (no wind yaku, not dealer).</summary>
@@ -127,7 +127,7 @@ internal static class Board
         int dealer = table.SeatWind is >= 0 and <= 3 ? (4 - table.SeatWind) % 4 : table.Standing?.Dealer ?? -1;
         return new(slots, visible.ToArray(), rivers[0], threats, table.Dora, options,
             table.Riichi.Length > 0 && table.Riichi[0], table.State == 15 ? table.Offered : -1,
-            Selected: table.Selected, Melds: sets.ToArray(), SeatWind: table.SeatWind, RoundWind: table.RoundWind,
+            Raised: table.Raised, Melds: sets.ToArray(), SeatWind: table.SeatWind, RoundWind: table.RoundWind,
             Opponents: Enumerable.Range(1, 3).Select(s => Seat(table, s, rivers[s], dealer, bonus)).ToArray(),
             Standing: table.Standing,
             // Every own discard keeps a slot, a claimed one without a face.

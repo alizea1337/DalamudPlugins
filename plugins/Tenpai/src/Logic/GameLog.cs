@@ -13,11 +13,16 @@ internal sealed class GameLog
     /// <summary>A reading counts once it has stood this long: tiles still moving can show an old face for a frame.</summary>
     public const long Hold = 150;
 
-    // The hand's end (32), its result (29) and the scores moving (27); 2 is the next deal.
-    private const int Ended = 32, Result = 29, Transfer = 27, Deal = 2;
     private const string Unread = "result not read";
 
-    private bool playing, standingTold, claimed;
+    private bool playing, standingTold, honbaTold, claimed;
+    // This hand's deal was seen, so its first discards are known to be in order.
+    private bool dealt;
+    // The hand holds the drawn tile's equal: which of the two is discarded cannot be told.
+    private bool paired;
+    // What the game said about the end of this hand: a double ron has a result for each winner.
+    private readonly HashSet<string> results = [];
+    private const int MostResults = 3;
     private readonly int[] discards = new int[4];
     private readonly List<int[]>[] sets = [[], [], [], []];
     private readonly bool[] riichi = new bool[4];
@@ -32,11 +37,15 @@ internal sealed class GameLog
     /// <summary>A new match: nothing has been told yet.</summary>
     public string[] Start()
     {
-        playing = false;
+        playing = dealt = false;
         scores = null;
         key = null;
         held.Clear();
-        return ["Match starts. Player 1 is this client's own seat, Players 2 to 4 follow in turn order. Tiles: m characters, p circles, s bamboo, z honours (1-4 E S W N, 5 white, 6 green, 7 red), 0 a red five"];
+        return
+        [
+            "Match starts. Player 1 is this client's own seat, Players 2 to 4 follow in turn order. Tiles: m characters, p circles, s bamboo, z honours (1-4 E S W N, 5 white, 6 green, 7 red), "
+            + "0 a red five (only told for Player 1's hand and draws; discards, sets and dora show it as 5). Whether another player discards the tile it drew is not known"
+        ];
     }
 
     /// <summary>What is new in this reading once it has stood for <see cref="Hold"/>, then the lines given to <see cref="Add"/>.</summary>
@@ -64,37 +73,48 @@ internal sealed class GameLog
     public string[] Observe(Reading table, string? result = null)
     {
         List<string> lines = [];
-        if (table.State is Ended or Result or Transfer)
+        if (table.State is EmjState.HandEnd or EmjState.Result or EmjState.ScoreTransfer)
         {
-            if (!playing) return [];
+            if (!playing)
+                return result != null && results.Count is > 0 and < MostResults && results.Add(result) ? [$"Also: {result}"] : [];
             Follow(table, lines);
-            if (result != null || table.State == Transfer) End(result, lines);
+            if (result != null || table.State == EmjState.ScoreTransfer) End(result, lines);
             return lines.ToArray();
         }
         // The next deal without an end seen: by its state, or by a table cleared of every tile.
-        if (playing && (table.State == Deal || discards.Sum() > 0 && table.Rivers.All(r => r.Length == 0) && table.Melds.All(m => m.Length == 0)))
+        if (playing && (table.State == EmjState.Deal || discards.Sum() > 0 && table.Rivers.All(r => r.Length == 0) && table.Melds.All(m => m.Length == 0)))
             End(null, lines);
+        dealt |= table.State == EmjState.Deal;
         if (!playing && !Begin(table, lines)) return lines.ToArray();
         if (!standingTold && table.Standing is { } late)
         {
             standingTold = true;
+            honbaTold = late.HonbaRead;
             lines.Add($"Standing now read: {Where(table)}; {Scores(late)}");
+        }
+        else if (!honbaTold && table.Standing is { HonbaRead: true } counted)
+        {
+            honbaTold = true;
+            lines.Add($"Honba now read: {counted.Honba}");
         }
         Follow(table, lines);
         return lines.ToArray();
     }
 
-    /// <summary>The match is over: the final scores (Player 1 first, null unread).</summary>
-    public string[] Finish(IReadOnlyList<int?> final)
+    /// <summary>
+    /// The match is over: the final scores (Player 1 first, null unread). When they are not all read, those last seen at the
+    /// table (<paramref name="atTable"/>) are told as that.
+    /// </summary>
+    public string[] Finish(IReadOnlyList<int?> final, int[]? atTable = null)
     {
         List<string> lines = [.. held];
         held.Clear();
+        if (playing) lines.Add("Hand ends: the table closed");
         playing = false;
-        if (final.Count == 4 && final.All(s => s != null))
-        {
-            int[] read = final.Select(s => s!.Value).ToArray();
-            lines.Add($"Match ends: scores {string.Join(" / ", read)} (Players 1-4)" + (scores == null ? "" : $", change {Change(read)} since the last hand started"));
-        }
+        bool whole = final.Count == 4 && final.All(s => s != null);
+        if ((whole ? final.Select(s => s!.Value).ToArray() : atTable) is { } read)
+            lines.Add($"Match ends: scores {(whole ? "" : "as last read at the table ")}{string.Join(" / ", read)} (Players 1-4)"
+                + (scores == null ? "" : $", change {Change(read)} since the last hand started"));
         else lines.Add("Match ends: scores unread");
         scores = null;
         return lines.ToArray();
@@ -103,9 +123,10 @@ internal sealed class GameLog
     // The hand is only told once it can be read whole: 13 tiles less three per own set, besides a drawn one.
     private bool Begin(Reading table, List<string> lines)
     {
-        if (table.State is not (6 or 15 or 28 or 30) || Hand(table, out _) is not { } hand) return false;
+        if (!EmjState.Playing(table.State) || Hand(table, out _) is not { } hand) return false;
         playing = true;
-        claimed = false;
+        claimed = paired = false;
+        results.Clear();
         drawn = null;
         last = -1;
         Array.Clear(discards);
@@ -113,9 +134,12 @@ internal sealed class GameLog
         foreach (var told in sets) told.Clear();
         bonus = table.Dora.Length;
         standingTold = table.Standing != null;
+        honbaTold = table.Standing is { HonbaRead: true };
         var line = $"{Where(table)}; {(table.Standing is { } standing ? Scores(standing) : "scores unknown")}; dora shown {Tiles(table.Dora)}; Player 1 holds {Tiles(hand)}";
-        // More than a first round on the table: the log joined a hand under way, whose order of play is not known.
-        bool joined = table.Melds.Any(m => m.Length > 0) || table.Rivers.Any(r => r.Length > 1);
+        // Tiles on the table of a hand whose deal was not seen, or more than a first round: the log joined a hand under way,
+        // whose order of play is not known.
+        bool joined = table.Melds.Any(m => m.Length > 0) || table.Rivers.Any(r => r.Length > (dealt ? 1 : 0));
+        dealt = false;
         if (joined)
         {
             for (int seat = 0; seat < 4; seat++)
@@ -136,15 +160,19 @@ internal sealed class GameLog
     private void End(string? result, List<string> lines)
     {
         playing = false;
+        dealt = true;
+        if (result != null) results.Add(result);
         lines.Add($"Hand ends: {result ?? Unread}");
     }
 
     // Calls, discards and riichi seat by seat from the one after the last discard, then the own draw.
     private void Follow(Reading table, List<string> lines)
     {
-        if (table.Dora.Length > bonus) lines.Add($"Dora shown: {Tiles(table.Dora, sorted: false)}");
-        bonus = Math.Max(bonus, table.Dora.Length);
         var fresh = Enumerable.Range(0, 4).Select(seat => Fresh(table.Melds[seat], sets[seat])).ToArray();
+        // A quad comes before the bonus tile it turns up.
+        bool quad = fresh.Any(sets => sets.Any(set => Meld.Classify(set) is { Kind: MeldKind.Kan }));
+        if (!quad) Bonus(table, lines);
+        Missed(table, lines);
         bool OthersCall(int seat) => fresh.Where((f, other) => other != seat).Any(f => f.Count > 0);
         // A discard already taken in the reading it first shows in comes before the call that took it.
         int start = Enumerable.Range(0, 4).Where(seat => OthersCall(seat) && table.Rivers[seat].Length > discards[seat] && table.Rivers[seat][^1].Length == 0)
@@ -153,19 +181,47 @@ internal sealed class GameLog
         {
             int seat = (start + step) % 4;
             foreach (var set in fresh[seat]) Called(seat, set, lines);
-            Discarded(seat, table.Rivers[seat], OthersCall(seat), lines);
             if (table.Riichi[seat] && !riichi[seat])
             {
                 riichi[seat] = true;
                 lines.Add($"{Player(seat)} declares riichi");
             }
+            Discarded(seat, table.Rivers[seat], OthersCall(seat), lines);
         }
+        if (quad) Bonus(table, lines);
         // Another player always discards between two own draws: a hand still showing its tile after the discard draws nothing.
-        if (drawn == null && !claimed && last != 0 && (table.State is 6 or 28 or 30) && Hand(table, out var tile) != null && tile is { } draw)
+        if (drawn == null && !claimed && last != 0 && EmjState.Own(table.State) && Hand(table, out var tile) is { } rest && tile is { } draw)
         {
             drawn = draw.Kind;
+            paired = rest.Any(t => t.Kind == draw.Kind);
             lines.Add($"Player 1 draws {draw}");
         }
+    }
+
+    private void Bonus(Reading table, List<string> lines)
+    {
+        if (table.Dora.Length <= bonus) return;
+        bonus = table.Dora.Length;
+        lines.Add($"Dora shown: {Tiles(table.Dora, sorted: false)}");
+    }
+
+    // Two new tiles in one river: a part of the hand was not seen. What was discarded meanwhile is told seat by seat, without
+    // an order or the player a call took its tile from.
+    private void Missed(Reading table, List<string> lines)
+    {
+        if (!table.Rivers.Where((river, seat) => river.Length - discards[seat] > 1).Any()) return;
+        List<string> seats = [];
+        for (int seat = 0; seat < 4; seat++)
+        {
+            var river = table.Rivers[seat];
+            if (river.Length <= discards[seat]) continue;
+            seats.Add($"{Player(seat)} discarded {Tiles(Board.River(river[discards[seat]..]), sorted: false)}");
+            discards[seat] = river.Length;
+        }
+        lines.Add("Play missed while the table could not be read: " + string.Join("; ", seats));
+        last = -1;
+        drawn = null;
+        claimed = false;
     }
 
     // The sets not told yet, whatever order the table shows them in.
@@ -205,8 +261,7 @@ internal sealed class GameLog
 
     private void Discarded(int seat, int[][] river, bool called, List<string> lines)
     {
-        // A river that got shorter is told again from there; what was told stays told.
-        discards[seat] = Math.Min(discards[seat], river.Length);
+        // A claimed discard keeps its slot, so a river only gets shorter while it is read wrong: nothing is told again.
         for (; discards[seat] < river.Length; discards[seat]++)
         {
             var slot = river[discards[seat]];
@@ -215,7 +270,7 @@ internal sealed class GameLog
             string how = "";
             if (seat == 0)
             {
-                how = slot.Length == 0 || drawn == null && !claimed ? "" : slot[0] == drawn ? " (drawn tile)" : " (from hand)";
+                how = slot.Length == 0 || drawn == null && !claimed ? "" : slot[0] != drawn ? " (from hand)" : paired ? " (drawn tile or its equal in hand)" : " (drawn tile)";
                 drawn = null;
                 claimed = false;
             }
@@ -241,13 +296,13 @@ internal sealed class GameLog
 
     private static string Wind(int wind) => wind switch { 0 => "East", 1 => "South", 2 => "West", 3 => "North", _ => "?" };
 
-    // "East 2, honba 1, sticks 0, dealer Player 2"; a question mark for what is not known.
+    // "East 2, honba 1, sticks 0, dealer Player 2"; what is not known is said so.
     private static string Where(Reading table)
     {
         var standing = table.Standing;
-        string hand = standing?.Hand is { } h ? $"{Wind(h / 4)} {h % 4 + 1}" : $"{Wind(table.RoundWind)} ?";
+        string hand = standing?.Hand is { } h ? $"{Wind(h / 4)} {h % 4 + 1}" : "round unread";
         int dealer = standing?.Dealer ?? (table.SeatWind is >= 0 and <= 3 ? (4 - table.SeatWind) % 4 : -1);
-        return $"{hand}, honba {standing?.Honba.ToString() ?? "?"}, sticks {standing?.Sticks?.ToString() ?? "?"}, dealer {(dealer < 0 ? "unknown" : Player(dealer))}";
+        return $"{hand}, honba {(standing is { HonbaRead: true } ? standing.Honba.ToString() : "?")}, sticks {standing?.Sticks?.ToString() ?? "?"}, dealer {(dealer < 0 ? "unknown" : Player(dealer))}";
     }
 
     // The scores as the hand starts, and how the last one moved them.
@@ -290,7 +345,7 @@ internal sealed class GameLog
         }
         foreach (bool on in table.Riichi) hash.Add(on);
         hash.Add(table.Dora.Length);
-        hash.Add(table.Standing == null);
+        hash.Add(table.Standing?.HonbaRead);
         return hash.ToHashCode();
     }
 
@@ -298,10 +353,11 @@ internal sealed class GameLog
     /// How an own decision was made: the hand, the engine's best four with their distance, useful copies, value and deal-in
     /// risk, what the look-ahead's played-out hands came to, and the choice with its reason.
     /// </summary>
+    /// <param name="prior">The engine's own decision, whose order and choice the look-ahead may have changed in <paramref name="plan"/>.</param>
     /// <param name="engine">Why the engine's choice stands without a look-ahead; null when the look-ahead compared the moves.</param>
     /// <param name="took">Milliseconds from the prompt's first reading to the decision.</param>
     /// <param name="input">Whether autoplay will act on it, for the reader of the log.</param>
-    public static string[] Decision(Situation turn, Decision plan, Look? look, string? engine, long took, string input)
+    public static string[] Decision(Situation turn, Decision prior, Decision plan, Look? look, string? engine, long took, string input)
     {
         List<string> lines = [];
         bool own = turn.Slots.Length % 3 == 2;
@@ -311,10 +367,12 @@ internal sealed class GameLog
             + Tiles(turn.Slots.Where(s => !own || s.Number != DiscardInput.DrawnSlot).Select(s => s.Tile))
             + (drawn.Length > 0 ? $" + {drawn[0]} drawn" : "")
             + (turn.Sets.Length > 0 ? $", sets {string.Join(" ", turn.Sets.Select(m => Tiles(m.Tiles)))}" : "") + $"; {input}");
-        if (plan.Moves.Length > 0)
+        string engines = Choice(turn, prior), chosen = Choice(turn, plan);
+        if (prior.Moves.Length == 0) lines.Add($"  engine: {engines}");
+        else
         {
             int[] seen = turn.Hand().Seen;
-            lines.Add("  engine: " + string.Join("; ", plan.Moves.Take(4).Select(m =>
+            lines.Add("  engine: " + (prior.Action == Call.Discard ? "" : $"{engines}; ") + string.Join("; ", prior.Moves.Take(4).Select(m =>
             {
                 var tile = turn.Slots[m.Index].Tile;
                 double risk = Defence.Risk(tile.Kind, turn.Opponents ?? [], seen, turn.Bonus);
@@ -322,16 +380,19 @@ internal sealed class GameLog
                     $"{tile} {(m.Distance == 0 ? "ready" : $"{m.Distance} away")}, accepts {m.Copies}{(m.Furiten ? " (furiten)" : "")}, value {m.Value:#,0}, risk {Percent(risk)}");
             })));
         }
-        if (look is { Tallies.Length: > 1 })
+        bool compared = look is { Tallies.Length: > 1, Rounds: > 0 };
+        if (look != null && compared)
             lines.Add(string.Create(CultureInfo.InvariantCulture, $"  look-ahead ({look.Rounds} hands, {look.Elapsed} ms): ")
                 + string.Join("; ", look.Tallies.Take(4).Select(t => string.Create(CultureInfo.InvariantCulture,
                     $"{Move(t.Move)} win {Percent(t.Win)} deal-in {Percent(t.DealIn)} {t.Points:+#,0;-#,0;0}{(t.Place is { } place ? $", rating {place:+0.0;-0.0;0.0}" : "")}"))));
         string why = engine != null ? $"the engine's choice, {engine}"
             : look is not { Tallies.Length: > 1 } ? "the engine's choice, nothing to compare"
+            : !compared ? "the engine's choice, the look-ahead had no time"
+            : chosen != engines ? $"the look-ahead's best, over the engine's {engines}"
             : look.Pick == look.Tallies[0].Move ? "the look-ahead's best"
             : "the engine's choice, the look-ahead saw nothing clearly better";
         bool safe = plan.Moves.Length > 0 && plan.Moves[0].Defensive;
-        lines.Add($"  chooses {Choice(turn, plan)}: {why}{(safe ? ", favouring safety" : "")}; decided in {took} ms");
+        lines.Add($"  chooses {chosen}: {why}{(safe ? ", favouring safety" : "")}; decided in {took} ms");
         return lines.ToArray();
     }
 

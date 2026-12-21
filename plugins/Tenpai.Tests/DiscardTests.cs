@@ -10,89 +10,239 @@ public sealed class DiscardTests
     {
         // The window's own discard, captured from manual play: [15, face] raises the tile (6 to 30), [7, slot] commits it;
         // the drawn tile is slot 13.
-        Assert.Equal(new[] { new[] { 15, 76004 }, new[] { 7, 4 } }, DiscardInput.For(new Slot(4, 76004)));
-        Assert.Equal(new[] { new[] { 15, 76001 }, new[] { 7, 0 } }, DiscardInput.For(new Slot(0, 76001)));
-        Assert.Equal(new[] { new[] { 15, 76068 }, new[] { 7, 13 } }, DiscardInput.For(new Slot(13, 76068)));
+        Assert.Equal([15, 76004], DiscardInput.Highlight(new Slot(4, 76004)));
+        Assert.Equal([7, 4], DiscardInput.Commit(new Slot(4, 76004)));
+        Assert.Equal([15, 76068], DiscardInput.Highlight(new Slot(13, 76068)));
+        Assert.Equal([7, 13], DiscardInput.Commit(new Slot(13, 76068)));
+    }
+
+    private static readonly Slot Planned = new(4, 76005);
+    private static readonly Slot[] Hand = [new(3, 76004), Planned, new(5, 76006), new(13, 76068)];
+
+    [Fact]
+    public void TheCommitFollowsOnceTheGameShowsTheHighlight()
+    {
+        var steps = new DiscardSteps();
+        Assert.Null(steps.Tile(8));
+        steps.Highlighted(prompt: 8, Planned, now: 1000);
+        Assert.Equal(Planned, steps.Tile(8));
+        // The highlight belongs to its own prompt only.
+        Assert.Null(steps.Tile(12));
+        // The game has not taken the highlight yet: wait. State 30 says it has.
+        Assert.Equal(Commit.Wait, steps.Next(6, Hand, 1090));
+        Assert.Equal(Commit.Send, steps.Next(EmjState.Selecting, Hand, 1180));
+        Assert.False(steps.Landing(8, 1180));
+        steps.Committed(1180);
+        Assert.True(steps.Landing(8, 2179));
+        Assert.False(steps.Landing(8, 2180));
+        Assert.False(steps.Landing(12, 1200));
+        // Sent once: nothing more is sent for this prompt, whatever the table still shows.
+        Assert.Equal(Commit.Sent, steps.Next(EmjState.Selecting, Hand, 1270));
+        Assert.Equal(Commit.Sent, steps.Next(6, Hand, 9000));
     }
 
     [Fact]
-    public void ATileThePlayerRaisedThemselvesStopsAutoplayUnlessItIsThePlannedOne()
+    public void AHighlightTheGameNeverShowsIsCommittedAnywayAfterABound()
     {
-        var tile = new Slot(6, 76007);
-        Assert.False(DiscardInput.Blocked(-1, tile));
-        Assert.False(DiscardInput.Blocked(6, tile));
-        Assert.True(DiscardInput.Blocked(5, tile));
-        Assert.True(DiscardInput.Blocked(-2, tile));
+        // The slot number alone names the tile, so a state that never reads 30 must not cost the turn; the log says so.
+        var steps = new DiscardSteps();
+        steps.Highlighted(8, Planned, 1000);
+        Assert.Equal(Commit.Wait, steps.Next(6, Hand, 1599));
+        Assert.Equal(Commit.Unseen, steps.Next(6, Hand, 1600));
     }
+
+    [Fact]
+    public void ASlotThatNoLongerShowsTheHighlightedTileIsNeverCommitted()
+    {
+        var steps = new DiscardSteps();
+        steps.Highlighted(8, Planned, 1000);
+        Slot[] moved = [new(3, 76004), new(4, 76006), new(13, 76068)];
+        Assert.Equal(Commit.Wait, steps.Next(EmjState.Selecting, moved, 1200));
+        Assert.Equal(Commit.Wait, steps.Next(EmjState.Selecting, [], 5000));
+        // Another plan while the highlight stands changes nothing: the tile the game was told is the one committed.
+        Assert.Equal(Commit.Send, steps.Next(EmjState.Selecting, Hand, 5100));
+    }
+
+    [Fact]
+    public void ATileThatIsAlreadyHighlightedIsNotHighlightedAgain()
+    {
+        // Asking for a highlighted tile again could lower it. The raise a turn opens with (state 6) is no highlight.
+        Assert.True(DiscardInput.IsHighlighted(EmjState.Selecting, raised: [4], Planned));
+        Assert.False(DiscardInput.IsHighlighted(6, [4], Planned));
+        Assert.False(DiscardInput.IsHighlighted(EmjState.Selecting, [], Planned));
+        Assert.False(DiscardInput.IsHighlighted(EmjState.Selecting, [13], Planned));
+        // The player took it while the drawn tile still shows raised beside it.
+        Assert.True(DiscardInput.IsHighlighted(EmjState.Selecting, [4, 13], Planned));
+    }
+
+    // Readings of one prompt, each held until the next; the last one is held for as long as told.
+    private static RaiseWatch Watch(params (int State, int Selected, long Now)[] readings)
+    {
+        var watch = new RaiseWatch();
+        foreach (var (state, selected, now) in readings) watch.Observe(8, state, Up(selected), now);
+        return watch;
+    }
+
+    private static int[] Up(int slot) => slot < 0 ? [] : [slot];
 
     [Fact]
     public void TheRaiseTheTurnStartsWithIsTheGamesOwnAndNeverStopsAutoplay()
     {
-        // 2026-12-21: the drawn tile (13) read as raised from the turn's first reading, and autoplay handed every turn over.
-        var watch = new RaiseWatch();
-        var planned = new Slot(4, 76005);
-        watch.Observe(prompt: 8, state: 30, selected: 13, now: 0);
-        Assert.False(watch.Blocked(planned));
-        watch.Observe(8, 30, 13, 5000);
-        Assert.False(watch.Blocked(planned));
+        // 2026-12-21: the drawn tile (13) read as raised from the turn's first reading, in state 6, and autoplay handed every
+        // turn over.
+        Assert.False(Watch((6, 13, 0), (6, 13, 5000)).Blocked(Planned));
         // It settling down, or coming back, is no choice either.
-        watch.Observe(8, 30, -1, 5100);
-        watch.Observe(8, 30, 13, 5600);
-        Assert.False(watch.Blocked(planned));
+        Assert.False(Watch((6, 13, 0), (6, -1, 100), (6, 13, 600), (6, 13, 5000)).Blocked(Planned));
+        // A turn first seen with the game already selecting tells nothing about who raised the tile.
+        Assert.False(Watch((30, 13, 0), (30, 13, 5000)).Blocked(Planned));
+        // The game going on to selecting by itself as the turn opens is no choice.
+        Assert.False(Watch((6, 13, 0), (30, 13, 500), (30, 13, 5000)).Blocked(Planned));
     }
 
     [Fact]
-    public void ARaiseThatMovesToAnotherTileAndStaysIsThePlayerChoosing()
+    public void ThePlayerTakingTheTileTheTurnOpenedWithIsAChoiceOnceTheGameIsSelecting()
     {
-        var watch = new RaiseWatch();
-        var planned = new Slot(4, 76005);
-        watch.Observe(8, 30, -1, 0);
-        watch.Observe(8, 30, 6, 1000);
-        // A raise that only flickers (an animation, a cursor passing over) is not held long enough; until it is, autoplay waits.
-        Assert.False(watch.Blocked(planned));
+        // The drawn tile is raised from the start; the player taking it moves the game from 6 to 30.
+        var watch = Watch((6, 13, 0), (6, 13, 2900), (30, 13, 3000));
+        Assert.False(watch.Blocked(Planned));
         Assert.True(watch.Unsettled);
-        watch.Observe(8, 30, 6, 1200);
-        Assert.False(watch.Blocked(planned));
-        watch.Observe(8, 30, 6, 1300);
-        Assert.True(watch.Blocked(planned));
+        watch.Observe(8, 30, [13], 3300);
+        Assert.True(watch.Blocked(Planned));
+        Assert.Equal(13, watch.Choice);
+        // The drawn tile being the planned one, nothing is in the way.
+        Assert.False(watch.Blocked(new Slot(13, 76068)));
+    }
+
+    [Theory]
+    [InlineData(28)]
+    [InlineData(30)]
+    public void ARaiseThatMovesToAnotherTileAndStaysIsThePlayerChoosing(int state)
+    {
+        // 28 is the own turn after a call: a tile can be taken there as well.
+        var watch = Watch((state, -1, 0), (state, 6, 1000));
+        // A raise that only flickers (an animation, a cursor passing over) is not held long enough; until it is, autoplay waits.
+        Assert.False(watch.Blocked(Planned));
+        Assert.True(watch.Unsettled);
+        watch.Observe(8, state, [6], 1200);
+        Assert.False(watch.Blocked(Planned));
+        watch.Observe(8, state, [6], 1300);
+        Assert.True(watch.Blocked(Planned));
         Assert.False(watch.Unsettled);
         Assert.Equal(6, watch.Choice);
-        // The player raising the planned tile itself blocks nothing.
+        // The player raising the planned tile itself blocks nothing; with no tile planned (a win, a quad) any choice does.
         Assert.False(watch.Blocked(new Slot(6, 76007)));
+        Assert.True(watch.Blocked(null));
+        // Letting go of it gives the turn back to autoplay.
+        watch.Observe(8, state, [], 1400);
+        Assert.False(watch.Blocked(Planned));
+        // Not at once: a tile the player has just discarded comes down as well, before the table shows it gone.
+        Assert.True(watch.Unsettled);
+        watch.Observe(8, state, [], 2399);
+        Assert.True(watch.Unsettled);
+        watch.Observe(8, state, [], 2400);
+        Assert.False(watch.Unsettled);
         // A new prompt starts from what it first shows.
-        watch.Observe(12, 30, 6, 2000);
-        Assert.False(watch.Blocked(planned));
+        watch.Observe(12, state, [6], 3000);
+        Assert.False(watch.Blocked(Planned));
+        Assert.False(watch.Blocked(null));
     }
 
     [Fact]
-    public void ARaiseOutsideTheGamesSelectingStateIsNoChoice()
+    public void ARaiseBeforeTheGameIsSelectingIsNoChoice()
     {
         // 6 is the turn before any tile is highlighted: a raise there (the drawn tile sliding in, a hover) is the game's.
-        var watch = new RaiseWatch();
-        var planned = new Slot(4, 76005);
-        watch.Observe(8, 6, -1, 0);
-        watch.Observe(8, 6, 13, 100);
-        watch.Observe(8, 6, 13, 900);
-        Assert.False(watch.Blocked(planned));
-        // Highlighting moves the game to 30: from then on a held raise counts.
-        watch.Observe(8, 30, 13, 1000);
-        watch.Observe(8, 30, 13, 1300);
-        Assert.True(watch.Blocked(planned));
+        Assert.False(Watch((6, -1, 0), (6, 13, 100), (6, 13, 900)).Blocked(Planned));
     }
 
     [Fact]
     public void AMovedRaiseThatGoesBackBeforeItHoldsStartsOver()
     {
+        var watch = Watch((30, -1, 0), (30, 6, 100), (30, -1, 300), (30, 7, 350), (30, 7, 600));
+        Assert.False(watch.Blocked(Planned));
+        watch.Observe(8, 30, [7], 650);
+        Assert.True(watch.Blocked(Planned));
+    }
+
+    [Fact]
+    public void ARaiseThatNeverStopsMovingIsThePlayerAfterABound()
+    {
+        var watch = Watch((30, -1, 0));
+        for (long now = 100; now < 2100; now += 200)
+        {
+            watch.Observe(8, 30, [(int)(now / 200) % 3], now);
+            Assert.True(watch.Unsettled);
+            Assert.False(watch.Blocked(Planned));
+        }
+        watch.Observe(8, 30, [9], 2100);
+        Assert.False(watch.Unsettled);
+        Assert.True(watch.Blocked(Planned));
+    }
+
+    [Fact]
+    public void TheRaiseTenpaisOwnInputCausesIsNotThePlayers()
+    {
+        // The drawn tile is raised from the start; Tenpai highlights slot 4, whose twin sits in slot 5.
+        Slot[] hand = [new(4, 76005), new(5, 76005), new(6, 76006), new(13, 76068)];
+        RaiseWatch Told()
+        {
+            var watch = Watch((6, 13, 0), (6, 13, 4000));
+            watch.Own(hand[0], hand);
+            return watch;
+        }
+        // Its slot, its twin, the drawn tile still up beside it (two raised), or the drawn tile alone.
+        foreach (int[] read in new int[][] { [4], [5], [4, 13], [5, 13], [13], [] })
+        {
+            var watch = Told();
+            watch.Observe(8, 30, read, 4100);
+            Assert.False(watch.Unsettled);
+            watch.Observe(8, 30, read, 4900);
+            Assert.False(watch.Blocked(hand[0]), $"read {string.Join(",", read)}");
+        }
+        // Another tile taken after it is the player's.
+        var other = Told();
+        other.Observe(8, 30, [6], 4100);
+        other.Observe(8, 30, [6], 4400);
+        Assert.True(other.Blocked(hand[0]));
+        // The same while the drawn tile still shows raised beside it: Tenpai must not commit its own tile over that pick.
+        var beside = Told();
+        beside.Observe(8, 30, [6, 13], 4100);
+        Assert.True(beside.Unsettled);
+        beside.Observe(8, 30, [6, 13], 4400);
+        Assert.Equal(6, beside.Choice);
+        Assert.True(beside.Blocked(hand[0]));
+    }
+
+    [Fact]
+    public void ThePlannedTileTakenByThePlayerIsNoObstacleWhileTheDrawnOneIsStillUp()
+    {
         var watch = new RaiseWatch();
-        var planned = new Slot(4, 76005);
-        watch.Observe(8, 30, -1, 0);
-        watch.Observe(8, 30, 6, 100);
-        watch.Observe(8, 30, -1, 300);
-        watch.Observe(8, 30, 7, 350);
-        watch.Observe(8, 30, 7, 600);
-        Assert.False(watch.Blocked(planned));
-        watch.Observe(8, 30, 7, 650);
-        Assert.True(watch.Blocked(planned));
+        watch.Observe(8, 6, [13], 0);
+        watch.Observe(8, 30, [4, 13], 3000);
+        watch.Observe(8, 30, [4, 13], 3300);
+        Assert.Equal(4, watch.Choice);
+        Assert.False(watch.Blocked(Planned));
+        // Two tiles taken at once cannot be told: the player's.
+        watch.Observe(8, 30, [4, 6, 13], 3400);
+        watch.Observe(8, 30, [4, 6, 13], 3700);
+        Assert.True(watch.Blocked(Planned));
+    }
+
+    [Fact]
+    public void WhatTheGameRaisesAfterTenpaisOwnCallIsNotThePlayers()
+    {
+        // Riichi pressed on the own turn: the game opens its tile selection (30) with the drawn tile still up.
+        var watch = Watch((6, 13, 0), (6, 13, 5000));
+        watch.Restart();
+        // However long the game takes to get there.
+        watch.Observe(8, 6, [13], 5016);
+        watch.Observe(8, 30, [13], 6400);
+        watch.Observe(8, 30, [13], 6500);
+        Assert.False(watch.Unsettled);
+        Assert.False(watch.Blocked(Planned));
+        // The player taking another tile then still counts.
+        watch.Observe(8, 30, [6], 6600);
+        watch.Observe(8, 30, [6], 6900);
+        Assert.True(watch.Blocked(Planned));
     }
 
     [Fact]
