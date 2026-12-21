@@ -12,7 +12,10 @@ namespace Provenance.Core.Workers;
 /// <summary>The places an order or expedition can obtain the materials in its plan.</summary>
 internal static class MaterialStops
 {
-    /// <summary>Monster drops still needed, with spawn areas the combat job can handle and the character can reach.</summary>
+    /// <summary>
+    /// Monster drops still needed, with spawn areas the combat job can handle and the character can reach: by level (an area
+    /// shared with another drop may come first), and all of a zone's areas before the next zone's.
+    /// </summary>
     public static List<HuntOrder> Hunts(CoreContext core, Plan plan, Func<uint, int> bagCount, out uint? noSpot)
     {
         noSpot = null;
@@ -31,12 +34,12 @@ internal static class MaterialStops
             orders.Add(new DropRoute<MobSpot>(line.ItemId, new HuntGoal(bagCount(line.ItemId), line.Remaining), spots));
         }
         return SharedDrops.Prefer(orders, spot => spot.TerritoryId, spot => spot.Level)
-            .Select(route => new HuntOrder(route.Item, route.Goal, route.Spots)).ToList();
+            .Select(route => new HuntOrder(route.Item, route.Goal, StopOrder.ByZone(route.Spots, spot => spot.TerritoryId))).ToList();
     }
 
     /// <summary>
     /// Vendor purchases: for each item, a vendor under the price cap in a zone the character can
-    /// teleport to, closest to an aetheryte; a vendor already on the route is reused when it sells it.
+    /// get to, closest by <see cref="StopOrder.Vendor"/>; a vendor already on the route is reused when it sells it.
     /// Vendors that turned a shopper away (<paramref name="avoid"/>) are used only when no other sells the item.
     /// </summary>
     public static List<Purchase> Purchases(CoreContext core, Plan plan, Action<string, bool> log, IReadOnlySet<uint>? avoid = null)
@@ -74,6 +77,7 @@ internal static class MaterialStops
         private readonly List<Teleporter.Destination> unlocked = Teleporter.Unlocked();
         private readonly uint here = Services.ClientState.TerritoryType;
         private readonly Dictionary<uint, bool> reachable = new();
+        private readonly Dictionary<uint, uint> cities = new();
 
         public List<VendorOffer> Offers(uint itemId) => core.Plans.Catalog!.Vendors.For(itemId)
             .Where(o => cap == 0 || o.Price <= cap)
@@ -82,14 +86,17 @@ internal static class MaterialStops
 
         public float Score(VendorOffer o)
         {
-            if (o.TerritoryId == here && Services.Objects.LocalPlayer is { } me)
-                return System.Numerics.Vector2.Distance(new System.Numerics.Vector2(me.Position.X, me.Position.Z), o.Position) - 10000;
-            var best = float.MaxValue;
+            float? fromMe = o.TerritoryId == here && Services.Objects.LocalPlayer is { } me
+                ? System.Numerics.Vector2.Distance(new System.Numerics.Vector2(me.Position.X, me.Position.Z), o.Position) : null;
+            float? best = null;
             foreach (var d in unlocked.Where(d => d.TerritoryId == o.TerritoryId))
                 if (Teleporter.Position(d.AetheryteId) is { } a)
-                    best = Math.Min(best, System.Numerics.Vector2.Distance(new System.Numerics.Vector2(a.X, a.Z), o.Position));
-            // Areas reached through the aethernet: a bit further than a direct teleport.
-            return best == float.MaxValue ? 5000 : best;
+                    best = Math.Min(best ?? float.MaxValue, System.Numerics.Vector2.Distance(new System.Numerics.Vector2(a.X, a.Z), o.Position));
+            return StopOrder.Vendor(fromMe, City(o.TerritoryId) is var city and not 0 && city == City(here), best);
         }
+
+        /// <summary>The zone with the aetheryte of the city a zone belongs to (the zone itself when it has one); 0 when none leads there.</summary>
+        private uint City(uint zone) => cities.TryGetValue(zone, out var city) ? city
+            : cities[zone] = unlocked.Any(d => d.TerritoryId == zone && d.Estate == null) ? zone : Teleporter.AethernetRoute(zone)?.Main.TerritoryId ?? 0;
     }
 }

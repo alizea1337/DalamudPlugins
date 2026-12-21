@@ -48,9 +48,10 @@ public static class SourceOptions
         Add(SourceKind.Fish, src.Has(Obtain.Fish), null);
         if (src.Has(Obtain.Vendor))
         {
-            var ok = Planner.VendorSells(src, options.VendorMaxPrice);
+            var why = options.VendorBlocker?.Invoke(itemId)
+                ?? (Planner.VendorSells(src, options.VendorMaxPrice) ? null : Reasons.VendorCap(src.VendorPrice, options.VendorMaxPrice));
             if (picked == SourceKind.Vendor) list.Add(new SourceOption(SourceKind.Vendor, Label(SourceKind.Vendor), true, L($"Sold for {src.VendorPrice:N0} gil")));
-            else list.Add(Dropped(SourceKind.Vendor, ok ? null : Reasons.VendorCap(src.VendorPrice, options.VendorMaxPrice), picked));
+            else list.Add(Dropped(SourceKind.Vendor, why, picked));
         }
         Add(SourceKind.Drop, src.Has(Obtain.Drop), null);
         if (src.Has(Obtain.Reduce))

@@ -17,8 +17,9 @@ public static class SourceChoice
     /// <param name="recipeUsable">A recipe the character can use exists.</param>
     /// <param name="hasRecipe">The item has any recipe.</param>
     /// <param name="knownSpawn">A monster that drops it has a known spawn (see <see cref="PlannerOptions.KnownSpawn"/>).</param>
+    /// <param name="vendorBlocker">Why the vendors that have it don't sell it to this character yet (see <see cref="PlannerOptions.VendorBlocker"/>).</param>
     public static SourcePick Pick(SourcePreference preference, ItemSources src, bool hasRecipe, bool recipeUsable, string? recipeBlocker, uint vendorMaxPrice,
-        bool knownSpawn = true)
+        bool knownSpawn = true, string? vendorBlocker = null)
     {
         switch (preference)
         {
@@ -27,8 +28,8 @@ public static class SourceChoice
                 if (src.Has(Obtain.GatherTimed)) return new(Supply.GatherTimed, null);
                 return new(null, L("no gathering node gives it"));
             case SourcePreference.Buy:
-                if (Planner.VendorSells(src, vendorMaxPrice)) return new(Supply.Vendor, null);
-                return new(null, src.Has(Obtain.Vendor) ? Reasons.VendorCap(src.VendorPrice, vendorMaxPrice) : L("no gil vendor sells it"));
+                if (vendorBlocker == null && Planner.VendorSells(src, vendorMaxPrice)) return new(Supply.Vendor, null);
+                return new(null, vendorBlocker ?? (src.Has(Obtain.Vendor) ? Reasons.VendorCap(src.VendorPrice, vendorMaxPrice) : L("no gil vendor sells it")));
             case SourcePreference.Craft:
                 if (recipeUsable) return new(Supply.Craft, null);
                 return new(null, hasRecipe ? recipeBlocker ?? L("you can't use its recipe") : L("it has no recipe"));

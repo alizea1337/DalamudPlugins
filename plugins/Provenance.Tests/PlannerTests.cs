@@ -358,6 +358,36 @@ public class PlannerTests
         Assert.True(uncapped.CanStart);
     }
 
+    /// <summary>The gil vendors of these items don't sell to this character yet.</summary>
+    private static PlannerOptions Closed(params uint[] items)
+        => new() { VendorBlocker = id => items.Contains(id) ? "Sold by the moogle, who wants a quest first" : null };
+
+    [Fact]
+    public void An_item_its_vendors_do_not_sell_yet_is_got_another_way()
+        => Assert.Equal(Supply.Fish, Build(OrderOf((Fish, 1)), options: Closed(Fish))[Fish]!.Supply);
+
+    [Fact]
+    public void Without_another_way_the_plan_says_what_the_vendor_wants()
+    {
+        var line = Build(OrderOf((FancyDye, 1)), options: Closed(FancyDye) with { VendorMaxPrice = 1000 })[FancyDye]!;
+        Assert.Equal(Supply.Manual, line.Supply);
+        Assert.Equal("Sold by the moogle, who wants a quest first", line.ManualReason);
+    }
+
+    [Fact]
+    public void Bait_its_vendors_do_not_sell_yet_goes_to_the_stand_in_unless_that_is_closed_too()
+    {
+        var fishing = Fishing(new() { [Trout] = new[] { (Lugworm, 1.0) } }, fallback: VersatileLure);
+        var stoodIn = Build(OrderOf((Trout, 5)), options: fishing with { VendorBlocker = Closed(Lugworm).VendorBlocker });
+        Assert.Equal(Supply.Vendor, stoodIn[VersatileLure]!.Supply);
+        Assert.Equal(5, stoodIn[VersatileLure]!.Needed);
+
+        var none = Build(OrderOf((Trout, 5)), options: fishing with { VendorBlocker = Closed(Lugworm, VersatileLure).VendorBlocker });
+        Assert.Null(none[VersatileLure]);
+        Assert.Equal(Supply.Manual, none[Lugworm]!.Supply);
+        Assert.Equal("Sold by the moogle, who wants a quest first", none[Lugworm]!.ManualReason);
+    }
+
     [Fact]
     public void Prefer_vendor_switches_fish_to_buying()
     {

@@ -71,6 +71,12 @@ public sealed record PlannerOptions
     public uint VendorMaxPrice { get; init; }
 
     /// <summary>
+    /// Why no gil vendor sells an item to this character yet (by item id: a quest or an achievement they all ask for), or
+    /// null when one does. Such an item is got another way; without one, this is the reason shown. Null: assume one does.
+    /// </summary>
+    public System.Func<uint, string?>? VendorBlocker { get; init; }
+
+    /// <summary>
     /// The character's level on a crafter job, so an HQ recipe far below it takes NQ materials
     /// (<see cref="HqMaterials.NqSuffice"/>). Null: every crafted part under an HQ item is made HQ.
     /// </summary>

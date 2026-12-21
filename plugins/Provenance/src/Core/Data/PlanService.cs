@@ -506,6 +506,8 @@ internal sealed class PlanService : IDisposable
     private bool CanEarnWith(Logic.Scrips.CollectableOption o, GameCatalog catalog)
     {
         if (LeftOutOfScrips(o.ItemId)) return false;
+        // The appraisers take collectables only once their quest is done.
+        if (ShopAccess.Lock(catalog.AppraiserGate) != null) return false;
         if (o.ClassJobId == FishAccess.Fisher)
             return config().Fishing.FishForScrips && Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded
                 && FishAccess.Learned(FishAccess.Collect, JobLevel(FishAccess.Fisher)) && FishProblem(o.ItemId) == null;
@@ -582,6 +584,7 @@ internal sealed class PlanService : IDisposable
         var buyBait = c.Fishing.BuyBait;
         return SettingsOf(c).ApplyTo(new PlannerOptions
         {
+            VendorBlocker = id => VendorBlocker(catalog, id),
             ScripBait = CanBuyWithScrips,
             HqOwned = id => ownedHq.GetValueOrDefault(id),
             ChooseRecipe = ChooseRecipe,
@@ -599,6 +602,12 @@ internal sealed class PlanService : IDisposable
             BaitSource = id => BaitSource(catalog, id),
         });
     }
+
+    /// <summary>Why no gil vendor sells an item to this character yet: what the first of them asks for; null when one does.</summary>
+    private static string? VendorBlocker(GameCatalog catalog, uint itemId)
+        => catalog.Vendors.For(itemId).Count == 0 && catalog.Vendors.All(itemId).FirstOrDefault() is { } vendor && ShopAccess.Lock(vendor.Gate) is { } closed
+            ? L($"Sold by {vendor.NpcName} in {vendor.PlaceName}, which needs {ShopAccess.Needs(closed)} first")
+            : null;
 
     // ------------------------------------------------------------------ fishing
 
@@ -773,7 +782,7 @@ internal sealed class PlanService : IDisposable
         if (baitExchanges == null)
         {
             // Read once, in the background: the special shop sheets are big.
-            var baits = catalog.Gather.AllFish.Select(f => f.Bait).Where(b => b != 0 && catalog.Vendors.For(b).Count == 0).ToHashSet();
+            var baits = catalog.Gather.AllFish.Select(f => f.Bait).Where(b => b != 0 && catalog.Vendors.All(b).Count == 0).ToHashSet();
             baitExchanges = Task.Run(() => ExchangeIndex.Build((IReadOnlySet<uint>)baits, VendorIndex.LoadPositions()));
         }
         if (!baitExchanges.IsCompletedSuccessfully) return null;
@@ -847,10 +856,12 @@ internal sealed class PlanService : IDisposable
         return tripCosts.TryGetValue(territory, out var cost) ? cost : tripCosts[territory] = Teleporter.TripCost(territory, tripList) ?? long.MaxValue;
     }
 
+    private bool Reachable(ExchangeOffer offer) => offer.DestinationOpen?.Invoke() ?? CanReach(offer.TerritoryId);
+
     /// <summary>
-    /// The exchange to buy a book, tome or material at: one the character can reach, cheapest first, then the one
+    /// The exchange to buy a book, tome or material at: one open to the character that it can reach, cheapest first, then the one
     /// the trip costs the least to from here (this area or city first, then the cheapest teleport), then cities
-    /// before outlying zones. Null when no reachable exchange sells it.
+    /// before outlying zones. Null when no such exchange sells it.
     /// </summary>
     public ExchangeOffer? BookOffer(uint itemId)
     {
@@ -858,10 +869,9 @@ internal sealed class PlanService : IDisposable
         if (catalog == null) return null;
         // Prices in different currencies don't compare: first what you can pay now, then a scrip the
         // run can earn with collectables, then the most of the price you already have; cheapest within that.
-        var earnable = catalog.Collectables.Select(c => c.Currency).ToHashSet();
-        return catalog.Exchanges.For(itemId).Where(o => o.DestinationOpen?.Invoke() ?? CanReach(o.TerritoryId))
+        return catalog.Exchanges.For(itemId).Where(o => ShopAccess.Lock(o.Gate) == null && Reachable(o))
             .OrderByDescending(o => GameState.CurrencyCount(o.CurrencyItemId) >= o.Cost)
-            .ThenByDescending(o => earnable.Contains(o.CurrencyItemId))
+            .ThenByDescending(o => catalog.EarnableCurrencies.Contains(o.CurrencyItemId))
             .ThenByDescending(o => Math.Min(1.0, GameState.CurrencyCount(o.CurrencyItemId) / (double)Math.Max(1, o.Cost)))
             .ThenBy(o => o.Cost)
             // A dedicated exchange (one or two things on offer) opens straight away; among those the trip decides.
@@ -874,7 +884,17 @@ internal sealed class PlanService : IDisposable
     }
 
     /// <summary>
-    /// Why a run can't get this master book or folklore tome by itself (not sold at an exchange it can reach, or
+    /// Of the exchanges that sell an item when <see cref="BookOffer"/> has none, the one to tell the player about: one the
+    /// character can reach, with the quest or achievement it still asks for, else one it can't reach (with null).
+    /// </summary>
+    private (ExchangeOffer Offer, string? Needs) ClosedOffer(IReadOnlyList<ExchangeOffer> all)
+    {
+        var offer = all.OrderByDescending(Reachable).ThenBy(o => o.Cost).First();
+        return (offer, Reachable(offer) && ShopAccess.Lock(offer.Gate) is { } closed ? ShopAccess.Needs(closed) : null);
+    }
+
+    /// <summary>
+    /// Why a run can't get this master book or folklore tome by itself (not sold at an exchange open to it that it can reach, or
     /// sold for something it can't earn), or null when it can: bought with what you have, or with scrips it earns.
     /// </summary>
     public string? BookBlocker(uint itemId)
@@ -884,10 +904,17 @@ internal sealed class PlanService : IDisposable
         var all = catalog.Exchanges.For(itemId);
         if (all.Count == 0) return L("not sold at a scrip or token exchange");
         if (BookOffer(itemId) is not { } offer)
-            return L($"sold by {all[0].Who} in {all[0].PlaceName}, which you can't teleport to yet");
+        {
+            var (any, needs) = ClosedOffer(all);
+            return needs != null
+                ? L($"sold by {any.Who} in {any.PlaceName}, which needs {needs} first")
+                : L($"sold by {any.Who} in {any.PlaceName}, which you can't teleport to yet");
+        }
         if (GameState.CurrencyCount(offer.CurrencyItemId) >= offer.Cost) return null;
         if (!catalog.Collectables.Any(c => c.Currency == offer.CurrencyItemId))
             return L($"sold for {offer.Cost:N0} {offer.CurrencyName}, which a run can't earn");
+        if (ShopAccess.Lock(catalog.AppraiserGate) is { } closed)
+            return L($"costs {offer.Cost:N0} {offer.CurrencyName}; earning them with collectables needs {ShopAccess.Needs(closed)} first");
         if (!config().Run.EarnScrips)
             return L($"costs {offer.Cost:N0} {offer.CurrencyName}; turn on \"Earn scrips when short\" in Settings to have the run earn them");
         return null;
@@ -902,8 +929,10 @@ internal sealed class PlanService : IDisposable
         if (all.Count == 0) return null;
         if (BookOffer(itemId) is not { } offer)
         {
-            var any = all.OrderBy(o => o.Cost).First();
-            return new BookPurchase(false, L($"Sold for {any.Cost:N0} {any.CurrencyName} by {any.Who} in {any.PlaceName}, which you can't teleport to yet"));
+            var (any, needs) = ClosedOffer(all);
+            return new BookPurchase(false, needs != null
+                ? L($"Sold for {any.Cost:N0} {any.CurrencyName} by {any.Who} in {any.PlaceName}, which needs {needs} first")
+                : L($"Sold for {any.Cost:N0} {any.CurrencyName} by {any.Who} in {any.PlaceName}, which you can't teleport to yet"));
         }
         var have = GameState.CurrencyCount(offer.CurrencyItemId);
         if (scripBudget.BuyNow.ContainsKey(itemId))
@@ -915,8 +944,7 @@ internal sealed class PlanService : IDisposable
             return new BookPurchase(true, L($"Costs {offer.Cost:N0} {offer.CurrencyName} (you have {have:N0}); the run earns them with {EarnedWith(pool, catalog)}{rounds}, then buys it from {offer.Who} in {offer.PlaceName}"));
         }
         var why = have >= offer.Cost ? L($"your {have:N0} go to the cheaper purchases first") : L($"you have {have:N0}");
-        return new BookPurchase(false, L($"Costs {offer.Cost:N0} {offer.CurrencyName} from {offer.Who} in {offer.PlaceName}; {why}") +
-            (config().Run.EarnScrips ? "" : L(". Turn on \"Earn scrips when short\" in Settings to have the run earn them")));
+        return new BookPurchase(false, L($"Costs {offer.Cost:N0} {offer.CurrencyName} from {offer.Who} in {offer.PlaceName}; {why}") + WhyNotEarned(offer, catalog));
     }
 
     /// <summary>
@@ -931,8 +959,10 @@ internal sealed class PlanService : IDisposable
         if (all.Count == 0) return null;
         if (BookOffer(itemId) is not { } offer)
         {
-            var any = all.OrderBy(o => o.Cost).First();
-            return new BookPurchase(false, L($"Sold for {any.Cost:N0} {any.CurrencyName} each by {any.Who} in {any.PlaceName}, which you can't teleport to yet"));
+            var (any, needs) = ClosedOffer(all);
+            return new BookPurchase(false, needs != null
+                ? L($"Sold for {any.Cost:N0} {any.CurrencyName} each by {any.Who} in {any.PlaceName}, which needs {needs} first")
+                : L($"Sold for {any.Cost:N0} {any.CurrencyName} each by {any.Who} in {any.PlaceName}, which you can't teleport to yet"));
         }
         var have = GameState.CurrencyCount(offer.CurrencyItemId);
         var each = offer.Units > 1 ? L($"{offer.Cost:N0} {offer.CurrencyName} per {offer.Units}") : L($"{offer.Cost:N0} {offer.CurrencyName} each");
@@ -950,9 +980,14 @@ internal sealed class PlanService : IDisposable
         if (!catalog.Collectables.Any(c => c.Currency == offer.CurrencyItemId))
             return new BookPurchase(false, L($"Sold for {each} by {where}. You have {have:N0}. Obtain the remaining currency before starting this order."));
         var why = have >= total ? L($"your {have:N0} go to the cheaper purchases first") : L($"you have {have:N0}");
-        return new BookPurchase(false, L($"{Capital(each)} from {where}, {total:N0} for {amount:N0}; {why}") +
-            (config().Run.EarnScrips ? "" : L(". Turn on \"Earn scrips when short\" in Settings to have the run earn them")));
+        return new BookPurchase(false, L($"{Capital(each)} from {where}, {total:N0} for {amount:N0}; {why}") + WhyNotEarned(offer, catalog));
     }
+
+    /// <summary>What a price says besides when the run won't earn the scrips: the quest the appraisers ask for, or the setting that is off.</summary>
+    private string WhyNotEarned(ExchangeOffer offer, GameCatalog catalog)
+        => catalog.EarnableCurrencies.Contains(offer.CurrencyItemId) && ShopAccess.Lock(catalog.AppraiserGate) is { } closed
+            ? L($". Earning them with collectables needs {ShopAccess.Needs(closed)} first")
+            : config().Run.EarnScrips ? "" : L(". Turn on \"Earn scrips when short\" in Settings to have the run earn them");
 
     private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 

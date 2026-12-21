@@ -24,6 +24,13 @@ public class SourceOptionsTests
     }
 
     [Fact]
+    public void Vendors_that_do_not_sell_it_to_this_character_yet_say_why()
+    {
+        var list = Of(new FakeCatalog(), FakeCatalog.Fish, Supply.Fish, new PlannerOptions { VendorBlocker = _ => "Sold by the moogle, who wants a quest first" });
+        Assert.Equal("Sold by the moogle, who wants a quest first", list.Single(o => o.Kind == SourceKind.Vendor).Reason);
+    }
+
+    [Fact]
     public void Single_source_is_one_chosen_line()
     {
         var list = Of(new FakeCatalog(), FakeCatalog.Fang, Supply.Drop);

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Lumina.Excel.Sheets;
+using Provenance.Core.Logic.Catalog;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Data;
@@ -21,6 +22,8 @@ internal sealed record ExchangeOffer(uint ItemId, uint NpcId, string NpcName, ui
     public Func<bool>? DestinationOpen { get; init; }
     public Func<IExchangeTrip>? StartTrip { get; init; }
     public bool ExactMenu { get; init; }
+    /// <summary>The quests and the achievement the game asks for before this NPC sells it (checked besides the way there).</summary>
+    public ShopGate Gate { get; init; } = ShopGate.None;
     /// <summary>The inclusion shop page's InclusionShopCategory row: the live window is searched by it, since the
     /// game leaves empty pages out of its list and <see cref="Page"/> then points elsewhere.</summary>
     public uint CategoryId { get; init; }
@@ -79,7 +82,7 @@ internal sealed class ExchangeIndex
         if (sales.Count == 0) return index;
 
         // Inclusion shop pages and subpages that show those special shops.
-        var routes = new Dictionary<uint, List<(uint Special, int Page, int SubPage, uint Category)>>();
+        var routes = new Dictionary<uint, (uint Quest, List<(uint Special, int Page, int SubPage, uint Category)> Pages)>();
         var categories = Services.Data.GetExcelSheet<InclusionShopCategory>();
         var series = Services.Data.GetSubrowExcelSheet<InclusionShopSeries>();
         foreach (var inclusion in Services.Data.GetExcelSheet<InclusionShop>())
@@ -94,8 +97,8 @@ internal sealed class ExchangeIndex
                 {
                     var special = rows[sub].SpecialShop.RowId;
                     if (!sales.ContainsKey(special)) continue;
-                    if (!routes.TryGetValue(inclusion.RowId, out var list)) routes[inclusion.RowId] = list = new();
-                    list.Add((special, page, sub + 1, categoryId));
+                    if (!routes.TryGetValue(inclusion.RowId, out var route)) routes[inclusion.RowId] = route = (ShopAccess.KnownQuest(inclusion.UnlockQuest.RowId), new());
+                    route.Pages.Add((special, page, sub + 1, categoryId));
                 }
             }
 
@@ -105,6 +108,7 @@ internal sealed class ExchangeIndex
         var topics = Services.Data.GetExcelSheet<TopicSelect>();
         var pre = Services.Data.GetExcelSheet<PreHandler>();
         var territories = Services.Data.GetExcelSheet<TerritoryType>();
+        var specials = Services.Data.GetExcelSheet<SpecialShop>();
         foreach (var (npcId, (territory, position)) in positions)
         {
             if (territories.GetRowOrDefault(territory) is not { } t || t.TerritoryIntendedUse.RowId is not (0 or 1)) continue;
@@ -112,34 +116,35 @@ internal sealed class ExchangeIndex
             var npcName = names.GetRowOrDefault(npcId)?.Singular.ExtractText() ?? "";
             // How much else the NPC does: a dedicated exchange (one or two entries) opens straight away.
             var services = npc.ENpcData.Count(d => d.RowId != 0);
-            foreach (var data in npc.ENpcData) Collect(data.RowId, new List<string>(), 0);
+            foreach (var data in npc.ENpcData) Collect(data.RowId, new List<string>(), 0, ShopGate.None);
 
-            void Collect(uint id, List<string> labels, int depth)
+            void Collect(uint id, List<string> labels, int depth, ShopGate gate)
             {
                 if (id == 0 || depth > 2) return;
-                if (routes.TryGetValue(id, out var pages))
+                if (routes.TryGetValue(id, out var route))
                 {
-                    foreach (var (special, page, sub, category) in pages) Add(special, id, page, sub, category, labels);
+                    foreach (var (special, page, sub, category) in route.Pages) Add(special, id, page, sub, category, labels, gate.And(route.Quest));
                     return;
                 }
-                if (sales.ContainsKey(id)) { Add(id, 0, -1, 0, 0, labels); return; }
-                if (pre.GetRowOrDefault(id) is { } p) { Collect(p.Target.RowId, labels, depth + 1); return; }
+                if (sales.ContainsKey(id)) { Add(id, 0, -1, 0, 0, labels, gate); return; }
+                if (pre.GetRowOrDefault(id) is { } p) { Collect(p.Target.RowId, labels, depth + 1, gate.And(ShopAccess.KnownQuest(p.UnlockQuest.RowId))); return; }
                 if (topics.GetRowOrDefault(id) is { } topic)
                 {
                     var name = topic.Name.ExtractText();
-                    foreach (var s in topic.Shop) Collect(s.RowId, name.Length > 0 ? labels.Append(name).ToList() : labels, depth + 1);
+                    foreach (var s in topic.Shop) Collect(s.RowId, name.Length > 0 ? labels.Append(name).ToList() : labels, depth + 1, gate);
                 }
             }
 
-            void Add(uint special, uint inclusion, int page, int sub, uint category, List<string> labels)
+            void Add(uint special, uint inclusion, int page, int sub, uint category, List<string> labels, ShopGate gate)
             {
-                foreach (var (item, currency, cost, units) in sales[special])
+                gate = gate.And(ShopAccess.KnownQuest(specials.GetRowOrDefault(special)?.Quest.RowId ?? 0));
+                foreach (var (item, currency, cost, units, quest, achievement) in sales[special])
                 {
                     if (!index.offers.TryGetValue(item, out var list)) index.offers[item] = list = new();
                     if (list.Any(o => o.NpcId == npcId && o.SpecialShopId == special)) continue;
                     var row = items.GetRowOrDefault(currency);
                     var currencyName = row is { } r ? (cost > 1 ? GameCatalog.Plural(r) : r.Name.ExtractText()) : "currency";
-                    list.Add(new ExchangeOffer(item, npcId, npcName, territory, position, currency, currencyName, cost, special, inclusion, page, sub, labels, services, units) { CategoryId = category });
+                    list.Add(new ExchangeOffer(item, npcId, npcName, territory, position, currency, currencyName, cost, special, inclusion, page, sub, labels, services, units) { CategoryId = category, Gate = gate.And(quest, achievement) });
                 }
             }
         }
@@ -148,14 +153,14 @@ internal sealed class ExchangeIndex
 
     /// <summary>
     /// Special shop entries that sell an item <paramref name="want"/> takes, with their (single) price, per special
-    /// shop row: whoever sells them, wherever they stand.
+    /// shop row: whoever sells them, wherever they stand; and the quest and achievement the entry itself asks for (0: none).
     /// </summary>
-    public static Dictionary<uint, List<(uint Item, uint Currency, int Cost, uint Units)>> Sales(Func<uint, uint, bool> want)
+    public static Dictionary<uint, List<(uint Item, uint Currency, int Cost, uint Units, uint Quest, uint Achievement)>> Sales(Func<uint, uint, bool> want)
     {
         var tomes = new Dictionary<uint, uint>();
         foreach (var row in Services.Data.GetExcelSheet<TomestonesItem>())
             if (row.Tomestones.RowId > 0 && row.CurrencyInventorySlot > 0) tomes.TryAdd(row.Tomestones.RowId, row.Item.RowId);
-        var sales = new Dictionary<uint, List<(uint Item, uint Currency, int Cost, uint Units)>>();
+        var sales = new Dictionary<uint, List<(uint Item, uint Currency, int Cost, uint Units, uint Quest, uint Achievement)>>();
         foreach (var shop in Services.Data.GetExcelSheet<SpecialShop>())
             foreach (var entry in shop.Item)
             {
@@ -165,7 +170,7 @@ internal sealed class ExchangeIndex
                 var rewards = entry.ReceiveItems.Where(r => r.Item.RowId != 0).ToArray();
                 if (rewards.Length != 1 || rewards[0].ReceiveCount == 0 || !want(rewards[0].Item.RowId, currency)) continue;
                 if (!sales.TryGetValue(shop.RowId, out var list)) sales[shop.RowId] = list = new();
-                list.Add((rewards[0].Item.RowId, currency, (int)costs[0].CurrencyCost, rewards[0].ReceiveCount));
+                list.Add((rewards[0].Item.RowId, currency, (int)costs[0].CurrencyCost, rewards[0].ReceiveCount, ShopAccess.KnownQuest(entry.Quest.RowId), entry.AchievementUnlock.RowId));
             }
         return sales;
     }

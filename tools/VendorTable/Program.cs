@@ -73,9 +73,9 @@ foreach (var npc in doc.RootElement.EnumerateObject())
     if (vendors.Contains(id)) table[id] = place;
 }
 
-// Teamcraft's map positions for these two appraisers are off; positions from GatherBuddy Reborn's
-// vendor location overrides (Apache-2.0).
-table[1003076] = new[] { 133f, 143f, -107f };
+// Teamcraft's map positions for these two appraisers are off: the first one's is where the zone's layout file places it,
+// the second one's is from GatherBuddy Reborn's vendor location overrides (Apache-2.0).
+table[1003076] = new[] { 133f, 146.3f, -105f };
 table[1003632] = new[] { 129f, -257f, 38f };
 
 // Map coordinates (1..42 at scale 100) back to world units.

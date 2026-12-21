@@ -514,7 +514,7 @@ internal sealed class GameCatalog : IGameCatalog
         Vendors = VendorIndex.Build();
         foreach (var id in Vendors.Items)
         {
-            var price = Vendors.For(id).Min(o => o.Price);
+            var price = Vendors.All(id).Min(o => o.Price);
             var existing = sources.GetValueOrDefault(id);
             sources[id] = existing with { Flags = existing.Flags | Obtain.Vendor, VendorPrice = price };
         }
@@ -525,8 +525,12 @@ internal sealed class GameCatalog : IGameCatalog
     public IReadOnlyList<Logic.Scrips.CollectableOption> Collectables { get; private set; } = Array.Empty<Logic.Scrips.CollectableOption>();
     private readonly Dictionary<uint, Logic.Scrips.CollectableOption> collectableByItem = new();
     public Logic.Scrips.CollectableOption? Collectable(uint itemId) => collectableByItem.GetValueOrDefault(itemId);
+    /// <summary>The scrips <see cref="Collectables"/> earn.</summary>
+    public IReadOnlySet<uint> EarnableCurrencies { get; private set; } = new HashSet<uint>();
     /// <summary>Appraiser shop rows (CollectablesShop) that pay scrips, with each row's tab order.</summary>
     public uint AppraiserShop { get; private set; }
+    /// <summary>The quest the game asks for before the appraisers take collectables.</summary>
+    public ShopGate AppraiserGate { get; private set; } = ShopGate.None;
 
     private void IndexCollectables()
     {
@@ -571,9 +575,14 @@ internal sealed class GameCatalog : IGameCatalog
                     any = true;
                 }
             }
-            if (any && AppraiserShop == 0) AppraiserShop = shop.RowId;
+            if (any && AppraiserShop == 0)
+            {
+                AppraiserShop = shop.RowId;
+                AppraiserGate = ShopGate.None.And(ShopAccess.KnownQuest(shop.Quest.RowId));
+            }
         }
         Collectables = list;
+        EarnableCurrencies = list.Select(c => c.Currency).ToHashSet();
         if (AppraiserShop != 0) IndexAppraisers();
         IndexInns();
     }
@@ -797,7 +806,7 @@ internal sealed class GameCatalog : IGameCatalog
         bool Want(uint item, uint currency) => wanted.Contains(item) && !scrips.Contains(currency);
         var where = ExchangeIndex.Build(Want, npcPositions);
         foreach (var group in ExchangeIndex.Sales(Want).Values.SelectMany(l => l).GroupBy(s => s.Item))
-            foreach (var (item, currency, cost, _) in group.GroupBy(s => s.Currency).Select(g => g.MinBy(s => s.Cost)).OrderBy(s => s.Cost))
+            foreach (var (item, currency, cost, _, _, _) in group.GroupBy(s => s.Currency).Select(g => g.MinBy(s => s.Cost)).OrderBy(s => s.Cost))
             {
                 var offer = where.For(item).FirstOrDefault(o => o.CurrencyItemId == currency);
                 var at = offer == null ? "" : offer.PlaceName.Length > 0 ? L($"{offer.Who} in {offer.PlaceName}") : offer.Who;

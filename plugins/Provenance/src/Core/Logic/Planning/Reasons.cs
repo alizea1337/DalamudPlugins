@@ -18,14 +18,16 @@ public static class Reasons
 
     /// <summary>The reason for an item no way of a run gets.</summary>
     /// <param name="others">Ways a run doesn't take, from the catalog; the first two are named.</param>
-    public static string NoWay(ItemSources src, IReadOnlyList<OtherSource> others, uint vendorMaxPrice)
+    /// <param name="vendorBlocker">Why the vendors that have it don't sell it to this character yet (<see cref="PlannerOptions.VendorBlocker"/>).</param>
+    public static string NoWay(ItemSources src, IReadOnlyList<OtherSource> others, uint vendorMaxPrice, string? vendorBlocker = null)
     {
         var elsewhere = src.Places & ~Place.OpenWorld;
-        var main = src.Has(Obtain.Vendor) ? VendorCap(src.VendorPrice, vendorMaxPrice)
+        var main = vendorBlocker
+            ?? (src.Has(Obtain.Vendor) ? VendorCap(src.VendorPrice, vendorMaxPrice)
             : src.Has(Obtain.Reduce) ? ReduceFish
             : src.Has(Obtain.ReduceElsewhere) ? ReduceElsewhere(src)
             : elsewhere != Place.None ? Elsewhere(src)
-            : null;
+            : null);
         var also = others.Take(2).Select(Describe).ToList();
         if (main == null) return also.Count == 0 ? Unknown : Capital(string.Join("; ", also));
         return also.Count == 0 ? main : L($"{main}; also {string.Join("; ", also)}");

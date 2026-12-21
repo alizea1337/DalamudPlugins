@@ -51,6 +51,14 @@ public class SourcePreferenceTests
     }
 
     [Fact]
+    public void Buy_falls_back_with_the_reason_when_no_vendor_sells_it_to_this_character_yet()
+    {
+        var line = Plan(Catalog(Obtain.Vendor, 100), SourcePreference.Buy, new PlannerOptions { VendorBlocker = _ => "Sold by the moogle, who wants a quest first" });
+        Assert.Equal(Supply.Craft, line.Supply);
+        Assert.Equal("Sold by the moogle, who wants a quest first", line.PreferenceWhyNot);
+    }
+
+    [Fact]
     public void Buy_is_used_when_a_vendor_sells_it_though_a_recipe_exists()
     {
         var line = Plan(Catalog(Obtain.Vendor, 100), SourcePreference.Buy);

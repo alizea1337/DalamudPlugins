@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using System.Text.Json;
 using Lumina.Excel.Sheets;
+using Provenance.Core.Logic.Catalog;
 
 namespace Provenance.Core.Data;
 
@@ -12,6 +13,8 @@ namespace Provenance.Core.Data;
 /// <param name="MenuLabels">Menu entries that lead to the shop when talking to the NPC (outermost first).</param>
 internal sealed record VendorOffer(uint NpcId, string NpcName, uint ShopId, uint TerritoryId, Vector2 Position, uint Price, IReadOnlyList<string> MenuLabels)
 {
+    /// <summary>The quests and the achievement the game asks for before this NPC sells it.</summary>
+    public ShopGate Gate { get; init; } = ShopGate.None;
     public string PlaceName => Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(TerritoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
 }
 
@@ -26,10 +29,18 @@ internal sealed class VendorIndex
     private readonly Dictionary<uint, List<VendorOffer>> offers = new();
     private readonly Dictionary<(uint Npc, uint Shop), VendorOffer> shops = new();
 
-    public IReadOnlyList<VendorOffer> For(uint itemId) => offers.TryGetValue(itemId, out var l) ? l : Array.Empty<VendorOffer>();
+    /// <summary>The vendors that sell an item to this character: closed shops are left out (<see cref="ShopAccess"/>). Framework thread.</summary>
+    public IReadOnlyList<VendorOffer> For(uint itemId)
+    {
+        var all = All(itemId);
+        return all.All(o => ShopAccess.Lock(o.Gate) == null) ? all : all.Where(o => ShopAccess.Lock(o.Gate) == null).ToList();
+    }
+
+    /// <summary>Every vendor of an item, whoever it is open to.</summary>
+    public IReadOnlyList<VendorOffer> All(uint itemId) => offers.TryGetValue(itemId, out var l) ? l : Array.Empty<VendorOffer>();
     public IEnumerable<uint> Items => offers.Keys;
-    /// <summary>One location and menu path per ordinary gil shop, including shops that only buy the player's item.</summary>
-    public IEnumerable<VendorOffer> Shops => shops.Values;
+    /// <summary>One location and menu path per ordinary gil shop open to this character, including shops that only buy the player's item. Framework thread.</summary>
+    public IEnumerable<VendorOffer> Shops => shops.Values.Where(s => ShopAccess.Lock(s.Gate) == null);
 
     public static VendorIndex Build()
     {
@@ -40,7 +51,7 @@ internal sealed class VendorIndex
         var names = Services.Data.GetExcelSheet<ENpcResident>();
         var items = Services.Data.GetExcelSheet<Item>();
         var shops = Services.Data.GetSubrowExcelSheet<GilShopItem>();
-        var gilShopNames = Services.Data.GetExcelSheet<GilShop>();
+        var gilShops = Services.Data.GetExcelSheet<GilShop>();
         var topics = Services.Data.GetExcelSheet<TopicSelect>();
         var pre = Services.Data.GetExcelSheet<PreHandler>();
 
@@ -52,14 +63,16 @@ internal sealed class VendorIndex
             var npcName = names.GetRowOrDefault(npcId)?.Singular.ExtractText() ?? "";
 
             foreach (var data in npc.ENpcData)
-                Collect(data.RowId, new List<string>(), 0);
+                Collect(data.RowId, new List<string>(), 0, ShopGate.None);
 
-            void Collect(uint id, List<string> labels, int depth)
+            void Collect(uint id, List<string> labels, int depth, ShopGate gate)
             {
                 if (id == 0 || depth > 2) return;
                 if (shops.HasRow(id))
                 {
-                    var shopName = gilShopNames.GetRowOrDefault(id)?.Name.ExtractText() ?? "";
+                    var shop = gilShops.GetRowOrDefault(id);
+                    var shopName = shop?.Name.ExtractText() ?? "";
+                    gate = gate.And(ShopAccess.KnownQuest(shop?.Quest.RowId ?? 0));
                     var path = shopName.Length > 0 ? labels.Append(shopName).ToList() : labels;
                     foreach (var entry in shops.GetRow(id))
                     {
@@ -68,8 +81,11 @@ internal sealed class VendorIndex
                         var price = items.GetRowOrDefault(item)?.PriceMid ?? 0;
                         if (!index.offers.TryGetValue(item, out var list)) index.offers[item] = list = new List<VendorOffer>();
                         if (list.Any(o => o.NpcId == npcId && o.ShopId == id)) continue;
-                        var offer = new VendorOffer(npcId, npcName, id, territory, position, price, path);
-                        list.Add(offer);
+                        // The few items that name two quests are left open: which of them counts isn't known.
+                        var quests = entry.QuestRequired.Where(q => q.RowId != 0).ToList();
+                        var offer = new VendorOffer(npcId, npcName, id, territory, position, price, path) { Gate = gate };
+                        list.Add(offer with { Gate = gate.And(quests.Count == 1 ? ShopAccess.KnownQuest(quests[0].RowId) : 0, entry.AchievementRequired.RowId) });
+                        // The shop itself doesn't ask for what one of its items does.
                         index.shops.TryAdd((npcId, id), offer);
                     }
                     return;
@@ -77,10 +93,10 @@ internal sealed class VendorIndex
                 if (topics.GetRowOrDefault(id) is { } topic)
                 {
                     var name = topic.Name.ExtractText();
-                    foreach (var s in topic.Shop) Collect(s.RowId, name.Length > 0 ? labels.Append(name).ToList() : labels, depth + 1);
+                    foreach (var s in topic.Shop) Collect(s.RowId, name.Length > 0 ? labels.Append(name).ToList() : labels, depth + 1, gate);
                     return;
                 }
-                if (pre.GetRowOrDefault(id) is { } p) Collect(p.Target.RowId, labels, depth + 1);
+                if (pre.GetRowOrDefault(id) is { } p) Collect(p.Target.RowId, labels, depth + 1, gate.And(ShopAccess.KnownQuest(p.UnlockQuest.RowId)));
             }
         }
         return index;

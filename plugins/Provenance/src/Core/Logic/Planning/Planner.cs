@@ -91,7 +91,7 @@ public static class Planner
         // Fish caught as collectables for a reduction (fish → the item it's reduced into), and the other way round.
         var reduceFish = new Dictionary<uint, uint>();
         var reduceFishOf = new Dictionary<uint, List<uint>>();
-        var fallback = options.FallbackBait != 0 && VendorOk(catalog.Sources(options.FallbackBait)) && catalog.RecipesFor(options.FallbackBait).Count == 0
+        var fallback = options.FallbackBait != 0 && VendorOk(Sources(options.FallbackBait)) && catalog.RecipesFor(options.FallbackBait).Count == 0
             ? options.FallbackBait
             : 0u;
 
@@ -299,7 +299,7 @@ public static class Planner
                         line.MissingBait = casts - covered;
                         if (line.MissingBait > 0)
                         {
-                            var src = catalog.Sources(id);
+                            var src = Sources(id);
                             line.ManualReason = src.Has(Obtain.Vendor)
                                 ? L($"Crafted ({line.Recipe?.Job.Abbreviation()}) only after the fishing, so the run can't cast the ones it makes, and its vendor price {src.VendorPrice:N0} gil is above your cap of {options.VendorMaxPrice:N0}")
                                 : L($"Crafted ({line.Recipe?.Job.Abbreviation()}) only after the fishing, so the run can't cast the ones it makes");
@@ -402,7 +402,7 @@ public static class Planner
             {
                 line.Preference = preference;
                 var pick = SourceChoice.Pick(preference, catalog.Sources(itemId), catalog.RecipesFor(itemId).Count > 0, recipe != null, blocked, options.VendorMaxPrice,
-                    preference != SourcePreference.Hunt || options.KnownSpawn?.Invoke(itemId) != false);
+                    preference != SourcePreference.Hunt || options.KnownSpawn?.Invoke(itemId) != false, VendorBlocker(itemId));
                 preferred = pick.Way;
                 if (pick.WhyNot != null) { line.PreferenceWhyNot = pick.WhyNot; line.PreferenceNote = SourceChoice.Note(preference, pick.WhyNot); }
             }
@@ -453,7 +453,7 @@ public static class Planner
         void DecideBait(PlanLine line)
         {
             line.Recipe = null;
-            var src = catalog.Sources(line.ItemId);
+            var src = Sources(line.ItemId);
             line.VendorUnitPrice = src.VendorPrice;
             if (VendorOk(src))
             {
@@ -476,6 +476,7 @@ public static class Planner
         string BaitReason(uint bait, ItemSources src)
         {
             if (src.Has(Obtain.Vendor)) return Reasons.VendorCap(src.VendorPrice, options.VendorMaxPrice);
+            if (VendorBlocker(bait) is { } blocker) return blocker;
             if (options.BaitSource?.Invoke(bait) is { Length: > 0 } where) return where;
             var recipes = catalog.RecipesFor(bait);
             if (recipes.Count > 0) return L($"Crafted ({recipes[0].Job.Abbreviation()}) and not sold for gil; a run buys bait but doesn't craft it");
@@ -485,10 +486,19 @@ public static class Planner
 
         bool VendorOk(ItemSources src) => VendorSells(src, options.VendorMaxPrice);
 
+        // What the catalog knows of an item, without its gil vendors while none of them sells it to this character yet.
+        ItemSources Sources(uint id)
+        {
+            var src = catalog.Sources(id);
+            return VendorBlocker(id) == null ? src : src with { Flags = src.Flags & ~Obtain.Vendor };
+        }
+
+        string? VendorBlocker(uint id) => catalog.Sources(id).Has(Obtain.Vendor) ? options.VendorBlocker?.Invoke(id) : null;
+
         // Bait the run can't buy for gil: none of its own sold under the cap, whether crafted for the order or not.
         // A crafted one a vendor sells is bought by the fisher when it fishes (see BuysBait).
         bool CantBuyBait(PlanLine line)
-            => line.Supply == Supply.Manual || line.Supply == Supply.Craft && !VendorOk(catalog.Sources(line.ItemId));
+            => line.Supply == Supply.Manual || line.Supply == Supply.Craft && !VendorOk(Sources(line.ItemId));
 
         void NeedToLearn(uint book, uint forItem)
         {
@@ -499,7 +509,7 @@ public static class Planner
         void DecideAcquire(PlanLine line, Supply? preferred = null)
         {
             line.Recipe = null;
-            var src = catalog.Sources(line.ItemId);
+            var src = Sources(line.ItemId);
             var vendorOk = VendorOk(src);
             line.VendorUnitPrice = src.VendorPrice;
             line.ManualReason = null;
@@ -518,7 +528,7 @@ public static class Planner
             else
             {
                 line.Supply = Supply.Manual;
-                line.ManualReason = Reasons.NoWay(src, catalog.OtherSources(line.ItemId), options.VendorMaxPrice);
+                line.ManualReason = Reasons.NoWay(src, catalog.OtherSources(line.ItemId), options.VendorMaxPrice, VendorBlocker(line.ItemId));
             }
             // Legendary nodes and some fishing holes only show up once their folklore tome is read.
             if (!tomeOk && line.Supply is Supply.GatherTimed or Supply.Fish) NeedToLearn(src.Tome, line.ItemId);
