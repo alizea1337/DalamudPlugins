@@ -94,6 +94,21 @@ public class NavLinkTableTests
     }
 
     [Fact]
+    public void TheShippedTableKnowsWhereATownsCrystalsStand()
+    {
+        LinkTable table;
+        using (var file = File.OpenRead(Shipped())) table = LinkTable.Read(file);
+        // Drawn on another floor's map than their zone's own, so no map marker places them.
+        Assert.Equal(new Vector3(-98.23f, 42.37f, 88.47f), table.CrystalPlace(37)); // Ul'dah - Steps of Thal: Alchemists' Guild
+        Assert.Equal(new Vector3(0.02f, 82f, 0.94f), table.CrystalPlace(134)); // Eulmore's aetheryte
+        Assert.Null(table.CrystalPlace(uint.MaxValue));
+        // A gate or landing has no crystal, and other networks' rows aren't aetherytes.
+        foreach (var network in table.Networks)
+            foreach (var stop in network.Stops.Where(s => s.ArrivalOnly || network.Kind != LinkTableKind.Shard))
+                Assert.True(table.CrystalPlace(stop.Row) is not { } at || at != stop.At);
+    }
+
+    [Fact]
     public void TheShippedTimesDontHoldWhereATripMayNotTakeAFerryTheyCount()
     {
         LinkTable table;

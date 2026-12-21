@@ -265,7 +265,7 @@ internal static unsafe class PlaceReach
     {
         if (AetherytePos(Teleporter.Unlocked(), territory, point) is { } direct)
             return new Trip(Teleport: true, WalkYalms: Vector2.Distance(direct, point));
-        if (Teleporter.AethernetRoute(territory) is { } route && Teleporter.Position(route.Shard) is { } shard)
+        if (Teleporter.AethernetRoute(territory, point) is { } route && Teleporter.Position(route.Shard) is { } shard)
             return new Trip(Teleport: true, Aethernet: true, WalkYalms: Vector2.Distance(new(shard.X, shard.Z), point));
         return null;
     }

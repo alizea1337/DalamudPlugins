@@ -98,6 +98,16 @@ public sealed record LinkTable(IReadOnlyList<WarpLink> Warps, IReadOnlyList<Link
         _ => LinkKind.Transporter,
     };
 
+    /// <summary>Where a town's aetheryte or aethernet shard stands (its <c>Aetheryte</c> row); null for one no town's network has.</summary>
+    public Vector3? CrystalPlace(uint aetheryteId)
+    {
+        foreach (var network in Networks)
+            if (network.Kind == LinkTableKind.Shard)
+                foreach (var stop in network.Stops)
+                    if (stop.Row == aetheryteId && !stop.ArrivalOnly) return stop.At;
+        return null;
+    }
+
     /// <summary>Reads a table; <see cref="InvalidDataException"/> for a file of another format or a broken one.</summary>
     public static LinkTable Read(Stream stream)
     {

@@ -530,7 +530,7 @@ internal sealed unsafe partial class Travel
             case ReachWay.Teleport:
                 Enter(State.Teleporting);
                 return;
-            case ReachWay.Aethernet when Teleporter.AethernetRoute(territory) is { } r:
+            case ReachWay.Aethernet when Teleporter.AethernetRoute(territory, approx) is { } r:
                 aethernetOnly = true;
                 hopped = true;
                 StartHop(r.Main.TerritoryId, r.Main.AetheryteId, r.Shard);
@@ -762,7 +762,9 @@ internal sealed unsafe partial class Travel
     {
         if (Done || Current == State.Idle) return;
         // Before the loading screen's return: the clock needs to see the loading screen come.
-        if (teleportClock.Frame(Seconds, Services.Condition[ConditionFlag.Casting], GameState.AreaLoads.Loading) is { } notTimed)
+        // Runs don't tick their trip while it is up: one that came and went since the teleport was asked for counts as seen.
+        var loadCame = GameState.AreaLoads.Loading || Current == State.Arriving && GameState.AreaLoads.Sequence != arrivalLoad;
+        if (teleportClock.Frame(Seconds, Services.Condition[ConditionFlag.Casting], loadCame) is { } notTimed)
             Note($"{what}: teleport not timed: {notTimed}");
         if (GameState.AreaLoads.Loading) return;
         var player = Services.Objects.LocalPlayer;
@@ -1037,17 +1039,13 @@ internal sealed unsafe partial class Travel
                         return;
                     }
                     aethernetSaw = L($"a menu came up ({string.Join(" / ", menu.Select(e => e.Text.Trim()))}), but not the aethernet");
-                    if (!ChooseAethernet(menu)) menu[0].Select();
+                    if (AethernetGivenUp()) return;
+                    // Another menu than the crystal's (the player's, or one left up before the hop) is waited on, never picked from.
+                    ChooseAethernet(menu);
                     nextTry = DateTime.UtcNow.AddSeconds(1);
                     return;
                 }
-                if (DateTime.UtcNow > deadline || ++tries > 6)
-                {
-                    var failure = L($"The aethernet didn't open at {Teleporter.AethernetName(hopFrom)}: {aethernetSaw}.");
-                    Services.Log.Warning("Travel: {Failure}", failure);
-                    HopFailed(failure);
-                    return;
-                }
+                if (AethernetGivenUp()) return;
                 if (Interact.Crystal(hopFrom) is { } crystalObj)
                 {
                     var away = Interact.Distance(crystalObj);
@@ -1104,12 +1102,14 @@ internal sealed unsafe partial class Travel
                     Status = L($"The server is too busy to leave the area. Trying again in {CongestionRetry.Spacing:0} seconds ({answer.Try} of {CongestionRetry.Tries}).");
                     return;
                 }
-                if (!loaded && inZoneChoice && teleportClock.CastStopped(Seconds))
+                // Not for a hop, which comes through here without a cast of its own.
+                var castStopped = !loaded && hopTo == 0 && !firmamentHop && !viaFoundation && teleportClock.CastStopped(Seconds);
+                if (castStopped && inZoneChoice)
                 {
                     WalkInstead("its cast was cut short");
                     return;
                 }
-                if (!loaded && !Services.Condition[ConditionFlag.Casting] && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(30 * waitFactor))
+                if (castStopped || !loaded && !Services.Condition[ConditionFlag.Casting] && DateTime.UtcNow > deadline - TimeSpan.FromSeconds(30 * waitFactor))
                 {
                     // Nothing happened (cast interrupted, window closed); try again.
                     teleportClock.CutShort();
@@ -1166,6 +1166,8 @@ internal sealed unsafe partial class Travel
                         var walk = Vector2.Distance(new Vector2(player.Position.X, player.Position.Z), approx);
                         if (walk > 80) Note($"{what}: walking {walk:0} yalms ({(!border.MayHop ? "direct trip" : hopped ? "after the aethernet" : "no aethernet hop is quicker here")})");
                     }
+                    // The walk's own limit starts with it: a border, a hop or a teleport before it had theirs.
+                    walkDeadline = DateTime.UtcNow.AddMinutes(5);
                     Enter(State.Walking);
                     return;
                 }
@@ -1921,6 +1923,10 @@ internal sealed unsafe partial class Travel
     /// </summary>
     private void HopFailed(string why)
     {
+        // A menu or the aethernet's list the hop opened and left up would hold the walk, or whatever comes after the trip (closed only while
+        // the game has no scene step pending); a window the hop didn't open is the player's or another's, left alone.
+        foreach (var name in hopWindows) Interact.Close(name);
+        hopWindows.Clear();
         // The player stopped the walk to the crystal: the trip stops with it, never walks on.
         if (crystalTrip?.StoppedByPlayer == true) StoppedByPlayer = true;
         if (!hopOptional || StoppedByPlayer || crystalTrip?.TicketFailure != null)
@@ -1934,11 +1940,17 @@ internal sealed unsafe partial class Travel
         hopFrom = hopTo = 0;
         hopOptional = false;
         hopTalkAt = double.NaN;
-        // A menu or the aethernet's list the hop opened and left up would hold the walk (closed only while the game has no scene step
-        // pending); a window the hop didn't open is the player's or another's, left alone.
-        foreach (var name in hopWindows) Interact.Close(name);
-        hopWindows.Clear();
         Enter(State.WaitingForMap, 90);
+    }
+
+    /// <summary>One more try at the crystal is counted; past six, or the step's time, the hop fails with what came up instead of the aethernet.</summary>
+    private bool AethernetGivenUp()
+    {
+        if (DateTime.UtcNow <= deadline && ++tries <= 6) return false;
+        var failure = L($"The aethernet didn't open at {Teleporter.AethernetName(hopFrom)}: {aethernetSaw}.");
+        Services.Log.Warning("Travel: {Failure}", failure);
+        HopFailed(failure);
+        return true;
     }
 
     /// <summary>

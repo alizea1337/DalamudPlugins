@@ -198,10 +198,13 @@ internal static unsafe class Teleporter
 
     /// <summary>
     /// For an area without its own aetheryte (Limsa Lominsa Upper Decks, Old Gridania, …): the city's main
-    /// aetheryte to teleport to and the attuned aethernet shard in that area to take from there.
+    /// aetheryte to teleport to and the attuned aethernet shard in that area to take from there: the one nearest to
+    /// <paramref name="goal"/> across, or any of them without one.
     /// </summary>
-    public static (Destination Main, uint Shard)? AethernetRoute(uint territoryId)
+    public static (Destination Main, uint Shard)? AethernetRoute(uint territoryId, Vector2? goal = null)
     {
+        (Destination Main, uint Shard)? best = null;
+        var bestAway = float.PositiveInfinity;
         var sheet = Services.Data.GetExcelSheet<Aetheryte>();
         var unlocked = Unlocked();
         var ui = UIState.Instance();
@@ -211,9 +214,14 @@ internal static unsafe class Teleporter
             var main = sheet.FirstOrDefault(a => a.IsAetheryte && a.AethernetGroup == shard.AethernetGroup && a.AethernetGroup != 0);
             if (main.RowId == 0) continue;
             var dest = unlocked.FirstOrDefault(d => d.AetheryteId == main.RowId);
-            if (dest != null) return (dest, shard.RowId);
+            if (dest == null) continue;
+            if (goal is not { } to) return (dest, shard.RowId);
+            var away = Position(shard.RowId) is { } at ? Vector2.Distance(new Vector2(at.X, at.Z), to) : float.MaxValue;
+            if (away >= bestAway) continue;
+            bestAway = away;
+            best = (dest, shard.RowId);
         }
-        return null;
+        return best;
     }
 
     /// <summary>
@@ -389,7 +397,8 @@ internal static unsafe class Teleporter
 
     /// <summary>
     /// World position of an aetheryte crystal or aethernet shard: from its Level row when it has one,
-    /// otherwise from the zone map's marker for it (height unknown, 0). Cached.
+    /// otherwise from the zone map's marker for it (height unknown, 0), or the shipped links for one drawn on another
+    /// floor's map. Cached.
     /// </summary>
     public static Vector3? Position(uint aetheryteId)
     {
@@ -399,7 +408,7 @@ internal static unsafe class Teleporter
         if (row is { } a)
         {
             if (a.Level.Count > 0 && a.Level[0].ValueNullable is { } level) result = new Vector3(level.X, level.Y, level.Z);
-            else result = FromMapMarker(a);
+            else result = FromMapMarker(a) ?? Navigator.CrystalPlace(aetheryteId);
         }
         positions[aetheryteId] = result;
         return result;

@@ -162,6 +162,9 @@ internal static class Navigator
     /// </summary>
     public static NavShort? Short => own?.Short;
 
+    /// <summary>Where the shipped links put a town's aetheryte or aethernet shard; null when they don't have it. Framework thread.</summary>
+    public static Vector3? CrystalPlace(uint aetheryteId) => own?.CrystalPlace(aetheryteId);
+
     /// <summary>The shipped travel times hold for a trip in <paramref name="zone"/> (<see cref="LinkOffer.ShippedTimesHold"/>). Framework thread.</summary>
     public static bool ShippedTimesHold(uint zone, bool noPaidLinks) => own?.ShippedTimesHold(zone, noPaidLinks) ?? true;
 

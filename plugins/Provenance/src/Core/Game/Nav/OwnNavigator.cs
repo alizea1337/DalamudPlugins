@@ -701,27 +701,35 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <summary>The shipped travel times hold for a trip in the zone, by its links in the shipped table (<see cref="LinkOffer.ShippedTimesHold"/>).</summary>
     public bool ShippedTimesHold(uint zone, bool noPaidLinks) => LinkOffer.ShippedTimesHold(LinksOf(zone), noPaidLinks);
 
-    /// <summary>The zone's links from the shipped table (read once; a table that can't be read gives none, logged).</summary>
+    /// <summary>Where the shipped table puts a town's aetheryte or aethernet shard (<see cref="Navigator.CrystalPlace"/>).</summary>
+    public Vector3? CrystalPlace(uint aetheryteId) => Links()?.CrystalPlace(aetheryteId);
+
+    /// <summary>The zone's links from the shipped table (none when it can't be read).</summary>
     private IReadOnlyList<NavLink> LinksOf(uint zone)
     {
         if (zone == linksZone) return zoneLinks;
-        if (!linkTableTried)
-        {
-            linkTableTried = true;
-            try
-            {
-                using var stream = typeof(OwnNavigator).Assembly.GetManifestResourceStream("Provenance.Resources.links.json")
-                                   ?? throw new System.IO.InvalidDataException("links.json isn't in the plugin");
-                linkTable = LinkTable.Read(stream);
-            }
-            catch (Exception e)
-            {
-                Services.Log.Warning(e, "The zones' links (links.json) couldn't be read; Provenance's navigation takes no lifts, ferries or shards");
-            }
-        }
+        var table = Links();
         linksZone = zone;
-        zoneLinks = linkTable == null ? Array.Empty<NavLink>() : ZoneLinks.Of(linkTable, zone);
+        zoneLinks = table == null ? Array.Empty<NavLink>() : ZoneLinks.Of(table, zone);
         return zoneLinks;
+    }
+
+    /// <summary>The shipped table, read once; null when it can't be read (logged).</summary>
+    private LinkTable? Links()
+    {
+        if (linkTableTried) return linkTable;
+        linkTableTried = true;
+        try
+        {
+            using var stream = typeof(OwnNavigator).Assembly.GetManifestResourceStream("Provenance.Resources.links.json")
+                               ?? throw new System.IO.InvalidDataException("links.json isn't in the plugin");
+            linkTable = LinkTable.Read(stream);
+        }
+        catch (Exception e)
+        {
+            Services.Log.Warning(e, "The zones' links (links.json) couldn't be read; Provenance's navigation takes no lifts, ferries or shards");
+        }
+        return linkTable;
     }
 
     // Reads the active keyboard or gamepad config on the framework thread.

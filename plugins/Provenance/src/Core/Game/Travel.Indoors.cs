@@ -193,7 +193,8 @@ internal sealed unsafe partial class Travel
         if (!startLooked)
         {
             startLooked = true;
-            if (!Services.Condition[ConditionFlag.InFlight] && RoofOver(me))
+            // The way out is for the mount that follows: where none can be called, the walk goes straight for the target.
+            if (!Services.Condition[ConditionFlag.InFlight] && Nav.OwnNavigator.MayRideIn(territory) && RoofOver(me))
             {
                 walkingOut = true;
                 walkOutUntil = now + WalkOutLimit;
@@ -229,19 +230,20 @@ internal sealed unsafe partial class Travel
                 outMovedAt = now;
             }
             else if (walkOutTo != null && now - outMovedAt > WalkOutStill)
-            {
-                walkOutTo = null;
-                Note($"{what}: no headway to the open spot for {WalkOutStill.TotalSeconds:0} seconds at {Where(me)}; walking out towards the target");
-                Navigator.Stop();
-                walkingTo = null;
-                return true;
-            }
+                return DropOpenSpot($"no headway to the open spot for {WalkOutStill.TotalSeconds:0} seconds at {Where(me)}");
             // At the open spot: look for the sky now.
             if (walkOutTo is { } spotOut && Landing.Flat(me, spotOut) <= 2f) nextOutLook = now;
             if (now < nextOutLook) return false;
             nextOutLook = now + OutLookEvery;
             var open = !RoofOver(me);
-            if (!open && now < walkOutUntil) return false;
+            if (!open && now < walkOutUntil)
+            {
+                // The walk to a spot at the roof's edge ends up to a yalm short of it, still under cover: asked for again it would go nowhere.
+                if (walkOutTo is { } edge && walkingTo is { } sent && Landing.Flat(sent, edge) <= 1f && Landing.Flat(me, edge) <= 2f
+                    && !Navigator.Busy && Navigator.Failure == null)
+                    return DropOpenSpot($"still under the roof at the end of the walk to the open spot, at {Where(me)}");
+                return false;
+            }
             walkingOut = false;
             walkOutTo = null;
             Note(open
@@ -271,6 +273,16 @@ internal sealed unsafe partial class Travel
         }
         // Leave the flight and its joined walk to the planner, even when the target comes into view mid-flight.
         return false;
+    }
+
+    /// <summary>The open spot is given up, and the walk out goes on: a search round here if there was none yet, else towards the target. Takes the tick.</summary>
+    private bool DropOpenSpot(string why)
+    {
+        walkOutTo = null;
+        Note($"{what}: {why}; walking out {(outSearch == null ? "by another open spot" : "towards the target")}");
+        Navigator.Stop();
+        walkingTo = null;
+        return true;
     }
 
     // NAV-LEGACY W20: air-arrival fallback. See .scratch/nav-cut/leftovers.md.
