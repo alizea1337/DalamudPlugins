@@ -48,15 +48,17 @@ public static class LinkOffer
     /// done; a Cosmic stop or elevator only from its development grade on (none needing a grade when the grade can't be
     /// read); a town's aethernet only between attuned stops (a gate or landing is only arrived at, nothing to attune);
     /// a district's stop not when its list showed it locked; and not when the holder should be in sight and isn't.
-    /// Direct trips exclude both kinds of shard even when all stops are attuned.
+    /// Direct trips exclude both kinds of shard even when all stops are attuned. With <paramref name="noPaidLinks"/> (a trip
+    /// another plugin asked for) no link that costs gil is offered.
     /// </summary>
-    public static IReadOnlyList<NavLink> Usable(IReadOnlyList<NavLink> all, LinkFacts f, bool useAethernet = true)
+    public static IReadOnlyList<NavLink> Usable(IReadOnlyList<NavLink> all, LinkFacts f, bool useAethernet = true, bool noPaidLinks = false)
     {
         if (f.Fighting || f.InDuty && !f.CosmicZone || all.Count == 0) return Array.Empty<NavLink>();
         var usable = new List<NavLink>(all.Count);
         foreach (var l in all)
         {
             if (!useAethernet && l.Kind is LinkTableKind.Shard or LinkTableKind.HousingShard) continue;
+            if (noPaidLinks && l.Gil > 0) continue;
             if (f.InDuty && l.Kind is not (LinkTableKind.Cosmoliner or LinkTableKind.Elevator)) continue;
             if (f.Bad.Contains(l.Id)) continue;
             if (!QuestsDone(l, f)) continue;

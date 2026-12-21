@@ -71,6 +71,28 @@ public class OtherPluginCallsTests
         Assert.False(NavTripRequest.Accepts(new NavTripView(false, null, LoggedIn: false), "Concord"));
     }
 
+    // ------------------------------------------------------------------ Provenance.Nav.StopMine: only the caller's own trip
+
+    [Fact]
+    public void A_plugin_may_stop_its_own_trip()
+    {
+        Assert.True(NavTripRequest.MayStop(holder: "Undercut", "Undercut"));
+    }
+
+    [Fact]
+    public void A_plugin_never_stops_another_plugin_s_trip()
+    {
+        // Undercut's trip ended and Concord's began before Undercut's next poll: Concord's trip goes on.
+        Assert.False(NavTripRequest.MayStop(holder: "Concord", "Undercut"));
+    }
+
+    [Fact]
+    public void There_is_nothing_to_stop_when_no_trip_is_under_way_or_no_requester_is_named()
+    {
+        Assert.False(NavTripRequest.MayStop(holder: null, "Undercut"));
+        Assert.False(NavTripRequest.MayStop(holder: null, ""));
+    }
+
     // ------------------------------------------------------------------ Provenance.Nav.State
 
     [Theory]

@@ -46,6 +46,19 @@ public class NavLinkOfferTests
     }
 
     [Fact]
+    public void ATripForAnotherPluginNeverTakesALinkThatCostsGil()
+    {
+        var ferry = Link(1, LinkTableKind.Ferry) with { Gil = 40 };
+        var freeFerry = Link(2, LinkTableKind.Ferry);
+        var lift = Link(3);
+        NavLink[] links = [ferry, freeFerry, lift];
+
+        // Provenance's own trips take a paid ferry when it is quicker (the owner's rule: the fee is never part of the cost).
+        Assert.Equal(links, LinkOffer.Usable(links, new LinkFacts()));
+        Assert.Equal(new[] { freeFerry, lift }, LinkOffer.Usable(links, new LinkFacts(), noPaidLinks: true));
+    }
+
+    [Fact]
     public void ATownsAethernetNeedsBothStopsAttunedButAGateIsJustArrivedAt()
     {
         var attuned = new HashSet<uint> { 10, 11 };

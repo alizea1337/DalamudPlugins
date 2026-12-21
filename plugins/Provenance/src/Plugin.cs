@@ -260,7 +260,9 @@ public sealed class Plugin : IDalamudPlugin
     /// <item><c>Provenance.Quests.Stop</c> (): stops the run (the status goes back to idle).</item>
     /// <item><c>Provenance.Nav.MoveTo</c> (Vector3 spot, bool fly, string requester) → bool and <c>Provenance.Nav.TravelTo</c>
     /// (uint zone, Vector3 spot, string requester) → bool: a trip for the requester (<see cref="Core.Workers.PluginTrip"/>).
-    /// <c>Provenance.Nav.Stop</c> () ends it; <c>Provenance.Nav.State</c> () → string says where it stands;
+    /// Neither takes a link that costs gil. <c>Provenance.Nav.Stop</c> () ends it, whoever asked for it; <c>Provenance.Nav.StopMine</c>
+    /// (string requester) → bool ends it only when it is the requester's own; <c>Provenance.Nav.AvoidsPaidLinks</c> () → bool (true):
+    /// this build's trips leave paid links out (an older one doesn't offer the call); <c>Provenance.Nav.State</c> () → string says where it stands;
     /// <c>Provenance.Nav.IsRunning</c> () → bool: Provenance's navigation moves the character, for anything;
     /// <c>Provenance.Nav.IsReady</c> () → bool: the map round the character is built.</item>
     /// <item><c>Provenance.Run.IsBusy</c> () → bool, <c>Provenance.Run.Current</c> () → string, and <c>Provenance.Run.Pause</c>,
@@ -285,6 +287,8 @@ public sealed class Plugin : IDalamudPlugin
             Offer(pi.GetIpcProvider<uint, System.Numerics.Vector3, string, bool>("Provenance.Nav.TravelTo"),
                 (zone, to, requester) => trip.Request(anyZone: true, zone, to, fly: true, requester));
             OfferAction(pi.GetIpcProvider<object>("Provenance.Nav.Stop"), trip.RequestStop);
+            Offer(pi.GetIpcProvider<string, bool>("Provenance.Nav.StopMine"), trip.RequestStopMine);
+            Offer(pi.GetIpcProvider<bool>("Provenance.Nav.AvoidsPaidLinks"), () => true);
             Offer(pi.GetIpcProvider<string>("Provenance.Nav.State"), () => trip.StateText);
             Offer(pi.GetIpcProvider<bool>("Provenance.Nav.IsRunning"), () => trip.NavigationBusy);
             Offer(pi.GetIpcProvider<bool>("Provenance.Nav.IsReady"), () => trip.MapReady);

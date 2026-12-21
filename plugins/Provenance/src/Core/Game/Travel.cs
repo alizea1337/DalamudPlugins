@@ -351,6 +351,12 @@ internal sealed unsafe partial class Travel
     public bool NoShards { get; set; }
 
     /// <summary>
+    /// Never take a link that costs gil (a ferry with a fare), in the zone or on the way to it (a trip another plugin asked for).
+    /// Teleports are not links: they follow <see cref="AllowInZoneTeleport"/> and the teleport choice. Set before <see cref="GoTo"/>; it stays until changed.
+    /// </summary>
+    public bool NoPaidLinks { get; set; }
+
+    /// <summary>
     /// Riding a quest mount whose action reaches up and down: arrive by the distance on the ground alone, and never
     /// dismount to get down to the target (the quest mount can't be called back). Set before <see cref="GoTo"/>.
     /// </summary>
@@ -622,7 +628,7 @@ internal sealed unsafe partial class Travel
         crystalTrip = new Travel
         {
             border = { NoBorders = true }, NoFly = NoFly, KeepMount = KeepMount, OnFoot = OnFoot, FailFast = FailFast, GiveUpOnMapAnswer = GiveUpOnMapAnswer,
-            AllowInZoneTeleport = AllowInZoneTeleport, NoShards = NoShards,
+            AllowInZoneTeleport = AllowInZoneTeleport, NoShards = NoShards, NoPaidLinks = NoPaidLinks,
         };
         crystalTrip.GoTo(L($"the border of {Place(line.To)}"), line.Territory, new Vector2(line.At.X, line.At.Z), BorderRange, null, height: line.At.Y,
             useAethernet: border.MayHop, useSavedLanding: false);
@@ -672,7 +678,7 @@ internal sealed unsafe partial class Travel
         viaFoundation = true;
         var crystal = Teleporter.Position(FoundationAetheryte) ?? Vector3.Zero;
         Note($"{what}: to the Firmament through Foundation's aetheryte");
-        crystalTrip = new Travel { hopped = true };
+        crystalTrip = new Travel { hopped = true, NoPaidLinks = NoPaidLinks };
         crystalTrip.GoTo(L("Foundation's aetheryte"), Foundation, new Vector2(crystal.X, crystal.Z), MainCrystalRange, () => Interact.Crystal(FoundationAetheryte)?.Position);
         crystalTrip.hopped = true;
         crystalTrip.mainCrystal = true;
@@ -712,7 +718,7 @@ internal sealed unsafe partial class Travel
             return;
         }
         var crystal = Teleporter.Position(from) ?? Vector3.Zero;
-        crystalTrip = new Travel { hopped = true };
+        crystalTrip = new Travel { hopped = true, NoPaidLinks = NoPaidLinks };
         crystalTrip.GoTo(L("the aethernet"), crystalTerritory, new Vector2(crystal.X, crystal.Z),
             Teleporter.IsMainAetheryte(from) ? MainCrystalRange : ShardRange,
             () => Interact.Crystal(from)?.Position);
@@ -1188,8 +1194,8 @@ internal sealed unsafe partial class Travel
         // A varied end keeps inside the caller's own reach (this.range), not the yalm less the walk is asked for.
         var accepted = within is { } range ? Navigator.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
                 exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows, rise: rise, landOnGoal: landOnGoal && fly && !openSpot,
-                continuing: continuing, targetMoved: targetMoved, redirect: redirect, useAethernet: !NoShards)
-            : Navigator.MoveTo(destination, fly, mayMount, floor: floor, useAethernet: !NoShards);
+                continuing: continuing, targetMoved: targetMoved, redirect: redirect, useAethernet: !NoShards, noPaidLinks: NoPaidLinks)
+            : Navigator.MoveTo(destination, fly, mayMount, floor: floor, useAethernet: !NoShards, noPaidLinks: NoPaidLinks);
         var planning = accepted && Navigator.Pathfinding;
         walkLeg.Issued(accepted ? Navigator.ActiveRequest : null, followTarget ? destination : null, floor, planning);
         if (planning) Status = Navigator.RouteMapStatus ?? L($"Working out the way to {what}");
@@ -1883,8 +1889,9 @@ internal sealed unsafe partial class Travel
             var zone = territory;
             var within = Math.Max(range, 1f);
             var mayMount = MayMount;
+            var noPaid = NoPaidLinks;
             aethernetAsk = AethernetAsk.Start(stops, me, goal, times, mayRide,
-                (to, froms, model, cancel) => Navigator.TravelTimes(zone, to, within, froms, mayFly: false, cancel, mayMount, model, !NoShards), Seconds);
+                (to, froms, model, cancel) => Navigator.TravelTimes(zone, to, within, froms, mayFly: false, cancel, mayMount, model, !NoShards, noPaid), Seconds);
         }
         if (aethernetAsk == null) return false;
         if (aethernetAsk.Tick(Seconds) is not { } pick)
@@ -2015,7 +2022,8 @@ internal sealed unsafe partial class Travel
         var within = Math.Max(range, 1f);
         var mayMount = MayMount;
         var shards = !NoShards;
-        return (froms, cancel) => Navigator.TravelTimes(zone, goal, within, froms, mayFly, cancel, mayMount, useAethernet: shards);
+        var noPaid = NoPaidLinks;
+        return (froms, cancel) => Navigator.TravelTimes(zone, goal, within, froms, mayFly, cancel, mayMount, useAethernet: shards, noPaidLinks: noPaid);
     }
 
     /// <summary>
@@ -2118,7 +2126,7 @@ internal sealed unsafe partial class Travel
         firmamentTo = to;
         hopTo = to;
         Note($"{what}: taking the Firmament's aethernet to {PlaceText(to)}");
-        crystalTrip = new Travel { hopped = true };
+        crystalTrip = new Travel { hopped = true, NoPaidLinks = NoPaidLinks };
         // From 4 yalms the game answered "You can't do that from there"; 3 is safely within reach.
         crystalTrip.GoTo(L("the aethernet shard"), Firmament, from, FirmamentShardRange, () => FirmamentShardObject(from)?.Position);
         crystalTrip.hopped = true;

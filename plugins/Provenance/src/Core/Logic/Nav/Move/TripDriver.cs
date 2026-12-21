@@ -35,7 +35,7 @@ public sealed record NavEnd(bool Arrived, NavFailure? Failure, float ShortBy = 0
 }
 
 /// <summary>The last trip ended as close as the map gets to <paramref name="Goal"/>: at <paramref name="End"/>, <paramref name="By"/> yalms short of it.</summary>
-public sealed record NavShort(Vector3 Goal, Vector3 End, float By, double At, bool MayFly = false, bool UseAethernet = true);
+public sealed record NavShort(Vector3 Goal, Vector3 End, float By, double At, bool MayFly = false, bool UseAethernet = true, bool NoPaidLinks = false);
 
 /// <summary>What the movement hooks saw of the game's own movement input while a trip ran.</summary>
 public enum InputSeen : byte
@@ -312,7 +312,7 @@ public sealed class TripDriver
             ? last.At : null;
         finishedSnag = null;
         var pursuit = false;
-        if (matches && trip is { Over: false } running && zone == territory && running.Request.UseAethernet == r.UseAethernet
+        if (matches && trip is { Over: false } running && zone == territory && running.Request.UseAethernet == r.UseAethernet && running.Request.NoPaidLinks == r.NoPaidLinks
             && (character == 0 || this.character == 0 || this.character == character))
         {
             var old = running.Request;
@@ -398,7 +398,7 @@ public sealed class TripDriver
             }
         }
         if (!snagAt.HasValue && !r.PreciseEnd && trip is not { Over: false } && Short is { } near && near.MayFly == r.MayFly
-            && near.UseAethernet == r.UseAethernet && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
+            && near.UseAethernet == r.UseAethernet && near.NoPaidLinks == r.NoPaidLinks && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
             && Vector3.Distance(near.End, r.From) <= ShortStay && now - near.At < ShortHold && zone == territory)
             return (GoResult.AsCloseAsItGets, null);
         End(null, now, TripEnd.Replaced);
@@ -728,7 +728,7 @@ public sealed class TripDriver
     {
         ended = new NavEnd(true, null, t.ShortBy, t.Asides);
         if (t.ShortBy > 0 && at is { } end)
-            Short = new NavShort(t.Request.To, end, t.ShortBy, now, t.Request.MayFly, t.Request.UseAethernet);
+            Short = new NavShort(t.Request.To, end, t.ShortBy, now, t.Request.MayFly, t.Request.UseAethernet, t.Request.NoPaidLinks);
     }
 
     /// <summary>The trip is over by itself (arrived, or failed on its own): said once, the hooks off.</summary>

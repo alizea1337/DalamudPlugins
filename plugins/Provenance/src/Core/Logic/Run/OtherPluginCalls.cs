@@ -31,6 +31,12 @@ public static class NavTripRequest
     /// </summary>
     public static bool Accepts(NavTripView view, string requester)
         => requester.Length > 0 && view.LoggedIn && !view.OtherActivity && (view.Holder == null || view.Holder == requester);
+
+    /// <summary>
+    /// <c>Provenance.Nav.StopMine</c> may stop the trip: it is the requester's own, under way or queued (<paramref name="holder"/>:
+    /// whose it is, null when none). Never another plugin's trip.
+    /// </summary>
+    public static bool MayStop(string? holder, string requester) => requester.Length > 0 && holder == requester;
 }
 
 /// <summary>Where the trip for another plugin stands (<c>Provenance.Nav.State</c>).</summary>

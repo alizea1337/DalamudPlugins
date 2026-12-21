@@ -88,6 +88,23 @@ internal sealed class PluginTrip : IActivity, ICompactView, IFrameObserver
         }
     }
 
+    /// <summary>
+    /// <c>Provenance.Nav.StopMine</c>: stops the trip (or a queued one) on the next frame only when it is
+    /// <paramref name="requester"/>'s own (<see cref="NavTripRequest.MayStop"/>); false, and nothing changes, otherwise.
+    /// Until that frame no other plugin's trip can take its place (<see cref="NavTripRequest.Accepts"/> refuses while it is held).
+    /// </summary>
+    public bool RequestStopMine(string? requester)
+    {
+        var name = QuestChainRequest.Requester(requester);
+        lock (gate)
+        {
+            if (!NavTripRequest.MayStop(holder, name)) return false;
+            stopAsked = true;
+            pending = null;
+            return true;
+        }
+    }
+
     /// <summary><c>Provenance.Nav.State</c> (<see cref="NavTripStatus"/>).</summary>
     public string StateText => stateText;
 
@@ -184,8 +201,8 @@ internal sealed class PluginTrip : IActivity, ICompactView, IFrameObserver
         Travel.AdvancedUnstuck = security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(security.StuckSeconds, 3, 30));
         // Within the zone no teleport is spent (no gil); TravelTo goes as a run's trip does. Flying as the zone and the settings allow,
-        // and for MoveTo only when the caller asked for it.
-        travel = new Travel { AllowRecoveryTeleport = ask.AnyZone, AllowInZoneTeleport = ask.AnyZone, NoFly = !ask.AnyZone && !ask.Fly };
+        // and for MoveTo only when the caller asked for it. Never a link with a fare (a ferry): another plugin's trip spends no gil on links.
+        travel = new Travel { AllowRecoveryTeleport = ask.AnyZone, AllowInZoneTeleport = ask.AnyZone, NoFly = !ask.AnyZone && !ask.Fly, NoPaidLinks = true };
         character = Services.PlayerState.ContentId;
         until = DateTime.UtcNow + TripLimit;
         var to = ask.To;
