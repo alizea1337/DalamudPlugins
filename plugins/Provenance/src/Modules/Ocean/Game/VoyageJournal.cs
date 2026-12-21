@@ -20,6 +20,8 @@ internal sealed class VoyageJournal
 {
     private readonly VoyageWatch watch;
     private ulong character;
+    /// <summary>One store per character for the plugin's life, so a voyage not saved yet and a cleared sailing outlast a relog.</summary>
+    private readonly Dictionary<ulong, VoyageStore> stores = [];
     private VoyageStore? store;
 
     public VoyageJournal(CoreContext core)
@@ -53,9 +55,12 @@ internal sealed class VoyageJournal
         {
             if (character != 0) Drop();
             character = who;
-            var path = PathFor(who);
-            store = new VoyageStore(() => VoyageBook.Load(path), r => VoyageBook.Append(path, r), () => VoyageBook.Clear(path),
-                line => DebugLog.Write(OceanRun.Key, line));
+            if (!stores.TryGetValue(who, out store))
+            {
+                var path = PathFor(who);
+                stores[who] = store = new VoyageStore(() => VoyageBook.Load(path), r => VoyageBook.Append(path, r), () => VoyageBook.Clear(path),
+                    line => DebugLog.Write(OceanRun.Key, line));
+            }
         }
         var seconds = Seconds;
         store!.Tick(seconds);
@@ -74,11 +79,11 @@ internal sealed class VoyageJournal
         store.Tick(seconds);
     }
 
-    /// <summary>Forgets the character (logged out, or another logged in); a voyage not saved by then is lost.</summary>
+    /// <summary>Leaves the character (logged out, or another logged in); its store, with anything not saved yet, stays for its return.</summary>
     private void Drop()
     {
         if (store is { Pending.Count: > 0 } left)
-            DebugLog.Write(OceanRun.Key, $"[!] {left.Pending.Count} voyage record(s) not saved before the character changed");
+            DebugLog.Write(OceanRun.Key, $"{left.Pending.Count} voyage record(s) not saved yet, kept until the character is back");
         character = 0;
         store = null;
         watch.Forget();
