@@ -20,21 +20,27 @@ internal sealed class VoyageJournal
 {
     private readonly VoyageWatch watch;
     private ulong character;
+    private VoyageStore? store;
 
     public VoyageJournal(CoreContext core)
         => watch = new VoyageWatch(id => core.Plans.Catalog?.Part<OceanCatalog>()?.Route(id));
 
-    /// <summary>The character's voyages, oldest first; empty while nobody is logged in.</summary>
-    public IReadOnlyList<VoyageRecord> Records { get; private set; } = [];
+    /// <summary>The character's voyages, oldest first; empty while nobody is logged in or the file isn't read yet.</summary>
+    public IReadOnlyList<VoyageRecord> Records => store?.Records ?? [];
+
+    /// <summary>What the card should warn about: the file couldn't be read, or a voyage couldn't be saved.</summary>
+    public VoyageTrouble Trouble => store?.Trouble ?? VoyageTrouble.None;
 
     private static string PathFor(ulong id) => Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "ocean", $"{id}.jsonl");
+
+    private static double Seconds => Environment.TickCount64 / 1000.0;
 
     /// <param name="provenance">Provenance's voyage run is under way.</param>
     public void Observe(bool provenance)
     {
         if (!Services.ClientState.IsLoggedIn)
         {
-            if (character != 0) { character = 0; Records = []; watch.Forget(); }
+            if (character != 0) Drop();
             return;
         }
         var loading = Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51]
@@ -45,41 +51,39 @@ internal sealed class VoyageJournal
         if (who == 0) return;
         if (who != character)
         {
+            if (character != 0) Drop();
             character = who;
-            Records = VoyageBook.Load(PathFor(who));
-            watch.Forget();
+            var path = PathFor(who);
+            store = new VoyageStore(() => VoyageBook.Load(path), r => VoyageBook.Append(path, r), () => VoyageBook.Clear(path),
+                line => DebugLog.Write(OceanRun.Key, line));
         }
+        var seconds = Seconds;
+        store!.Tick(seconds);
 
         var ship = OceanDuty.Read();
         var seen = ship == null ? null : new VoyageSighting(ship.RouteId, ship.StopIndex, ship.Fishing, ship.Finished, ship.Spectral,
             ship.SecondsLeft, ship.StopSeconds, ship.Missions.Where(m => m.Id != 0).Select(m => new VoyageMission(m.Id, m.Count)).ToArray(),
             ship.Result is { } r ? new VoyageOutcome(r.Source, r.Read, r.Bonuses, r.Caught, r.FishPoints) : null);
-        if (watch.Observe(seen, false, GameState.InDuty, provenance, GameState.ServerTime(), Environment.TickCount64 / 1000.0) is not { } record)
+        if (watch.Observe(seen, false, GameState.InDuty, provenance, GameState.ServerTime(), seconds) is not { } record)
             return;
-        var summary = $"route {record.Route}, points {record.Points?.ToString() ?? "unread"}, fish points {record.FishPoints?.ToString() ?? "unread"}, "
-                      + $"caught {record.Caught?.ToString() ?? "unread"}, currents {(record.Currents == null ? "unwatched" : string.Join("/", record.Currents))}, "
-                      + $"played {record.Played?.ToString() ?? "unknown"}";
-        if (VoyageBook.Has(Records, record.At))
-        {
-            DebugLog.Write(OceanRun.Key, $"voyage already recorded for this sailing, not added again: {summary}");
-            return;
-        }
-        if (!VoyageBook.Append(PathFor(character), record))
-        {
-            DebugLog.Write(OceanRun.Key, $"[!] couldn't save the voyage record: {summary}");
-            return;
-        }
-        Records = [.. Records, record];
-        DebugLog.Write(OceanRun.Key, $"voyage recorded: {summary}");
+        DebugLog.Write(OceanRun.Key, $"voyage finished: route {record.Route}, points {record.Points?.ToString() ?? "unread"}, "
+                                     + $"fish points {record.FishPoints?.ToString() ?? "unread"}, caught {record.Caught?.ToString() ?? "unread"}, "
+                                     + $"currents {(record.Currents == null ? "unwatched" : string.Join("/", record.Currents))}, "
+                                     + $"played {record.Played?.ToString() ?? "unknown"}");
+        store.Add(record, seconds);
+        store.Tick(seconds);
+    }
+
+    /// <summary>Forgets the character (logged out, or another logged in); a voyage not saved by then is lost.</summary>
+    private void Drop()
+    {
+        if (store is { Pending.Count: > 0 } left)
+            DebugLog.Write(OceanRun.Key, $"[!] {left.Pending.Count} voyage record(s) not saved before the character changed");
+        character = 0;
+        store = null;
+        watch.Forget();
     }
 
     /// <summary>Deletes the character's voyage records. A voyage still on screen isn't recorded again.</summary>
-    public bool Clear()
-    {
-        if (character == 0) return false;
-        if (!VoyageBook.Clear(PathFor(character))) return false;
-        Records = [];
-        DebugLog.Write(OceanRun.Key, "voyage records cleared");
-        return true;
-    }
+    public bool Clear() => store?.Clear() == true;
 }

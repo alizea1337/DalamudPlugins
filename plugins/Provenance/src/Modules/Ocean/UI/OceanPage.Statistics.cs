@@ -27,20 +27,13 @@ internal sealed partial class OceanPage
     {
         var s = Ui.S;
         Ui.BeginCard(width: width);
-        var head = ImGui.GetCursorScreenPos();
-        using (Ui.F.Strong.Push()) Ui.Text(L("Voyage statistics"));
-        var after = ImGui.GetCursorScreenPos();
         var records = voyages.Records;
-        if (records.Count > 0)
-        {
-            var segment = 240 * s;
-            ImGui.SetCursorScreenPos(new Vector2(head.X + Ui.CardInnerWidth - segment, head.Y - 7 * s));
-            Ui.Segmented("##oceanstatsperiod", Periods, ref period, segment);
-            ImGui.SetCursorScreenPos(new Vector2(after.X, MathF.Max(after.Y, head.Y + 25 * s + ImGui.GetStyle().ItemSpacing.Y)));
-        }
+        DrawStatisticsHead(records.Count > 0);
+        DrawTrouble();
         if (records.Count == 0)
         {
-            Ui.Wrapped(L("No voyages recorded yet. Every voyage you finish is added here, whether Provenance fished it or you did."), Palette.TextMuted);
+            if (voyages.Trouble != VoyageTrouble.Unreadable)
+                Ui.Wrapped(L("No voyages recorded yet. Every voyage you finish is added here, whether Provenance fished it or you did."), Palette.TextMuted);
             Ui.EndCard();
             return;
         }
@@ -65,6 +58,54 @@ internal sealed partial class OceanPage
         ImGui.Dummy(new Vector2(0, 4 * s));
         DrawClear();
         Ui.EndCard();
+    }
+
+    /// <summary>
+    /// The title, with the period control on its right when both fit the card's width (measured, so long German labels
+    /// or a narrow card never overlap the title), else on its own row below it.
+    /// </summary>
+    private void DrawStatisticsHead(bool withPeriod)
+    {
+        var s = Ui.S;
+        var title = L("Voyage statistics");
+        var head = ImGui.GetCursorScreenPos();
+        float titleW, titleH;
+        using (Ui.F.Strong.Push())
+        {
+            titleW = ImGui.CalcTextSize(title).X;
+            titleH = ImGui.GetTextLineHeight();
+            Ui.Text(title);
+        }
+        if (!withPeriod) return;
+        var after = ImGui.GetCursorScreenPos();
+        var inner = Ui.CardInnerWidth;
+        var asked = 232 * s;
+        var segW = Ui.SegmentedWidth(Periods, asked);
+        var segH = Ui.SegmentedHeight;
+        if (titleW + 16 * s + segW <= inner)
+        {
+            // Centred on the title's line; the control is taller, so it reaches a little into the card's top padding.
+            var top = head.Y + (titleH - segH) / 2;
+            ImGui.SetCursorScreenPos(new Vector2(head.X + inner - segW, top));
+            Ui.Segmented("##oceanstatsperiod", Periods, ref period, asked);
+            ImGui.SetCursorScreenPos(new Vector2(after.X, MathF.Max(after.Y, top + segH + ImGui.GetStyle().ItemSpacing.Y)));
+        }
+        else
+            Ui.Segmented("##oceanstatsperiod", Periods, ref period, MathF.Min(asked, inner - 8 * s));
+    }
+
+    /// <summary>A short warning when the voyage file couldn't be read or a voyage couldn't be saved.</summary>
+    private void DrawTrouble()
+    {
+        switch (voyages.Trouble)
+        {
+            case VoyageTrouble.Unreadable:
+                Ui.Wrapped(L("The voyage records couldn't be read. Check that no other program has the file open."), Palette.Warn);
+                break;
+            case VoyageTrouble.Unsaved:
+                Ui.Wrapped(L("A finished voyage couldn't be saved. Check that no other program has the file open."), Palette.Warn);
+                break;
+        }
     }
 
     private (VoyageSummary Summary, IReadOnlyList<VoyageComparison> Recent) Stats(IReadOnlyList<VoyageRecord> records)
@@ -147,7 +188,7 @@ internal sealed partial class OceanPage
         if (catalog.Route(v.Route) is { } route)
             lines.Add(string.Join(" → ", route.Stops.Select(stop => $"{stop.Name} ({TimeWordLower(stop.TimeOfDay)})")));
         if (v.Points is { } points && v.FishPoints is { } fish)
-            lines.Add(L($"{fish:N0} points for fish, {points - fish:N0} from bonuses"));
+            lines.Add(L($"As the results window shows: {fish:N0} points for fish, {points - fish:N0} from bonuses"));
         if (v.Missions.Count > 0)
         {
             var known = v.Missions.Where(m => catalog.Missions.ContainsKey(m.Id)).ToArray();
@@ -175,6 +216,7 @@ internal sealed partial class OceanPage
             else
             {
                 clearArmedUntil = DateTime.MinValue;
+                clearFailed = false;
                 Services.Framework.RunOnFrameworkThread(() => clearFailed = !voyages.Clear());
             }
         }

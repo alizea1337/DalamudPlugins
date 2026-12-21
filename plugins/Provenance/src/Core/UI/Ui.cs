@@ -452,15 +452,32 @@ internal static partial class Ui
         return clicked;
     }
 
+    /// <summary>The height <see cref="Segmented"/> draws.</summary>
+    public static float SegmentedHeight => 32 * S;
+
+    /// <summary>The full width <see cref="Segmented"/> draws for these labels and asked width, track padding included.</summary>
+    public static float SegmentedWidth(string[] labels, float width = 0)
+    {
+        var total = 0f;
+        foreach (var w in SegmentWidths(labels)) total += w;
+        return MathF.Max(total, width) + 8 * S;
+    }
+
+    private static float[] SegmentWidths(string[] labels)
+    {
+        var widths = new float[labels.Length];
+        using (F.Strong.Push())
+            for (var i = 0; i < labels.Length; i++) widths[i] = ImGui.CalcTextSize(labels[i]).X + 28 * S;
+        return widths;
+    }
+
     /// <summary>Choose one of a few options. The selected segment is a pill that eases between positions.</summary>
     /// <param name="off">Per segment: why it can't be picked now (shown on hover); null or an empty entry when it can.</param>
     public static bool Segmented(string id, string[] labels, ref int index, float width = 0, string?[]? off = null)
     {
         var s = S;
-        var h = 32 * s;
-        float[] widths = new float[labels.Length];
-        using (F.Strong.Push())
-            for (var i = 0; i < labels.Length; i++) widths[i] = ImGui.CalcTextSize(labels[i]).X + 28 * s;
+        var h = SegmentedHeight;
+        var widths = SegmentWidths(labels);
         var total = 0f;
         foreach (var w in widths) total += w;
         if (width > total)

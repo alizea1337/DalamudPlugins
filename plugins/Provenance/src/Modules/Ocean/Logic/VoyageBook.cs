@@ -44,6 +44,8 @@ public static class VoyageBook
 {
     public const int Format = 1;
     private const long MaxFileBytes = 8 * 1024 * 1024;
+    /// <summary>The latest time kept: two days inside the calendar's end, so a local time is still a date.</summary>
+    private const long MaxAt = 253_402_300_799 - 2 * 86_400;
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -59,16 +61,16 @@ public static class VoyageBook
         r.Points, r.FishPoints, r.Bonuses.ToArray(), r.Caught, r.Currents?.ToArray(), r.Missions.ToArray(), r.Played,
         r.Experience, r.PurpleScrips, r.OrangeScrips), Json);
 
-    /// <summary>The voyage on one line; null for a damaged line, a later format, or one without its time.</summary>
+    /// <summary>The voyage on one line; null for a damaged line, a later format, or one without a time a calendar can show.</summary>
     public static VoyageRecord? Parse(string line)
     {
         if (string.IsNullOrWhiteSpace(line)) return null;
         try
         {
             var row = JsonSerializer.Deserialize<Row>(line, Json);
-            if (row is not { V: Format, At: { } at }) return null;
+            if (row is not { V: Format, At: { } at and >= 0 and <= MaxAt }) return null;
             return new VoyageRecord(at, row.Route, row.Stops ?? [], row.Times ?? [], row.Points, row.FishPoints, row.Bonuses ?? [],
-                row.Caught, row.Currents, row.Missions ?? [], row.Played, row.Exp, row.Purple, row.Orange);
+                row.Caught, row.Currents, row.Missions?.OfType<VoyageMission>().ToArray() ?? [], row.Played, row.Exp, row.Purple, row.Orange);
         }
         catch (JsonException)
         {
@@ -90,8 +92,11 @@ public static class VoyageBook
         return kept.Any(r => Sailing(r.At) == sailing);
     }
 
-    /// <summary>The file's voyages; none when it is missing, too large or unreadable.</summary>
-    public static IReadOnlyList<VoyageRecord> Load(string path)
+    /// <summary>
+    /// The file's voyages: none when it is missing or too large, null when it can't be read now (another program holds
+    /// it), so the caller doesn't take a locked book for an empty one.
+    /// </summary>
+    public static IReadOnlyList<VoyageRecord>? Load(string path)
     {
         try
         {
@@ -101,17 +106,29 @@ public static class VoyageBook
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return [];
+            return null;
         }
     }
 
-    /// <summary>Adds one voyage at the end of the file (creating its folder); false when it can't be written.</summary>
+    /// <summary>
+    /// Adds one voyage at the end of the file (creating its folder); false when it can't be written. A last line cut short
+    /// (a crash mid-write) is ended first, so the new voyage starts on its own line.
+    /// </summary>
     public static bool Append(string path, VoyageRecord record)
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.AppendAllText(path, Line(record) + "\n");
+            using var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
+            var lead = "";
+            if (file.Length > 0)
+            {
+                file.Seek(-1, SeekOrigin.End);
+                if (file.ReadByte() != '\n') lead = "\n";
+            }
+            file.Seek(0, SeekOrigin.End);
+            var bytes = System.Text.Encoding.UTF8.GetBytes(lead + Line(record) + "\n");
+            file.Write(bytes);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

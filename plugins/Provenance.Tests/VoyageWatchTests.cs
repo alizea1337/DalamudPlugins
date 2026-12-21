@@ -214,4 +214,35 @@ public class VoyageWatchTests
         var record = See(Finished(Window), step: 1.1);
         Assert.Null(record!.Currents);
     }
+
+    [Fact]
+    public void A_current_still_flagged_after_its_stop_ended_is_not_counted_for_the_next_stop()
+    {
+        Assert.Null(See(Waiting));
+        Assert.Null(See(Fishing(0)));
+        Assert.Null(See(Fishing(0, spectral: true)));
+        Assert.Null(See(new VoyageSighting(12, 1, false, false, true, 0, 420, Missions)));
+        Assert.Null(See(Fishing(1, spectral: true)));
+        Assert.Null(See(Fishing(1)));
+        Assert.Null(See(Sailing(2)));
+        Assert.Null(See(Fishing(2)));
+        Assert.Null(See(Finished(Window)));
+        var record = See(Finished(Window), step: 1.1);
+        Assert.Equal(new[] { 1, 0, 0 }, record!.Currents);
+    }
+
+    [Fact]
+    public void A_current_already_running_when_the_watch_first_sees_a_stop_counts_once()
+    {
+        Assert.Null(See(Fishing(0, spectral: true)));
+        Assert.Null(See(Fishing(0, spectral: true)));
+        Assert.Null(See(Fishing(0)));
+        Assert.Null(See(Sailing(1)));
+        Assert.Null(See(Fishing(1)));
+        Assert.Null(See(Sailing(2)));
+        Assert.Null(See(Fishing(2)));
+        Assert.Null(See(Finished(Window)));
+        var record = See(Finished(Window), step: 1.1);
+        Assert.Equal(new[] { 1, 0, 0 }, record!.Currents);
+    }
 }

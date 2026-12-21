@@ -39,7 +39,6 @@ public sealed class VoyageWatch(Func<uint, OceanRoute?> routes)
         public bool? FromStart;
         public bool Finished, Recorded, ByProvenance, ByPlayer;
         public readonly int[] Currents = new int[3];
-        public int LastStop = -1;
         public bool LastSpectral;
         public IReadOnlyList<VoyageMission> Missions = [];
         public VoyageOutcome? Settled;
@@ -86,12 +85,10 @@ public sealed class VoyageWatch(Func<uint, OceanRoute?> routes)
 
         if (!ship.Finished)
         {
-            if (ship.StopIndex is >= 0 and <= 2)
-            {
-                if (ship.StopIndex != d.LastStop) { d.LastStop = ship.StopIndex; d.LastSpectral = false; }
-                if (ship.Spectral && !d.LastSpectral) d.Currents[ship.StopIndex]++;
-                d.LastSpectral = ship.Spectral;
-            }
+            // A current counts where it starts while the ship fishes: a flag still up as the stop changes (or on the next
+            // stop's first frames) is the old current, not a new one.
+            if (ship.Fishing && ship.StopIndex is >= 0 and <= 2 && ship.Spectral && !d.LastSpectral) d.Currents[ship.StopIndex]++;
+            d.LastSpectral = ship.Spectral;
             if (ship.Fishing)
             {
                 // Only the first stop seen with nearly its whole length ahead: a frame while sailing can't tell which leg it is.
