@@ -9,6 +9,7 @@ using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Quests;
 using Provenance.Modules.Tribes.Game;
 using Provenance.Modules.Tribes.Logic;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Tribes.Data;
 
@@ -92,10 +93,11 @@ internal sealed class TribePlanning
                 GoOnWithout = goOnWithout ?? new HashSet<uint>(),
             });
         }
-        catch (Exception e)
+        // The run's own planning throws: an empty plan would end the run as done, so its tick stops it with the reason.
+        catch (Exception e) when (excluded == null)
         {
             Services.Log.Warning(e, "Planning the allied society dailies failed");
-            return TribePlan.Empty;
+            return TribePlan.Empty with { Blocked = L($"Something went wrong: {e.Message}") };
         }
     }
 

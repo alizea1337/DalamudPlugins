@@ -204,7 +204,8 @@ internal sealed unsafe partial class TribeRun
                 return;
             }
         }
-        else if (Services.PlayerState.IsLoaded && rankCheck?.Before.SameDay(Services.PlayerState.ContentId, Game.Tribes.DayNumber) != true)
+        // Past the daily reset the item being made or gathered is finished first; another character ends it at once.
+        else if (Services.PlayerState.IsLoaded && rankCheck?.Before.MayGoOn(Services.PlayerState.ContentId, Game.Tribes.DayNumber, crafting || gathering) != true)
         {
             RestartDay();
             return;

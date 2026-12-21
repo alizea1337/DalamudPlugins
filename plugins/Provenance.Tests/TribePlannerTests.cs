@@ -550,7 +550,7 @@ public class TribePlannerTests
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, false)]
-    public void TheRunKeepsItsCarryoversWhileTheJournalLoads(bool loading, bool journalReady)
+    public void TheRunKeepsItsPlanWhileTheJournalLoads(bool loading, bool journalReady)
     {
         var days = new[] { Three(1, 3) };
         var giver = days[0].Tribe.Givers[0].NpcId;
@@ -561,7 +561,8 @@ public class TribePlannerTests
 
         var manual = old with { Quest = Daily(1, 3124, giver, craft: false, steps: StepKinds.Snipe) };
         Assert.True(Plan(days, accepted: new[] { manual }).WaitForJournal(loading, journalReady));
-        Assert.False(Plan(days).WaitForJournal(loading, journalReady));
+        // An ordinary day too: a plan made meanwhile holds nothing, and the run would end as done.
+        Assert.True(Plan(days).WaitForJournal(loading, journalReady));
     }
 
     [Fact]

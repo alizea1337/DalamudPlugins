@@ -86,9 +86,11 @@ public sealed record TribePlan(TribeGoal Goal, IReadOnlyList<TribeVisit> Visits,
     /// <summary>The first visits finish dailies from before the reset.</summary>
     public bool HasCarryoverVisits => Visits.Count > 0 && Visits[0].Leftover;
 
-    /// <summary>Keep known older dailies in the plan while a zone change makes the journal unreadable.</summary>
-    public bool WaitForJournal(bool loading, bool journalReady)
-        => (HasCarryoverVisits || NeedsPlayerHandIn) && (loading || !journalReady);
+    /// <summary>
+    /// A zone change makes the journal unreadable: this plan stays until the next can be made, whatever it holds. One made
+    /// meanwhile would hold nothing, and the run would end as done.
+    /// </summary>
+    public bool WaitForJournal(bool loading, bool journalReady) => loading || !journalReady;
 
     /// <summary>Prepare for the older dailies first. Today's offers are planned again once those are handed in.</summary>
     public TribePlan ForPreparation()

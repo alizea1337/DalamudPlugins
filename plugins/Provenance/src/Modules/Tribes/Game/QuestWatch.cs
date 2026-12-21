@@ -4,7 +4,6 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Game.Chat;
 using Dalamud.Game.ClientState.Conditions;
-using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.Text;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core;
@@ -484,12 +483,12 @@ internal static class QuestWatch
         }
     }
 
-    /// <summary>The player's target for the log: its kind and id, and its name only when it isn't a player.</summary>
+    /// <summary>
+    /// The player's target for the log: its kind and id, never its name. Players, retainers, pets and companion chocobos
+    /// carry names people chose; the id is enough to look an NPC up.
+    /// </summary>
     private static string TargetText()
-    {
-        if (Services.Targets.Target is not { } t) return "none";
-        return t.ObjectKind == ObjectKind.Pc ? $"{t.ObjectKind} {t.BaseId}" : $"{t.ObjectKind} {t.BaseId} \"{t.Name}\"";
-    }
+        => Services.Targets.Target is { } t ? $"{t.ObjectKind} {t.BaseId}" : "none";
 
     /// <summary>The /say or emote seen since the last look, with how far the nearest of each quest's active objects was then.</summary>
     private static void Said()

@@ -139,27 +139,29 @@ internal static unsafe class Deliveries
 
     // ------------------------------------------------------------------ checking the worked-out requests
 
-    /// <summary>Per client, for this week: whether the requests worked out match what the game's window showed.</summary>
-    private static readonly Dictionary<uint, (long Week, bool Match)> Checked = new();
+    private static readonly DeliveryMatches Checked = new();
 
-    /// <summary>The check for a client this week: true when the game showed the same items, false when not, null when not seen.</summary>
-    public static bool? Matches(uint client) => Checked.TryGetValue(client, out var c) && c.Week == WeekNumber ? c.Match : null;
+    private static ulong CharacterId => Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
+
+    /// <summary>The check for a client this week, at their level now: true when the game showed the same items, false when not, null when not seen.</summary>
+    public static bool? Matches(uint client) => Checked.For(client, CharacterId, WeekNumber, Rank(client));
 
     /// <summary>
     /// Every frame: when a client's delivery window is open, compares its three items with the ones worked out for the
-    /// week (once per client and week), notes the result for the page and writes it to the debug log.
+    /// week (once per character, client, week and level), notes the result for the page and writes it to the debug log.
     /// </summary>
     public static void Observe(DeliveryData? data)
     {
-        if (data == null || data.Clients.Count == 0 || Window() is not { } window) return;
+        if (data == null || data.Clients.Count == 0) return;
+        var open = Window();
         var week = WeekNumber;
-        if (Checked.TryGetValue(window.Client, out var seen) && seen.Week == week) return;
+        if (!Checked.Due(open?.Client, CharacterId, week, Rank(open?.Client ?? 0)) || open is not { } window) return;
         if (data.Clients.FirstOrDefault(c => c.Id == window.Client) is not { } client) return;
         var worked = Week(data, client);
         var mine = worked.Requests.Select(r => r?.Item.ItemId ?? 0).ToArray();
         var mineBonus = worked.Requests.Select(r => r?.Bonus ?? false).ToArray();
         var match = mine.SequenceEqual(window.Items) && mineBonus.SequenceEqual(window.Bonus);
-        Checked[window.Client] = (week, match);
+        Checked.Note(client.Id, CharacterId, week, worked.Rank, match);
         DebugLog.Write("deliveries", $"{(match ? "" : "[!] ")}client {client.Id} level {worked.Rank}, seed {Seed}, bonus row {GuaranteeRow(data.GuaranteeRows)}: "
                                      + $"game [{string.Join(",", window.Items)}] bonus [{string.Join(",", window.Bonus)}], worked out [{string.Join(",", mine)}] bonus [{string.Join(",", mineBonus)}]: "
                                      + (match ? "match" : "MISMATCH"));

@@ -92,6 +92,8 @@ internal sealed unsafe partial class TribeRun : IActivity
     private DateTime waitUntil;
     private DateTime deadline;
     private int tries;
+    /// <summary>When the run started, for the Security page's time limit.</summary>
+    private DateTime started;
     private string? stopReason;
     private TribePlan plan = TribePlan.Empty;
     private string lastPlanLog = "";
@@ -118,6 +120,8 @@ internal sealed unsafe partial class TribeRun : IActivity
     private readonly List<TribeVisit> chainedVisits = new();
     private PlannedQuest? pendingAccept;
     private DateTime pendingSince;
+    /// <summary>It waits on a Yes to the "Commence" question alone: an offer window that comes after it still gets its Accept.</summary>
+    private bool pendingByQuestion;
     private int visits;
     private int progressAtVisit;
     /// <summary>Trips back to the giver while accepting, this visit (one that isn't found where the data puts them ends it).</summary>
@@ -303,6 +307,7 @@ internal sealed unsafe partial class TribeRun : IActivity
         Waiting = null;
         WaitingForCutscene = false;
         Completed = AcceptedCount = 0;
+        started = DateTime.UtcNow;
         visits = 0;
         replanning = false;
         visit = null;
@@ -593,6 +598,15 @@ internal sealed unsafe partial class TribeRun : IActivity
             }
             if (Pausing) { PauseNow(); return; }
 
+            // The Security page's time limit. Not in the middle of a node, a hand-in or a fight (each has its own limits, after
+            // which the run asks the player); an item being crafted is finished by Stop.
+            var minutes = core.Config.Security.MaxRunMinutes;
+            if (TribeTimeLimit.Reached(started, DateTime.UtcNow, minutes, busy: !crafting && QuestSteps.Busy))
+            {
+                Stop(L($"The run reached its time limit of {minutes} minutes (Security tab)."));
+                return;
+            }
+
             // Outside a quest's steps nothing else defends the character: the run's own work waits for the defender.
             if (OwnWork() && Defend()) return;
 
@@ -774,6 +788,11 @@ internal sealed unsafe partial class TribeRun : IActivity
 
     private void TickPlanning()
     {
+        if (!Services.ClientState.IsLoggedIn)
+        {
+            Finish(L("You logged out."), false);
+            return;
+        }
         if (plan.WaitForJournal(QuestSteps.Loading, Game.Tribes.Ready))
         {
             WaitForJournal();
@@ -1279,11 +1298,12 @@ internal sealed unsafe partial class TribeRun : IActivity
                 Wait(1);
                 return;
             }
-            if (pendingAccept == null && QuestSteps.Accept())
+            if ((pendingAccept == null || pendingByQuestion) && QuestSteps.Accept())
             {
                 DebugLog.Write("tribes", $"accept \"{title}\"");
                 pendingAccept = mine;
                 pendingSince = DateTime.UtcNow;
+                pendingByQuestion = false;
             }
             Wait(1);
             return;
@@ -1293,15 +1313,27 @@ internal sealed unsafe partial class TribeRun : IActivity
         {
             // "Commence “…”?" for a daily of this visit's plan, on the visit's class: Yes. Anything else is the player's.
             var commenced = StepRules.Filled(question, QuestSteps.CommenceQuestion);
-            var planned = commenced != null && v.ToAccept.Any(q => !QuestSteps.Accepted(q.Quest.RowId)
-                                                                   && StepRules.Normal(TribeData.CleanName(q.Quest.Name)).Equals(StepRules.Normal(TribeData.CleanName(commenced)), StringComparison.CurrentCultureIgnoreCase));
-            if (planned && GameState.CurrentJob == v.ClassJob)
+            var planned = commenced == null ? null
+                : v.ToAccept.FirstOrDefault(q => !QuestSteps.Accepted(q.Quest.RowId)
+                                                 && StepRules.Normal(TribeData.CleanName(q.Quest.Name)).Equals(StepRules.Normal(TribeData.CleanName(commenced)), StringComparison.CurrentCultureIgnoreCase));
+            if (planned != null && GameState.CurrentJob == v.ClassJob)
             {
-                if (QuestSteps.Yes()) DebugLog.Write("tribes", $"commence \"{commenced}\" -> Yes");
+                if (DateTime.UtcNow >= deadline) { AwaitUser(L($"The game hasn't accepted \"{planned.Quest.Name}\". Check the quest window, then resume.")); return; }
+                if (QuestSteps.Yes())
+                {
+                    DebugLog.Write("tribes", $"commence \"{commenced}\" -> Yes");
+                    // Asked without an Accept before it: the daily is counted from here.
+                    if (pendingAccept == null)
+                    {
+                        pendingAccept = planned;
+                        pendingSince = DateTime.UtcNow;
+                        pendingByQuestion = true;
+                    }
+                }
                 Wait(0.8);
                 return;
             }
-            if (planned)
+            if (planned != null)
             {
                 // Not on the visit's class (changed meanwhile): No, and the class put on first.
                 DebugLog.Write("tribes", $"commence \"{commenced}\" -> No: on {GameState.CurrentJob}, not {v.ClassJob}");
@@ -1350,6 +1382,8 @@ internal sealed unsafe partial class TribeRun : IActivity
 
         if (QuestSteps.Menu() is { } menu)
         {
+            // The list (or the menu before it) comes back again and again: the game doesn't take the daily.
+            if (DateTime.UtcNow >= deadline) { AwaitUser(L($"The game hasn't accepted \"{next.Quest.Name}\". Check the quest window, then resume.")); return; }
             if (QuestSteps.PickDaily(next.Quest.Name, out var missing))
             {
                 DebugLog.Write("tribes", $"picked \"{next.Quest.Name}\" in {g.Name}'s list");

@@ -57,9 +57,13 @@ internal sealed unsafe class DeliveryRun : IActivity
     private string? stopReason;
     private DeliveryPlan plan = DeliveryPlan.Empty;
     private DeliveryGoal goal;
+    /// <summary>The character, week and time the run started with (<see cref="CheckStillValid"/>).</summary>
+    private DeliveryRunStart begun;
+    /// <summary>The character whose titles the run works towards; null unless the goal is Achievements.</summary>
     private ulong? titleCharacter;
-    private long titleWeek;
     private DateTime titleReadBy;
+    /// <summary>Planning waits this long for the game's delivery data (a loading screen).</summary>
+    private DateTime loadBy;
     private DateTime? waitingForTitleSince;
     private DeliveryTitleRounds titleRounds = new();
     private List<Purchase> purchases = new();
@@ -74,6 +78,8 @@ internal sealed unsafe class DeliveryRun : IActivity
     private uint tourZone;
     private Vector3 tourStart;
     private Visit visit;
+    /// <summary>The clicks and the time it takes to get the client's delivery window open, for one hand-in.</summary>
+    private readonly VendorTalkBudget talk = new();
     private int deliveredHere;
     private int usedBefore;
     private int rankBefore;
@@ -184,13 +190,14 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (Deliver.Remaining == 0) return L("No deliveries left this week.");
         if (Raphael.ExecutablePath() == null) return L("Provenance's crafting solver (raphael-cli.exe) is missing next to it. Reinstalling Provenance brings it back.");
 
+        if (!Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0) return L("Waiting for your character data.");
+
+        begun = new DeliveryRunStart(Services.PlayerState.ContentId, Deliver.WeekNumber, DateTime.UtcNow);
         titleCharacter = null;
         cutsceneClock = new();
         if (Settings.Goal == DeliveryGoal.Achievements)
         {
-            if (!Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0) return L("Waiting for your character data.");
-            titleCharacter = Services.PlayerState.ContentId;
-            titleWeek = Deliver.WeekNumber;
+            titleCharacter = begun.Character;
             titleRounds = new();
         }
         core.Config.LastLoop = "deliveries";
@@ -243,7 +250,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             Log(L("Pause asked for; finishing the item being crafted first."), false);
             return;
         }
-        if (step == Step.Tour && visit is Visit.Fill or Visit.After or Visit.Leave)
+        if (HandingIn)
         {
             Pausing = true;
             Status = L("Pausing after this delivery");
@@ -286,6 +293,8 @@ internal sealed unsafe class DeliveryRun : IActivity
         routes = null;
         travel.Cancel();
         shopper.Cancel();
+        // The steps to where a client can be talked to are the talk's own walk, not the trip's.
+        Interact.StopApproach();
         if (step == Step.Gather) { gatherer.Pause(); gatherer.Stop(); }
         if (step == Step.Tour && !Scene.Busy)
         {
@@ -324,18 +333,13 @@ internal sealed unsafe class DeliveryRun : IActivity
             return;
         }
         // A pause asked for mid-delivery lands once the hand-over is over.
-        if (Pausing && !(step == Step.Tour && visit is Visit.Fill or Visit.After or Visit.Leave)) { PauseNow(); return; }
+        if (Pausing && !HandingIn) { PauseNow(); return; }
         try
         {
+            if (!CheckStillValid()) return;
             if (titleCharacter.HasValue != (Settings.Goal == DeliveryGoal.Achievements))
             {
                 Finish(L("The delivery goal changed. Start again to use the new goal."), false);
-                return;
-            }
-            if (titleCharacter is { } character && (!Services.ClientState.IsLoggedIn || Deliver.WeekNumber != titleWeek ||
-                                                     (Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != character)))
-            {
-                Finish(L("The character or delivery week changed. Start again for the current allowances."), false);
                 return;
             }
             // The crafter and the gatherer need every frame.
@@ -357,6 +361,37 @@ internal sealed unsafe class DeliveryRun : IActivity
         }
     }
 
+    /// <summary>A hand-in is under way, up to leaving the client: a pause, the weekly reset and the time limit wait for its end.</summary>
+    private bool HandingIn => step == Step.Tour && visit is Visit.Fill or Visit.After or Visit.Leave;
+
+    /// <summary>
+    /// The run goes on only for the character and week it was started for, and within the Security page's time limit. False
+    /// when it ends (or stops after the item being crafted).
+    /// </summary>
+    private bool CheckStillValid()
+    {
+        var minutes = core.Config.Security.MaxRunMinutes;
+        var end = begun.Ends(Services.ClientState.IsLoggedIn, Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0, Deliver.WeekNumber,
+            DateTime.UtcNow, minutes, busy: HandingIn || step == Step.Gather && gatherer.OnNode);
+        switch (end)
+        {
+            case DeliveryRunEnd.None:
+                return true;
+            case DeliveryRunEnd.LoggedOut:
+                Finish(L("You logged out."), false);
+                return false;
+            case DeliveryRunEnd.Character:
+                Finish(L("The character or delivery week changed. Start again for the current allowances."), false);
+                return false;
+            case DeliveryRunEnd.Week:
+                Stop(L("The character or delivery week changed. Start again for the current allowances."));
+                return false;
+            default:
+                Stop(L($"The run reached its time limit of {minutes} minutes (Security tab)."));
+                return false;
+        }
+    }
+
     // ------------------------------------------------------------------ planning and making
 
     private void BeginRound()
@@ -369,15 +404,30 @@ internal sealed unsafe class DeliveryRun : IActivity
         {
             titleRounds.BeginRound();
             module.Titles.RetryUnavailable();
-            titleReadBy = RunNow.AddSeconds(50);
         }
-        deadline = RunNow.AddSeconds(Raphael.ThinkSeconds);
+        loadBy = RunNow.AddSeconds(60);
+        AllowPlanningTime();
         Status = L("Working out the week's deliveries");
+    }
+
+    /// <summary>The time the titles' progress and the solver get, from now.</summary>
+    private void AllowPlanningTime()
+    {
+        titleReadBy = RunNow.AddSeconds(50);
+        deadline = RunNow.AddSeconds(Raphael.ThinkSeconds);
     }
 
     private void TickPlanning()
     {
         var planning = module.Planning;
+        // A loading screen (resumed during a teleport): a plan made now would end the run for want of the week's data.
+        if ((Catalog == null || !Deliver.Loaded) && RunNow < loadBy)
+        {
+            Status = L("Waiting for the game to load this week's custom deliveries.");
+            AllowPlanningTime();
+            Wait(0.5);
+            return;
+        }
         if (titleCharacter.HasValue && module.Titles.Reading && RunNow < titleReadBy)
         {
             Status = L("Reading achievement progress");
@@ -700,6 +750,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     private void FailVisit(string why, bool refreshTitle = false)
     {
         var d = tour[tourIndex].Delivery;
+        Interact.StopApproach();
         Log($"{d.Client.Name}: {why}", true);
         if (goal == DeliveryGoal.Achievements) titleRounds.Failed(d.Client.Id, refreshTitle);
         NextVisit();
@@ -708,12 +759,14 @@ internal sealed unsafe class DeliveryRun : IActivity
     private void EndRound()
     {
         DeliveryWindow.HoldYesAlready(false);
+        // While the week's data can't be read (a loading screen), all deliveries read as left: another round then waits for
+        // the data and finds out, but the number isn't shown.
         var again = goal == DeliveryGoal.Achievements
             ? titleRounds.CanReplan(round, deliveredThisRound, Deliver.Remaining, Deliver.WeeklyAllowance)
             : deliveredThisRound > 0 && round < MaxRounds && Deliver.Remaining > 0;
         if (again) { BeginRound(); return; }
         var done = Delivered == 1 ? L($"Done: {Delivered} delivery") : L($"Done: {Delivered} deliveries");
-        Finish(Deliver.Remaining > 0 ? L($"{done}, {Deliver.Remaining} left this week.") : L($"{done}."), false);
+        Finish(Deliver.Loaded && Deliver.Remaining > 0 ? L($"{done}, {Deliver.Remaining} left this week.") : L($"{done}."), false);
     }
 
     private void TickTour()
@@ -744,7 +797,7 @@ internal sealed unsafe class DeliveryRun : IActivity
                 var job = GameState.CurrentJob;
                 if (d.CanHandInAs(job, PlanService.JobLevel(job)))
                 {
-                    visit = Visit.Talk;
+                    ToTalk();
                     return;
                 }
                 var set = GameState.BestGearset(d.ClassJob);
@@ -757,19 +810,22 @@ internal sealed unsafe class DeliveryRun : IActivity
             case Visit.Talk:
                 Status = L($"Talking to {client.Name}");
                 if (DeliveryWindow.SupplyReady(client.Id)) { visit = Visit.Pick; return; }
+                if (TalkTimedOut()) return;
                 if (Interact.Menu() is { Count: > 0 }) { visit = Visit.Menu; return; }
                 if (Interact.SkipTalk()) { Wait(0.3); return; }
                 if (Scene.Busy) { Wait(0.3); return; }
                 if (Interact.Nearest(ObjectKind.EventNpc, id => id == client.NpcId) is not { } npc) { FailVisit(L("couldn't find them here.")); return; }
                 if (Interact.Refusal(npc) is { } why) { FailVisit(L($"couldn't talk to them: {why}.")); return; }
-                if (++tries > 6) { FailVisit(L("the delivery window didn't open.")); return; }
-                Interact.With(npc);
+                if (talk.ClicksUsed) { FailVisit(L("the delivery window didn't open.")); return; }
+                // Only a click that went out counts, not the steps to where the client can be talked to.
+                talk.Observe(Interact.TryStart(npc));
                 Wait(1.2);
                 return;
 
             case Visit.Menu:
             {
                 if (DeliveryWindow.SupplyReady(client.Id)) { visit = Visit.Pick; return; }
+                if (TalkTimedOut()) return;
                 if (Scene.Busy) { Wait(0.2); return; }
                 var menu = Interact.Menu();
                 if (menu is not { Count: > 0 }) { visit = Visit.Talk; Wait(0.5); return; }
@@ -781,7 +837,8 @@ internal sealed unsafe class DeliveryRun : IActivity
                     return;
                 }
                 // The menu again after the pick (no window): bounded with the talks, like them.
-                if (++tries > 6) { FailVisit(L("the delivery window didn't open.")); return; }
+                if (talk.ClicksUsed) { FailVisit(L("the delivery window didn't open.")); return; }
+                talk.Observe(true);
                 menu[0].Select();
                 visit = Visit.Talk;
                 Wait(1);
@@ -872,6 +929,27 @@ internal sealed unsafe class DeliveryRun : IActivity
                 TickLeave();
                 return;
         }
+    }
+
+    /// <summary>On to a hand-in's talk, with its own clicks and time (a class change before it has used up tries).</summary>
+    private void ToTalk()
+    {
+        visit = Visit.Talk;
+        tries = 0;
+        talk.Start(RunNow);
+    }
+
+    /// <summary>
+    /// The talk and the client's menu share one time limit: past it the visit fails. A level-up's cutscene can start after
+    /// the run went on to the next hand-in: while it plays, the limit starts over, up to the hand-over's own four minutes.
+    /// </summary>
+    private bool TalkTimedOut()
+    {
+        var playing = Services.Condition[ConditionFlag.WatchingCutscene] || Services.Condition[ConditionFlag.WatchingCutscene78];
+        if (playing && deliveredHere > 0 && RunNow - handedAt < TimeSpan.FromMinutes(4)) talk.Start(RunNow);
+        if (!talk.Expired(RunNow)) return false;
+        FailVisit(L("the delivery window didn't open."));
+        return true;
     }
 
     private bool ReadyForTitleHandIn(PlannedDelivery delivery)
@@ -1079,8 +1157,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             }
             if (deliveredHere < count && Deliver.Remaining > 0 && Usable(d.Request.Item) > 0)
             {
-                tries = 0;
-                visit = Visit.Talk;
+                ToTalk();
                 Wait(0.8);
                 return;
             }
@@ -1123,7 +1200,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (next != step)
         {
             tries = 0;
-            DebugLog.Write("deliveries", $"step {step} -> {next}; delivered {Delivered}, {Deliver.Remaining} left this week, job {GameState.CurrentJob}");
+            DebugLog.Write("deliveries", $"step {step} -> {next}; delivered {Delivered}, {(Deliver.Loaded ? Deliver.Remaining : "?")} left this week, job {GameState.CurrentJob}");
         }
         step = next;
     }

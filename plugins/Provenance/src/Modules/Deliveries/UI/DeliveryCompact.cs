@@ -29,18 +29,20 @@ internal sealed class DeliveryCompact : ICompactView
 
     public CompactClaim Claim => new(module.Loop.Active, Holds: false, LastLoop: "deliveries", SetUp: false);
 
+    /// <summary>The week's count is left out while the game's data can't be read (a loading screen, logged out): it would read as none used.</summary>
     public CompactState State
     {
         get
         {
             var loop = module.Loop;
             if (!loop.Active)
-                return new(Palette.TextFaint, L("Custom Deliveries"), L("not running"), null, L($"{Game.Deliveries.Remaining} of {Game.Deliveries.WeeklyAllowance} left this week"));
+                return new(Palette.TextFaint, L("Custom Deliveries"), L("not running"), null,
+                    Game.Deliveries.Loaded ? L($"{Game.Deliveries.Remaining} of {Game.Deliveries.WeeklyAllowance} left this week") : "");
             var detail = loop.Paused ? L("paused") : loop.Pausing ? L("pausing after this craft") : loop.Visiting is { } c ? c.Name : loop.Status;
             float? fraction = loop.Planned > 0 ? Math.Clamp(loop.DeliveredThisRound / (float)loop.Planned, 0f, 1f) : null;
             var title = loop.PursuingTitles ? $"{L("Custom Deliveries")} · {DeliveryRun.GoalName(DeliveryGoal.Achievements)}" : L("Custom Deliveries");
             return new(loop.Paused || loop.Pausing ? Palette.Warn : Palette.Accent, title, detail, fraction,
-                L($"{loop.Delivered} delivered, {Game.Deliveries.Remaining} left this week"));
+                Game.Deliveries.Loaded ? L($"{loop.Delivered} delivered, {Game.Deliveries.Remaining} left this week") : L($"{loop.Delivered} delivered"));
         }
     }
 

@@ -53,4 +53,14 @@ public sealed class RankCheckpointTests
         Assert.Equal(RankAction.Restart, watch.Read(Before with { Day = 701 }, false, Now));
         Assert.False(Before.SameDay(0, 700));
     }
+
+    [Fact]
+    public void The_daily_reset_waits_for_the_craft_or_gathering_under_way_but_another_character_does_not()
+    {
+        Assert.True(Before.MayGoOn(123, 700, making: false));
+        Assert.True(Before.MayGoOn(123, 701, making: true));
+        Assert.False(Before.MayGoOn(123, 701, making: false));
+        Assert.False(Before.MayGoOn(124, 700, making: true));
+        Assert.False(Before.MayGoOn(0, 700, making: true));
+    }
 }
