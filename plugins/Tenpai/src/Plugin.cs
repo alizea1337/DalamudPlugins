@@ -18,7 +18,7 @@ public sealed class Plugin : IDalamudPlugin
         var records = new RecordFile<Logic.MahjongMatch>(Path.Combine(plugin.GetPluginConfigDirectory(), "statistics.jsonl"),
             text => stats.Warning("Statistics: {Text}", text));
         host = new(plugin, commands, framework, textures, client, condition, gui, data, dtr, debug, chat,
-            new Mahjong(gui, data, textures, debug.For("table"), records, player, duty));
+            new Mahjong(gui, data, textures, debug.For("table"), debug.For("game"), records, player, duty));
     }
 
     public void Dispose() => host.Dispose();

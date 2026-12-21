@@ -21,7 +21,7 @@ internal sealed partial class Mahjong
     private MahjongMatch draft = new();
     private bool written;
     private int lastState = -1;
-    private long seatsRead, probeRead, goneSince = -1;
+    private long seatsRead, goneSince = -1;
     private bool finalShown;
     // Which of the four panels (nodes 38, 40, 42, 44) is the player's own, from their places; null when unsure.
     private int? own;
@@ -30,7 +30,8 @@ internal sealed partial class Mahjong
     private long othersUntil, othersRead;
     private string othersSeen = "";
     private int?[] latest = new int?[4];
-    private string probed = "";
+    // The states whose texts were logged: a hand's result once per hand, a state not known yet once per match.
+    private readonly HashSet<int> probedStates = [];
     private HashSet<string>? labels;
     private string[]? ratingLabels;
 
@@ -75,8 +76,10 @@ internal sealed partial class Mahjong
             latest = new int?[4];
             standing.Start(EastOnly(row));
             standingLogged = "";
+            probedStates.Clear();
+            foreach (var line in story.Start()) game.Debug("{Line}", line);
         }
-        Probe(addon, state, now);
+        Probe(addon, state);
         if (span.Phase == MatchPhase.Playing)
         {
             lastState = state;
@@ -162,6 +165,7 @@ internal sealed partial class Mahjong
         written = true;
         // Only the final results give a placement: a table that closed between hands may have been left mid-match.
         if (end != 1) scores = new int?[4];
+        foreach (var line in story.Finish(scores)) game.Debug("{Line}", line);
         int? mine = own is { } o ? scores[o] : null;
         int? placement = mine is { } m && scores.All(s => s != null)
             ? MahjongStats.Placement(m, scores.Where((_, i) => i != own).Select(s => s!.Value).ToArray()) : null;
@@ -174,22 +178,14 @@ internal sealed partial class Mahjong
         records.Add(match with { Character = records.Character });
     }
 
-    // Diagnostic for the result screens: after a hand (32, 29, 27) and in a state not seen before, the shown numbers and
-    // labels, read once a second and logged only when they change.
-    private unsafe void Probe(AtkUnitBase* addon, int state, long now)
+    // Diagnostic for the result screens: a hand's result (29) and a state not known yet, the shown numbers and labels, each
+    // logged once.
+    private unsafe void Probe(AtkUnitBase* addon, int state)
     {
-        bool wanted = state is ScoreTransfer or 29 or 32 || !KnownStates.Contains(state);
-        if (!wanted || now - probeRead < 1000) return;
-        probeRead = now;
+        if (state == 2) probedStates.Remove(29);
+        if (state != 29 && KnownStates.Contains(state) || !probedStates.Add(state)) return;
         labels ??= Readout.Labels(data.GetExcelSheet<EmjAddon>().Select(r => r.Text.ExtractText()));
-        var seen = TableUI.Probe.Texts(addon, labels);
-        if (state == ScoreTransfer) seen += " windows " + TableUI.Probe.Windows("Emj");
-        // A moved window, a countdown ("0:12") and the duty's own clock (node 15, "Time remaining until new hand") are no
-        // change worth a line.
-        var key = Readout.ProbeKey(seen, "15");
-        if (key == probed) return;
-        probed = key;
-        log.Information("Tenpai result probe (state {State}, match {Phase}): {Texts}", state, span.Phase, seen);
+        log.Information("Tenpai result probe (state {State}, match {Phase}): {Texts}", state, span.Phase, TableUI.Probe.Texts(addon, labels));
     }
 
     // Diagnostic: other Emj windows (a results or rank window may be its own) while the result shows and for ten seconds

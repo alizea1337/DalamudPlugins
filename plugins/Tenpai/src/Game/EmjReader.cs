@@ -75,6 +75,32 @@ internal sealed unsafe class EmjReader
         return word.Length > 0 && sheetWords.Contains(word) ? Readout.Number(text[cut..]) : null;
     }
 
+    /// <summary>
+    /// How the hand ended, in the game's own words, for the log: the result's heading (node 56, "Called Ron"), its points
+    /// (nodes 95/3 and 95/4) and the call shown beside each player from the own seat on ("Ron!", "Tenpai!"). Only the sheet's
+    /// words and numbers pass, so the winner's name (node 57) can never be in it. Null while no result shows.
+    /// </summary>
+    public string? Result(AtkUnitBase* addon)
+    {
+        if (Text(addon->GetNodeById(56)) is not { } heading) return null;
+        var points = string.Join(", ", new[] { 3u, 4u }.Select(id => Text(Inner(addon->GetNodeById(95), id))).Where(t => t != null));
+        var calls = Enumerable.Range(0, 4).Select(seat => Text(Inner(Inner(addon->GetNodeById((uint)(38 + 2 * seat)), 2), 3)) ?? "-");
+        return $"{heading}{(points.Length > 0 ? $", {points}" : "")}; shown beside Players 1-4: {string.Join(" / ", calls)}";
+    }
+
+    // A shown text the log may carry, else null.
+    private string? Text(AtkResNode* node) =>
+        Target.Visibility(node) == true && node->Type == NodeType.Text && Plain(((AtkTextNode*)node)->NodeText.AsSpan()) is { Length: > 0 } shown
+            ? Readout.Safe(shown, sheetWords) : null;
+
+    // A node inside a component node; null when it isn't one or doesn't hold it.
+    private static AtkResNode* Inner(AtkResNode* node, uint id)
+    {
+        if (node == null || (int)node->Type < 1000) return null;
+        var component = ((AtkComponentNode*)node)->Component;
+        return component == null ? null : component->UldManager.SearchNodeById(id);
+    }
+
     public void Reset()
     {
         history = new();

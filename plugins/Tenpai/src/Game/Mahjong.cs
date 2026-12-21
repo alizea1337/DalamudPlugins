@@ -6,7 +6,7 @@ using Tenpai.Logic;
 
 namespace Tenpai.Game;
 
-internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureProvider textures, Journal log,
+internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureProvider textures, Journal log, Journal game,
     RecordFile<MahjongMatch> records, IPlayerState player, IDutyState duty) : Table(gui, "Emj")
 {
     private readonly EmjReader reader = new(data);
@@ -49,6 +49,13 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     // The prompt on which the engine's choice was used because the look-ahead ran late: it stays for that prompt.
     private long fellBack = -1;
     private string? failureNoted;
+    // Why the engine's choice stands without a look-ahead, for the game log; null when the look-ahead decided.
+    private string? unlooked;
+    // The game told line by line: every player's moves and how each own decision was made.
+    private readonly GameLog story = new();
+    private string? ended;
+    private long promptSince;
+    private (long Prompt, Call Action, int Kind, int Low, int Count) decided = (-1, default, -1, -1, 0);
     // A quiet ready hand chosen at the riichi prompt, carried past the Pass to its discard.
     private (long Prompt, Candidate Move)? follow;
 
@@ -102,7 +109,10 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     {
         if (follow is { } f && f.Prompt == prompt && snapshot.Options.Length == 0 && prior.Action == Call.Discard &&
             prior.Moves.Any(m => snapshot.Slots[m.Index].Tile.Kind == f.Move.Kind))
+        {
+            unlooked = "kept from the passed riichi";
             return (Lookahead.Decide(snapshot, prior, f.Move), true);
+        }
         if (prompt != thinkPrompt)
         {
             thinkPrompt = prompt;
@@ -112,7 +122,13 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         // The timer can show after the prompt began: its reading only ever shortens the deadline.
         else if (budget > 0 && reader.TimeLeft(addon, now) is { } left)
             deadline = Math.Min(deadline, now + Clock.Budget(left, Settings.ThinkSeconds));
-        if (budget < 300 || fellBack == prompt) { search.Invalidate(); look = null; return (prior, true); }
+        if (budget < 300 || fellBack == prompt)
+        {
+            if (fellBack != prompt) unlooked = Settings.ThinkSeconds <= 0 ? "the look-ahead is off" : $"the turn clock left {budget} ms to look ahead";
+            search.Invalidate();
+            look = null;
+            return (prior, true);
+        }
         // Finding the candidates runs in the search too: a call prompt's options are costly to judge on the framework thread.
         long remaining = Math.Max(0, deadline - now);
         var current = search.Get(key, (token, progress) =>
@@ -128,11 +144,13 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         if (search.Failed || current?.Done != true && now >= deadline + 1000)
         {
             fellBack = prompt;
+            unlooked = search.Failed ? "the look-ahead failed" : "the look-ahead ran late";
             search.Invalidate();
             look = null;
             return (prior, true);
         }
         look = current;
+        unlooked = null;
         return current == null ? (prior, false) : (current.Choice, current.Done);
     }
 
@@ -209,6 +227,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         if (own is int seat && seat != 0) { Refuse(Reason.OwnSeat, seat); return -1; }
         table = table with { Standing = Stand(addon, table, state) };
         risks = Faces.Risks(addon);
+        Tell(addon, table, now);
         Land(table, now);
         sets = Math.Max(sets, table.Melds[0].Length);
         // Gate stages per prompt: +0 a call, a pass or Next; +1 the chi sequence or the riichi tile; +2 the discard.
@@ -220,7 +239,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         turn = null;
         plan = null;
         target = default;
-        if (prompt != shownPrompt) { shownPrompt = prompt; why = Reason.None; detail = 0; unclear = null; disabledSince = null; }
+        if (prompt != shownPrompt) { shownPrompt = prompt; promptSince = now; why = Reason.None; detail = 0; unclear = null; disabledSince = null; }
         if (state is not (6 or 15 or 28 or 30)) unclear = null;
         if (state is 29 or 32)
         {
@@ -292,6 +311,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
             return prompt;
         }
         (plan, bool final) = Think(addon, snapshot, plan, key, prompt, now);
+        if (final) Decided(snapshot, plan, prompt, now, play);
         if (final && plan.Action == Call.Pass && snapshot.Slots.Length % 3 == 2 && plan.Moves.Length > 0)
             follow = (prompt, new Candidate(Call.Discard, snapshot.Slots[plan.Moves[0].Index].Tile.Kind));
         var aim = Aiming.Of(plan.Action, snapshot.Options.Length);
@@ -359,6 +379,44 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
             }
         }
         return prompt;
+    }
+
+    // The game log: what the table shows new, once it stands still. A hand's result is told when the game has shown all of it
+    // (29), or at the score transfer when Next was pressed before that.
+    private unsafe void Tell(AtkUnitBase* addon, Reading table, long now)
+    {
+        if (untold || span.Phase != MatchPhase.Playing) return;
+        try
+        {
+            if (table.State is 32 or 29) ended = reader.Result(addon) ?? ended;
+            else if (table.State != ScoreTransfer) ended = null;
+            foreach (var line in story.Watch(table, now, table.State == 32 ? null : ended)) game.Debug("{Line}", line);
+        }
+        catch (Exception e) { Untold(e); }
+    }
+
+    // A log that fails must not cost the turn: it goes quiet, and advice and autoplay carry on.
+    private bool untold;
+    private void Untold(Exception e)
+    {
+        untold = true;
+        log.Warning("Tenpai's game log stopped after an error ({Error})", e.GetType().Name);
+    }
+
+    // How a decision was made, once per prompt and again when the table changes it, at most three times.
+    private void Decided(Situation snapshot, Decision choice, long prompt, long now, bool play)
+    {
+        if (untold) return;
+        int lead = choice.Moves.Length > 0 ? snapshot.Slots[choice.Moves[0].Index].Tile.Kind : -1;
+        bool again = decided.Prompt == prompt;
+        if (again && (decided.Count >= 3 || (decided.Action, decided.Kind, decided.Low) == (choice.Action, lead, choice.Low))) return;
+        decided = (prompt, choice.Action, lead, choice.Low, again ? decided.Count + 1 : 1);
+        try
+        {
+            story.Add(GameLog.Decision(snapshot, choice, look, unlooked, now - promptSince,
+                play ? "autoplay on" : Settings.Autoplay ? "autoplay on, the turn is the player's" : "autoplay off"));
+        }
+        catch (Exception e) { Untold(e); }
     }
 
     // Checks that the tile Tenpai discarded is the one that landed in the own river. A different tile switches autoplay
