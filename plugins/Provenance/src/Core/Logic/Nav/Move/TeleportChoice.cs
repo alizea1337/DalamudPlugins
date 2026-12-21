@@ -81,8 +81,12 @@ public static class TeleportChoice
     /// <param name="teleportSeconds">A teleport's time from its cast to standing at the aetheryte (within the zone or to another, as measured).</param>
     /// <param name="without">For the zone the character is in: the trip's time without a teleport. Null: the goal is in another zone.</param>
     /// <param name="gilLeft">What the run may still spend under its gil limit (null: no limit). Only an in-zone teleport is held to it.</param>
+    /// <param name="gilInBags">
+    /// For another zone, the gil in the bags (null: not known): an aetheryte whose price it covers goes before one it doesn't. Where it covers
+    /// none the choice stands as without it: an Aetheryte Ticket may still pay.
+    /// </param>
     public static TeleportPick Choose(IReadOnlyList<TeleportOption> options, Func<TeleportOption, TravelTime?> timeFrom, float teleportSeconds,
-        TravelTime? without = null, long? gilLeft = null)
+        TravelTime? without = null, long? gilLeft = null, long? gilInBags = null)
     {
         var considered = new List<TeleportConsidered>(options.Count);
         foreach (var option in options)
@@ -107,6 +111,10 @@ public static class TeleportChoice
             }
             considered.Add(new TeleportConsidered(option, time, seconds, leftOut));
         }
+        if (without == null && gilInBags is { } bags && considered.Any(c => c.Seconds != null && c.Option.Gil <= bags))
+            for (var i = 0; i < considered.Count; i++)
+                if (considered[i] is { Seconds: not null } c && c.Option.Gil > bags)
+                    considered[i] = c with { LeftOut = FormattableString.Invariant($"costs more than the {bags} gil in the bags") };
         var open = considered.Where(c => c.Seconds != null && c.LeftOut == null).ToList();
         TeleportOption? chosen = null;
         if (open.Count > 0)
@@ -117,6 +125,17 @@ public static class TeleportChoice
         // Another zone with no time known for any aetheryte: the cheapest, as before there were times (the trip can't get there otherwise).
         else if (without == null && options.Count > 0 && considered.All(c => c.Time == null)) chosen = options.MinBy(o => o.Gil);
         return new TeleportPick(chosen, considered, teleportSeconds, without, without != null ? gilLeft : null);
+    }
+
+    /// <summary>
+    /// Where the rescue within the zone teleports to: the aetheryte nearest the goal across, leaving out those the shipped table knows have
+    /// no way to it (<see cref="TravelTimes.TableAmong"/>; <paramref name="table"/> null: no table). Null without an aetheryte.
+    /// </summary>
+    public static TeleportOption? Rescue(IReadOnlyList<TeleportOption> options, Vector3 goal, Func<TeleportOption, TravelTime?>? table)
+    {
+        var known = table == null ? null : TravelTimes.TableAmong(options, table);
+        return options.Where(o => known?.Invoke(o) is not { } time || float.IsFinite(time.Seconds))
+            .MinBy(o => o.At is { } at ? TravelTimes.Across(at, goal) : float.MaxValue);
     }
 }
 
@@ -159,5 +178,5 @@ public static class TravelTimes
         return times.MountSeconds + (mayFly ? times.TakeOffSeconds + times.LandSeconds + yalms / times.FlySpeed : yalms / times.RideSpeed);
     }
 
-    private static float Across(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
+    internal static float Across(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
 }

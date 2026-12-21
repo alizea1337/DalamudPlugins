@@ -610,6 +610,8 @@ public class NavLinkTakeTests
         }
         var end = g.Until(take, LinkAct.Interact, LinkTake.WindowWait + 1);
         Assert.Contains("said no", end.Failure);
+        // This character's quest or fare: another character may still take it.
+        Assert.True(end is { Bad: true, ForCharacter: true });
     }
 
     [Fact]

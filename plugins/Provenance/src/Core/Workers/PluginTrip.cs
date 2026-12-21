@@ -205,7 +205,7 @@ internal sealed class PluginTrip : IActivity, ICompactView, IFrameObserver
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(security.StuckSeconds, 3, 30));
         // Within the zone no teleport is spent (no gil); TravelTo goes as a run's trip does. Flying as the zone and the settings allow,
         // and for MoveTo only when the caller asked for it. Never a link with a fare (a ferry): another plugin's trip spends no gil on links.
-        travel = new Travel { AllowRecoveryTeleport = ask.AnyZone, AllowInZoneTeleport = ask.AnyZone, NoFly = !ask.AnyZone && !ask.Fly, NoPaidLinks = true };
+        travel = new Travel { AllowRecoveryTeleport = ask.AnyZone, AllowInZoneTeleport = ask.AnyZone, NoFly = !ask.AnyZone && !ask.Fly, NoPaidLinks = true, BareSpot = true };
         character = Services.PlayerState.ContentId;
         until = DateTime.UtcNow + TripLimit;
         var to = ask.To;

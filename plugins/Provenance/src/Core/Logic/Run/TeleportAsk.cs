@@ -28,6 +28,7 @@ public sealed class TeleportAsk
     private readonly bool mayFly;
     private readonly bool mayMount;
     private readonly long? gilLeft;
+    private readonly long? gilInBags;
     private readonly float teleportSeconds;
     private readonly Task<Func<TeleportOption, TravelTime?>?>? table;
     /// <summary>The places the map was asked about: the aetherytes with a known place, in order, then where the character stands (in the zone).</summary>
@@ -39,8 +40,9 @@ public sealed class TeleportAsk
 
     private TeleportAsk(IReadOnlyList<TeleportOption> options, Vector3 goal, Vector3? here, TripTimeModel times, bool mayFly, long? gilLeft,
         Func<IReadOnlyList<Vector3>, CancellationToken, Task<IReadOnlyList<float?>?>?>? estimate, Task<Func<TeleportOption, TravelTime?>?>? table, double now,
-        bool mayMount)
+        bool mayMount, long? gilInBags = null)
     {
+        this.gilInBags = gilInBags;
         this.options = options;
         this.goal = goal;
         this.here = here;
@@ -67,10 +69,11 @@ public sealed class TeleportAsk
     /// times for the zone, and the straight line stands in). Its times are ridden: the caller leaves it out where riding isn't allowed.
     /// </param>
     /// <param name="mayMount">The goal's zone allows riding (a town doesn't): the straight lines are walked where it doesn't.</param>
+    /// <param name="gilInBags">The gil in the bags: an aetheryte it pays for goes before one it doesn't (null: not known).</param>
     public static TeleportAsk ToAnotherZone(IReadOnlyList<TeleportOption> options, Vector3 goal, TripTimeModel times, bool mayFly,
         Func<IReadOnlyList<Vector3>, CancellationToken, Task<IReadOnlyList<float?>?>?>? estimate, Task<Func<TeleportOption, TravelTime?>?>? table, double now,
-        bool mayMount = true)
-        => new(options, goal, null, times, mayFly, null, estimate, table, now, mayMount);
+        bool mayMount = true, long? gilInBags = null)
+        => new(options, goal, null, times, mayFly, null, estimate, table, now, mayMount, gilInBags);
 
     /// <summary>
     /// For a goal in the zone the character is in (standing at <paramref name="here"/>): whether to teleport to one of its aetherytes, held
@@ -137,7 +140,7 @@ public sealed class TeleportAsk
                 ? new TravelTime(w, TravelSource.Map)
                 : new TravelTime(TravelTimes.Straight(Across(me, goal), times, mayFly, mayMount), TravelSource.Straight);
         }
-        Pick = TeleportChoice.Choose(options, timeFrom, teleportSeconds, without, gilLeft);
+        Pick = TeleportChoice.Choose(options, timeFrom, teleportSeconds, without, gilLeft, gilInBags);
         return Pick;
     }
 

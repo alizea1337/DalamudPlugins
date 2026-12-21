@@ -59,6 +59,18 @@ public class NavLinkOfferTests
     }
 
     [Fact]
+    public void ALinkTheBagsCannotPayForIsNotOffered()
+    {
+        var ferry = Link(1, LinkTableKind.Ferry) with { Gil = 40 };
+        var lift = Link(2);
+
+        Assert.Equal(new[] { 2u }, Offered(new LinkFacts { Gil = 39 }, ferry, lift));
+        Assert.Equal(new[] { 1u, 2u }, Offered(new LinkFacts { Gil = 40 }, ferry, lift));
+        // Not read: offered (the ferry says so itself when the fare is missing).
+        Assert.Equal(new[] { 1u, 2u }, Offered(new LinkFacts(), ferry, lift));
+    }
+
+    [Fact]
     public void ATownsAethernetNeedsBothStopsAttunedButAGateIsJustArrivedAt()
     {
         var attuned = new HashSet<uint> { 10, 11 };

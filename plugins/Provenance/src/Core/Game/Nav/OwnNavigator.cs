@@ -607,8 +607,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
             // Only the link's own failures keep it out for the session; a fight or another window doesn't.
             var refusedOut = step.HolderRefused && holderRefusals.Missed(link.Id);
             var bad = step.Bad || refusedOut || step.EntryMissing && menuMisses.Missed(link.Id);
-            if (bad) (step.Bad ? badLinks : characterBadLinks).Add(link.Id);
-            Note($"[!] {step.Failure} ({link}){(bad ? step.Bad ? "; not used again this session" : refusedOut ? $"; its holder refused {MenuMisses.MostMisses} times, not used again for this character" : $"; its menu entry wasn't found {MenuMisses.MostMisses} times, not used again for this character" : "")}");
+            var forAll = step.Bad && !step.ForCharacter;
+            if (bad) (forAll ? badLinks : characterBadLinks).Add(link.Id);
+            Note($"[!] {step.Failure} ({link}){(bad ? forAll ? "; not used again this session" : step.Bad ? "; not used again for this character" : refusedOut ? $"; its holder refused {MenuMisses.MostMisses} times, not used again for this character" : $"; its menu entry wasn't found {MenuMisses.MostMisses} times, not used again for this character" : "")}");
             // A link that has just turned bad (its holder kept refusing, its menu entry kept missing) is then the link's own
             // failure: the trip asks once for a way without it.
             driver.LinkFailed(step.Failure, Now, bad, step.Retryable && !bad, step.LeftForPlayer);
@@ -651,6 +652,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         {
             Bad = characterBadLinks.Count == 0 ? badLinks : badLinks.Union(characterBadLinks).ToHashSet(),
             QuestDone = q => QuestManager.IsQuestComplete(q),
+            Gil = GameState.BagCount(1),
             Attuned = row => ui != null && ui->IsAetheryteUnlocked(row),
             HousingAttuned = place => SameCharacter() && housingStops.TryGetValue((zone, place), out var open) ? open : null,
             Grade = all.Any(l => l.Grade > 0) ? Grade(zone) : null,

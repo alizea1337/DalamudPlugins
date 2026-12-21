@@ -557,6 +557,7 @@
  "Can't fly on or land here ({0}).": "Hier kann nicht weitergeflogen oder gelandet werden ({0}).",
  "Can't gather {0}: no node you can reach (level, folklore tome, zone, no known position, or a node that couldn't be found, landed at or opened). Get them yourself.": "{0} kann nicht gesammelt werden: kein erreichbarer Sammelplatz (Stufe, Folklore-Buch, Gebiet, keine bekannte Position oder ein Platz, der sich nicht finden, anfliegen oder öffnen ließ). Besorge sie selbst.",
  "Can't get closer to {0} than {1:0.0} yalms: {2} has no ground nearer to it, and the game doesn't let the character talk to it from there.": "{0} lässt sich nicht näher als {1:0.0} Yalm erreichen: {2} hat keinen Boden näher dran, und das Spiel lässt den Charakter von dort nicht mit ihm sprechen.",
+ "Can't get closer to {0} than {1:0.0} yalms: there is no ground to stand on nearer to it.": "{0} lässt sich nicht näher als {1:0.0} Yalm erreichen: Näher dran ist kein Boden, auf dem man stehen kann.",
  "Can't get to where {0} is gathered.": "Der Ort, an dem {0} gesammelt wird, ist nicht erreichbar.",
  "Can't get to {0}: {1}": "{0} ist nicht erreichbar: {1}",
  "Can't get {0}: the collectables it's reduced from are on the order as themselves. Get it yourself.": "{0} ist nicht zu besorgen: Die Sammlerstücke, aus denen es extrahiert wird, stehen selbst im Auftrag. Besorge es selbst.",

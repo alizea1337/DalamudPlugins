@@ -85,6 +85,44 @@ public class TeleportChoiceTests
     }
 
     [Fact]
+    public void ToAnotherZoneAnAetheryteTheBagsCanPayForIsPreferred()
+    {
+        var options = new[] { Aetheryte(1, 0, 300), Aetheryte(2, 50, 120) };
+        var times = Times((1, 20), (2, 60));
+        // Enough for either: the quickest.
+        Assert.Equal(1u, TeleportChoice.Choose(options, times, Teleport, gilInBags: 300).Chosen!.Id);
+        // Enough only for the slower one: that one, and the log says why.
+        var short_ = TeleportChoice.Choose(options, times, Teleport, gilInBags: 299);
+        Assert.Equal(2u, short_.Chosen!.Id);
+        Assert.Contains("299 gil in the bags", short_.Line);
+        // For neither: the quickest as before, since a ticket may still pay for it.
+        Assert.Equal(1u, TeleportChoice.Choose(options, times, Teleport, gilInBags: 100).Chosen!.Id);
+        // One without a way to the goal is never taken for its price.
+        Assert.Equal(1u, TeleportChoice.Choose(options, Times((1, 20), (2, float.PositiveInfinity)), Teleport, gilInBags: 200).Chosen!.Id);
+        // No time known for any: the cheapest, as before.
+        Assert.Equal(2u, TeleportChoice.Choose(options, _ => null, Teleport, gilInBags: 10).Chosen!.Id);
+    }
+
+    [Fact]
+    public void TheRescueTakesTheNearestAetheryteTheTableDoesNotRuleOut()
+    {
+        var goal = new Vector3(100, 0, 0);
+        var near = Aetheryte(1, 90, 100);
+        var far = Aetheryte(2, 10, 100);
+        TravelTime Table(float seconds) => new(seconds, TravelSource.Table);
+        // The nearer one has no way to the goal on the ground, the other has.
+        Assert.Equal(2u, TeleportChoice.Rescue([near, far], goal, o => Table(o.Id == 1 ? float.PositiveInfinity : 40))!.Id);
+        // Both have a way: the nearer, however long the table says it takes.
+        Assert.Equal(1u, TeleportChoice.Rescue([near, far], goal, o => Table(o.Id == 1 ? 90 : 40))!.Id);
+        // A no-way that stands alone may be the table's mistake, and no table says nothing: the nearer.
+        Assert.Equal(1u, TeleportChoice.Rescue([near, far], goal, o => o.Id == 1 ? Table(float.PositiveInfinity) : null)!.Id);
+        Assert.Equal(1u, TeleportChoice.Rescue([near, far], goal, null)!.Id);
+        // One whose place isn't known comes last.
+        Assert.Equal(2u, TeleportChoice.Rescue([new TeleportOption(3, "C", null, 1), far], goal, null)!.Id);
+        Assert.Null(TeleportChoice.Rescue([], goal, null));
+    }
+
+    [Fact]
     public void WithoutAnyTravelTimeAnotherZoneTakesTheCheapestAndTheCurrentZoneNone()
     {
         var options = new[] { new TeleportOption(1, "A", null, 300), new TeleportOption(2, "B", null, 120) };

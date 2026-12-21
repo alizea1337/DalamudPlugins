@@ -70,6 +70,9 @@ public static class PortalRoute
             if (canTeleport(toZone)) return null;
             var there = portals.Where(p => Usable(p) && p.To == toZone && p.Territory != fromZone && canTeleport(p.Territory)).FirstOrDefault();
             if (there != null) return new PortalLeg(there, true);
+            // From a zone with its own aetheryte the ordinary way (a teleport, the aethernet): an exit portal here would only lead away, and
+            // the next zone's back again.
+            if (canTeleport(fromZone)) return null;
             // Out of a sub-zone toward somewhere a teleport can't go either: through the exit to a zone it can.
             var exit = portals.Where(p => Usable(p) && p.Territory == fromZone && p.To != fromZone && canTeleport(p.To))
                 .OrderBy(p => Vector3.DistanceSquared(p.At, from)).FirstOrDefault();

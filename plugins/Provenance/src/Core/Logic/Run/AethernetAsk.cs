@@ -72,7 +72,7 @@ public sealed class AethernetAsk
     /// <summary>
     /// Starts the choice for a trip from <paramref name="here"/> to <paramref name="goal"/> in a town whose aethernet has
     /// <paramref name="stops"/> (attuned or not). Null where no hop could save <see cref="AethernetChoice.MinSaving"/>, so nothing is asked:
-    /// the straight walk takes less than a hop, what comes with it and the margin together, or no network has two stops.
+    /// the straight walk takes less than a hop, what comes with it and the margin together, or no network has two stops, one of them with a crystal.
     /// </summary>
     /// <param name="times">The time model the trip is planned with (Sprint ready or not, Jog on or not, the hop's measured time).</param>
     /// <param name="mayMount">The character may ride in the zone: the straight lines are ridden where they are long.</param>
@@ -84,7 +84,7 @@ public sealed class AethernetAsk
         Func<Vector3, IReadOnlyList<Vector3>, TripTimeModel, CancellationToken, Task<IReadOnlyList<float?>?>?>? estimate, double now)
     {
         var hop = times.Link(LinkKind.Shard);
-        if (!stops.GroupBy(s => s.Group).Any(g => g.Count() >= 2)) return null;
+        if (!stops.GroupBy(s => s.Group).Any(g => g.Count() >= 2 && g.Any(s => !s.ArrivalOnly))) return null;
         if (Straight(Across(here, goal), times, mayMount) < hop + AethernetChoice.HopOverhead + AethernetChoice.MinSaving) return null;
         return new AethernetAsk(stops, here, goal, times, mayMount, hop, estimate, now);
     }

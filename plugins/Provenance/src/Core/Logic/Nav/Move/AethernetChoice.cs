@@ -8,9 +8,10 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <summary>
 /// A stop of a town's aethernet as the hop choice sees it: the game's <c>Aetheryte</c> row, its name (for the log), where its crystal
 /// stands, its network (<c>AethernetGroup</c>: only stops of one network lead to each other), whether it is the town's main aetheryte (its
-/// base is wide, so it is talked to from further off) and whether the character has attuned it.
+/// base is wide, so it is talked to from further off) and whether the character has attuned it. A stop only arrived at (a city's gate to the
+/// fields) has no crystal to start from.
 /// </summary>
-public sealed record AethernetStop(uint Id, string Name, Vector3 At, uint Group, bool Main, bool Attuned);
+public sealed record AethernetStop(uint Id, string Name, Vector3 At, uint Group, bool Main, bool Attuned, bool ArrivalOnly = false);
 
 /// <summary>
 /// One hop as the choice weighed it: from a stop to another, the whole way by it (the walk to the first stop, the hop and what comes with it,
@@ -119,7 +120,7 @@ public static class AethernetChoice
         for (var e = 0; e < stops.Count; e++)
         {
             var from = stops[e];
-            if ((attunedOnly && !from.Attuned) || entries[e] is not { } toCrystal) continue;
+            if (from.ArrivalOnly || (attunedOnly && !from.Attuned) || entries[e] is not { } toCrystal) continue;
             for (var x = 0; x < stops.Count; x++)
             {
                 var to = stops[x];

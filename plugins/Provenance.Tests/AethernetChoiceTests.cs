@@ -65,6 +65,17 @@ public class AethernetChoiceTests
     }
 
     [Fact]
+    public void ACityGateIsArrivedAtButNeverStartedFrom()
+    {
+        // A gate to the fields has no crystal: a hop can end there, not begin.
+        var gate = new AethernetStop(1, "Gate", new Vector3(5, 0, 0), 1, Main: false, Attuned: true, ArrivalOnly: true);
+        var plaza = new AethernetStop(2, "Plaza", new Vector3(300, 0, 0), 1, Main: true, Attuned: true);
+        Assert.Null(Choose([gate, plaza], Vector3.Zero, new Vector3(310, 0, 0)).Hop);
+        Assert.NotNull(Choose([gate with { ArrivalOnly = false }, plaza], Vector3.Zero, new Vector3(310, 0, 0)).Hop);
+        Assert.Equal(1u, Choose([gate, plaza], new Vector3(305, 0, 0), Vector3.Zero).Hop!.To.Id);
+    }
+
+    [Fact]
     public void AShortWalkIsWalked()
     {
         // 60 yalms west of the plaza: the hop and the walk on save nothing worth a loading screen.

@@ -68,6 +68,8 @@ The trip arrives within 1 yalm of the spot. It ends with `failed` when:
 - the zone changes during a `MoveTo` trip;
 - the character is attacked, knocked out, enters a duty, logs out or another character logs in;
 - no way is found, or no aetheryte, aethernet shard or zone line leads into the zone;
+- the way ends short of the spot because there is no ground to stand on within reach of it: give a spot on the ground, not an NPC's or an
+  object's own position behind a counter or on a table;
 - the player moves the character, or stops the trip, or a security check stops it.
 
 `Provenance.Nav.State` answers one of:

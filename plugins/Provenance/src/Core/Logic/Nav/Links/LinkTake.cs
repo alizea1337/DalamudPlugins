@@ -61,8 +61,9 @@ public enum LinkEventState : byte { None, Taking, LeftForPlayer }
 /// link whose entry is never found would otherwise be planned and fail on every trip.
 /// </param>
 /// <param name="HolderRefused">The game refused every talk to the holder: passing at first, counted for the session by the game side.</param>
+/// <param name="ForCharacter">With <paramref name="Bad"/>: the link said no to this character (a quest, the fare); another one may take it.</param>
 public readonly record struct LinkStep(LinkAct Act, bool Done = false, string? Failure = null, bool Bad = false, bool Retryable = false,
-    bool EntryMissing = false, bool LeftForPlayer = false, bool HolderRefused = false)
+    bool EntryMissing = false, bool LeftForPlayer = false, bool HolderRefused = false, bool ForCharacter = false)
 {
     public static LinkStep Wait => default;
 }
@@ -281,8 +282,12 @@ public sealed class LinkTake
             end = Interrupted(L($"The game wouldn't let the character talk to {link.What}'s {Holder} just then")) with { HolderRefused = true };
             return end.Value;
         }
-        if (Tries >= MostTries)
-            return Bad(talked ? L($"The game said no to {link.What} (a quest or the fare may be needed)") : L($"Talking to {link.What}'s {Holder} opened nothing"));
+        if (Tries >= MostTries && talked)
+        {
+            end = Bad(L($"The game said no to {link.What} (a quest or the fare may be needed)")) with { ForCharacter = true };
+            return end.Value;
+        }
+        if (Tries >= MostTries) return Bad(L($"Talking to {link.What}'s {Holder} opened nothing"));
         // The holder only needs to be targetable for the interaction itself. Boarding can hide it.
         if (!s.HolderHere)
         {

@@ -226,7 +226,8 @@ internal static unsafe class Teleporter
 
     /// <summary>
     /// A town's aethernet in a zone, for the hop choice (<see cref="Logic.Nav.Move.AethernetChoice"/>): its main aetheryte and shards whose
-    /// crystal's place is known, attuned or not (a quicker hop over one not attuned is named in the log). Empty outside towns.
+    /// crystal's place is known, attuned or not (a quicker hop over one not attuned is named in the log), and its gates to the fields, which
+    /// have no crystal (the sheet's <c>Invisible</c>). Empty outside towns.
     /// </summary>
     public static List<Logic.Nav.Move.AethernetStop> AethernetStops(uint territoryId)
     {
@@ -237,7 +238,8 @@ internal static unsafe class Teleporter
         {
             if (a.Territory.RowId != territoryId || a.AethernetGroup == 0 || !(a.IsAetheryte || a.AethernetName.RowId != 0)) continue;
             if (Position(a.RowId) is not { } at) continue;
-            stops.Add(new Logic.Nav.Move.AethernetStop(a.RowId, AethernetName(a.RowId), at, a.AethernetGroup, a.IsAetheryte, ui->IsAetheryteUnlocked(a.RowId)));
+            stops.Add(new Logic.Nav.Move.AethernetStop(a.RowId, AethernetName(a.RowId), at, a.AethernetGroup, a.IsAetheryte, ui->IsAetheryteUnlocked(a.RowId),
+                ArrivalOnly: a.Invisible));
         }
         return stops;
     }

@@ -93,6 +93,24 @@ public class PortalRouteTests
         Assert.Equal(2013072u, PortalRoute.First(UltimaThule, BaseOmicron, UltimaThule, leg.Portal.At, Portals, Teleports)!.Portal.Holder);
     }
 
+    [Fact]
+    public void FromAZoneATeleportReachesNoExitIsTakenTowardAZoneOnlyTheAethernetReaches()
+    {
+        // Foundation has an aetheryte, the Pillars and Old Gridania have none (their city's aethernet leads there). Its gate to the Coerthas
+        // Western Highlands leads away from both, and the gate there leads back: the ordinary way, never the gate.
+        const uint foundation = 418, pillars = 419, highlands = 397, oldGridania = 133;
+        var gates = new List<Portal>
+        {
+            new(foundation, 1, true, new Vector3(0, 0, 0), 10, highlands, new Vector3(400, 0, 0)),
+            new(highlands, 2, true, new Vector3(400, 0, 0), 11, foundation, new Vector3(0, 0, 0)),
+        };
+        static bool cities(uint zone) => zone is foundation or highlands;
+        Assert.Null(PortalRoute.First(foundation, Vector3.Zero, pillars, Vector3.Zero, gates, cities));
+        Assert.Null(PortalRoute.First(highlands, Vector3.Zero, oldGridania, Vector3.Zero, gates, cities));
+        // Out of a sub-zone no teleport reaches the exit is still the way.
+        Assert.Equal(2014858u, PortalRoute.First(Zirgorteh, new Vector3(75, 2, 50), pillars, Vector3.Zero, Portals, Teleports)!.Portal.Holder);
+    }
+
     private static readonly HashSet<uint> SocietyZones = new() { UltimaThule, Elysion, Mare, Urqopacha, Zirgorteh };
 
     [Fact]
