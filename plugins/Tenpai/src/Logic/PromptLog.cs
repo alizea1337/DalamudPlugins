@@ -1,15 +1,25 @@
 namespace Tenpai.Logic;
 
-/// <summary>Lets each different thing into the log once per prompt, and no more than <paramref name="most"/> of them.</summary>
+/// <summary>Lets things into the log per prompt, and no more than <paramref name="most"/> of them.</summary>
 internal sealed class PromptLog<T>(int most)
 {
-    private readonly HashSet<T> told = [];
+    private readonly List<T> told = [];
     private long prompt = long.MinValue;
 
-    public bool First(long prompt, T what)
+    /// <summary>Each different thing once.</summary>
+    public bool First(long prompt, T what) => Add(prompt, what, told.Contains);
+
+    /// <summary>Each time it is another than the last one told, an earlier one again included.</summary>
+    public bool Changed(long prompt, T what) => Add(prompt, what, same => told.Count > 0 && EqualityComparer<T>.Default.Equals(told[^1], same));
+
+    public bool Told(long prompt) => prompt == this.prompt && told.Count > 0;
+
+    private bool Add(long prompt, T what, Predicate<T> known)
     {
         if (prompt != this.prompt) { this.prompt = prompt; told.Clear(); }
-        return told.Count < most && told.Add(what);
+        if (told.Count >= most || known(what)) return false;
+        told.Add(what);
+        return true;
     }
 }
 

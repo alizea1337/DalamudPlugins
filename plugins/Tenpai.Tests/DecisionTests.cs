@@ -288,6 +288,22 @@ public class DecisionTests
     }
 
     [Fact]
+    public void ADecisionThatGoesBackToAnEarlierOneIsToldAgain()
+    {
+        var log = new PromptLog<string>(3);
+        Assert.False(log.Told(8));
+        Assert.True(log.Changed(8, "discard 1s"));
+        Assert.True(log.Told(8));
+        Assert.False(log.Changed(8, "discard 1s"));
+        Assert.True(log.Changed(8, "discard 9p"));
+        Assert.True(log.Changed(8, "discard 1s"));
+        // Three are enough for one prompt.
+        Assert.False(log.Changed(8, "discard 9p"));
+        Assert.False(log.Told(12));
+        Assert.True(log.Changed(12, "discard 1s"));
+    }
+
+    [Fact]
     public void IdenticalPassButtonCannotMaskAChangedWinOffer()
     {
         var turn = Turn("123m 789p 45s 22z 55z 7z", Call.Pon, Call.Pass);

@@ -65,7 +65,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     private readonly GameLog story = new();
     private string? ended;
     private long promptSince;
-    private (long Prompt, Call Action, int Kind, int Low, int Count) decided = (-1, default, -1, -1, 0);
+    private readonly PromptLog<(Call Action, int Kind, int Low)> decided = new(3);
     // A quiet ready hand chosen at the riichi prompt, carried past the Pass to its discard.
     private (long Prompt, Candidate Move)? follow;
 
@@ -365,7 +365,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         var prior = plan;
         (plan, bool final) = Think(addon, snapshot, plan, key, prompt, now);
         if (final) Decided(snapshot, prior, plan, prompt, now, play);
-        else if (decided.Prompt != prompt) undecided = (snapshot, prior);
+        else if (!decided.Told(prompt)) undecided = (snapshot, prior);
         if (final && plan.Action == Call.Pass && snapshot.Slots.Length % 3 == 2 && plan.Moves.Length > 0)
             follow = (prompt, new Candidate(Call.Discard, snapshot.Slots[plan.Moves[0].Index].Tile.Kind));
         var aim = Aiming.Of(plan.Action, snapshot.Options.Length);
@@ -538,9 +538,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     {
         undecided = null;
         int lead = choice.Moves.Length > 0 ? snapshot.Slots[choice.Moves[0].Index].Tile.Kind : -1;
-        bool again = decided.Prompt == prompt;
-        if (again && (decided.Count >= 3 || (decided.Action, decided.Kind, decided.Low) == (choice.Action, lead, choice.Low))) return;
-        decided = (prompt, choice.Action, lead, choice.Low, again ? decided.Count + 1 : 1);
+        if (!decided.Changed(prompt, (choice.Action, lead, choice.Low))) return;
         Add(() => GameLog.Decision(snapshot, prior, choice, look, unlooked, now - promptSince,
                 play ? "autoplay on" : !Settings.Autoplay ? "autoplay off" : Manual ? "autoplay on, the turn is the player's"
                     : now - entered < Settling ? "autoplay starts once the table has been open for six seconds" : "autoplay on, but paused"));
