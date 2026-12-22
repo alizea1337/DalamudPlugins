@@ -11,7 +11,7 @@
 **Walking and travel**
 
 - On cliff paths, piers and bridges the character goes over the edge less often: it steps away when something pushes it there, a step aside stops short of the edge, and at 60 frames a second or more a mount cuts tight bends over the edge less often.
-- When something pushes the character towards the edge of a path and there is no way past, the trip says so instead of naming a closed gate or door, and the next try backs away first.
+- When something pushes the character towards the edge of a path and there is no way past, the trip says so instead of naming a closed gate or door, and with Advanced unstuck on the next try backs away first.
 - When a crate or cart blocks one side of a lane, the character tries the other side before giving up.
 - Trips to a vendor, scrip exchange, appraiser or innkeeper head for the floor they stand on (Eulmore, the Crystarium, Foundation), and places only a transporter, lift or door leads to are now found.
 - Spots under a deep rock shelf or in a sea cave can now be dived to. Each zone's flight map is made again once, on your next visit there.
