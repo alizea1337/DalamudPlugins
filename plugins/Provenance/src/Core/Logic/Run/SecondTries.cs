@@ -14,5 +14,6 @@ internal sealed class SecondTries
     public void Reset() => had.Clear();
 
     /// <summary>True when this NPC gets the same trip once more; it is used up with that.</summary>
-    public bool Take(uint npc, bool passing) => passing && had.Add(npc);
+    /// <param name="askedForTicket">The trip put the game's ticket question to the player: the same trip could ask for a payment again.</param>
+    public bool Take(uint npc, bool passing, bool askedForTicket) => passing && !askedForTicket && had.Add(npc);
 }

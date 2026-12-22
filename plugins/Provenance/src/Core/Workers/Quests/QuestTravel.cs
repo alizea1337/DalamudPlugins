@@ -233,7 +233,7 @@ internal sealed class QuestTravel
                     // map wasn't ready, the plan took too long) says nothing about the portal: the same way once more, then the trip ends.
                     var portal = leg!.Portal;
                     var outOfReach = travel.SpotOutOfReach && !travel.StoppedByPlayer && !travel.SteeringConflict && travel.TicketFailure == null;
-                    if (outOfReach && again.Take(portal.Holder, travel.PassingRefusal))
+                    if (outOfReach && again.Take(portal.Holder, travel.PassingRefusal, travel.AskedForTicket))
                     {
                         Note($"{what}: asking for the way to the portal {portal.Holder} once more ({travel.Failure})");
                         Plan();

@@ -157,7 +157,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
                 var why = travel.Failure ?? L("Could not reach the merchant.");
                 // Another trip only for a failure that is the merchant's own place, and none after a ticket question: it would ask for a payment again.
                 if (!travel.SpotOutOfReach || travel.StoppedByPlayer || travel.TicketFailure != null) Fail(why);
-                else if (again.Take(vendor!.NpcId, travel.PassingRefusal)) TryAgain(why);
+                else if (again.Take(vendor!.NpcId, travel.PassingRefusal, travel.AskedForTicket)) TryAgain(why);
                 else TryAnother(why);
             }
             else if (travel.Current == Travel.State.Arrived) { arrival.Begin(now); Move(Step.Talk, L($"Opening the shop at {vendor!.NpcName}"), 30); }

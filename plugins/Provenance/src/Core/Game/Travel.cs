@@ -339,6 +339,8 @@ internal sealed unsafe partial class Travel
     // A worker trying another spot must not ask for another payment after the player saw a ticket choice, nor teleport while the game holds one back for it.
     public string? TicketFailure => Current == State.Failed && (ticket?.LeftToPlayer == true || heldByTicket || crystalTrip?.TicketFailure != null)
         ? Failure : null;
+    /// <summary>The trip ended on the game's ticket question, or went on without the teleport that asked it: the same trip once more could ask again.</summary>
+    public bool AskedForTicket => TicketFailure != null || leftTicket != null || crystalTrip?.AskedForTicket == true;
     /// <summary>A pending teleport has its own payment window. Only WaitForTicket may handle it.</summary>
     public bool HasTicketWindow => Current switch
     {

@@ -283,7 +283,7 @@ internal sealed unsafe class Shopper
     {
         var npc = Stop.First().Offer.NpcId;
         var outOfReach = travel.SpotOutOfReach && !travel.StoppedByPlayer;
-        if (outOfReach && travel.TicketFailure == null && again.Take(npc, travel.PassingRefusal))
+        if (outOfReach && again.Take(npc, travel.PassingRefusal, travel.AskedForTicket))
         {
             DebugLog.Write("shop", $"asking for the way to vendor {npc} once more ({travel.Failure})");
             SetOff();

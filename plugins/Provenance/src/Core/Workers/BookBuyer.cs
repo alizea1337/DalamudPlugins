@@ -247,7 +247,7 @@ internal sealed unsafe class BookBuyer
     {
         var npc = Current.Offer.NpcId;
         var outOfReach = travel.SpotOutOfReach && !travel.StoppedByPlayer;
-        if (outOfReach && travel.TicketFailure == null && again.Take(npc, travel.PassingRefusal))
+        if (outOfReach && again.Take(npc, travel.PassingRefusal, travel.AskedForTicket))
         {
             Trace($"asking for the way to exchange vendor {npc} once more ({travel.Failure})");
             Approach();

@@ -209,7 +209,7 @@ internal sealed unsafe class Appraiser
     /// <param name="passing">The way was refused for a passing reason: this appraiser is tried once more first.</param>
     private void TurnedAway(string message, bool passing = false)
     {
-        if (!again.Take(npc.NpcId, passing)) turnedAway.Add(npc.NpcId);
+        if (!again.Take(npc.NpcId, passing, travel.AskedForTicket)) turnedAway.Add(npc.NpcId);
         if (windowOpened || turnedAway.Count >= MaxAppraisers) { Fail(message); return; }
         Interact.StopApproach();
         travel.Cancel();
