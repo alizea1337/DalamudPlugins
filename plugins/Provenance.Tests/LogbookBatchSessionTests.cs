@@ -210,6 +210,25 @@ public class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void A_stop_on_its_way_is_told_apart_from_a_pause_on_its_way()
+    {
+        var worker = new Worker();
+        var paused = Make(worker, File);
+        Frames(paused, Now);
+        worker.CraftingNow = File.Id;
+        paused.Pause(Now);
+        Assert.True(paused.Pausing);
+        Assert.False(paused.Stopping);
+        // The stop takes over from the pause: the session ends, it doesn't hold.
+        paused.Stop("Stop", false, false, Now);
+        Assert.True(paused.Active);
+        Assert.True(paused.Stopping);
+        paused.Stop("Stop", false, true, Now);
+        Assert.False(paused.Active);
+        Assert.False(paused.Stopping);
+    }
+
+    [Fact]
     public void NextRecipe_blocked_after_an_archive_leaves_out_the_entry_and_continues()
         => CheckFailureAfterArchive("No available gearset.", extracting: false);
 

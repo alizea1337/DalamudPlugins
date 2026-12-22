@@ -81,6 +81,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     public bool Active => phase != Phase.Ended;
     public bool Paused => phase == Phase.Paused;
     public bool Pausing => requestedPause != null || requestedStop != null;
+    /// <summary>A stop was asked for and waits for the current action: the session ends then, it doesn't hold.</summary>
+    public bool Stopping => requestedStop != null;
     public bool Problem { get; private set; }
     public string Status { get; private set; } = L("Checking missing entries");
     public LogEntry? Current { get; private set; }

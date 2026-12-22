@@ -266,7 +266,7 @@ internal sealed class WorkbenchRun : IActivity
     /// <summary>Paused from outside (the character didn't stand up): as the Pause button, with the reason in the log.</summary>
     public bool PauseFor(string reason)
     {
-        if (!Working) return false;
+        if (!Working || Stopping) return false;
         Pause();
         Note(reason, true);
         return true;

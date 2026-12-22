@@ -54,7 +54,7 @@ public interface IActivity
 
     /// <summary>
     /// Pauses it from outside, as its Pause button does, with the reason in its log, keeping its progress for a resume. False
-    /// when it can't pause (it is then stopped instead).
+    /// when it can't pause or a stop is already on its way (the stand-up check then stops it at once).
     /// </summary>
     bool PauseFor(string reason) => false;
 

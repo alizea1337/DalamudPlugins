@@ -284,7 +284,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// <summary>Paused from outside (the character didn't stand up): as the Pause button, with the reason in the log.</summary>
     bool IActivity.PauseFor(string reason)
     {
-        if (Phase != RunPhase.Running) return false;
+        if (Phase is not (RunPhase.Running or RunPhase.Pausing)) return false;
         Pause();
         if (Phase is not (RunPhase.Pausing or RunPhase.Paused)) return false;
         Add(reason, true);
