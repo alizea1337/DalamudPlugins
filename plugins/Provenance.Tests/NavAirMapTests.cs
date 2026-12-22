@@ -600,6 +600,56 @@ public class NavAirMapTests
         Assert.Equal(AirReason.GoalNotFree, map.Find(from, new Vector3(50, 14, 30), AirMode.Dive).Reason);
     }
 
+    [Fact]
+    public void TheSeaUnderAShelfOfRockIsWater()
+    {
+        // Thirty yalms deep, with a slab of rock right across it whose underside is ten yalms over the bed.
+        var scene = Ground()
+            .Floor(0, 0, 60, 60, 30, DiveWater)
+            .Block(new Vector3(20, 10, -5), new Vector3(40, 34, 65))
+            .Build();
+        var map = AirMapBuilder.Build(scene);
+        Vector3 from = new(8, 5, 30), to = new(52, 5, 30), under = new(30, 5, 30);
+
+        Assert.True(map.RegionAt(from) >= 0);
+        Assert.Equal(map.RegionAt(from), map.RegionAt(under));
+        var path = map.Find(from, to, AirMode.Dive);
+        Sound(scene, map, path, from, to);
+        Assert.All(path.Points, p => Assert.Equal(AirMedium.Water, p.Medium));
+        Assert.Equal(AirReason.GoalNotFree, map.Find(new Vector3(8, 40, 30), under, AirMode.Fly).Reason);
+    }
+
+    [Fact]
+    public void BesideALidJustUnderTheSurfaceTheWaterIsWaterButNotUnderIt()
+    {
+        // The lid's underside is five yalms under the surface: whether one can swim under such a thing isn't known.
+        var scene = Ground()
+            .Floor(0, 0, 60, 60, 30, DiveWater)
+            .Block(new Vector3(20, 25, -5), new Vector3(40, 34, 65))
+            .Build();
+        var map = AirMapBuilder.Build(scene);
+        Vector3 open = new(8, 5, 30), beside = new(19, 5, 30), under = new(30, 5, 30);
+
+        Assert.Equal(map.RegionAt(open), map.RegionAt(beside));
+        Assert.NotEqual(map.RegionAt(open), map.RegionAt(under));
+        Assert.True(map.Find(open, beside, AirMode.Dive).Reason == AirReason.None);
+        Assert.Equal(AirReason.GoalNotFree, map.Find(open, under, AirMode.Dive).Reason);
+    }
+
+    [Fact]
+    public void ADryCaveUnderTheSeaBedStaysAir()
+    {
+        var scene = Room(Ground(-30).Floor(0, 0, 60, 60, 30, DiveWater), new Vector3(20, -29, 20), new Vector3(40, -10, 40))
+            .Floor(0, 0, 60, 60, 0).Build();
+        var map = AirMapBuilder.Build(scene);
+        Vector3 sea = new(8, 10, 30), cave = new(30, -20, 30);
+
+        Assert.True(map.RegionAt(cave) >= 0);
+        Assert.NotEqual(map.RegionAt(sea), map.RegionAt(cave));
+        Assert.Equal(AirReason.GoalNotFree, map.Find(sea, cave, AirMode.Dive).Reason);
+        Assert.Equal(AirReason.None, map.Find(cave + 3 * Vector3.UnitX, cave - 3 * Vector3.UnitX, AirMode.Fly).Reason);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

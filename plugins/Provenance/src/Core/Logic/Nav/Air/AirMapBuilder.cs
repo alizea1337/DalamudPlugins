@@ -93,6 +93,13 @@ public static class AirMapBuilder
     private const float Tile = 64f;
     /// <summary>Pieces of the zone no further apart than this many tiles belong together.</summary>
     private const int Bridge = 3;
+    /// <summary>A bit used only while building: free space with a water top somewhere above it (<see cref="UnderWaterTop"/>).</summary>
+    private const byte Covered = 128;
+    /// <summary>
+    /// Rock over free space must begin this far under the water's top for the space to count as part of that water. Many shores have a
+    /// thin lid a hand's breadth under the surface, and nobody knows whether one can swim under those.
+    /// </summary>
+    private const float DeepRoof = 12f;
 
     public static AirMap Build(ZoneScene scene, AirSettings? settings = null) => Build(scene, settings, out _);
 
@@ -251,7 +258,7 @@ public static class AirMapBuilder
                         if (water.Pool[s].Lo < ceiling && water.Pool[s].Hi > floor) sheet = s;
                 if (sheet < 0)
                 {
-                    Emit(floor, ceiling, 0);
+                    Emit(floor, ceiling, water != null && UnderWaterTop(solid, water, column, floor, ceiling) ? Covered : 0u);
                     continue;
                 }
                 float under = MathF.Min(water!.Pool[sheet].Lo, ceiling), over = MathF.Max(water.Pool[sheet].Hi, floor);
@@ -261,6 +268,7 @@ public static class AirMapBuilder
             }
         }
         first[width * depth] = low.Count;
+        if (water != null) FloodCovered(first, low, high, flags, width, depth, AirPlaces.JoinSteps(settings, step));
         stats.Places = low.Count;
         stats.FinishMs = clock.Elapsed.TotalMilliseconds;
         cancel.ThrowIfCancellationRequested();
@@ -281,6 +289,50 @@ public static class AirMapBuilder
         stats.RegionMs = clock.Elapsed.TotalMilliseconds;
         stats.TotalMs = total.Elapsed.TotalMilliseconds;
         return map;
+    }
+
+    /// <summary>
+    /// Whether free space without a water top of its own lies below one: under deep rock (a shelf, an arch, a sea cave), or in open water
+    /// whose free stretch widening cut off below the surface, because a neighbouring column has a rock there. The column's own roof tells
+    /// the two apart from a thin lid.
+    /// </summary>
+    private static bool UnderWaterTop(SpanGrid solid, SpanGrid water, int column, float floor, float ceiling)
+    {
+        var roof = float.PositiveInfinity;
+        for (var s = solid.Head[column]; s >= 0; s = solid.Pool[s].Next)
+            if (solid.Pool[s].Lo > floor) roof = MathF.Min(roof, solid.Pool[s].Lo);
+        for (var s = water.Head[column]; s >= 0; s = water.Pool[s].Next)
+        {
+            var surface = water.Pool[s].Lo;
+            if (surface >= ceiling && (roof >= surface || roof <= surface - DeepRoof)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Covered space that joins water beside it is water too, and on from there. What joins none stays air: a dry cave under a lake.</summary>
+    private static void FloodCovered(int[] first, List<ushort> low, List<ushort> high, List<byte> flags, int width, int depth, int join)
+    {
+        var stack = new Stack<(int Place, int Column)>();
+        for (var column = 0; column < width * depth; column++)
+            for (var i = first[column]; i < first[column + 1]; i++)
+                if ((flags[i] & AirPlaces.WaterBit) != 0) stack.Push((i, column));
+        Span<int> beside = stackalloc int[4];
+        while (stack.Count > 0)
+        {
+            var (place, at) = stack.Pop();
+            AirPlaces.Beside(at, width, depth, beside);
+            foreach (var next in beside)
+            {
+                if (next < 0) continue;
+                for (var i = first[next]; i < first[next + 1]; i++)
+                {
+                    if ((flags[i] & Covered) == 0 || !AirPlaces.Overlap(low[i], high[i], low[place], high[place], join)) continue;
+                    flags[i] = (byte)(flags[i] & ~Covered | AirPlaces.WaterBit);
+                    stack.Push((i, next));
+                }
+            }
+        }
+        for (var i = 0; i < flags.Count; i++) flags[i] = (byte)(flags[i] & ~Covered);
     }
 
     /// <summary>
