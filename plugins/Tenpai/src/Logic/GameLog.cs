@@ -90,7 +90,7 @@ internal sealed class GameLog
         {
             standingTold = true;
             honbaTold = late.HonbaRead;
-            lines.Add($"Standing now read: {Where(table)}; {Scores(late)}");
+            lines.Add($"Standing now read: {Where(table)}; {Scores(late.Scores)}");
         }
         else if (!honbaTold && table.Standing is { HonbaRead: true } counted)
         {
@@ -135,7 +135,7 @@ internal sealed class GameLog
         bonus = table.Dora.Length;
         standingTold = table.Standing != null;
         honbaTold = table.Standing is { HonbaRead: true };
-        var line = $"{Where(table)}; {(table.Standing is { } standing ? Scores(standing) : "scores unknown")}; dora shown {Tiles(table.Dora)}; Player 1 holds {Tiles(hand)}";
+        var line = $"{Where(table)}; {((table.Standing?.Scores ?? table.Scores) is { } read ? Scores(read, atTable: table.Standing == null) : "scores unknown")}; dora shown {Tiles(table.Dora)}; Player 1 holds {Tiles(hand)}";
         // Tiles on the table of a hand whose deal was not seen, or more than a first round: the log joined a hand under way,
         // whose order of play is not known.
         bool joined = table.Melds.Any(m => m.Length > 0) || table.Rivers.Any(r => r.Length > (dealt ? 1 : 0));
@@ -310,10 +310,10 @@ internal sealed class GameLog
     }
 
     // The scores as the hand starts, and how the last one moved them.
-    private string Scores(Standing standing)
+    private string Scores(int[] read, bool atTable = false)
     {
-        var line = $"scores {string.Join(" / ", standing.Scores)} (Players 1-4)" + (scores == null ? "" : $", change {Change(standing.Scores)}");
-        scores = [.. standing.Scores];
+        var line = $"scores {string.Join(" / ", read)} (Players 1-4{(atTable ? ", as last read" : "")})" + (scores == null ? "" : $", change {Change(read)}");
+        scores = [.. read];
         return line;
     }
 

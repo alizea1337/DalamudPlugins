@@ -242,7 +242,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         // The reading takes seat 0 as the player's own (melds, river, riichi); a panel found elsewhere would play another seat's tiles.
         // For as long as it reads so: one reading while the panels slide in must not cost the whole match.
         if (own is int seat && seat != 0) { Refuse(Reason.OwnSeat, seat); return -1; }
-        table = table with { Standing = Stand(addon, table, state) };
+        table = table with { Standing = Stand(addon, table, state), Scores = standing.Scores };
         risks = Faces.Risks(addon);
         Tell(addon, table, now);
         Land(table, now);

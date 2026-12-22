@@ -190,6 +190,19 @@ public sealed class GameLogTests
     }
 
     [Fact]
+    public void AMatchJoinedUnderWayStillTellsTheScoresLastRead()
+    {
+        var log = new GameLog();
+        const string Own = "123m 456p 789s 1122z";
+        Assert.Contains("; scores 25000 / 24000 / 26000 / 25000 (Players 1-4, as last read); dora",
+            log.Observe(Table(Own, state: 15) with { Scores = [25000, 24000, 26000, 25000] })[0]);
+        log.Observe(Table(Own, state: EmjState.ScoreTransfer));
+        Assert.Contains("; scores 33000 / 16000 / 26000 / 25000 (Players 1-4, as last read), change +8000 / -8000 / 0 / 0; dora",
+            log.Observe(Table(Own, state: 15) with { Scores = [33000, 16000, 26000, 25000] })[0]);
+        Assert.Contains("; scores unknown; dora", new GameLog().Observe(Table(Own, state: 15))[0]);
+    }
+
+    [Fact]
     public void AMatchThatKeepsFindingSomethingNewIsCutOnceAndTheNextOneStartsAfresh()
     {
         var cap = new LineCap(3);

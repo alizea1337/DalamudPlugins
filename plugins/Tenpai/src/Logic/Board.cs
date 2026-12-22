@@ -58,6 +58,8 @@ internal sealed record Reading
     public int RoundWind { get; init; }
     /// <summary>Where the match stands, built by the game side from the panels; null when not known.</summary>
     public Standing? Standing { get; init; }
+    /// <summary>The four scores last read whole, own seat first, for the game log: also known where the standing is not, after a match joined under way.</summary>
+    public int[]? Scores { get; init; }
     /// <summary>The win this turn offered was passed: its label can stay in the values, and the game asks for a discard.</summary>
     public bool WinPassed { get; init; }
 }
