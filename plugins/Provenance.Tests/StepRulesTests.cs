@@ -1423,6 +1423,24 @@ public class StepRulesTests
         Assert.False(m.IsDecoy(StepRules.LineKey(q, Snap(2, objects)), objects[0].Key));
     }
 
+    [Fact]
+    public void ADecoyUsedWhileTheScriptCouldntBeReadIsFiledUnderTheLinesLastRead()
+    {
+        // The first of two lines is done. Just after a change of zone, or attacked there, the script gives no lines at all.
+        var q = Quest(Line(0, 1, "Cross the river.", Area(1, 50)), Line(1, 1, "Inspect the artworks.", Area(2, 60)));
+        var objects = new[] { Obj(1, 2007249, 10, icon: 0, kind: StepObjectKind.Object), Obj(2, 2007250, 20, icon: 0, kind: StepObjectKind.Object) };
+        var read = Snap(1, objects, [new TodoProgress(0, true, 1, 1, 0), new TodoProgress(1, false, 0, 1, 0)]);
+        var m = new StepMemory();
+        m.ReadLines(q, read);
+        m.ReadLines(q, new StepSnapshot { Quest = q.Quest, Accepted = true, Sequence = 1, ScriptRead = false });
+        m.Decoy(m.Lines, objects[0].Key);
+        Assert.Equal(2u, Decide(q, read, m).Target!.Id);
+
+        // A sequence without lines has none to wait for.
+        m.ReadLines(q, Snap(2));
+        Assert.Equal("2:", m.Lines);
+    }
+
     /// <summary>Two portals, 10 and 310 yalms along: the first one moved the character to the second.</summary>
     private static (QuestScript Quest, StepObject[] Portals, StepMemory Memory) Portals()
     {

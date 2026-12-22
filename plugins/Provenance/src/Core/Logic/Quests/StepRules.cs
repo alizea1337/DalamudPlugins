@@ -278,6 +278,18 @@ public sealed class StepMemory
     /// </summary>
     public bool DefeatsCount { get; set; }
 
+    /// <summary>
+    /// Which lines were open (<see cref="StepRules.LineKey"/>) when the quest's script last gave them: what a decoy is filed under.
+    /// While the script can't be asked (just after a change of zone, in combat there) a snapshot has none, and every line would count
+    /// as open.
+    /// </summary>
+    public string Lines { get; private set; } = "";
+
+    public void ReadLines(QuestScript q, StepSnapshot s)
+    {
+        if (s.Todos.Count > 0 || !q.TodosAt(s.Sequence).Any()) Lines = StepRules.LineKey(q, s);
+    }
+
     private string decoyLines = "";
     /// <summary>By object: how often it was marked on these lines, and for one that moved the character the zone and place it stands at.</summary>
     private readonly Dictionary<ulong, (int Marks, (uint Zone, Vector3 At)? Portal)> decoys = new();

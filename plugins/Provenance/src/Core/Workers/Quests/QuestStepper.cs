@@ -191,8 +191,8 @@ internal sealed unsafe class QuestStepper
     /// <summary>What the character rides and carries when the step was done (neither is in the quest's progress): a change is the talk's doing.</summary>
     private string holdsAtAct = "";
     /// <summary>
-    /// The lines the step was done on (<see cref="StepRules.LineKey"/>) and where the character stood: a portal's scene ends with it
-    /// somewhere else, and just after a change of zone the open lines can't be read.
+    /// The lines the step was done on (<see cref="StepMemory.Lines"/>) and where the character stood: a portal's scene ends with it
+    /// somewhere else.
     /// </summary>
     private (string Lines, uint Zone, Vector3 At) actedOn = ("", 0, default);
     private int tradeSlot;
@@ -584,6 +584,7 @@ internal sealed unsafe class QuestStepper
         if (QuestSteps.Loading || now < nextSnap) return;
         nextSnap = now + LookEvery;
         if (QuestSteps.Snapshot(script) is not { } snap) return;
+        memory.ReadLines(script, snap);
         if ((phase is Phase.Decide or Phase.Settle) && script.Workshop?.CompleteEntry(plan, snap, memory) == true)
             phase = Phase.Decide;
         if (snap.ScriptRead && memory.Observe(snap.Signature(), now))
@@ -961,7 +962,7 @@ internal sealed unsafe class QuestStepper
         sawEvent = false;
         answered = false;
         holdsAtAct = Holds(snap);
-        actedOn = (StepRules.LineKey(script!, snap), snap.Territory, snap.Player);
+        actedOn = (memory.Lines, snap.Territory, snap.Player);
         spawnWaited = false;
         if (p.Kind == StepKind.Go)
         {
