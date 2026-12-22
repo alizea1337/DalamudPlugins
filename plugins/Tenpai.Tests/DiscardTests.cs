@@ -485,20 +485,24 @@ public sealed class DiscardTests
 
     [Theory]
     // The drawn tile is taken in two turns running, and no discard is heard. All in milliseconds into the turn: when the tile is
-    // taken, when the call list comes (0: never), from when on the table can be read, and when the turn is over.
-    // Only a tile taken as the turn itself opened can be a resting cursor's.
-    [InlineData(500, 0, 0, 12000, "go")]
-    [InlineData(999, 0, 0, 12000, "go")]
-    [InlineData(1000, 0, 0, 12000, "held 13")]
+    // taken, when the call list comes (0: never), from when on the table can be read and when the turn is over; then the same of
+    // the second turn. Only a tile taken as the turn itself opened can be a resting cursor's.
+    [InlineData(500, 0, 0, 12000, 500, 0, "go")]
+    [InlineData(999, 0, 0, 12000, 500, 0, "go")]
+    [InlineData(1000, 0, 0, 12000, 500, 0, "held 13")]
     // Right after a call list that came late, it was taken well into the turn: a hand is at the table.
-    [InlineData(3500, 3000, 0, 12000, "held 13")]
-    [InlineData(3500, 3000, 3000, 12000, "held 13")]
+    [InlineData(3500, 3000, 0, 12000, 500, 0, "held 13")]
+    [InlineData(3500, 3000, 3000, 12000, 500, 0, "held 13")]
+    [InlineData(3500, 3000, 0, 12000, 3500, 3000, "held 13")]
+    // The same with a cursor known to rest there.
+    [InlineData(500, 0, 0, 12000, 3500, 3000, "held 13")]
     // No turn's time is up this soon: somebody discarded, heard or not.
-    [InlineData(500, 0, 0, 6000, "held 13")]
-    public void OnlyATileTakenAsAWholeTurnOpensTeachesThatACursorRests(long taken, long list, long readable, long over, string second)
+    [InlineData(500, 0, 0, 6000, 500, 0, "held 13")]
+    public void OnlyATileTakenAsAWholeTurnOpensTeachesThatACursorRests(long taken, long list, long readable, long over,
+        long takenNext, long listNext, string next)
     {
         var watch = new RaiseWatch();
-        string Turn(long prompt, long from)
+        string Turn(long prompt, long from, long taken, long list, long readable)
         {
             string answer = "";
             for (long into = 0; into < over; into++)
@@ -511,8 +515,8 @@ public sealed class DiscardTests
             }
             return answer;
         }
-        Assert.Equal("held 13", Turn(8, 0));
-        Assert.Equal(second, Turn(16, 20000));
+        Assert.Equal("held 13", Turn(8, 0, taken, list, readable));
+        Assert.Equal(next, Turn(16, 20000, takenNext, listNext, 0));
     }
 
     [Fact]
