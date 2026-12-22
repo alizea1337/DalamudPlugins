@@ -85,7 +85,7 @@ public readonly record struct TripOrder(bool Move, float Heading, float Pitch, T
 /// failure ends the trip with its reason. Steering is smooth (<see cref="Steering"/>), with a short pause at a sharp
 /// corner on foot and an arrival spot that varies a little within the trip's range. The stuck guard
 /// (<see cref="StuckGuard"/>) judges the walking and flying: stuck once, a step aside and a new path; again before it got
-/// well further on, a reason.
+/// well further on, on the ground a step to the other side as well, and then a reason.
 /// The whole trip has a time limit from its length. It is done within its range of the goal itself, or at the way's end
 /// when the goal is out of reach (<see cref="ShortBy"/> says by how much). Pure: the game side senses, presses and steers.
 /// </summary>
@@ -268,6 +268,13 @@ public sealed partial class Trip
     private float asideLength;
     /// <summary>The character has stood on the map's ground during this step aside.</summary>
     private bool asideOnGround;
+    /// <summary>How long the step aside under way may take.</summary>
+    private double asideFor;
+    /// <summary>
+    /// The side the last step aside on the ground didn't take, with where it began and the way the trip was headed (null: none, taken since,
+    /// or the trip got past that place).
+    /// </summary>
+    private (Vector3 From, float Heading, float Side)? otherSide;
     /// <summary>Since when a walk leg has been followed in the air or under water (NaN: it isn't).</summary>
     private double walkInAirSince = double.NaN;
     private int walkInAirReplans;
@@ -904,7 +911,7 @@ public sealed partial class Trip
     internal void FollowPreviousRoute(TripRequest latest)
     {
         request = latest;
-        observedRecovery = null;
+        (observedRecovery, otherSide) = (null, null);
         finalArrive = Arrival(latest.Range);
         planPredatesMapChange = false;
         unfinishedRetarget = (AwaitingRetarget, false);
@@ -1783,14 +1790,10 @@ public sealed partial class Trip
         else if (s.Mounted && !f.Flying && !turningStanding && f.AtShortcutBend && !f.BetweenShortcutBends
             && HeadingIntoBend(f, s.Position) is { } into)
             (wanted, turnRate) = (into, RiddenTurn.SteerRate);
-        if (observedRecovery is { } previousBlock)
-        {
-            var moved = s.Position - previousBlock.Position;
-            // A side step can cover several yalms. Making headway beyond the obstruction, or reaching a
-            // different floor, means the recovery worked here. A later stop does not inherit that evidence.
-            if (Vector3.Dot(moved, Heading.Direction(previousBlock.Heading)) > 1.5f || MathF.Abs(moved.Y) > 1.5f
-                || moved.LengthSquared() > 16f * 16f) observedRecovery = null;
-        }
+        // A side step can cover several yalms. Making headway beyond the obstruction, or reaching a
+        // different floor, means the recovery worked here. A later stop does not inherit that evidence.
+        if (observedRecovery is { } previousBlock && GotPast(previousBlock.Position, previousBlock.Heading, s.Position)) observedRecovery = null;
+        if (otherSide is { } last && GotPast(last.From, last.Heading, s.Position)) otherSide = null;
         var order = ramped ?? SteerToCorner(s, f, to, wanted, approachBevel, turnRate);
         if (order.Creep || approachBevel && !order.Move)
         {
@@ -1845,27 +1848,26 @@ public sealed partial class Trip
                 Fail(L("Couldn't stand close enough at the end of the walk."));
                 return TripOrder.Still();
             case StuckVerdict.StepAside:
-                if (!f.Flying) observedRecovery = observed ? (s.Position, wanted) : null;
-                asideIssued = asideOnGround = false;
                 var left = variation.Exact ? asides % 2 == 0 : rng.Next(2) == 0;
-                asides++;
-                asideHeading = Heading.Wrap(wanted + (left ? 1 : -1) * MathF.PI / 2);
-                (asideFrom, asideLength) = (s.Position, float.MaxValue);
-                if (!f.Flying && groundTo != null) KeepAsideOnTheMap(s, groundTo);
-                stuckReplan = true;
-                asideForShortcut = snag;
-                if (snag) BlockShortcut(s);
-                // Stuck on the way to the varied spot: what blocks it is likely there, and the draws (keyed on the goal) would give it again.
-                if (ToEndSpot && leg == legs.Count - 1) (blockedEnd, endSpot) = (endSpot, null);
-                // So is the landing drawn for the way, once the trip has been on its flight: getting stuck there or after is evidence
-                // against it, and the draws would give it again. Stuck on foot before any take-off (also on a walk re-planned from there)
-                // says nothing about where a flight comes down.
-                if (landing != null && flightReached) (blockedLanding, landing) = (landing, null);
-                Enter(TripPhase.StepAside, s.Time);
-                return TripOrder.Still();
+                (asideHeading, asideLength, asideFor) = (Heading.Wrap(wanted + (left ? 1 : -1) * MathF.PI / 2), float.MaxValue, StepAsideFor);
+                otherSide = null;
+                if (!f.Flying && groundTo != null)
+                {
+                    KeepAsideOnTheMap(s, groundTo);
+                    if (asideLength > 0) otherSide = (s.Position, wanted, Heading.Wrap(asideHeading + MathF.PI));
+                }
+                return StepAside(s, f, wanted, observed, snag);
             case StuckVerdict.Fail when snag && !HasOwnSnag && noHeadway:
                 // A plain stretch may already have used the step aside before this shortcut was planned.
                 return RetryWithoutShortcut(s);
+            // The map can't tell a side that is shut from the open one: the other is tried before giving up.
+            case StuckVerdict.Fail when noHeadway && !f.Flying && !PreciseFinalCorner(f) && otherSide is { } untried:
+                otherSide = null;
+                if (ToTheOtherSide(s, untried.From, untried.Side)) return StepAside(s, f, wanted, observed, snag);
+                // No room there: a new way from where the character has slid to by now may still lead past.
+                stuckReplan = true;
+                Enter(TripPhase.Replanning, s.Time);
+                return Replanning(s);
             case StuckVerdict.Fail:
                 NoHeadway = noHeadway;
                 if (NoHeadway && observed && observedRecovery is { } recovery && MathF.Abs(Heading.Wrap(wanted - recovery.Heading)) <= MathF.PI / 2)
@@ -1879,6 +1881,33 @@ public sealed partial class Trip
                 return TripOrder.Still();
         }
         return f.Flying ? order : WithSprint(order, s, f);
+    }
+
+    /// <summary>A step aside as drawn or chosen (<see cref="asideHeading"/>, <see cref="asideLength"/>, <see cref="asideFor"/>), and then a new way.</summary>
+    private TripOrder StepAside(TripSense s, PathFollower f, float wanted, bool observed, bool snag)
+    {
+        if (!f.Flying) observedRecovery = observed ? (s.Position, wanted) : null;
+        asideIssued = asideOnGround = false;
+        asides++;
+        asideFrom = s.Position;
+        stuckReplan = true;
+        asideForShortcut = snag;
+        if (snag) BlockShortcut(s);
+        // Stuck on the way to the varied spot: what blocks it is likely there, and the draws (keyed on the goal) would give it again.
+        if (ToEndSpot && leg == legs.Count - 1) (blockedEnd, endSpot) = (endSpot, null);
+        // So is the landing drawn for the way, once the trip has been on its flight: getting stuck there or after is evidence
+        // against it, and the draws would give it again. Stuck on foot before any take-off (also on a walk re-planned from there)
+        // says nothing about where a flight comes down.
+        if (landing != null && flightReached) (blockedLanding, landing) = (landing, null);
+        Enter(TripPhase.StepAside, s.Time);
+        return TripOrder.Still();
+    }
+
+    /// <summary>The trip has got past the place it stuck at, headed <paramref name="heading"/>: well beyond it, on another floor or far away.</summary>
+    private static bool GotPast(Vector3 stuck, float heading, Vector3 at)
+    {
+        var moved = at - stuck;
+        return Vector3.Dot(moved, Heading.Direction(heading)) > 1.5f || MathF.Abs(moved.Y) > 1.5f || moved.LengthSquared() > 16f * 16f;
     }
 
     private void BlockShortcut(TripSense s)
@@ -2281,22 +2310,36 @@ public sealed partial class Trip
     private void KeepAsideOnTheMap(TripSense s, Func<Vector3, Vector3, bool> ground)
     {
         var (drawn, other) = (asideHeading, Heading.Wrap(asideHeading + MathF.PI));
-        var whole = (s.Mounted ? TripTimeModel.StartingRideSpeed : TripTimeModel.StartingRunSpeed) * (float)StepAsideFor;
-        if (Room(drawn, whole, AsideEnough) || Room(other, whole, AsideEnough)
-            || Room(drawn, AsideEnough, AsideLeast) || Room(other, AsideEnough, AsideLeast)) return;
+        var whole = AsideSpeed(s) * (float)StepAsideFor;
+        if (AsideRoom(s, ground, drawn, whole, AsideEnough) || AsideRoom(s, ground, other, whole, AsideEnough)
+            || AsideRoom(s, ground, drawn, AsideEnough, AsideLeast) || AsideRoom(s, ground, other, AsideEnough, AsideLeast)) return;
         (asideHeading, asideLength) = (drawn, 0);
+    }
 
-        bool Room(float heading, float most, float least)
+    private static float AsideSpeed(TripSense s) => s.Mounted ? TripTimeModel.StartingRideSpeed : TripTimeModel.StartingRunSpeed;
+
+    /// <summary>The longest step from <paramref name="most"/> down to <paramref name="least"/> yalms the map has ground for on this side becomes the step aside.</summary>
+    private bool AsideRoom(TripSense s, Func<Vector3, Vector3, bool> ground, float heading, float most, float least)
+    {
+        var towards = Heading.Direction(heading);
+        for (var length = most; length >= least; length *= AsideShorter)
         {
-            var towards = Heading.Direction(heading);
-            for (var length = most; length >= least; length *= AsideShorter)
-            {
-                if (!ground(s.Position, s.Position + towards * length)) continue;
-                (asideHeading, asideLength) = (heading, length);
-                return true;
-            }
-            return false;
+            if (!ground(s.Position, s.Position + towards * length)) continue;
+            (asideHeading, asideLength) = (heading, length);
+            return true;
         }
+        return false;
+    }
+
+    /// <summary>
+    /// The step to the side the last one didn't take: back past where that one began (<paramref name="from"/>) and on beyond it, so it gets
+    /// the time for the way back as well. False where the map has no ground that far.
+    /// </summary>
+    private bool ToTheOtherSide(TripSense s, Vector3 from, float side)
+    {
+        var back = MathF.Max(0, Vector3.Dot(from - s.Position, Heading.Direction(side)));
+        asideFor = StepAsideFor + back / AsideSpeed(s);
+        return AsideRoom(s, groundTo!, side, AsideSpeed(s) * (float)asideFor, back + AsideLeast);
     }
 
     /// <summary>
@@ -2315,7 +2358,7 @@ public sealed partial class Trip
         // The game reports last frame's input. The first step is still to be issued.
         if (asideIssued && (!s.MayLearn || s.Occupied || s.Flying || s.Diving)) observedRecovery = null;
         // Over when its time is up, or when another stride like the last would carry it further than the map has ground for it.
-        if (s.Time - phaseSince >= StepAsideFor || Across(s.Position, asideFrom) + Across(s.Position, before) >= asideLength || AsideLeavesGround(s, before))
+        if (s.Time - phaseSince >= asideFor || Across(s.Position, asideFrom) + Across(s.Position, before) >= asideLength || AsideLeavesGround(s, before))
         {
             if (!asideIssued) observedRecovery = null;
             Enter(TripPhase.Replanning, s.Time);
@@ -2399,7 +2442,7 @@ public sealed partial class Trip
 
     private void NextLeg(double now)
     {
-        observedRecovery = null;
+        (observedRecovery, otherSide) = (null, null);
         if (ledgeTaken is { WalkOff: true })
         {
             LedgeOutcome("walk ended before the landing was confirmed");

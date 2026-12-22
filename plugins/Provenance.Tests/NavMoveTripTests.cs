@@ -34,6 +34,8 @@ public class NavMoveTripTests
         public bool MountWorks = true, TakeOffWorks = true, LandWorks = true;
         /// <summary>Something blocks the way at this Z (the character can't go beyond it).</summary>
         public float? WallAtZ;
+        /// <summary>What becomes of a stride from here where something stands that the map doesn't know.</summary>
+        public Func<Vector3, Vector3, Vector3>? Obstacle;
         public readonly List<TripPress> Presses = new();
         public readonly List<TripOrder> Orders = new();
         public double? PendingMount, PendingTakeOff, PendingLand;
@@ -95,6 +97,7 @@ public class NavMoveTripTests
                 if (Flying || Diving) step = new Vector3(dir.X * MathF.Cos(pitch), MathF.Sin(pitch), dir.Z * MathF.Cos(pitch)) * (speed * (float)Frame);
                 if (Flying && ClimbCarries && !o.Lift && MathF.Abs(pitch) > 80 * MathF.PI / 180) step += dir * (0.8f * speed * (float)Frame);
                 if (o.Lift) step += LiftDrift * (float)Frame;
+                if (Obstacle != null) step = Obstacle(At, step);
                 var next = At + step;
                 if (WallAtZ is { } wall && next.Z > wall) next.Z = wall;
                 At = next;
@@ -2033,11 +2036,83 @@ public class NavMoveTripTests
             var (sim, trip, least, most) = StepAsideOn(-1.5f, 1.5f, seed);
             Assert.True(least >= -1.5f && most <= 1.5f && most - least > 0.4f, $"seed {seed}: from {least} to {most}");
             // A side step was tried here, so a second stop at the same wall is one to remember: a closed gate in a passage is learned.
+            // The other side gets its turn first: the map can't know which one is open.
+            var side = MathF.Sign(sim.At.X);
+            trip.Planned(Walk(sim.At, new Vector3(0, 0, 100)), sim.T);
+            sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+            Assert.Equal(TripPhase.Replanning, trip.Phase);
+            Assert.Equal(2, trip.Asides);
+            Assert.True(sim.At.X * side < -0.4f && MathF.Abs(sim.At.X) <= 1.5f, $"seed {seed}: at {sim.At.X}");
             trip.Planned(Walk(sim.At, new Vector3(0, 0, 100)), sim.T);
             sim.Run(trip, 20);
             Assert.True(trip.NoHeadway);
             Assert.NotNull(trip.GroundFailure);
         }
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(false, -1)]
+    [InlineData(true, 1)]
+    [InlineData(true, -1)]
+    public void ACrateThatLeavesOneSideOfALaneOpenIsPassedWhicheverSideIsDrawn(bool mounted, int open)
+    {
+        // A lane three yalms wide: the map can't tell the open side from the shut one, so the other one is tried before giving up.
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var goal = new Vector3(0, 0, 60);
+            var sim = new Sim
+            {
+                Mounted = mounted, Speed = mounted ? 12f : 6f,
+                Obstacle = (at, step) => (at + step).Z is > 10 and < 11 && (at + step).X * open < 0.5f ? step with { Z = 0 } : step,
+            };
+            var trip = new Trip(Request(goal, mounted: mounted), seed, (_, to) => MathF.Abs(to.X) <= 1.1f, groundTo: (_, to) => MathF.Abs(to.X) <= 1.1f);
+            trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+            sim.Run(trip, 60, t =>
+            {
+                Assert.InRange(sim.At.X, -1.1f, 1.1f);
+                if (t.Phase == TripPhase.Replanning) t.Planned(Walk(sim.At, goal), sim.T);
+                return false;
+            });
+            Assert.True(trip.Phase == TripPhase.Done, $"seed {seed}: {trip.Failure}");
+            Assert.InRange(trip.Asides, 0, 2);
+        }
+    }
+
+    [Fact]
+    public void WhereTheOtherSideHasNoRoomOnlyTheWayIsWorkedOutOnceMore()
+    {
+        // A cliff path a quarter of a yalm from the edge: only one side to step to. The character may have slid on since the last way was
+        // worked out, so another one from here can lead past; a gate across the way is still learned.
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var (sim, trip, _, _) = StepAsideOn(-0.25f, 50, seed);
+            for (var ways = 0; ways < 2; ways++)
+            {
+                Assert.Equal(TripPhase.Replanning, trip.Phase);
+                trip.Planned(Walk(sim.At, new Vector3(0, 0, 100)), sim.T);
+                sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+            }
+            Assert.Equal(TripPhase.Failed, trip.Phase);
+            Assert.Equal(1, trip.Asides);
+            Assert.NotNull(trip.GroundFailure);
+        }
+    }
+
+    [Fact]
+    public void AStopFurtherOnIsNotTheSameSnag()
+    {
+        // Past the first obstacle (the side drawn was the open one), a wall eight yalms on: nothing there says the other side was missed.
+        var sim = new Sim { WallAtZ = 10 };
+        var goal = new Vector3(0, 0, 100);
+        var trip = new Trip(Request(goal), 3, (_, _) => true, groundTo: (_, _) => true);
+        trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+        sim.WallAtZ = 18;
+        trip.Planned(Walk(sim.At, goal), sim.T);
+        sim.Run(trip, 20);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Equal(1, trip.Asides);
     }
 
     [Fact]
