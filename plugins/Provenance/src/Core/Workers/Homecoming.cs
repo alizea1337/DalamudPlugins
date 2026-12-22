@@ -570,7 +570,8 @@ internal sealed unsafe class Homecoming
         if (answer == PlaceDoors.Answer.NotOurs) { WaitOutForeign(); return; }
         if (answer == PlaceDoors.Answer.Unclickable) { Fail(PlaceDoors.UnclickableReason); return; }
         if (answer == PlaceDoors.Answer.Yes) { Wait(1); return; }
-        if (answer == PlaceDoors.Answer.Held) { Wait(0.3); return; }
+        // The door's own question, still the click's answer once its Yes is let go of.
+        if (answer == PlaceDoors.Answer.Held) { clickedAt = DateTime.UtcNow; Wait(0.3); return; }
         if (Interact.Menu() is { Count: > 0 })
         {
             if (!FromOurClick) { WaitOutForeign(); return; }
