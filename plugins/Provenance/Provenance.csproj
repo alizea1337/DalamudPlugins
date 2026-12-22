@@ -32,7 +32,6 @@
     <EmbeddedResource Include="images/icon.png" LogicalName="Provenance.Phoenix.png" />
     <EmbeddedResource Include="Resources/Lang/de.json" LogicalName="Provenance.Resources.Lang.de.json" />
     <EmbeddedResource Include="Resources/vendors.json" LogicalName="Provenance.Resources.vendors.json" />
-    <EmbeddedResource Include="Resources/npcroles.json" LogicalName="Provenance.Resources.npcroles.json" />
     <EmbeddedResource Include="Resources/hunting.json" LogicalName="Provenance.Resources.hunting.json" />
     <EmbeddedResource Include="Resources/vista-spots.json" LogicalName="Provenance.Resources.vista-spots.json" />
     <EmbeddedResource Include="Resources/mobs.json" LogicalName="Provenance.Resources.mobs.json" />
