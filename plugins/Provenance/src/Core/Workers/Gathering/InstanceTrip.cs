@@ -114,7 +114,7 @@ internal sealed unsafe class InstanceTrip(CoreContext core)
         {
             if (Interact.Menu() != null || Interact.IsOpen("SelectYesno")) { Fail(); return; }
             var obj = Interact.Nearest(ObjectKind.Aetheryte, id => id == crystal);
-            if (obj == null) { Fail(); return; }
+            if (obj == null) return; // not in view yet: the time for the click bounds it
             actor = obj.GameObjectId;
             var sent = Interact.TryStart(obj);
             if (sent == true) stage = Stage.Menu;

@@ -28,7 +28,7 @@ namespace Provenance.Core.Workers.Quests;
 /// </remarks>
 internal sealed class QuestTravel
 {
-    public enum State { Idle, Travelling, ToPortal, AtPortal, Dismounting, Arrived, Failed }
+    public enum State { Idle, Travelling, ToPortal, AtPortal, Dismounting, Looking, Arrived, Failed }
 
     /// <summary>Legs in one trip at most (a portal, the walk on, another portal ...).</summary>
     private const int MaxLegs = 6;
@@ -50,6 +50,9 @@ internal sealed class QuestTravel
     private Vector3? giverLanding;
     private Vector3 giverAt;
     private DateTime nextGiverCheck;
+    private readonly ArrivalLook arrival = new();
+    /// <summary>A giver not in view on arrival was waited for on this trip.</summary>
+    private bool looked;
     private bool triedCloser;
     private PortalLeg? leg;
     private int legs;
@@ -116,6 +119,7 @@ internal sealed class QuestTravel
         this.giver = giver;
         giverLanding = null;
         nextGiverCheck = default;
+        looked = false;
         if (VisitingGiver)
         {
             var actor = GiverNpc(territory, giver);
@@ -252,6 +256,10 @@ internal sealed class QuestTravel
             case State.Dismounting:
                 TickGiverDismount();
                 return;
+
+            case State.Looking:
+                if (!arrival.Waiting(GiverNpc(territory, giver) != null, DateTime.UtcNow)) Plan(afterTrip: true);
+                return;
         }
     }
 
@@ -332,6 +340,14 @@ internal sealed class QuestTravel
                 triedCloser = false;
                 Note($"{what}: landed; walking to the giver");
                 Plan();
+                return;
+            }
+            if (VisitingGiver && actor == null && !looked && !FlyingToGiver)
+            {
+                looked = true;
+                arrival.Begin(DateTime.UtcNow);
+                Current = State.Looking;
+                Status = L($"Arrived at {what}");
                 return;
             }
             if (action is null or GiverAction.Talk || actor == null && !giverLanding.HasValue && !FlyingToGiver && !Services.Condition[ConditionFlag.Mounted])

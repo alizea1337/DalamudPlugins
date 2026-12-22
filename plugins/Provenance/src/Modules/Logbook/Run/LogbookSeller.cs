@@ -30,6 +30,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
     private VendorOffer? vendor;
     private ulong character, actor;
     private bool spoke, requestedBags;
+    private readonly ArrivalLook arrival = new();
     private int sold;
     private uint shopWindow, contextOwner, openedBags;
     private DateTime deadline, nextAction;
@@ -161,7 +162,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
                 else if (again.Take(vendor!.NpcId, travel.PassingRefusal)) TryAgain(why);
                 else TryAnother(why);
             }
-            else if (travel.Current == Travel.State.Arrived) Move(Step.Talk, L($"Opening the shop at {vendor!.NpcName}"), 30);
+            else if (travel.Current == Travel.State.Arrived) { arrival.Begin(now); Move(Step.Talk, L($"Opening the shop at {vendor!.NpcName}"), 30); }
             return;
         }
         if (step == Step.Talk) { Talk(now); return; }
@@ -219,6 +220,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         if (spoke) return;
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId);
         if (Services.ClientState.TerritoryType != offer.TerritoryId) { Fail(L($"Could not find {offer.NpcName} here.")); return; }
+        if (arrival.Waiting(npc != null, now)) { nextAction = now.AddSeconds(0.3); return; }
         if (npc == null) { TryAnother(L($"Could not find {offer.NpcName} here.")); return; }
         if (Interact.RefusalOnFoot(npc) is { } why) { TryAnother(why); return; }
         actor = npc.GameObjectId;

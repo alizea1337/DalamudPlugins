@@ -53,6 +53,7 @@ internal sealed unsafe class Appraiser
     private DateTime selectionBy;
     private readonly AppraisalCopies copies = new();
     private int talkTries;
+    private readonly ArrivalLook arrival = new();
     private int menuTry;
     private int turnedIn;
     private int tries;
@@ -289,7 +290,7 @@ internal sealed unsafe class Appraiser
                     else if (!travel.AgainWithoutHeight()) TurnedAway(travel.Failure!, travel.PassingRefusal);
                     return;
                 }
-                if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(60); }
+                if (travel.Current == Travel.State.Arrived) { arrival.Begin(DateTime.UtcNow); step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(60); }
                 return;
             case Step.Talk: Talk(); return;
             case Step.Menu: Menu(); return;
@@ -318,6 +319,7 @@ internal sealed unsafe class Appraiser
         if (Interact.Menu() != null) { step = Step.Menu; return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var target = Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId);
+        if (arrival.Waiting(target != null, DateTime.UtcNow)) { Wait(0.3); return; }
         if (target == null) { TurnedAway(L($"Couldn't find the {npc.Name} here.")); return; }
         Status = L($"Talking to the {npc.Name}");
         if (Interact.RefusalOnFoot(target) is { } why) { TurnedAway(L($"Couldn't talk to the {npc.Name}: {why}.")); return; }

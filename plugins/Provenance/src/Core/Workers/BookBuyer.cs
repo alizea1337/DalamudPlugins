@@ -42,6 +42,7 @@ internal sealed unsafe class BookBuyer
     private DateTime waitUntil;
     private DateTime deadline;
     private int talkTries;
+    private readonly ArrivalLook arrival = new();
     private int menuTry;
     private ExchangePurchase? purchase;
     /// <summary>Finds the page and subpage of the current order in a scrip exchange; a new one for each order and each newly opened window.</summary>
@@ -175,7 +176,7 @@ internal sealed unsafe class BookBuyer
                 Status = travel.Status;
                 if (travel.AgainWithoutHeight()) return;
                 if (travel.Current == Travel.State.Failed) { FailAtExchange(travel.Failure!, travel.SpotOutOfReach && !travel.StoppedByPlayer ? VendorStopFailure.OutOfReach : VendorStopFailure.Other); return; }
-                if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(60); }
+                if (travel.Current == Travel.State.Arrived) { arrival.Begin(DateTime.UtcNow); step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(60); }
                 return;
             case Step.Talk: Talk(); return;
             case Step.Menu: Menu(); return;
@@ -203,6 +204,7 @@ internal sealed unsafe class BookBuyer
         if (Interact.Menu() != null) { step = Step.Menu; return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == o.NpcId);
+        if (arrival.Waiting(npc != null, DateTime.UtcNow)) { Wait(0.3); return; }
         if (npc == null) { FailAtExchange(L($"Couldn't find {o.NpcName} here."), VendorStopFailure.Refused); return; }
         Status = L($"Talking to {o.NpcName}");
         if (Interact.RefusalOnFoot(npc) is { } why) { FailAtExchange(L($"Couldn't talk to {o.NpcName}: {why}."), VendorStopFailure.Refused); return; }

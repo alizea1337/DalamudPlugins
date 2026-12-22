@@ -8,6 +8,7 @@ using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.SavedPlaces;
 using Step = Provenance.Core.Logic.Run.RetainerStep;
 using static Provenance.Core.Logic.Text.Loc;
@@ -61,7 +62,7 @@ internal sealed unsafe class RetainerRun
     private EstateAddress? chosenHome;
     private bool lookedForHome;
     private bool listRetried;
-    private readonly BellArrival arrival = new();
+    private readonly ArrivalLook arrival = new();
 
     public RetainerRun(CoreContext core, Action<string, bool> log)
     {

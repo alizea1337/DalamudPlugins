@@ -40,6 +40,7 @@ internal sealed unsafe class FortuneDrawer
     private DateTime waitUntil;
     private DateTime deadline;
     private int talkTries;
+    private readonly ArrivalLook arrival = new();
     /// <summary>Planet credits and Big Bang tickets before a draw was paid for: a draw has happened once they're fewer.</summary>
     private int creditsBefore;
     private int ticketsBefore;
@@ -101,7 +102,7 @@ internal sealed unsafe class FortuneDrawer
                 travel.Tick();
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? L("Couldn't get to Orbitingway.")); return; }
-                if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(TalkWithin); }
+                if (travel.Current == Travel.State.Arrived) { arrival.Begin(DateTime.UtcNow); step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(TalkWithin); }
                 return;
             case Step.Talk: Talk(); return;
             case Step.Paying: Paying(); return;
@@ -149,6 +150,7 @@ internal sealed unsafe class FortuneDrawer
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (!CanDraw(planet)) { Done(); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => CosmicData.FortuneIds.Contains(id));
+        if (arrival.Waiting(npc != null, DateTime.UtcNow)) { Wait(0.3); return; }
         if (npc == null) { Fail(L("Couldn't find Orbitingway here.")); return; }
         if (Interact.RefusalOnFoot(npc) is { } why) { Fail(L($"Couldn't talk to Orbitingway: {why}.")); return; }
         if (DateTime.UtcNow > deadline || talkTries >= 6) { Fail(L("Couldn't talk to Orbitingway.")); return; }

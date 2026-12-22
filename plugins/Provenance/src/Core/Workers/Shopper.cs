@@ -37,6 +37,7 @@ internal sealed unsafe class Shopper
     private DateTime waitUntil;
     private int menuTry;
     private readonly VendorTalkBudget talkBudget = new();
+    private readonly ArrivalLook arrival = new();
     private ulong talkActor;
     private bool pauseRequested;
     /// <summary>The pause asked for doesn't wait for the rest of this vendor's list.</summary>
@@ -210,7 +211,7 @@ internal sealed unsafe class Shopper
                 Status = travel.Status;
                 if (travel.AgainWithoutHeight()) return;
                 if (travel.Current == Travel.State.Failed) { FailAtStop(travel.Failure!, travel.SpotOutOfReach && !travel.StoppedByPlayer ? VendorStopFailure.OutOfReach : VendorStopFailure.Other); return; }
-                if (travel.Current == Travel.State.Arrived) { talkBudget.Start(DateTime.UtcNow); step = Step.Talk; }
+                if (travel.Current == Travel.State.Arrived) { talkBudget.Start(DateTime.UtcNow); arrival.Begin(DateTime.UtcNow); step = Step.Talk; }
                 return;
 
             case Step.Talk:
@@ -297,6 +298,7 @@ internal sealed unsafe class Shopper
         if (Interact.Menu() != null) { StopTalkApproach(); step = Step.Menu; return; }
         if (Interact.SkipTalk()) { StopTalkApproach(); Wait(0.3); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId);
+        if (arrival.Waiting(npc != null, DateTime.UtcNow)) { Wait(0.3); return; }
         if (npc == null) { FailAtStop(L($"Couldn't find {offer.NpcName} here."), VendorStopFailure.Refused); return; }
         Status = L($"Talking to {offer.NpcName}");
         if (Interact.RefusalOnFoot(npc) is { } why) { FailAtStop(L($"Couldn't talk to {offer.NpcName}: {why}."), VendorStopFailure.Refused); return; }

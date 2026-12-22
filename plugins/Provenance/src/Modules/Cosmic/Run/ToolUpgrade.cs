@@ -9,6 +9,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Run;
 using Provenance.Modules.Cosmic.Data;
 using Provenance.Modules.Cosmic.Game;
 using Provenance.Modules.Cosmic.Logic;
@@ -67,6 +68,7 @@ internal sealed unsafe class ToolUpgrade
     private IReadOnlyList<string> hisMenu = [];
     /// <summary>This upgrade talked to him, so leaving waits for his event to let the character go.</summary>
     private bool talked;
+    private readonly ArrivalLook arrival = new();
     /// <summary>What comes once his counter is left (<see cref="Step.Leave"/>).</summary>
     private Action? afterLeave;
 
@@ -217,7 +219,7 @@ internal sealed unsafe class ToolUpgrade
                 travel.Tick();
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? L("Couldn't get to Researchingway.")); return; }
-                if (travel.Current == Travel.State.Arrived) To(Step.Talk, 20);
+                if (travel.Current == Travel.State.Arrived) { arrival.Begin(DateTime.UtcNow); To(Step.Talk, 20); }
                 return;
             case Step.Talk: Talk(); return;
             case Step.Report: Report(); return;
@@ -236,6 +238,7 @@ internal sealed unsafe class ToolUpgrade
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (Scene.Busy) { Wait(0.3); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => data.ResearcherIds.Contains(id));
+        if (arrival.Waiting(npc != null, DateTime.UtcNow)) { Wait(0.3); return; }
         if (npc == null) { Fail(L("Couldn't find Researchingway here.")); return; }
         if (Interact.RefusalOnFoot(npc) is { } why) { Fail(L($"Couldn't talk to Researchingway: {why}.")); return; }
         if (DateTime.UtcNow > deadline || tries >= 6) { Fail(L("Couldn't talk to Researchingway.")); return; }

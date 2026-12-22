@@ -59,6 +59,7 @@ internal sealed unsafe class LeveRun : IActivity
     private readonly LevequestsModule module;
     private readonly Travel travel = new() { RoofAware = true };
     private readonly PhaseGuard guard = new();
+    private readonly ArrivalLook arrival = new();
     private Phase phase;
     private DateTime waitUntil, receiptBy;
     /// <summary>The character the run was started for: its saved state is the one written, even after a logout.</summary>
@@ -829,6 +830,7 @@ internal sealed unsafe class LeveRun : IActivity
         if (travel.Current == Travel.State.Failed) { Stop(L($"Couldn't get there: {travel.Failure ?? L("the trip failed")}."), true); return; }
         if (travel.Current != Travel.State.Arrived) return;
         answered = false;
+        arrival.Begin(DateTime.UtcNow);
         if (phase == Phase.ToCounter) Enter(Phase.TalkCounter, TalkLimit, L("Talking to the levemete"));
         else Enter(Phase.TalkRecipient, TalkLimit, L("Talking to the recipient"));
     }
@@ -859,7 +861,9 @@ internal sealed unsafe class LeveRun : IActivity
     private bool Talk(uint npcId)
     {
         if (GameState.Occupied) return false;
-        if (Interact.Nearest(ObjectKind.EventNpc, id => id == npcId) is not { } npc) { Stop(L("Couldn't find them here."), true); return false; }
+        var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == npcId);
+        if (arrival.Waiting(npc != null, DateTime.UtcNow)) { Wait(0.3); return false; }
+        if (npc == null) { Stop(L("Couldn't find them here."), true); return false; }
         if (Interact.RefusalOnFoot(npc) is { } why) { Stop(L($"Couldn't talk to them: {why}."), true); return false; }
         if (!May("interact", Interactions)) return false;
         Wait(1);

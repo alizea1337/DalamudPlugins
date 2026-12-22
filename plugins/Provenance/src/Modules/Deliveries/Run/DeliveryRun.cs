@@ -80,6 +80,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     private Visit visit;
     /// <summary>The clicks and the time it takes to get the client's delivery window open, for one hand-in.</summary>
     private readonly VendorTalkBudget talk = new();
+    private readonly ArrivalLook arrival = new();
     private int deliveredHere;
     private int usedBefore;
     private int rankBefore;
@@ -820,7 +821,9 @@ internal sealed unsafe class DeliveryRun : IActivity
                 if (Interact.Menu() is { Count: > 0 }) { visit = Visit.Menu; return; }
                 if (Interact.SkipTalk()) { Wait(0.3); return; }
                 if (Scene.Busy) { Wait(0.3); return; }
-                if (Interact.Nearest(ObjectKind.EventNpc, id => id == client.NpcId) is not { } npc) { FailVisit(L("couldn't find them here.")); return; }
+                var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == client.NpcId);
+                if (arrival.Waiting(npc != null, RunNow)) { Wait(0.3); return; }
+                if (npc == null) { FailVisit(L("couldn't find them here.")); return; }
                 if (Interact.RefusalOnFoot(npc) is { } why) { FailVisit(L($"couldn't talk to them: {why}.")); return; }
                 if (talk.ClicksUsed) { FailVisit(L("the delivery window didn't open.")); return; }
                 // Only a click that went out counts, not the steps to where the client can be talked to.
@@ -943,6 +946,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         visit = Visit.Talk;
         tries = 0;
         talk.Start(RunNow);
+        arrival.Begin(RunNow);
     }
 
     /// <summary>
