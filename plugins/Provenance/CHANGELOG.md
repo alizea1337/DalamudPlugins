@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.58.0
+
+**Aetheryte Tickets**
+
+- The setting works now: with Use a ticket or Pay gil, Provenance answers the game's question for its own teleports and for `/prov tp`. With Ask me, a trip waits up to a minute for your answer; without one, a teleport that would only save time is left out.
+- When a ticket is sure to pay, the teleport's gil price no longer holds a run or a Logbook trip back.
+- If you stop or pause a trip while the game asks, or the trip ends after a minute without an answer, the teleport after your answer is cancelled and the chat says so, unless a trip still needs it by then.
+
+**Walking and travel**
+
+- On cliff paths, piers and bridges the character goes over the edge less often: it steps away when something pushes it there, a step aside stops short of the edge, and at 60 frames a second or more a mount cuts tight bends over the edge less often.
+- When something pushes the character towards the edge of a path and there is no way past, the trip says so instead of naming a closed gate or door, and the next try backs away first.
+- When a crate or cart blocks one side of a lane, the character tries the other side before giving up.
+- Trips to a vendor, scrip exchange, appraiser or innkeeper head for the floor they stand on (Eulmore, the Crystarium, Foundation), and places only a transporter, lift or door leads to are now found.
+- Spots under a deep rock shelf or in a sea cave can now be dived to. Each zone's flight map is made again once, on your next visit there.
+- If an NPC, a summoning bell or a door can't be used from the mount, the character gets off and tries on foot. An NPC who isn't in view yet is waited for, up to five seconds.
+- A stuck trip no longer teleports to start over when that would go over your gil limit or the gil you carry. When no way is found, it no longer teleports to the aetheryte the character already stands at.
+
+**Vendors**
+
+- When you stop a run at a vendor, the conversation and menu are now closed along with the shop (not at a relic's vendor). Stop during a pause leaves a shop you opened yourself alone.
+- When a vendor can't be reached, found or talked to, Grand Company, levequest and relic runs and trips for bait (not Ocean Fishing) now go to another one that sells the same, as orders already did. Orders, Grand Company supplies and Logbook fishing also switch to another scrip exchange with the same price.
+- Grand Company: a second Stop at a vendor now ends the run at once, as in levequests. Both first wait for an order that isn't bought or declined yet.
+- Where a vendor sells an item only after one of two quests, both are named, and the item isn't planned from that vendor until you have done one.
+
+**Runs**
+
+- On the way to monsters (Hunting Log, monster drops), a mounted character rides on past attackers for up to 20 seconds instead of getting off to fight each one.
+- Hunting Log: when the monster isn't at the log's place, its other known areas in that zone are searched once each before the hunt gives up. A fight under way is finished before the hunt gives up for lack of progress. Monsters above the listed level are fought too, if they are at least two levels below you.
+- An order run you pause while the character sits stays paused instead of ending.
+- A craft that Basic Synthesis no longer moves on also stops after half a minute with a message, and is left to you.
+- Custom deliveries in the Firmament walk straight to the vendor who sells the components, and deliveries go on sooner after a rank-up.
+- Cosmic Fortunes: a fortune is paid for only when the menu is the price question or Orbitingway's own, and drawing with credits works on a Japanese client.
+
+**For other plugins**
+
+- Trips for other plugins keep every teleport within your gil limit, and when one can't start, the chat gives the same reason at most once in ten seconds.
+
 ## 0.57.0
 
 **Stop and pause**
