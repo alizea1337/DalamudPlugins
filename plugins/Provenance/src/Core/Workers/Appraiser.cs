@@ -245,7 +245,8 @@ internal sealed unsafe class Appraiser
         if (!Finished && step != Step.Idle) Interact.StopApproach();
         travel.Cancel();
         if (step is Step.Talk or Step.Menu or Step.Window or Step.Closing or Step.FailureCleanup) Interact.Close(Window);
-        if (step == Step.Leaving) CounterVisit.Close(CounterVisit.Vendor);
+        // A question open now isn't the appraiser's: nothing is closed under it.
+        if (step == Step.Leaving && !Interact.IsOpen("SelectYesno")) CounterVisit.Close(CounterVisit.Vendor);
         if (!Finished) step = Step.Idle;
         IsPaused = pauseRequested = false;
     }

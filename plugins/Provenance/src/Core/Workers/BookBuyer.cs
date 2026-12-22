@@ -113,7 +113,9 @@ internal sealed unsafe class BookBuyer
         destination?.Cancel();
         destination = null;
         travel.Cancel();
-        if (step is Step.Talk or Step.Menu or Step.Window or Step.Closing or Step.Leaving) CloseWindows();
+        if (AtExchange) CloseWindows();
+        // Nothing is closed under a question that isn't the exchange's.
+        if (step == Step.Leaving && !Interact.IsOpen("SelectYesno")) CounterVisit.Close(CounterVisit.Vendor);
         if (!Finished) step = Step.Idle;
         IsPaused = pauseRequested = false;
     }
@@ -257,6 +259,8 @@ internal sealed unsafe class BookBuyer
     }
 
     private bool WindowOpen => Windows.Any(w => Interact.Ready(w) != null);
+    /// <summary>The visit's own windows may be open: a Yes/No in the way of closing them may be the exchange's. On the way there, and once all is bought, it isn't.</summary>
+    private bool AtExchange => step is Step.Talk or Step.Menu or Step.Window or Step.Closing;
 
     private void Talk()
     {
@@ -556,13 +560,14 @@ internal sealed unsafe class BookBuyer
 
     private void Fail(string message, bool leaveWindows = false)
     {
+        var close = AtExchange && !leaveWindows;
         NeedsReview = leaveWindows;
         Failure = message;
         Status = message;
         step = Step.Failed;
         Interact.StopApproach();
         travel.Cancel();
-        if (!leaveWindows) CloseWindows();
+        if (close) CloseWindows();
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);
