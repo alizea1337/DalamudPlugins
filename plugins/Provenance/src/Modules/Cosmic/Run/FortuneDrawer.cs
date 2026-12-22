@@ -28,6 +28,9 @@ internal sealed unsafe class FortuneDrawer
     /// <summary>Big Bang tickets per planet (a fortune's prize; each is a free draw).</summary>
     private static uint Ticket(Planet p) => 48092u + (uint)p;
 
+    /// <summary>Seconds for the talk to begin: up to two steps nearer (eight seconds each) and the clicks between them.</summary>
+    private const double TalkWithin = 30;
+
     private readonly Action<string, bool> log;
     private readonly Travel travel = new();
     private Step step = Step.Idle;
@@ -45,6 +48,9 @@ internal sealed unsafe class FortuneDrawer
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
+    private bool AtCounter => step is Step.Talk or Step.Paying or Step.Wheel or Step.Spinning;
+    /// <summary>The draw failed at the counter: Orbitingway's menu may still be open, and is closed with the visit.</summary>
+    private bool failedAtCounter;
     public int Draws { get; private set; }
 
     /// <summary>A draw can be paid for on the planet: enough of its credits, or a Big Bang ticket.</summary>
@@ -54,6 +60,7 @@ internal sealed unsafe class FortuneDrawer
     {
         planet = p;
         Failure = null;
+        failedAtCounter = false;
         Draws = 0;
         talkTries = 0;
         spun = false;
@@ -68,8 +75,10 @@ internal sealed unsafe class FortuneDrawer
     public void Cancel()
     {
         travel.Cancel();
+        if (step == Step.Talk) Interact.StopApproach();
         spun = false;
-        var atCounter = step is Step.Talk or Step.Paying or Step.Wheel or Step.Spinning;
+        var atCounter = AtCounter || step == Step.Failed && failedAtCounter;
+        failedAtCounter = false;
         // A draw that failed, or whose wheels outlasted the wait for them, leaves them open.
         if ((atCounter || Finished) && Interact.IsOpen("WKSLottery")) Interact.Close("WKSLottery");
         foreach (var w in CounterWindows.ToClose(atCounter, ownQuestion: QuestionShape.AnyFits(Questions.Prompt(), DrawQuestions.Value)))
@@ -88,7 +97,7 @@ internal sealed unsafe class FortuneDrawer
                 travel.Tick();
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed) { Fail(travel.Failure ?? L("Couldn't get to Orbitingway.")); return; }
-                if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(20); }
+                if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(TalkWithin); }
                 return;
             case Step.Talk: Talk(); return;
             case Step.Paying: Paying(); return;
@@ -135,10 +144,12 @@ internal sealed unsafe class FortuneDrawer
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (!CanDraw(planet)) { Done(); return; }
-        if (DateTime.UtcNow > deadline || ++talkTries > 6) { Fail(L("Couldn't talk to Orbitingway.")); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => CosmicData.FortuneIds.Contains(id));
         if (npc == null) { Fail(L("Couldn't find Orbitingway here.")); return; }
-        Interact.With(npc);
+        if (Interact.Refusal(npc) is { } why) { Fail(L($"Couldn't talk to Orbitingway: {why}.")); return; }
+        if (DateTime.UtcNow > deadline || talkTries >= 6) { Fail(L("Couldn't talk to Orbitingway.")); return; }
+        // Only a click that went out counts as a try: the character may still be stepping nearer after a refused one.
+        if (Interact.TryStart(npc).HasValue) talkTries++;
         Status = L("Talking to Orbitingway");
         Wait(1.2);
     }
@@ -319,7 +330,7 @@ internal sealed unsafe class FortuneDrawer
         {
             step = Step.Talk;
             talkTries = 0;
-            deadline = DateTime.UtcNow.AddSeconds(20);
+            deadline = DateTime.UtcNow.AddSeconds(TalkWithin);
             Wait(1.5);
             return;
         }
@@ -346,6 +357,11 @@ internal sealed unsafe class FortuneDrawer
         DebugLog.Write("fortune", "[!] " + why);
         travel.Cancel();
         Failure = why;
+        if (AtCounter)
+        {
+            failedAtCounter = true;
+            Interact.StopApproach();
+        }
         step = Step.Failed;
     }
 

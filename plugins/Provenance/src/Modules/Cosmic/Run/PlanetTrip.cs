@@ -105,6 +105,7 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
     private void StopTravel()
     {
         if (step == Step.CruiserTalk) Interact.StopApproach(boarding.Actor);
+        else if (step == Step.BurrowTalk) Interact.StopApproach();
         travel.Cancel();
     }
 
@@ -144,7 +145,7 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
                 if (travel.Current != Travel.State.Arrived) return;
                 step = step == Step.ToBurrow ? Step.BurrowTalk : Step.CruiserTalk;
                 if (step == Step.CruiserTalk) boarding.Arrive(DateTime.UtcNow);
-                else deadline = DateTime.UtcNow.AddSeconds(25);
+                else deadline = DateTime.UtcNow.AddSeconds(30);
                 tries = 0;
                 return;
             case Step.BurrowTalk: BurrowTalk(); return;
@@ -176,8 +177,11 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
             return;
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
-        if (DateTime.UtcNow > deadline || ++tries > 6) { Fail(L("Couldn't use the Bestways Burrow aetheryte.")); return; }
-        if (Interact.Crystal(CosmicData.BestwaysBurrow) is { } crystal) Interact.With(crystal, travels: true);
+        var crystal = Interact.Crystal(CosmicData.BestwaysBurrow);
+        if (crystal != null && Interact.Refusal(crystal) is { } why) { Fail(L($"Couldn't use the Bestways Burrow aetheryte: {why}.")); return; }
+        if (DateTime.UtcNow > deadline || tries >= 6) { Fail(L("Couldn't use the Bestways Burrow aetheryte.")); return; }
+        // Only a click that went out counts as a try: the character may still be stepping nearer after a refused one.
+        if (crystal != null && Interact.TryStart(crystal, travels: true).HasValue) tries++;
         Status = L("Using the aetheryte");
         Wait(1.5);
     }

@@ -258,7 +258,8 @@ internal sealed unsafe class CosmicRun : IActivity
     /// </summary>
     public void Pause()
     {
-        if (!Active || Paused || Pausing) return;
+        // A stop on its way ends the run at the end of this craft: a pause would lose it.
+        if (!Active || Paused || Pausing || stopAfterCraft) return;
         if (Crafting && crafter.Started && !crafter.Finished)
         {
             crafter.RequestPause();
@@ -2039,6 +2040,8 @@ internal sealed unsafe class CosmicRun : IActivity
             Log(L($"Cosmic Fortunes: {why}"), true);
             // Without draws the credits would go over the cap again right away: don't try again this run.
             fortunesBroken = true;
+            // His menu can still be up, and the character busy with it.
+            fortunes.Cancel();
         }
         if (finishAfterFortunes is { } reason) { finishAfterFortunes = null; Finish(reason, false, goHome: true); return; }
         Go(Step.Choose, 1);
