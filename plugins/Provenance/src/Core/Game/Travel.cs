@@ -148,7 +148,7 @@ internal sealed unsafe partial class Travel
     private TeleportTicket? ticket;
     /// <summary>The ticket question of a teleport the trip went on without: its window may still be open.</summary>
     private TeleportTicket? leftTicket;
-    /// <summary>The trip failed on a teleport the game refused because it still asks its ticket question.</summary>
+    /// <summary>The trip failed because the game still asks its ticket question: it refused a teleport, or the open window kept a transport from being taken.</summary>
     private bool heldByTicket;
     private static double Seconds => Environment.TickCount64 / 1000.0;
     private const uint Jump = 2;
@@ -1375,7 +1375,10 @@ internal sealed unsafe partial class Travel
         var transport = TransportEvent;
         if (transport == LinkEventState.LeftForPlayer)
         {
-            Fail(L("the transport left a window open for you to answer."));
+            // Every other trip over a transport would stand there for the same window, as long as the ticket question is open.
+            heldByTicket = Teleporter.Asking;
+            Fail(heldByTicket ? L("The game still has a pending teleport request. Check the game window before trying again.")
+                : L("the transport left a window open for you to answer."));
             return;
         }
         // A link bounds its own waits, including a refused talk tried again.
