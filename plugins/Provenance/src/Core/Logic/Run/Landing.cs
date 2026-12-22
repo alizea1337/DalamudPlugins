@@ -106,6 +106,12 @@ public static class Landing
     /// <summary>The character is right above the spot: getting off in the air brings it straight down onto it.</summary>
     public static bool RightAboveIt(Vector3 me, Vector3 spot) => Flat(me, spot) < RightAbove;
 
+    /// <summary>Coming down on a floor point: at most this long, and this long while the navigation's own landing is under way.</summary>
+    private static readonly TimeSpan DescentPatience = TimeSpan.FromSeconds(12), OwnLandingPatience = TimeSpan.FromSeconds(36);
+
+    /// <summary>Coming down has taken too long. A landing of the navigation's own is let finish, so the mount isn't dropped in the middle of it.</summary>
+    public static bool DescentOver(TimeSpan since, bool ownLanding) => since > (ownLanding ? OwnLandingPatience : DescentPatience);
+
     /// <summary>The distance on the ground (height left out).</summary>
     public static float Flat(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
 

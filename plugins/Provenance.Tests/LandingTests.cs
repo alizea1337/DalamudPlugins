@@ -222,4 +222,15 @@ public class LandingTests
     public void GettingOffInTheAirOnlyRightAboveTheSpot(float dx, float dz, bool safe)
         // Height doesn't matter: the mount comes straight down.
         => Assert.Equal(safe, Landing.RightAboveIt(Target + new Vector3(dx, 25, dz), Target));
+
+    [Theory]
+    // Coming down on a floor point: twelve seconds, then the trip goes on as before.
+    [InlineData(12, false, false)]
+    [InlineData(12.1, false, true)]
+    // The navigation's own landing under way isn't cut into at twelve; one that hangs is still over after thirty-six.
+    [InlineData(12.1, true, false)]
+    [InlineData(36, true, false)]
+    [InlineData(36.1, true, true)]
+    public void Coming_down_is_given_up_after_twelve_seconds_and_a_landing_under_way_after_thirty_six(double seconds, bool ownLanding, bool over)
+        => Assert.Equal(over, Landing.DescentOver(TimeSpan.FromSeconds(seconds), ownLanding));
 }

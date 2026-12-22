@@ -31,8 +31,7 @@ internal sealed unsafe partial class Travel
     /// <summary>Walking out of a building on foot: at most this long, looking for the open sky this often.</summary>
     private static readonly TimeSpan WalkOutLimit = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan OutLookEvery = TimeSpan.FromSeconds(1.5);
-    /// <summary>Coming down on a floor point: at most this long, and paths there at most this often.</summary>
-    private static readonly TimeSpan DescentPatience = TimeSpan.FromSeconds(12);
+    /// <summary>Coming down on a floor point: paths there at most this often (and for how long: <see cref="Landing.DescentOver"/>).</summary>
     private const int DescentPaths = 4;
     /// <summary>Getting off right above the floor point again after this long, when the first didn't take.</summary>
     private static readonly TimeSpan DropAgainAfter = TimeSpan.FromSeconds(3);
@@ -420,9 +419,9 @@ internal sealed unsafe partial class Travel
                     GetOff();
                     return true;
                 }
-                if (now - descentSince > DescentPatience)
+                if (Landing.DescentOver(now - descentSince, Navigator.Landing))
                 {
-                    Note($"[!] {what}: couldn't come down at {Where(descentTo)} within {DescentPatience.TotalSeconds:0} seconds (still {me.Y - descentTo.Y:0} yalms up); going on as before");
+                    Note($"[!] {what}: couldn't come down at {Where(descentTo)} within {(now - descentSince).TotalSeconds:0} seconds (still {me.Y - descentTo.Y:0} yalms up); going on as before");
                     descent = Descent.None;
                     indoorsOff = true;
                     Navigator.Stop();
