@@ -506,7 +506,8 @@ internal sealed unsafe partial class TribeRun : IActivity
     {
         play?.Clock.Pause(DateTime.UtcNow);
         travel.Cancel();
-        Interact.StopApproach();
+        // A step nearer that flies lands first (cut short, the mount drops wherever it is): its trip's own limits bound it.
+        if (!Travel.OwnTripLanding) Interact.StopApproach();
         if (gathering || step == Step.Gather) gatherer.Pause();
         defender.Reset();
         Paused = true;
