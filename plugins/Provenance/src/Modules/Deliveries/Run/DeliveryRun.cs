@@ -821,7 +821,7 @@ internal sealed unsafe class DeliveryRun : IActivity
                 if (Interact.SkipTalk()) { Wait(0.3); return; }
                 if (Scene.Busy) { Wait(0.3); return; }
                 if (Interact.Nearest(ObjectKind.EventNpc, id => id == client.NpcId) is not { } npc) { FailVisit(L("couldn't find them here.")); return; }
-                if (Interact.Refusal(npc) is { } why) { FailVisit(L($"couldn't talk to them: {why}.")); return; }
+                if (Interact.RefusalOnFoot(npc) is { } why) { FailVisit(L($"couldn't talk to them: {why}.")); return; }
                 if (talk.ClicksUsed) { FailVisit(L("the delivery window didn't open.")); return; }
                 // Only a click that went out counts, not the steps to where the client can be talked to.
                 talk.Observe(Interact.TryStart(npc));

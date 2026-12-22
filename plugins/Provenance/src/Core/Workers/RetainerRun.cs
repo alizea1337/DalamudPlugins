@@ -310,7 +310,7 @@ internal sealed unsafe class RetainerRun
         var bell = Bell();
         if (bell == null) { StartCity(); return; }
         Status = L("Using the summoning bell");
-        if (Interact.Refusal(bell) is { } why)
+        if (Interact.RefusalOnFoot(bell) is { } why)
         {
             if (chosenHome.HasValue) StartCity();
             else Fail(L($"Couldn't use the summoning bell: {why}."));

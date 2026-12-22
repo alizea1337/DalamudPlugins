@@ -158,6 +158,7 @@ internal static unsafe class Interact
         noSight = false;
         Listen();
         var now = DateTime.UtcNow;
+        if (offMount.Settling(now)) return false;
         // A step nearer that ended: the navigation's reason when it couldn't make it (each trip starts without one).
         // A step that flies is never stopped while it lands: its trip's own limits bound it.
         var activeRequest = Navigator.ActiveRequest;
@@ -284,6 +285,24 @@ internal static unsafe class Interact
     {
         if (activities?.AnyWorking != true && Seat.Current() != null) return L("you are sitting");
         return Services.Objects.LocalPlayer is { } me ? Tries.GivenUp(o.GameObjectId, me.Position, DateTime.UtcNow, OnMount) : null;
+    }
+
+    private static readonly MountedRefusal offMount = new();
+
+    /// <summary>
+    /// <see cref="Refusal"/> for a worker that may leave its mount to talk: refused on the mount, the character gets off and the clicks
+    /// start again on foot (<see cref="MountedRefusal"/>). Null meanwhile: no click goes out then, as during a step nearer.
+    /// </summary>
+    public static string? RefusalOnFoot(IGameObject o)
+    {
+        var why = Refusal(o);
+        var next = offMount.Next(DateTime.UtcNow, refused: why != null, Services.Condition[ConditionFlag.Mounted], Services.Condition[ConditionFlag.InFlight]);
+        if (next == AfterRefusal.GetOff && !Scene.Busy)
+        {
+            DebugLog.Write("travel", $"{o.Name.TextValue} couldn't be talked to from the mount: getting off to try on foot");
+            Travel.GetOff();
+        }
+        return next == AfterRefusal.Fail ? why : null;
     }
 
     private static ActivityHost? activities;

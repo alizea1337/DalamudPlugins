@@ -544,7 +544,7 @@ internal sealed unsafe class Homecoming
         foreignSince = default;
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, i.Is);
-        if (npc != null && Interact.Refusal(npc) is { } why) { Fail(L($"Couldn't talk to {i.NpcName}: {why}.")); return; }
+        if (npc != null && Interact.RefusalOnFoot(npc) is { } why) { Fail(L($"Couldn't talk to {i.NpcName}: {why}.")); return; }
         if (DateTime.UtcNow > deadline || tries >= 8) { Fail(L($"{i.NpcName} didn't let you in.")); return; }
         Click(npc);
     }
@@ -579,7 +579,7 @@ internal sealed unsafe class Homecoming
         if (FromOurClick && Interact.SkipTalk()) { Wait(0.3); return; }
         foreignSince = default;
         var door = PlaceDoors.EntranceFromHere(s, teleported, home);
-        if (door != null && Interact.Refusal(door) is { } why) { Unavailable(L($"Couldn't use the door: {why}.")); return; }
+        if (door != null && Interact.RefusalOnFoot(door) is { } why) { Unavailable(L($"Couldn't use the door: {why}.")); return; }
         if (tries >= 8) { Unavailable(L("The door didn't open (no access to this house any more?).")); return; }
         Click(door);
     }

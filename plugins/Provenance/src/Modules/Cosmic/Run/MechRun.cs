@@ -298,6 +298,7 @@ internal sealed class MechRun(CoreContext core)
         if (!spoke)
         {
             if (Scene.Busy || ArtifactSearch.Dialogue || MechOperation.CounterNpc(planet) is not { } npc || ArtifactSearch.Npc(npc.Id) is not { } actor) return;
+            if (Interact.RefusalOnFoot(actor) is { } why) { Fail(why); return; }
             counter = npc; spoke = Interact.With(actor); return;
         }
         if (Services.Targets.Target?.BaseId != counter.Id) { Fail(L("Alerot is no longer selected.")); return; }

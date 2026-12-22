@@ -178,7 +178,7 @@ internal sealed unsafe class OceanBoarding
         if (!spoke)
         {
             if (Scene.Busy || Talking) return;
-            if (Interact.Refusal(npc) is { } reason) { Fail(reason); return; }
+            if (Interact.RefusalOnFoot(npc) is { } reason) { Fail(reason); return; }
             spoke = Interact.With(npc);
             nextClick = now.AddSeconds(1);
             return;

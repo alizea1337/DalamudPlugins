@@ -239,6 +239,7 @@ internal sealed class ArtifactRun
             case Step.Examine:
                 if (Scene.Busy || ArtifactSearch.Dialogue || ArtifactSearch.Mark(planet) is not { } current || Vector3.Distance(current, mark) >= 1 ||
                     ArtifactSearch.AtMark(mark) is not { } target) break;
+                if (Interact.RefusalOnFoot(target) is { } refused) { Fail(refused); break; }
                 beforeRecords = Counts();
                 if (Interact.With(target)) Set(Step.Find, L("Checking the recovered record"), 35);
                 break;
@@ -284,6 +285,7 @@ internal sealed class ArtifactRun
         if (!spoke)
         {
             if (Scene.Busy || ArtifactSearch.Dialogue || ArtifactSearch.AppraisalOpen || ArtifactSearch.Npc(kaede.Id) is not { } target) return;
+            if (Interact.RefusalOnFoot(target) is { } why) { Fail(why); return; }
             spoke = Interact.With(target); return;
         }
         if (Services.Targets.Target?.BaseId != kaede.Id) { Fail(L("Kaede is no longer selected.")); return; }

@@ -320,7 +320,7 @@ internal sealed unsafe class Appraiser
         var target = Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId);
         if (target == null) { TurnedAway(L($"Couldn't find the {npc.Name} here.")); return; }
         Status = L($"Talking to the {npc.Name}");
-        if (Interact.Refusal(target) is { } why) { TurnedAway(L($"Couldn't talk to the {npc.Name}: {why}.")); return; }
+        if (Interact.RefusalOnFoot(target) is { } why) { TurnedAway(L($"Couldn't talk to the {npc.Name}: {why}.")); return; }
         if (talkTries >= 6) { Fail(L($"Couldn't talk to the {npc.Name}.")); return; }
         // Only clicks sent count: while the character steps to a better spot, none goes out.
         var sent = Interact.TryStart(target);

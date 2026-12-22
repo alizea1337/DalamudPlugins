@@ -162,7 +162,7 @@ internal sealed class KupoRun(CoreContext core)
         {
             if (Scene.Busy || DiademWindows.AnyDialogue || KupoWindow.Supply || KupoWindow.Request || KupoWindow.Card ||
                 DiademWindows.Npc(npc) is not { } target) return;
-            if (Interact.Refusal(target) is { } reason) { Fail(reason); return; }
+            if (Interact.RefusalOnFoot(target) is { } reason) { Fail(reason); return; }
             spoke = Interact.With(target);
             return;
         }

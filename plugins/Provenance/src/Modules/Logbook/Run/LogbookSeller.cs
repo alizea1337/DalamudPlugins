@@ -220,7 +220,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId);
         if (Services.ClientState.TerritoryType != offer.TerritoryId) { Fail(L($"Could not find {offer.NpcName} here.")); return; }
         if (npc == null) { TryAnother(L($"Could not find {offer.NpcName} here.")); return; }
-        if (Interact.Refusal(npc) is { } why) { TryAnother(why); return; }
+        if (Interact.RefusalOnFoot(npc) is { } why) { TryAnother(why); return; }
         actor = npc.GameObjectId;
         spoke = Interact.TryStart(npc, rules: new LinkRules(NoShards: true)) == true;
         nextAction = now.AddSeconds(0.6);

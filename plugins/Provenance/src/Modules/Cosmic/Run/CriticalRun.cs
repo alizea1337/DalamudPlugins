@@ -280,7 +280,7 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
         var obj = CriticalAlert.CollectionPoint(CriticalAlert.Destination(m)!);
         if (obj == null) return;
         if (Interact.Distance(obj) > 5 || Interact.InReach(obj) == false) { TravelToPoint(m); return; }
-        if (Interact.Refusal(obj) is { } why) { Fail(why); return; }
+        if (Interact.RefusalOnFoot(obj) is { } why) { Fail(why); return; }
         before = Reward(m);
         if (!Interact.With(obj)) return;
         box = obj.GameObjectId;

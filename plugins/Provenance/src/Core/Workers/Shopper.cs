@@ -299,7 +299,7 @@ internal sealed unsafe class Shopper
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId);
         if (npc == null) { FailAtStop(L($"Couldn't find {offer.NpcName} here."), VendorStopFailure.Refused); return; }
         Status = L($"Talking to {offer.NpcName}");
-        if (Interact.Refusal(npc) is { } why) { FailAtStop(L($"Couldn't talk to {offer.NpcName}: {why}."), VendorStopFailure.Refused); return; }
+        if (Interact.RefusalOnFoot(npc) is { } why) { FailAtStop(L($"Couldn't talk to {offer.NpcName}: {why}."), VendorStopFailure.Refused); return; }
         if (talkBudget.ClicksUsed) { FailAtStop(L($"Couldn't talk to {offer.NpcName}."), VendorStopFailure.Refused); return; }
         if (talkActor != npc.GameObjectId)
         {

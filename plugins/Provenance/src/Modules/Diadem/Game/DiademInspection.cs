@@ -161,7 +161,7 @@ internal sealed unsafe class DiademInspection(Func<int> freeApproved)
         if (!spoke)
         {
             if (window != null || DiademWindows.AnyDialogue || Scene.Busy || DiademWindows.Npc(Flotpassant) is not { } npc) return;
-            if (Interact.Refusal(npc) is { } reason) { Fail(reason); return; }
+            if (Interact.RefusalOnFoot(npc) is { } reason) { Fail(reason); return; }
             spoke = Interact.With(npc);
             return;
         }

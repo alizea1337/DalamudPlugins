@@ -150,7 +150,7 @@ internal sealed unsafe class FortuneDrawer
         if (!CanDraw(planet)) { Done(); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => CosmicData.FortuneIds.Contains(id));
         if (npc == null) { Fail(L("Couldn't find Orbitingway here.")); return; }
-        if (Interact.Refusal(npc) is { } why) { Fail(L($"Couldn't talk to Orbitingway: {why}.")); return; }
+        if (Interact.RefusalOnFoot(npc) is { } why) { Fail(L($"Couldn't talk to Orbitingway: {why}.")); return; }
         if (DateTime.UtcNow > deadline || talkTries >= 6) { Fail(L("Couldn't talk to Orbitingway.")); return; }
         // Only a click that went out counts as a try: the character may still be stepping nearer after a refused one.
         if (Interact.TryStart(npc).HasValue) talkTries++;

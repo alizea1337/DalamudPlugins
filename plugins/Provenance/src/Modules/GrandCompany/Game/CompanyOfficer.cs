@@ -115,7 +115,7 @@ internal sealed unsafe partial class CompanyOfficer
         {
             if (OtherWindow() || Interact.IsOpen(BoardWindow)) { Fail(L("Another conversation opened before the officer could be contacted.")); return; }
             if (FindOfficer() is not { } officer || Interact.Distance(officer) > 8f) return;
-            if (Interact.Refusal(officer) is { } why) { Fail(why); return; }
+            if (Interact.RefusalOnFoot(officer) is { } why) { Fail(why); return; }
             if (Interact.With(officer))
             {
                 actor = officer.GameObjectId;

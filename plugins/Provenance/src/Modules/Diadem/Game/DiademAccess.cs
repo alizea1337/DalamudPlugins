@@ -135,7 +135,7 @@ internal sealed unsafe class DiademAccess
         if (!spoke)
         {
             if (DiademWindows.AnyDialogue || Scene.Busy || DiademWindows.Npc(Aurvael) is not { } npc) return;
-            if (Interact.Refusal(npc) is { } reason) { Fail(reason); return; }
+            if (Interact.RefusalOnFoot(npc) is { } reason) { Fail(reason); return; }
             spoke = Interact.With(npc);
             next = now.AddSeconds(1);
             return;

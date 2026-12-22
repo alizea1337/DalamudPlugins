@@ -237,7 +237,7 @@ internal sealed unsafe class ToolUpgrade
         if (Scene.Busy) { Wait(0.3); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => data.ResearcherIds.Contains(id));
         if (npc == null) { Fail(L("Couldn't find Researchingway here.")); return; }
-        if (Interact.Refusal(npc) is { } why) { Fail(L($"Couldn't talk to Researchingway: {why}.")); return; }
+        if (Interact.RefusalOnFoot(npc) is { } why) { Fail(L($"Couldn't talk to Researchingway: {why}.")); return; }
         if (DateTime.UtcNow > deadline || tries >= 6) { Fail(L("Couldn't talk to Researchingway.")); return; }
         // Only a click that went out counts as a try: the character may still be stepping nearer after a refused one.
         if (Interact.TryStart(npc).HasValue) { tries++; talked = true; }

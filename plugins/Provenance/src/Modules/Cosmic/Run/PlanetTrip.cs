@@ -178,7 +178,7 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
         }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var crystal = Interact.Crystal(CosmicData.BestwaysBurrow);
-        if (crystal != null && Interact.Refusal(crystal) is { } why) { Fail(L($"Couldn't use the Bestways Burrow aetheryte: {why}.")); return; }
+        if (crystal != null && Interact.RefusalOnFoot(crystal) is { } why) { Fail(L($"Couldn't use the Bestways Burrow aetheryte: {why}.")); return; }
         if (DateTime.UtcNow > deadline || tries >= 6) { Fail(L("Couldn't use the Bestways Burrow aetheryte.")); return; }
         // Only a click that went out counts as a try: the character may still be stepping nearer after a refused one.
         if (crystal != null && Interact.TryStart(crystal, travels: true).HasValue) tries++;
