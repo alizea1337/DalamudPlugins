@@ -87,6 +87,13 @@ internal sealed partial class RunEngine
             PlanAgainForNewSettings();
             return;
         }
+        // Bags still loading read as empty: what the player bought there during the pause would be bought a second time.
+        if (Stage == RunStage.Learn && buyingBooks && Books.IsPaused && !Core.Data.Stock.BagsReady())
+        {
+            Detail = L("Wait for your bags to finish loading.");
+            Add(Detail, false);
+            return;
+        }
         Phase = RunPhase.Running;
         if (Stage == RunStage.Vendors) Shopper.Resume();
         else if (Stage == RunStage.Retainers) Retainers.Resume();
