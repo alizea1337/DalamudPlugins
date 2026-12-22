@@ -64,6 +64,9 @@ hasn't chosen "Pay gil" in Provenance: only a ticket can pay then.
 - one of Provenance's runs is under way (an order run, an expedition, a quest chain, …);
 - another plugin's trip is under way or queued. The plugin whose trip it is may call again to give it a new goal.
 
+A new goal carries the same trip on: the gil it has spent since its first goal still counts towards the gil limit, while the 10 minutes it
+may take start again. A trip asked for once the last one has ended counts its gil from nothing.
+
 On the next frame the trip may still be refused, and `Nav.State` then answers `failed: <why>`: another plugin that
 Provenance has to stand aside for is busy (Questionable's quests, GatherBuddy Reborn's auto-gather, Artisan's lists), a trip
 from Provenance's Places page or a chat command is already moving the character, or Provenance's movement isn't available after
@@ -71,7 +74,7 @@ a game update.
 
 The trip arrives within 1 yalm of the spot. It ends with `failed` when:
 
-- it takes longer than 10 minutes from its start (checked whenever the character is in the world, so a loading screen can run a little over);
+- it takes longer than 10 minutes from its start or its last new goal (checked whenever the character is in the world, so a loading screen can run a little over);
 - the zone changes during a `MoveTo` trip;
 - the character is attacked, knocked out, enters a duty, logs out or another character logs in;
 - no way is found, or no aetheryte, aethernet shard or zone line leads into the zone;
