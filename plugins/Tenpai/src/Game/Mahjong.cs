@@ -339,7 +339,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         {
             if (committing.Hand == snapshot.ActionKey()) plan = committing.Plan;
             target = Target.Read(Faces.HandNode(addon, highlighted.Number));
-            Finish(addon, table, snapshot, highlighted, state, prompt, now);
+            Finish(addon, table, snapshot, raise.Twin(highlighted, snapshot.Slots), state, prompt, now);
             return prompt;
         }
         long key = snapshot.Key();
@@ -435,7 +435,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         if (landing.Pending) { Wait(prompt, "the last discard has not landed yet"); return prompt; }
         // A discard decided early, or taken over from the player, must not go out past a riichi or a quad about to be offered.
         if (DiscardInput.ListMayCome(state, snapshot.Options.Length, now - promptSince)) return prompt;
-        // The player raised the planned tile already: only the commit is left.
+        // The player raised the planned tile already, or its twin: only the commit is left.
+        slot = raise.Twin(slot, snapshot.Slots);
         if (!DiscardInput.IsHighlighted(state, table.Raised, slot))
         {
             if (!MayAct(prompt + 2, now, true, key)) return prompt;

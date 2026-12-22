@@ -405,6 +405,46 @@ public sealed class DiscardTests
     public void ATileThePlayersInputTakesIsAChoiceWhateverTheTableShows(string readings, string plan, long at, string answer) =>
         Assert.Equal(answer, Answer(readings, plan, at));
 
+    [Theory]
+    // Slots 4 and 5 show the same face, and so do 7 and 13 here. The player took one of them, which the game shows up in 30:
+    // that one is committed as it is, since asking for its face again could lower it.
+    [InlineData("1000 30 5,13 p15=4", 4, 5)]
+    [InlineData("1000 30 4,13 p15=4", 5, 4)]
+    [InlineData("1000 30 13 p15=7", 7, 13)]
+    [InlineData("1000 30 7,13 p15=7", 13, 13)]
+    // The planned tile itself is up, no twin is, or the game isn't selecting.
+    [InlineData("1000 30 4,5,13 p15=4", 4, 4)]
+    [InlineData("1000 30 5,13 p15=4", 6, 6)]
+    [InlineData("1000 6 5,13 p15=4", 4, 4)]
+    // Up without an input of the player's: the drawn tile stays up by itself.
+    [InlineData("1000 30 13", 7, 7)]
+    // Let go of again.
+    [InlineData("1000 30 5,13 p15=4; 2000 6 13", 4, 4)]
+    public void ATwinThePlayerRaisedIsDiscardedInPlaceOfThePlannedTile(string after, int planned, int discarded)
+    {
+        Slot[] hand = [new(4, 76005), new(5, 76005), new(6, 76006), new(7, 76068), new(13, 76068)];
+        var watch = new RaiseWatch();
+        foreach (var step in $"0 6 13; {after}".Split("; ").Select(s => s.Split(' ')))
+        {
+            long at = long.Parse(step[0]);
+            int icon = step.Length > 3 ? hand.First(s => step[3] == $"p15={s.Number}").Icon : 0;
+            if (icon != 0) watch.Hear(8, [new(15, hand.Where(s => s.Icon == icon).Select(s => s.Number).ToArray())], at);
+            for (long now = at; now < at + 1000; now += 90) watch.Observe(8, int.Parse(step[1]), step[2].Split(',').Select(int.Parse).ToArray(), now);
+        }
+        Assert.Equal([7, discarded], DiscardInput.Commit(watch.Twin(hand.First(s => s.Number == planned), hand)));
+    }
+
+    [Fact]
+    public void ARaisedTwinNeedsNoHighlight()
+    {
+        var watch = new RaiseWatch();
+        watch.Observe(8, 6, [13], 0);
+        watch.Hear(8, [Input("15=4")], 1000);
+        for (long now = 1000; now < 2200; now += 90) watch.Observe(8, 30, [5, 13], now);
+        Assert.False(watch.Blocked(Twins[1]) || watch.Unsettled);
+        Assert.True(DiscardInput.IsHighlighted(30, [5, 13], watch.Twin(Twins[1], Twins)));
+    }
+
     [Fact]
     public void AnInputHeardWhileTheTableCouldNotBeReadCountsForItsTurnOnly()
     {

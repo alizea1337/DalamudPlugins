@@ -234,6 +234,14 @@ internal sealed class RaiseWatch
         moving = null;
     }
 
+    /// <summary>
+    /// The slot to discard for the planned <paramref name="tile"/>: its twin when the player's input took that one, which the
+    /// game then shows up in its place. Asking for the face again could lower it.
+    /// </summary>
+    public Slot Twin(Slot tile, IEnumerable<Slot> hand) =>
+        selecting == null || up.Contains(tile.Number) || picked is not { } p || !p.Slots.Contains(tile.Number) ? tile
+            : hand.Where(s => s.Icon == tile.Icon && up.Contains(s.Number)).FirstOrDefault(tile);
+
     /// <summary>The player has chosen a tile other than the planned one, or any tile when none is planned (a win, a quad).</summary>
     /// <param name="win">A win on offer: only a tile taken after its list came up answers it.</param>
     public bool Blocked(Slot? tile, bool win = false)
