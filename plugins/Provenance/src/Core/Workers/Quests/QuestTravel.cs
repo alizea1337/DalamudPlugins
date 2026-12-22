@@ -53,8 +53,10 @@ internal sealed class QuestTravel
     private bool triedCloser;
     private PortalLeg? leg;
     private int legs;
-    /// <summary>A leg to a portal given up on has already paid for a teleport within the zone: the legs after it pay for none.</summary>
-    private bool teleported;
+    /// <summary>The zone an earlier leg already paid for a teleport within (0: none): the legs after it pay for none there.</summary>
+    private uint paidIn;
+    /// <summary>Portals the way to was refused for a passing reason: the same way is asked for once more.</summary>
+    private readonly SecondTries again = new();
     private int tries;
     private DateTime nextTry;
     private DateTime deadline;
@@ -123,8 +125,9 @@ internal sealed class QuestTravel
         }
         triedCloser = false;
         legs = 0;
-        teleported = false;
+        paidIn = 0;
         broken.Clear();
+        again.Reset();
         Failure = null;
         RouteRefusal = null;
         Plan();
@@ -221,10 +224,16 @@ internal sealed class QuestTravel
                 if (travel.Current == Travel.State.Failed)
                 {
                     // A portal the ground doesn't lead to is no better than one that doesn't work: another way may do. What stops any
-                    // trip (the player, another plugin steering, a ticket choice, a teleport) still ends this one, and so does a refusal that
-                    // passes (the map wasn't ready): that says nothing about the portal.
-                    if (travel.SpotOutOfReach && !travel.PassingRefusal && !travel.StoppedByPlayer && !travel.SteeringConflict && travel.TicketFailure == null)
-                        GiveUpOnPortal(leg!.Portal, $"couldn't be reached ({travel.Failure})");
+                    // trip (the player, another plugin steering, a ticket choice, a teleport) still ends this one. A refusal that passes (the
+                    // map wasn't ready, the plan took too long) says nothing about the portal: the same way once more, then the trip ends.
+                    var portal = leg!.Portal;
+                    var outOfReach = travel.SpotOutOfReach && !travel.StoppedByPlayer && !travel.SteeringConflict && travel.TicketFailure == null;
+                    if (outOfReach && again.Take(portal.Holder, travel.PassingRefusal))
+                    {
+                        Note($"{what}: asking for the way to the portal {portal.Holder} once more ({travel.Failure})");
+                        Plan();
+                    }
+                    else if (outOfReach && !travel.PassingRefusal) GiveUpOnPortal(portal, $"couldn't be reached ({travel.Failure})");
                     else Fail(L($"couldn't get to the portal: {travel.Failure}"));
                     return;
                 }
@@ -337,14 +346,16 @@ internal sealed class QuestTravel
                 triedCloser = true;
             }
         }
+        // The leg before this one, however it ended (before the next trip clears its count; the first leg has none).
+        if (legs > 0 && travel.TeleportedInZone) paidIn = leg?.Portal.Territory ?? territory;
         if (++legs > MaxLegs) { Fail(L($"couldn't find the way to {what} (too many legs).")); return; }
-        travel.AllowInZoneTeleport = !teleported;
 
         leg = PortalRoute.First(here, me.Value, territory, spot, Portals.List, CanTeleport, broken);
         // Reaching the portal itself can need another one first (Elysion's portal stands in A-4 Research).
         if (leg != null && leg.Portal.Territory == here
             && PortalRoute.First(here, me.Value, here, leg.Portal.At, Portals.List, CanTeleport, broken) is { } inner && inner.Portal != leg.Portal)
             leg = inner;
+        travel.AllowInZoneTeleport = (leg?.Portal.Territory ?? territory) != paidIn;
 
         if (leg == null)
         {
@@ -439,7 +450,6 @@ internal sealed class QuestTravel
     {
         Note($"[!] {what}: the portal {p.Holder} {why}; trying another way");
         broken.Add((p.Holder, p.Warp));
-        teleported |= travel.TeleportedInZone;
         Plan();
     }
 

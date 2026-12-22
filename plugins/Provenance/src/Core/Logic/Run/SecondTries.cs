@@ -3,8 +3,8 @@ using System.Collections.Generic;
 namespace Provenance.Core.Logic.Run;
 
 /// <summary>
-/// NPCs the way to was refused for a passing reason (a plan that timed out, a zone change): that says little about the NPC, so the
-/// same trip is asked for once more before it is passed over for another one, often in another city. Once per NPC and visit.
+/// NPCs (and quest portals) the way to was refused for a passing reason (a plan that timed out, a zone change): that says little about
+/// the NPC, so the same trip is asked for once more before it is passed over for another one, often in another city. Once each a visit.
 /// </summary>
 internal sealed class SecondTries
 {

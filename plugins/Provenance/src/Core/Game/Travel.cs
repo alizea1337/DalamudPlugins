@@ -187,6 +187,8 @@ internal sealed unsafe partial class Travel
     private int stuckCount;
     /// <summary>Teleports or hops asked again this trip because no loading screen came (the player moved, the window closed).</summary>
     private int noLoadRetries;
+    /// <summary>This trip ended because its teleport's cast kept being broken off (by moving, mostly): nothing goes on from there by itself.</summary>
+    private bool castBrokenOff;
     /// <summary>Since when an open aethernet list has waited for the game's scene tasks (default: not waiting).</summary>
     private DateTime pickBusySince;
     private static readonly TimeSpan PickBusyFor = TimeSpan.FromSeconds(30);
@@ -485,6 +487,7 @@ internal sealed unsafe partial class Travel
         spotWalkRise = saved == null ? walkRise : 0f;
         exact = exactPosition;
         stuckCount = ladderSkip = noLoadRetries = 0;
+        castBrokenOff = false;
         pickBusySince = default;
         // Server-load refusals are counted per trip, not per Travel object.
         congestion.Reset();
@@ -936,6 +939,7 @@ internal sealed unsafe partial class Travel
                             WalkInstead(why);
                             return;
                         case TeleportRefusal.Fail:
+                            castBrokenOff = noLoadRetries > 0;
                             Fail(L($"Couldn't teleport to {dest.Name}: {why}."));
                             return;
                     }
@@ -1000,7 +1004,12 @@ internal sealed unsafe partial class Travel
                 }
                 if (Interact.SkipTalk()) { nextTry = DateTime.UtcNow.AddSeconds(0.3); return; }
                 var crystal = Interact.Crystal(FoundationAetheryte);
-                if (DateTime.UtcNow > deadline || tries >= CrystalClicks || crystal != null && Interact.Refusal(crystal) != null)
+                if (crystal != null && Interact.Refusal(crystal) is { } unreachable)
+                {
+                    Fail(L($"Foundation's aetheryte couldn't be talked to ({unreachable.TrimEnd('.')})."));
+                    return;
+                }
+                if (DateTime.UtcNow > deadline || tries >= CrystalClicks)
                 {
                     Fail(L("Foundation's aetheryte didn't open its menu."));
                     return;
@@ -1087,7 +1096,7 @@ internal sealed unsafe partial class Travel
                     if (Interact.Refusal(crystalObj) is { } refused)
                     {
                         Note($"{what}: the crystal ({away:0.0} yalms away) couldn't be talked to: {refused}");
-                        aethernetSaw = L($"the crystal ({away:0.0} yalms away) couldn't be talked to");
+                        aethernetSaw = L($"the crystal ({away:0.0} yalms away) couldn't be talked to ({refused.TrimEnd('.')})");
                         AethernetGivenUp(refused: true);
                         return;
                     }
@@ -1175,7 +1184,11 @@ internal sealed unsafe partial class Travel
                             hopTo = 0;
                             Enter(State.Walking);
                         }
-                        else Fail(noLoad);
+                        else
+                        {
+                            castBrokenOff = true;
+                            Fail(noLoad);
+                        }
                         return;
                     }
                     Note($"{what}: no loading screen came (cast interrupted or window closed); trying again");
@@ -1973,16 +1986,17 @@ internal sealed unsafe partial class Travel
         // the game has no scene step pending); a window the hop didn't open is the player's or another's, left alone.
         foreach (var name in hopWindows) Interact.Close(name);
         hopWindows.Clear();
-        // The player stopped the walk to the crystal: the trip stops with it, never walks on.
+        // The player stopped the walk to the crystal, or kept breaking off the teleport there: the trip stops with it, never goes on.
         if (crystalTrip?.StoppedByPlayer == true) StoppedByPlayer = true;
-        var over = StoppedByPlayer || crystalTrip?.TicketFailure != null;
-        // Only on foot, from the crystal's own zone: from anywhere else the way to a zone line begins with a teleport, the one that just
-        // failed or that the player broke off by moving.
+        var over = StoppedByPlayer || crystalTrip?.TicketFailure != null || crystalTrip?.castBrokenOff == true;
         var here = Services.ClientState.TerritoryType;
         var atCrystal = crystalTrip == null || here == crystalTrip.territory;
-        var route = over || hopOptional || border.NoBorders || !atCrystal ? null
+        var route = over || hopOptional || border.NoBorders ? null
             : Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight ?? 0, approx.Y), useAethernet: false,
                 starts: [new BorderStart(here, Services.Objects.LocalPlayer?.Position, 0f)]).Border;
+        // The teleport to the crystal was refused: from the zone next door the line leads straight in; further off the way there would be
+        // a walk through whole zones.
+        if (!atCrystal && route is { Lines.Count: > 1 }) route = null;
         if (over || !hopOptional && route == null)
         {
             Fail(why);
@@ -1992,7 +2006,7 @@ internal sealed unsafe partial class Travel
         crystalTrip?.Cancel();
         crystalTrip = null;
         hopFrom = hopTo = 0;
-        hopOptional = false;
+        hopOptional = firmamentHop = false;
         hopTalkAt = double.NaN;
         if (route != null)
         {
@@ -2216,7 +2230,7 @@ internal sealed unsafe partial class Travel
 
     private void StartFirmamentHop(Vector2 from, uint to)
     {
-        firmamentHop = true;
+        firmamentHop = hopOptional = true; // a shortcut: when the shard can't be reached, the rest is walked
         firmamentFrom = from;
         firmamentTo = to;
         hopTo = to;
