@@ -242,7 +242,7 @@ internal sealed unsafe class Appraiser
     {
         if (!Finished && step != Step.Idle) Interact.StopApproach();
         travel.Cancel();
-        if (step is Step.Talk or Step.Menu or Step.Window or Step.Closing) Interact.Close(Window);
+        if (step is Step.Talk or Step.Menu or Step.Window or Step.Closing or Step.FailureCleanup) Interact.Close(Window);
         if (!Finished) step = Step.Idle;
         IsPaused = pauseRequested = false;
     }
