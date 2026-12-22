@@ -919,9 +919,7 @@ internal static unsafe class QuestSteps
     public static bool Yes()
     {
         if (Interact.Ready("SelectYesno") is var a && a == null) return false;
-        var yn = (AddonSelectYesno*)a;
-        if (yn->YesButton == null || !yn->YesButton->IsEnabled) return false;
-        return Interact.Yes(a, respectDisabled: true);
+        return !Interact.Greyed(((AddonSelectYesno*)a)->YesButton) && Interact.Yes(a, respectDisabled: true);
     }
 
     /// <summary>

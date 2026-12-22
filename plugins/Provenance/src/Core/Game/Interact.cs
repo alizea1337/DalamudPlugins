@@ -377,6 +377,9 @@ internal static unsafe class Interact
         => b != null && b->AtkComponentBase.OwnerNode != null && b->AtkResNode != null && b->IsEnabled && b->AtkResNode->IsVisible()
            && b->AtkComponentBase.OwnerNode->AtkResNode.AtkEventManager.Event != null;
 
+    /// <summary>A button that's there and greyed out; false for one not where it should be (<see cref="Present"/> tells that).</summary>
+    public static bool Greyed(AtkComponentButton* b) => b != null && b->AtkComponentBase.OwnerNode != null && !b->IsEnabled;
+
     /// <summary>Clicks through a Talk window if one is open.</summary>
     public static bool SkipTalk()
     {

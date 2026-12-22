@@ -108,7 +108,7 @@ internal static unsafe class Questions
     {
         var yesno = (AddonSelectYesno*)Interact.Ready("SelectYesno");
         var button = yesno == null ? null : yesno->YesButton;
-        return yesHold.Held(DateTime.UtcNow, yesno == null ? 0u : yesno->Id, enabled: button == null || button->IsEnabled);
+        return yesHold.Held(DateTime.UtcNow, yesno == null ? 0u : yesno->Id, enabled: !Interact.Greyed(button));
     }
 
     /// <summary>From <see cref="Interact"/>: a Yes was clicked (<see cref="YesHold.Clicked"/>).</summary>
