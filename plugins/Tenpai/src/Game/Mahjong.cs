@@ -308,7 +308,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
             snapshot = snapshot with { DeclaredSlot = pending.Slot };
         }
         turn = snapshot;
-        raise.Observe(prompt, state, table.Raised, now);
+        raise.Observe(prompt, state, table.Raised, now, table.Popup);
         // What the game shows raised on the own turn: it tells a hover, the drawn tile's own place and a real highlight apart.
         // The calls on offer and the timer tell how late the call list comes and whether a riichi starts the timer anew.
         if (mine && EmjState.Own(state) && raises.First(prompt, (state, table.Raise, snapshot.Options.Length)))
@@ -370,11 +370,11 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         if (!final) return prompt;
         if (plan.Action != Call.Discard)
         {
-            // On the own turn a tile the player took comes before a win, a quad or a riichi as well. A quad discards none, and the
-            // drawn tile, which the game itself shows raised, doesn't hold back the win it makes.
+            // On the own turn a tile the player took comes before a quad or a riichi as well, and before a win when they took it
+            // with the win on offer. A quad discards none, and the drawn tile doesn't hold back the win it makes.
             if (play && EmjState.Own(state) &&
                 Held(plan.Action == Call.Tsumo ? DiscardInput.Drawn(snapshot.Slots)
-                    : plan.Action != Call.Kan && plan.Moves.Length > 0 ? snapshot.Slots[plan.Moves[0].Index] : null, prompt)) return prompt;
+                    : plan.Action != Call.Kan && plan.Moves.Length > 0 ? snapshot.Slots[plan.Moves[0].Index] : null, prompt, win: plan.Action == Call.Tsumo)) return prompt;
             if (MayAct(prompt, now, play, key))
             {
                 // The window's answer tells nothing certain; a call the game did not take leaves the gate waiting, and the turn
@@ -457,11 +457,12 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
 
     // The player holds another tile up, or may be about to: nothing is sent now. Putting it down gives the turn back; one still
     // up when the time to play the turn is over leaves it to the player (TurnClock.Late).
-    private bool Held(Slot? tile, long prompt)
+    private bool Held(Slot? tile, long prompt, bool win = false)
     {
+        bool taken = raise.Blocked(tile, win);
         // The gate's own bound must not run out while the player decides.
-        if (raise.Blocked(tile) || raise.Unsettled) Pause();
-        if (raise.Blocked(tile))
+        if (taken || raise.Unsettled) Pause();
+        if (taken)
         {
             (why, detail) = (Reason.Raised, raise.Choice);
             Wait(prompt, "the player holds another tile up");

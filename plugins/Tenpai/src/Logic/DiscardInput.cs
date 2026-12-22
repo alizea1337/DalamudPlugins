@@ -67,9 +67,10 @@ internal sealed class DiscardSteps
 /// <summary>
 /// Tells the player choosing a tile from the game's own raise and from Tenpai's. The game can show a tile raised from the
 /// start of the turn (the drawn tile, or the one under a resting cursor), so the raise the prompt first shows is no choice
-/// until the game goes on to its selecting state without Tenpai's doing. A raise that moves to another tile is one once it
-/// stays there for <see cref="Hold"/>, or never comes to rest for <see cref="Restless"/>. Autoplay then leaves the turn to
-/// the player unless that tile is the one it planned; a tile the player puts down again gives the turn back.
+/// until the game goes on to its selecting state without Tenpai's doing. Nor is what is up as the call list comes, which can
+/// take the game on by itself. A raise that moves to another tile is one once it stays there for <see cref="Hold"/>, or never
+/// comes to rest for <see cref="Restless"/>. Autoplay then leaves the turn to the player unless that tile is the one it
+/// planned; a tile the player puts down again gives the turn back.
 /// </summary>
 internal sealed class RaiseWatch
 {
@@ -81,8 +82,11 @@ internal sealed class RaiseWatch
     private long prompt = long.MinValue, opened, last;
     private int[] first = [];
     private int firstState;
-    private long? selecting, moving, released;
+    private long? selecting, moving, released, listed;
     private bool restarted;
+    // lifts: the highlight Tenpai gave after a call (called) took the game on to selecting. The player's, the same input, does
+    // so too, and a tile raised before that is only hovered.
+    private bool afterCall, called, lifts;
     private (int Selected, long Since)? moved;
     // The slots Tenpai's own input can raise: its tile and those with the same face.
     private int[]? own;
@@ -91,22 +95,31 @@ internal sealed class RaiseWatch
     public int Choice => moved is not { } m ? -1 : last - m.Since >= Hold ? m.Selected : last - moving >= Restless ? -2 : -1;
 
     /// <summary>One reading of the slots the game shows raised in game state <paramref name="state"/> during <paramref name="prompt"/>.</summary>
-    public void Observe(long prompt, int state, int[] raised, long now)
+    /// <param name="list">The call list is on screen.</param>
+    public void Observe(long prompt, int state, int[] raised, long now, bool list = false)
     {
         last = now;
-        if (prompt != this.prompt || restarted)
+        afterCall = state == EmjState.AfterCall;
+        bool anew = prompt != this.prompt || restarted;
+        if (prompt != this.prompt) (listed, called) = (null, false);
+        // Once in a prompt: a list that can't be read for a moment is no new one.
+        bool comes = list && listed == null;
+        if (comes) listed = now;
+        if (anew) (own, released) = (null, null);
+        // A tile taken before the list stays taken. The turn's own tile gone on to selecting only now is the list's doing.
+        if (anew || comes && (moved == null || Choice == -1 && raised.All(first.Contains)))
         {
-            (this.prompt, opened, first, firstState) = (prompt, now, raised, restarted ? EmjState.Selecting : state);
+            (this.prompt, opened, first, firstState) = (prompt, now, raised, restarted || comes ? EmjState.Selecting : state);
             restarted = false;
-            selecting = moving = released = null;
+            selecting = moving = null;
             moved = null;
-            own = null;
         }
         // The drawn tile can lift a reading later than the turn's first one; before any tile is highlighted that is the game's doing.
         if (state == EmjState.OwnTurn && raised.Contains(DiscardInput.DrawnSlot) && !first.Contains(DiscardInput.DrawnSlot))
             first = [.. first, DiscardInput.DrawnSlot];
         // Counted anew each time the game goes on to it: a tile let go of and taken again later is an input.
         selecting = state == EmjState.Selecting ? selecting ?? now : null;
+        lifts |= called && state == EmjState.Selecting;
         int taken = Taken(state, raised);
         if (taken == -1)
         {
@@ -122,7 +135,7 @@ internal sealed class RaiseWatch
     // The raised slot that is the player's doing: -1 none, -2 more than one.
     private int Taken(int state, int[] raised)
     {
-        if (raised.Length == 0 || state is not (EmjState.Selecting or EmjState.AfterCall)) return -1;
+        if (raised.Length == 0 || state != EmjState.Selecting && (state != EmjState.AfterCall || lifts)) return -1;
         // The tile the turn opened with can stay up beside the one taken, and so can Tenpai's own.
         var others = raised.Where(s => !first.Contains(s) && own?.Contains(s) != true).ToArray();
         if (others.Length > 0) return others.Length == 1 ? others[0] : -2;
@@ -141,13 +154,15 @@ internal sealed class RaiseWatch
     /// <summary>Tenpai is about to raise <paramref name="tile"/> itself; the same face elsewhere in the hand may be shown instead.</summary>
     public void Own(Slot tile, IEnumerable<Slot> hand)
     {
+        called |= afterCall;
         own = hand.Where(s => s.Icon == tile.Icon).Select(s => s.Number).Append(tile.Number).ToArray();
         moved = null;
         moving = null;
     }
 
     /// <summary>The player has chosen a tile other than the planned one, or any tile when none is planned (a win, a quad).</summary>
-    public bool Blocked(Slot? tile) => Choice != -1 && Choice != tile?.Number;
+    /// <param name="win">A win on offer: only a tile taken after its list came up answers it.</param>
+    public bool Blocked(Slot? tile, bool win = false) => Choice != -1 && Choice != tile?.Number && !(win && moved?.Since < listed);
 
     /// <summary>A raise has moved to another tile and is not yet held long enough to tell, or was let go of only now: wait before sending.</summary>
     public bool Unsettled => moved != null && Choice == -1 || moved == null && last - released < Release;

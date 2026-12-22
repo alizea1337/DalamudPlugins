@@ -318,6 +318,75 @@ public sealed class DiscardTests
         Assert.True(watch.Blocked(Planned));
     }
 
+    // One prompt as text: "ms state raised-slots", each reading repeated every 90 ms until the next. L: the call list is on screen.
+    // o15=4: Tenpai's own highlight of slot 4 went out just before; o11: its answer to the call list. "win" is planned on the drawn
+    // tile, "quad" on none.
+    private static readonly Slot[] Twins = [new(3, 76004), new(4, 76005), new(5, 76005), new(6, 76006), new(7, 76007), new(13, 76068)];
+
+    private static string Answer(string readings, string plan, long at)
+    {
+        var watch = new RaiseWatch();
+        var steps = readings.Split("; ").Select(s => s.Split(' ')).ToArray();
+        for (int i = 0; i < steps.Length; i++)
+        {
+            long from = long.Parse(steps[i][0]), to = i + 1 < steps.Length ? long.Parse(steps[i + 1][0]) : at + 1;
+            int state = int.Parse(steps[i][1]);
+            int[] raised = steps[i][2] == "-" ? [] : steps[i][2].Split(',').Select(int.Parse).ToArray();
+            foreach (var input in steps[i].Where(p => p[0] == 'o'))
+                if (input == "o11") watch.Restart(); else watch.Own(Twins.First(s => $"o15={s.Number}" == input), Twins);
+            for (long now = from; now < to; now += 90) watch.Observe(8, state, raised, now, list: steps[i].Contains("L"));
+        }
+        Slot? tile = plan switch { "win" => Twins[^1], "quad" => null, _ => Twins.First(s => $"{s.Number}" == plan) };
+        return watch.Blocked(tile, win: plan == "win") ? $"held {watch.Choice}" : watch.Unsettled ? "wait" : "go";
+    }
+
+    [Theory]
+    // The call list lifts the drawn tile and takes the game on to selecting: what is up as it comes is nobody's choice.
+    [InlineData("0 6 7,13; 1500 30 7,13 L", "win", 6000, "go")]
+    [InlineData("0 6 7; 1500 30 7 L", "win", 6000, "go")]
+    [InlineData("0 6 13; 1500 30 13 L", "4", 6000, "go")]
+    [InlineData("0 6 13; 1500 30 13 L", "quad", 6000, "go")]
+    [InlineData("0 6 7,13; 1500 30 7,13 L", "4", 6000, "go")]
+    // The state and the list need not show in the same reading.
+    [InlineData("0 6 13; 1500 6 13 L; 1700 30 13 L", "4", 6000, "go")]
+    [InlineData("0 6 13; 1500 30 13; 1700 30 13 L", "quad", 6000, "go")]
+    // Tenpai's own tile stays its own when the list comes after it.
+    [InlineData("0 6 13; 4000 6 13 o15=4; 4100 30 13 L; 4300 30 4,13 L", "4", 4900, "go")]
+    // Another tile taken before the list still counts, except against the win, which it can't have been an answer to.
+    [InlineData("0 6 13; 1000 30 6,13; 1200 30 6,13 L", "4", 4000, "held 6")]
+    [InlineData("0 6 13; 1000 30 6,13; 1200 30 6,13 L", "win", 4000, "go")]
+    // The drawn tile taken well before it counts too.
+    [InlineData("0 6 13; 1500 30 13; 2500 30 13 L", "quad", 6000, "held 13")]
+    // One taken once the list is up holds the win as well, also when the list can't be read for a moment.
+    [InlineData("0 6 13; 1500 30 13 L; 2500 30 6,13 L", "win", 4000, "held 6")]
+    [InlineData("0 6 13; 1500 30 13 L; 2500 30 6,13 L; 3000 30 6,13; 3100 30 6,13 L", "win", 4000, "held 6")]
+    // Tenpai's riichi answered the list.
+    [InlineData("0 6 13; 1500 30 13 L; 2500 30 13 o11; 3000 30 13", "4", 4000, "go")]
+    [InlineData("0 6 13; 1500 30 13 L; 2500 30 13 o11; 3000 30 6,13", "4", 4000, "held 6")]
+    public void WhatTheCallListBringsUpIsNoChoiceAndAWinWaitsOnlyForATileTakenAfterIt(string readings, string plan, long at, string answer) =>
+        Assert.Equal(answer, Answer(readings, plan, at));
+
+    [Fact]
+    public void OnceATileTakenAfterACallWentOnToSelectingARaiseThatStaysBeforeItIsOnlyAHover()
+    {
+        var watch = new RaiseWatch();
+        void Hold(long prompt, int state, int[] raised, long from, long to) { for (long now = from; now <= to; now += 90) watch.Observe(prompt, state, raised, now); }
+        // Not known yet: held, as a tile taken might stay in 28.
+        Hold(8, EmjState.AfterCall, [], 0, 500);
+        Hold(8, EmjState.AfterCall, [6], 590, 4000);
+        Assert.True(watch.Blocked(Planned));
+        // Tenpai's own highlight after a call goes on to 30: the player's, the same input, would as well.
+        Hold(16, EmjState.AfterCall, [], 20000, 21000);
+        watch.Own(Planned, Twins);
+        Hold(16, EmjState.Selecting, [4], 21090, 21500);
+        Hold(24, EmjState.AfterCall, [], 40000, 40500);
+        Hold(24, EmjState.AfterCall, [6], 40590, 44000);
+        Assert.False(watch.Blocked(Planned) || watch.Unsettled);
+        // Shown in 30 it is the player's.
+        Hold(24, EmjState.Selecting, [6], 44090, 44500);
+        Assert.True(watch.Blocked(Planned));
+    }
+
     [Fact]
     public void TheDiscardIsConfirmedByTheTileThatLandsInTheOwnRiver()
     {
