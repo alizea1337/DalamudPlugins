@@ -26,6 +26,9 @@ public sealed class RunGil
     /// the bags hold (<paramref name="inBags"/>), so a teleport the game would refuse for want of gil isn't chosen.
     /// </summary>
     public static long Spendable(long? limitLeft, long inBags) => Math.Max(0, Math.Min(limitLeft ?? long.MaxValue, inBags));
+
+    /// <summary>For a teleport to another zone that is held to the limit too (a trip for another plugin): it costs more than is left (<paramref name="limitLeft"/>, null: no limit).</summary>
+    public static bool OverLimit(long? limitLeft, long price) => price > limitLeft;
 }
 
 /// <summary>What the travel code does after the game refused a teleport, or its cast was cut short (<see cref="TeleportRefusals"/>).</summary>

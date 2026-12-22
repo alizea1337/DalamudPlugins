@@ -3137,6 +3137,7 @@
  "The take-off point is on a different level.": "Der Absprungpunkt liegt auf einer anderen Ebene.",
  "The teleport didn't land in the spot's ward.": "Der Teleport ist nicht im Wohnbezirk des Ortes gelandet.",
  "The teleport didn't start ({0} tries).": "Der Teleport hat nicht begonnen ({0} Versuche).",
+ "The teleport to {0} costs {1:N0} gil, more than your gil limit still allows.": "Der Teleport nach {0} kostet {1:N0} Gil, mehr als dein Gil-Limit noch erlaubt.",
  "The teleport was already under way.": "Der Teleport lief bereits.",
  "The text is hard to read on the background: contrast {0:0.0}:1, where 4.5:1 or more reads well.": "Der Text ist auf dem Hintergrund schwer zu lesen: Kontrast {0:0.0}:1, ab 4,5:1 lässt er sich gut lesen.",
  "The text is hard to read on the cards: contrast {0:0.0}:1, where 4.5:1 or more reads well.": "Der Text ist auf den Karten schwer zu lesen: Kontrast {0:0.0}:1, ab 4,5:1 lässt er sich gut lesen.",

@@ -27,6 +27,8 @@ internal sealed class PluginTrip : IActivity, ICompactView, IFrameObserver
     public const float ArriveWithin = 1f;
     /// <summary>One trip at most, teleports and loading screens included.</summary>
     private static readonly TimeSpan TripLimit = TimeSpan.FromMinutes(10);
+    /// <summary>A trip never takes a link with a fare (a ferry): another plugin spends no gil on links (<c>Provenance.Nav.AvoidsPaidLinks</c> says so).</summary>
+    public const bool AvoidsPaidLinks = true;
 
     private readonly record struct Ask(bool AnyZone, uint Territory, Vector3 To, bool Fly, string Requester);
 
@@ -206,8 +208,12 @@ internal sealed class PluginTrip : IActivity, ICompactView, IFrameObserver
         Travel.AdvancedUnstuck = security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(security.StuckSeconds, 3, 30));
         // Within the zone no teleport is spent (no gil); TravelTo goes as a run's trip does. Flying as the zone and the settings allow,
-        // and for MoveTo only when the caller asked for it. Never a link with a fare (a ferry): another plugin's trip spends no gil on links.
-        travel = new Travel { AllowRecoveryTeleport = ask.AnyZone, AllowInZoneTeleport = ask.AnyZone, NoFly = !ask.AnyZone && !ask.Fly, NoPaidLinks = true, BareSpot = true };
+        // and for MoveTo only when the caller asked for it. Every teleport is held to the player's gil limit, the one to another zone too.
+        travel = new Travel
+        {
+            AllowRecoveryTeleport = ask.AnyZone, AllowInZoneTeleport = ask.AnyZone, NoFly = !ask.AnyZone && !ask.Fly,
+            NoPaidLinks = AvoidsPaidLinks, HoldTeleportsToGil = true, BareSpot = true,
+        };
         character = Services.PlayerState.ContentId;
         until = DateTime.UtcNow + TripLimit;
         var to = ask.To;

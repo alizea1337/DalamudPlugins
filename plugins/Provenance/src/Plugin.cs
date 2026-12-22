@@ -288,7 +288,7 @@ public sealed class Plugin : IDalamudPlugin
                 (zone, to, requester) => trip.Request(anyZone: true, zone, to, fly: true, requester));
             OfferAction(pi.GetIpcProvider<object>("Provenance.Nav.Stop"), trip.RequestStop);
             Offer(pi.GetIpcProvider<string, bool>("Provenance.Nav.StopMine"), trip.RequestStopMine);
-            Offer(pi.GetIpcProvider<bool>("Provenance.Nav.AvoidsPaidLinks"), () => true);
+            Offer(pi.GetIpcProvider<bool>("Provenance.Nav.AvoidsPaidLinks"), () => Core.Workers.PluginTrip.AvoidsPaidLinks);
             Offer(pi.GetIpcProvider<string>("Provenance.Nav.State"), () => trip.StateText);
             Offer(pi.GetIpcProvider<bool>("Provenance.Nav.IsRunning"), () => trip.NavigationBusy);
             Offer(pi.GetIpcProvider<bool>("Provenance.Nav.IsReady"), () => trip.MapReady);

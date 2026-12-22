@@ -133,7 +133,8 @@ internal sealed unsafe partial class Travel
 
     /// <summary>
     /// What the run going now may still spend under the Security tab's gil limit (set by the plugin; null: no run, or no limit). Every
-    /// teleport within the zone is held to it (<see cref="Spendable"/>); one to another zone isn't, as the trip can't get there otherwise.
+    /// teleport within the zone is held to it (<see cref="Spendable"/>); one to another zone isn't, as the trip can't get there otherwise,
+    /// except for another plugin's trip (<see cref="HoldTeleportsToGil"/>).
     /// </summary>
     public static Func<long?>? GilLeft { get; set; }
 
@@ -368,6 +369,12 @@ internal sealed unsafe partial class Travel
     /// Teleports are not links: they follow <see cref="AllowInZoneTeleport"/> and the teleport choice. Set before <see cref="GoTo"/>; it stays until changed.
     /// </summary>
     public bool NoPaidLinks { get; set; }
+
+    /// <summary>
+    /// The trip is another plugin's: a teleport to another zone is held to the gil limit as well (<see cref="GilLeft"/>), and the trip fails
+    /// rather than go over it.
+    /// </summary>
+    public bool HoldTeleportsToGil { get; init; }
 
     /// <summary>
     /// Riding a quest mount whose action reaches up and down: arrive by the distance on the ground alone, and never
@@ -673,6 +680,7 @@ internal sealed unsafe partial class Travel
         {
             border = { NoBorders = true }, NoFly = NoFly, KeepMount = KeepMount, OnFoot = OnFoot, FailFast = FailFast, GiveUpOnMapAnswer = GiveUpOnMapAnswer,
             AllowInZoneTeleport = AllowInZoneTeleport, AllowRecoveryTeleport = AllowRecoveryTeleport, NoShards = NoShards, NoPaidLinks = NoPaidLinks,
+            HoldTeleportsToGil = HoldTeleportsToGil,
         };
         crystalTrip.GoTo(L($"the border of {Place(line.To)}"), line.Territory, new Vector2(line.At.X, line.At.Z), BorderRange, null, height: line.At.Y,
             useAethernet: border.MayHop, useSavedLanding: false);
@@ -741,7 +749,7 @@ internal sealed unsafe partial class Travel
     }
 
     /// <summary>The trip to a crystal, which never hops. It leaves this trip's other options (no flying, no shards …) out on purpose.</summary>
-    private Travel CrystalWalk() => new() { hopped = true, NoPaidLinks = NoPaidLinks, AllowRecoveryTeleport = AllowRecoveryTeleport };
+    private Travel CrystalWalk() => new() { hopped = true, NoPaidLinks = NoPaidLinks, HoldTeleportsToGil = HoldTeleportsToGil, AllowRecoveryTeleport = AllowRecoveryTeleport };
 
     /// <summary>Walk (or teleport) to a crystal, then take the aethernet to a shard.</summary>
     /// <param name="optional">A shortcut inside the zone: when the hop doesn't work, the trip walks (<see cref="hopOptional"/>).</param>
@@ -918,6 +926,12 @@ internal sealed unsafe partial class Travel
                     // The teleport choice is waiting for the map's times (a bounded wait, TeleportAsk.MapWait).
                     if (teleportAsk != null) { Status = L($"Choosing the aetheryte in {Place(territory)}"); return; }
                     FailToReach(L($"No unlocked aetheryte leads to {Place(territory)}."));
+                    return;
+                }
+                // One within the zone was chosen within the limit.
+                if (HoldTeleportsToGil && !forceTeleport && RunGil.OverLimit(GilLeft?.Invoke(), dest.GilCost))
+                {
+                    Fail(L($"The teleport to {dest.Name} costs {dest.GilCost:N0} gil, more than your gil limit still allows."));
                     return;
                 }
                 if (noMappedRoute)
@@ -1940,10 +1954,10 @@ internal sealed unsafe partial class Travel
             // The shipped table's times are ridden: left out where the trip won't ride (a town), its straight lines walked there.
             var mayRide = MayMount && Nav.OwnNavigator.MayRideIn(territory);
             teleportAsk = TeleportAsk.ToAnotherZone(Options(unlocked), guess, Navigator.TimesIn(territory), mayFly, MapTimes(guess, mayFly),
-                mayRide ? ShippedTimes(guess, mayFly) : null, Seconds, mayRide, GameState.BagCount(1));
+                mayRide ? ShippedTimes(guess, mayFly) : null, Seconds, mayRide, HoldTeleportsToGil ? Spendable : GameState.BagCount(1));
         }
         if (teleportAsk.Tick(Seconds) is not { } pick) return null;
-        Note($"{what}: {teleportAsk.Line}");
+        Note($"{what}: {teleportAsk.Line}{(HoldTeleportsToGil && GilLeft?.Invoke() is { } left ? $" (held to the {left} gil left under the limit)" : "")}");
         noMappedRoute = teleportAsk.NoMappedRoute;
         teleportAsk = null;
         teleportTo = pick.Chosen is { } chosen ? unlocked.FirstOrDefault(d => d.AetheryteId == chosen.Id) : null;

@@ -46,6 +46,18 @@ public class RunGilTests
     }
 
     [Theory]
+    // No run, or no limit set: never over it.
+    [InlineData(null, 999, false)]
+    [InlineData(500L, 499, false)]
+    [InlineData(500L, 500, false)]
+    [InlineData(500L, 501, true)]
+    // Nothing left: only what costs nothing.
+    [InlineData(0L, 0, false)]
+    [InlineData(0L, 1, true)]
+    public void ATeleportIsOverTheLimitWhenItCostsMoreThanIsLeft(long? left, long price, bool over)
+        => Assert.Equal(over, RunGil.OverLimit(left, price));
+
+    [Theory]
     [InlineData(true, false, TeleportRefusal.Walk)]
     [InlineData(true, true, TeleportRefusal.Walk)]
     [InlineData(false, false, TeleportRefusal.TryAgain)]
