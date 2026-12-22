@@ -196,8 +196,12 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         }
         hunter = new Hunter(core, (line, _) => DebugLog.Write(LogbookRun.Key, line), _ => credit.Count,
             npc => HuntingReader.Classify(npc, place, rank, mark.Npc, entry.JobId));
-        MobSpot spawn = new(mark.Npc, mark.Name, place.Territory, place.Position, 24, place.Level, place.Height);
-        hunter.Begin([new(mark.Npc, new(count, mark.Needed - count), [spawn])], entry.JobId);
+        MobSpot spawn = new(mark.Npc, mark.Name, place.Territory, place.Position, HuntingPlan.PinRadius, place.Level, place.Height);
+        // The log's pin first. Where none stands there, the monster's other areas in the zone, whose ground height isn't known.
+        var known = core.Plans.Catalog?.Mobs.AreasOf(mark.Npc) ?? [];
+        var further = HuntingPlan.Further(place, known.Select(a => (a.TerritoryId, a.Position, a.Radius, a.Level)))
+            .Select(a => spawn with { Position = a.Position, Radius = a.Radius, Level = a.Level, Height = null });
+        hunter.Begin([new(mark.Npc, new(count, mark.Needed - count), [spawn, .. further])], entry.JobId);
         Status = L("Getting ready to fight");
     }
 

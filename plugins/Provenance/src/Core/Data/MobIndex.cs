@@ -21,11 +21,15 @@ internal sealed class MobIndex
 {
     private const string Resource = "Provenance.Resources.mobs.json";
     private readonly Dictionary<uint, List<MobSpot>> spots = new();
+    private readonly Dictionary<uint, List<MobSpot>> areas = new();
 
     public IEnumerable<uint> Items => spots.Keys;
 
     /// <summary>Spawn areas of monsters that drop the item, lowest level first.</summary>
     public IReadOnlyList<MobSpot> For(uint itemId) => spots.TryGetValue(itemId, out var l) ? l : Array.Empty<MobSpot>();
+
+    /// <summary>Spawn areas of a monster (BNpcName); empty for one the table doesn't know.</summary>
+    public IReadOnlyList<MobSpot> AreasOf(uint monster) => areas.TryGetValue(monster, out var l) ? l : Array.Empty<MobSpot>();
 
     public static MobIndex Load()
     {
@@ -46,18 +50,17 @@ internal sealed class MobIndex
         }
         using var doc = JsonDocument.Parse(stream);
         var names = Services.Data.GetExcelSheet<BNpcName>();
-        var areas = new Dictionary<uint, List<MobSpot>>();
         foreach (var mob in doc.RootElement.GetProperty("mobs").EnumerateObject())
         {
             if (!uint.TryParse(mob.Name, out var id)) continue;
             var name = names.GetRowOrDefault(id)?.Singular.ExtractText() ?? "monster";
-            areas[id] = mob.Value.EnumerateArray().Select(a => new MobSpot(id, name, (uint)a[0].GetSingle(),
+            index.areas[id] = mob.Value.EnumerateArray().Select(a => new MobSpot(id, name, (uint)a[0].GetSingle(),
                 new Vector2(a[1].GetSingle(), a[2].GetSingle()), a[3].GetSingle(), (int)a[4].GetSingle())).ToList();
         }
         foreach (var item in doc.RootElement.GetProperty("items").EnumerateObject())
         {
             if (!uint.TryParse(item.Name, out var itemId)) continue;
-            var list = item.Value.EnumerateArray().SelectMany(m => areas.GetValueOrDefault(m.GetUInt32()) ?? new List<MobSpot>())
+            var list = item.Value.EnumerateArray().SelectMany(m => index.AreasOf(m.GetUInt32()))
                 .OrderBy(s => s.Level).ToList();
             if (list.Count > 0) index.spots[itemId] = list;
         }

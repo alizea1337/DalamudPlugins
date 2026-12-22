@@ -194,6 +194,19 @@ internal static class HuntingPlan
         return list;
     }
 
+    /// <summary>How far around the log's pin its marks are looked for.</summary>
+    public const float PinRadius = 24;
+
+    /// <summary>
+    /// The monster's other spawn areas to search when none stands at the pin, nearest to it first: in the pin's zone, no higher
+    /// in level than the pin's, and not one the search at the pin already covers.
+    /// </summary>
+    public static IReadOnlyList<(uint Territory, Vector2 Position, float Radius, int Level)> Further(HuntingArea pin,
+        IEnumerable<(uint Territory, Vector2 Position, float Radius, int Level)> areas)
+        => areas.Where(a => a.Territory == pin.Territory && a.Level > 0 && a.Level <= pin.Level &&
+                Vector2.Distance(a.Position, pin.Position) > a.Radius + PinRadius)
+            .OrderBy(a => Vector2.Distance(a.Position, pin.Position)).ToArray();
+
     /// <summary>The log entry id the run uses for a target.</summary>
     public static uint EntryId(HuntingTarget target) => target.Row * 4 + (uint)target.Index;
 }
