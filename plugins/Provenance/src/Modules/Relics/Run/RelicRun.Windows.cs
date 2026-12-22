@@ -96,6 +96,7 @@ internal sealed partial class RelicRun
                 if (!VendorIndex.LoadPositions().TryGetValue(npc, out var where)) { Stop(); return; }
                 territory = where.Territory;
                 position = new(where.Position.X, 0, where.Position.Y);
+                elevation = where.Height;
             }
             name = catalogue.Vendors[npc];
         }
@@ -124,6 +125,9 @@ internal sealed partial class RelicRun
         travel.Tick();
         Status = travel.Status;
         if (!travel.Done) return;
+        // A quest giver's height is the game's own; a vendor's can come from our table, which a patch can make wrong.
+        if (destination is not (Phase.Accept or Phase.Deliver) && travel.AgainWithoutHeight())
+        { Enter(Phase.Travel, L($"Travelling to {catalogue.Vendors[npc]}"), 360000); return; }
         if (travel.Current != Travel.State.Arrived) { Stop(travel.Failure); return; }
         Enter(destination, destination switch
         {
