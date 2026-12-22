@@ -533,6 +533,9 @@ internal sealed unsafe class Shopper
         if (spending?.PendingItem > 0) { Wait(0.3); return; }
         // The last order is settled: nothing more is bought.
         if (pauseBeforeNext) { LeaveVendor(); return; }
+        var next = NextToBuy();
+        // Before the menu behind a shop closed by hand: with the list bought, no entry of it is wanted any more.
+        if (next == null) { leaving.Begin(DateTime.UtcNow, ClosingWithin); step = Step.Closing; return; }
         var shopAddon = Interact.Ready("Shop");
         if (shopAddon == null)
         {
@@ -543,8 +546,6 @@ internal sealed unsafe class Shopper
                 return;
             }
             if (Interact.IsOpen("Shop")) { Wait(0.2); return; }
-            // Closed after the last item: nothing to talk about.
-            if (NextToBuy() == null) { leaving.Begin(DateTime.UtcNow, ClosingWithin); step = Step.Closing; return; }
             // The shop closed with nothing behind it (the player's Escape, or the game): talk to the vendor again, its menu
             // from the first entry.
             if (!talkBudget.ShopClosed(DateTime.UtcNow))
@@ -557,8 +558,6 @@ internal sealed unsafe class Shopper
             Wait(0.3);
             return;
         }
-        var next = NextToBuy();
-        if (next == null) { leaving.Begin(DateTime.UtcNow, ClosingWithin); step = Step.Closing; return; }
 
         var shop = new AddonMaster.Shop((nint)shopAddon);
         var items = shop.ShopItems;
