@@ -30,7 +30,7 @@ public sealed partial class Trip
     /// <summary>
     /// The walk's own pace of late (yalms a second), kept through turns, pauses, steps aside and new ways, and while something pushes the
     /// character aside (a stride off the way is never taken for it); 0 until it has been measured, and again after mounting, dismounting,
-    /// Sprint, Jog or a swim.
+    /// Sprint, Jog, a swim, a flight or a ride along a link.
     /// </summary>
     private float walkPace;
     /// <summary>The riding speed the way was worked out with.</summary>
@@ -56,10 +56,11 @@ public sealed partial class Trip
             paceFrames.Clear();
             walkPace = 0;
         }
-        // Carried along by a lift or a pad, it isn't the walk's pace either.
+        // Carried along by a lift or a pad, it isn't the walk's pace either, nor were the last frames before it was seen to board.
         if (s.Flying || s.Diving || Phase == TripPhase.Link)
         {
             paceFrames.Clear();
+            walkPace = 0;
             return;
         }
         var walking = s.MoveState == 0 && OffTheOrder(stride) < PushedAside;
@@ -67,8 +68,9 @@ public sealed partial class Trip
         paceFrames.Enqueue((s.Time, s.Position));
         paceLast = (s.Time, s.Position);
         while (paceFrames.Count > 1 && s.Time - paceFrames.Peek().At > PaceWindow) paceFrames.Dequeue();
-        // Not while it is still getting up to speed: that pace would hide a push right after it set off.
-        if (walking && s.Time - sent!.Value.Since >= PaceWindow + SpeedUp && Pace() is var pace && pace > walkPace) walkPace = pace;
+        // Not while it is still getting up to speed: that pace would hide a push right after it set off. Faster than anyone walks or rides is a hitch, or a pad.
+        if (walking && s.Time - sent!.Value.Since >= PaceWindow + SpeedUp && Pace() is var pace && pace > walkPace
+            && pace <= SpeedBook.Band(s.Mounted ? SpeedKind.Ride : SpeedKind.Jog).High) walkPace = pace;
     }
 
     /// <summary>The pace across the ground over the frames kept (yalms a second); NaN when they span too little time.</summary>

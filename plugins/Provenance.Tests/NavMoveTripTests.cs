@@ -2558,6 +2558,57 @@ public class NavMoveTripTests
         }
     }
 
+    [Theory]
+    [InlineData(30)]
+    [InlineData(9)]
+    public void ThePaceOfAPadBoardedFromAWalkIsNotTheWalksOwn(float carried)
+    {
+        // The pad takes the character along before the trip has seen it board. At the other end the walk goes on at its own pace: a few
+        // strides at an angle are no push.
+        var goal = new Vector3(0, 0, 60);
+        var trip = new Trip(Request(goal) with { From = new(0, 0, -30) }, 1, (_, _) => true, groundTo: (_, to) => to.X <= 0.4f);
+        trip.Planned(new TripPlan(new[]
+        {
+            new TripLeg(LegKind.Walk, [new(0, 0, -30), new(0, 0, -20)]), new TripLeg(LegKind.Link, [new(0, 0, -20), Vector3.Zero], Link: Lift),
+            new TripLeg(LegKind.Walk, [Vector3.Zero, goal]),
+        }, false, "", null), 0);
+        var (at, facing) = (new Vector3(0, 0, -30), 0f);
+        for (var t = 0.0; t < 40 && !trip.Over; t += Frame)
+        {
+            var order = trip.Tick(new TripSense(t, at, facing, false, false, false, false));
+            if (trip.Phase == TripPhase.Link || at.Z is >= -26 and < 0)
+            {
+                at.Z = MathF.Min(0, at.Z + carried * (float)Frame);
+                if (at.Z == 0 && trip.Phase == TripPhase.Link) trip.LinkTaken(t, at);
+                continue;
+            }
+            if (!order.Move) continue;
+            var late = at.Z is >= 0.8f and < 2 ? 40 * MathF.PI / 180 : 0;
+            at += Heading.Direction(order.Heading + late) * (6f * (float)Frame);
+            facing = order.Heading;
+        }
+        Assert.True(trip.Phase == TripPhase.Done && trip.Asides == 0, $"{trip.Phase} at {at}, asides {trip.Asides}: {trip.Failure}");
+    }
+
+    [Fact]
+    public void AStrideNoCharacterCanMakeIsNotTheWalksPace()
+    {
+        // A hitch: half a second's worth of ground in one stride, seen with a short frame time. Soon after it the turn comes late.
+        var goal = new Vector3(0, 0, 60);
+        var trip = new Trip(Request(goal), 1, (_, _) => true, groundTo: (_, to) => to.X <= 0.4f);
+        trip.Planned(Walk(Vector3.Zero, goal), 0);
+        var (at, facing) = (Vector3.Zero, 0f);
+        for (var t = 0.0; t < 30 && !trip.Over; t += Frame)
+        {
+            var order = trip.Tick(new TripSense(t, at, facing, false, false, false, false));
+            if (!order.Move) continue;
+            var late = at.Z is >= 10 and < 10.5f ? 40 * MathF.PI / 180 : 0;
+            at += Heading.Direction(order.Heading + late) * (at.Z is >= 6 and < 6.3f ? 3f : 6f * (float)Frame);
+            facing = order.Heading;
+        }
+        Assert.True(trip.Phase == TripPhase.Done && trip.Asides == 0, $"{trip.Phase} at {at}, asides {trip.Asides}: {trip.Failure}");
+    }
+
     /// <summary>What Travel does once this trip has ended without arriving.</summary>
     private static NavEndStep AfterStop(Trip trip)
         => NavEndRule.After(new NavFailure(trip.Failure!, trip.FailureRetryable, SteppedAside: trip.SteppedAside, NoHeadway: trip.NoHeadway) { AtAnEdge = trip.AtAnEdge },
