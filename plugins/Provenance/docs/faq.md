@@ -175,8 +175,8 @@ In Settings, under **Gathering**, set **Offer another instance at crowded nodes*
 
 ### What does "Get these yourself" mean?
 
-These are things a run can't get on its own: sold only for another currency or by other players, over your
-vendor price cap (Settings, General), monster drops with no known spawn area, or only found in the Diadem,
+These are things a run can't get on its own: sold only for another currency or by other players, sold only by a
+vendor or exchange that a quest or an achievement still closes to you, over your vendor price cap (Settings, General), monster drops with no known spawn area, or only found in the Diadem,
 Cosmic Exploration or Ocean Fishing. For these activities, open the matching page under **Expeditions** to get the item, then return to the order. Each row gives the source. The order doesn't start until you have them, so a
 run never stops halfway for something it was never going to get; each row's trash button takes the ordered
 items that need it off the order instead.

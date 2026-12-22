@@ -637,13 +637,15 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     /// <summary>
-    /// A trip the player types would take the character from the activity working now (a run, a trip for another plugin),
-    /// which would still think it moves on its own way: it's refused with that activity's line in the chat. True when it was.
+    /// A trip the player types would take the character from the activity working now (a run, a trip for another plugin) or from the
+    /// trip of the Places page, which would still think it moves on its own way: it's refused with a line in the chat. True when it was.
     /// </summary>
     private bool RefusedWhileWorking()
     {
-        if (Activities.Current is not { Working: true } busy) return false;
-        Services.Chat.PrintError("[Provenance] " + busy.BusyMessage);
+        var why = Activities.Current is { Working: true } busy ? busy.BusyMessage
+            : PlaceTest.Running ? L("A trip from the Places page is under way; stop it first.") : null;
+        if (why == null) return false;
+        Services.Chat.PrintError("[Provenance] " + why);
         return true;
     }
 

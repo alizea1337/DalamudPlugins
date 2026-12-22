@@ -401,6 +401,7 @@ internal sealed unsafe class VistaQuest
         Note($"{(problem ? "[!] " : "")}end in {phase}: {text}");
         stepper.Stop();
         travel.Cancel();
+        Interact.StopApproach();
         anchor = null;
         Status = text;
         Quest = null;
@@ -414,6 +415,7 @@ internal sealed unsafe class VistaQuest
         Note($"stopped in {phase}");
         stepper.Stop();
         travel.Cancel();
+        Interact.StopApproach();
         anchor = null;
         Quest = null;
         ended = null;

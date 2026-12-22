@@ -168,6 +168,8 @@ internal sealed unsafe class OceanBoarding
         {
             // The player may have strolled off during the wait at the docks.
             if (spoke || tripsBack >= MaxTripsBack) return;
+            // Gone to another zone, they have something else to do: no teleport is paid to fetch the character back.
+            if (Services.ClientState.TerritoryType != registrarZone) { Fail(L("You left the docks while the run waited for registration.")); return; }
             tripsBack++;
             DebugLog.Write("ocean", $"Dryskthota isn't at hand for the registration: back to her ({tripsBack} of {MaxTripsBack})");
             SetOut(now);

@@ -283,6 +283,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
     {
         stepper.Stop();
         travel.Cancel();
+        Interact.StopApproach();
         accept = null;
         phase = Phase.Idle;
         Status = text;
@@ -312,6 +313,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
     {
         stepper.Stop();
         travel.Cancel();
+        Interact.StopApproach();
         accept = null;
         phase = Phase.Waiting;
         waitSince = now;

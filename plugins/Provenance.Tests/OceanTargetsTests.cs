@@ -131,6 +131,13 @@ public class OceanTargetsTests
     public void A_voyage_bait_below_twenty_is_topped_up(int held, int spare, int buy)
         => Assert.Equal(buy, OceanTargets.BaitToBuy(held, spare));
 
+    [Fact]
+    public void A_failed_top_up_costs_the_sailing_only_when_a_bait_is_missing_altogether()
+    {
+        Assert.True(OceanTargets.SailsWithoutTopUp([1, 19, 40]));
+        Assert.False(OceanTargets.SailsWithoutTopUp([19, 0, 40]));
+    }
+
     private static OceanFish Entry(uint item, uint spot, int points, int yield, Tug tug, uint bait = 29714)
     {
         var fish = MissionCatch.AnyFishInfo(bait) with

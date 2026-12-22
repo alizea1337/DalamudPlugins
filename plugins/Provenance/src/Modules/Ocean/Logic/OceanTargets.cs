@@ -43,10 +43,16 @@ public static class OceanTargets
 
     /// <summary>
     /// How many of a voyage bait to buy on top of the <paramref name="held"/> ones before boarding: none while enough are left (a
-    /// failed shopping trip stops the run, so it isn't sent for a few pieces), otherwise up to twenty and the spare ones.
+    /// shopping trip can cost the sailing, so it isn't sent for a few pieces), otherwise up to twenty and the spare ones.
     /// </summary>
     public static int BaitToBuy(int held, int spare)
         => held >= EnoughBait ? 0 : Math.Clamp(EnoughBait + spare, EnoughBait, 99) - held;
+
+    /// <summary>
+    /// A shopping trip that failed doesn't cost the sailing when it was only for a top-up: at least one of every bait it was sent
+    /// for is in the bags (<paramref name="held"/>, counted after the failure).
+    /// </summary>
+    public static bool SailsWithoutTopUp(IEnumerable<int> held) => held.All(count => count > 0);
 
     private sealed record Choice(OceanFish Entry, uint Bait, string? Blocker)
     {

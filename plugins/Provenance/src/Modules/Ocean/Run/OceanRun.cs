@@ -22,6 +22,8 @@ internal sealed class OceanRun(CoreContext core) : IActivity
     private readonly OceanAngler angler = new(core);
     private readonly VendorSpending tackleBudget = new();
     private Shopper? tackleShop;
+    /// <summary>The baits <see cref="tackleShop"/> was sent for.</summary>
+    private uint[] tackleWanted = [];
     private bool prepared;
     private VoyageProgress? progress;
     private FishGuideLanding? landing;
@@ -328,6 +330,7 @@ internal sealed class OceanRun(CoreContext core) : IActivity
                 {
                     tackleShop = new Shopper(core, (text, _) => Note(text),
                         () => tackleBudget.Remaining(core.Config.Security.MaxGilPerRun), tackleBudget);
+                    tackleWanted = needed.Select(p => p.ItemId).ToArray();
                     tackleShop.Begin(needed);
                 }
             }
@@ -336,7 +339,15 @@ internal sealed class OceanRun(CoreContext core) : IActivity
         tackleShop.Tick();
         Stage(tackleShop.Status);
         if (!tackleShop.Finished) return false;
-        if (tackleShop.Failure is { } problem) { Stop(problem, true); return false; }
+        if (tackleShop.Failure is { } problem)
+        {
+            // Only a top-up failed: the voyage sails with the bait at hand, unless the player took over, a purchase is still to be
+            // checked or a window of the visit is open.
+            if (tackleShop.SteeredAway || core.Recovery.Blocker != null || Interact.Menu() != null
+                || Interact.IsOpen("Shop") || Interact.IsOpen("Talk") || Interact.IsOpen("SelectYesno")
+                || !OceanTargets.SailsWithoutTopUp(tackleWanted.Select(id => GameState.BagCount(id)))) { Stop(problem, true); return false; }
+            Note(L("Couldn't top up the bait; sailing with what's in your bags."));
+        }
         tackleShop = null;
         return prepared = true;
     }

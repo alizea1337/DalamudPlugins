@@ -337,6 +337,7 @@ internal sealed unsafe class QuestStepper
         HoldAfterFight = false;
         pendingAsk = null;
         travel.Cancel();
+        Interact.StopApproach();
         if (fighter.Active) Note($"the fight with {fighter.Name} stops for the pause");
         fighter.Stop();
         if (phase == Phase.Fight) phase = Phase.Decide;
@@ -384,6 +385,7 @@ internal sealed unsafe class QuestStepper
     {
         if (State == StepperState.Idle) return;
         travel.Cancel();
+        Interact.StopApproach();
         // A fight ends at once.
         fighter.Stop();
         Note($"stopped while {State}");

@@ -85,8 +85,8 @@ public static class ComboChain
             : TimeSpan.FromSeconds(Math.Clamp(mountSeconds + distance / Math.Max(1f, rideSpeed) + ApproachSpare, ApproachLeast.TotalSeconds, ApproachMost.TotalSeconds));
 
     /// <summary>
-    /// How close (yalms, across) the walk to an enemy ends so that it's within <paramref name="reach"/>: a yalm inside it. The
-    /// reach is measured in a straight line and the walk's end across, so beside an enemy that stands higher or lower (a rock, a
+    /// How close (yalms, across) the walk to an enemy ends so that it's within <paramref name="reach"/>: a yalm inside it, or half a yalm
+    /// where the height decides. The reach is measured in a straight line and the walk's end across, so beside an enemy that stands higher or lower (a rock, a
     /// terrace edge) and is still out of reach, the walk goes on until the height is allowed for. Further off the usual distance
     /// stands: the height here says nothing about where the walk ends.
     /// </summary>

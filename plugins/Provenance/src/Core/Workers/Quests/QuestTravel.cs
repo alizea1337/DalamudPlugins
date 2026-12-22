@@ -218,8 +218,9 @@ internal sealed class QuestTravel
                 if (travel.Current == Travel.State.Failed)
                 {
                     // A portal the ground doesn't lead to is no better than one that doesn't work: another way may do. What stops any
-                    // trip (the player, another plugin steering, a ticket choice, a teleport) still ends this one.
-                    if (travel.SpotOutOfReach && !travel.StoppedByPlayer && !travel.SteeringConflict && travel.TicketFailure == null)
+                    // trip (the player, another plugin steering, a ticket choice, a teleport) still ends this one, and so does a refusal that
+                    // passes (the map wasn't ready): that says nothing about the portal.
+                    if (travel.SpotOutOfReach && !travel.PassingRefusal && !travel.StoppedByPlayer && !travel.SteeringConflict && travel.TicketFailure == null)
                         GiveUpOnPortal(leg!.Portal, $"couldn't be reached ({travel.Failure})");
                     else Fail(L($"couldn't get to the portal: {travel.Failure}"));
                     return;

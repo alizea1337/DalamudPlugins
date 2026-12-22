@@ -488,6 +488,7 @@ internal sealed unsafe class GuildRun : IActivity
         if (!Active) return;
         stepper.Stop();
         travel.Cancel();
+        Interact.StopApproach();
         if (phase == Phase.Left) CountSkipped(leftWhy);
         current = null;
         todo.Clear();

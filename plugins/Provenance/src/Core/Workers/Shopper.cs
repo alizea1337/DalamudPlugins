@@ -102,6 +102,8 @@ internal sealed unsafe class Shopper
     }
     private bool OtherPurchasePending => spending?.PendingItem > 0 && spending.PendingFor(this) == 0;
     public string? Failure { get; private set; }
+    /// <summary>The trip to the vendor ended because the player moved the character or another plugin steered it.</summary>
+    public bool SteeredAway => travel.StoppedByPlayer || travel.SteeringConflict;
     public bool Finished => step is Step.Done or Step.Failed;
     public bool IsPaused { get; private set; }
     public bool ExactMenu { get; set; }
