@@ -35,13 +35,17 @@ choices for a trip to another zone. The trip shows in Provenance's compact windo
 A trip for a plugin never takes a lift, ferry or other link that charges gil, in the zone or on the way to it (Provenance's own runs
 may take one when it is quicker). A spot that can only be reached that way can't be walked to: a `MoveTo` trip ends with `failed`,
 and a `TravelTo` trip may teleport within the zone instead. When no way leads to the spot from that aetheryte either, it still ends
-with `failed`, after the teleport was paid for. The same goes for a spot with no ground near it, in a zone without flying. Check
-`Provenance.Nav.AvoidsPaidLinks` before you rely on this: builds before it took paid links (in La Noscea, for example).
+with `failed`, after the teleport was paid for. A spot with no ground near it, where the trip can't fly, ends with `failed` without
+that teleport. Check `Provenance.Nav.AvoidsPaidLinks` before you rely on this: builds before it took paid links (in La Noscea, for example).
+
+Zone lines are used only for a zone no unlocked aetheryte or attuned aethernet shard leads to, or when the aethernet doesn't work; a
+free walk across them isn't weighed against the teleport. Every teleport a trip for a plugin makes is held to the gil limit the player set
+for a run: one that costs more than the limit still allows isn't made, and a trip that can't go on without it ends with `failed`.
 
 | Call | Signature | What it does |
 |---|---|---|
 | `Provenance.Nav.MoveTo` | `(Vector3 spot, bool fly, string requester) → bool` | A trip to `spot` in the current zone. It flies only when `fly` is `true` and the zone allows it. It never teleports and never takes a link that charges gil, so it costs no gil. In a town or a housing district it may take the aethernet, and anywhere a free lift or ferry. |
-| `Provenance.Nav.TravelTo` | `(uint zone, Vector3 spot, string requester) → bool` | A trip to `spot` in `zone` (a TerritoryType row id): teleport, aethernet or zone lines as needed, then the trip in the zone. It may fly where allowed, and may teleport within the zone when that is quicker, or once when it is stuck or finds no way. Their fees all count towards the gil limit the player set for a run, but only the quicker way within the zone is given up when it would go over that limit; the teleport to the zone and the one when stuck are made all the same. |
+| `Provenance.Nav.TravelTo` | `(uint zone, Vector3 spot, string requester) → bool` | A trip to `spot` in `zone` (a TerritoryType row id): teleport, aethernet or zone lines as needed, then the trip in the zone. It may fly where allowed, and may teleport within the zone when that is quicker, or once when it is stuck or finds no way. Their fees all count towards the gil limit the player set for a run, and none goes over it: without the quicker way within the zone the trip walks on, without the teleport to the zone it ends with `failed`. |
 | `Provenance.Nav.Stop` | `() → void` | Ends the trip for a plugin (or a queued one), whichever plugin asked for it: any plugin may stop it. It never stops a run's own movement. The state goes back to `idle`. A teleport still being cast is cancelled; once its loading screen shows, it can't be undone. Prefer `StopMine`. |
 | `Provenance.Nav.StopMine` | `(string requester) → bool` | Ends the trip (or a queued one) only when `requester` asked for it (the name as Provenance kept it, see "Requester": pass the name you started the trip with), and answers `true`; the state goes back to `idle`. When no trip is under way or queued, or it is another plugin's, it answers `false` and changes nothing (an `arrived` or `failed` state stays). It never stops a run's own movement. A teleport is cancelled as with `Nav.Stop`. |
 | `Provenance.Nav.AvoidsPaidLinks` | `() → bool` | `true`: trips for plugins in this build never take a link that charges gil. Builds before it don't offer the call and throw `IpcNotReadyError` while `Provenance.Ready` answers `true`: treat that as `false`. Ask this, not the version number (a build made from the code between releases keeps the last release's version). |
@@ -68,6 +72,7 @@ The trip arrives within 1 yalm of the spot. It ends with `failed` when:
 - the zone changes during a `MoveTo` trip;
 - the character is attacked, knocked out, enters a duty, logs out or another character logs in;
 - no way is found, or no aetheryte, aethernet shard or zone line leads into the zone;
+- the teleport to the zone costs more than the player's gil limit still allows;
 - the way ends short of the spot because there is no ground to stand on within reach of it: give a spot on the ground, not an NPC's or an
   object's own position behind a counter or on a table;
 - the player moves the character, or stops the trip, or a security check stops it.
