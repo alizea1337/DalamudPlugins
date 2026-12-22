@@ -556,6 +556,8 @@ public sealed partial class Trip
     /// <summary>This trip stepped aside itself (not only an earlier trip to the same goal whose count it carries on).</summary>
     internal bool SteppedAside => asides > asidesBefore;
     internal bool NoHeadway { get; private set; }
+    /// <summary>It stopped because something pushed the character towards an edge.</summary>
+    internal bool AtAnEdge { get; private set; }
     internal bool TakeOffRefused { get; private set; }
     internal bool LandingRefused { get; private set; }
 
@@ -751,7 +753,11 @@ public sealed partial class Trip
         unfinishedRetarget = null;
         legs = plan.Legs;
         if (!walkingToLaunch) Ways++;
-        if (!rideSpeedSeen && plan.Times is { } model) rideSpeed = model.RideSpeed;
+        if (plan.Times is { } model)
+        {
+            plannedRide = model.RideSpeed;
+            if (!rideSpeedSeen) rideSpeed = model.RideSpeed;
+        }
         Estimate ??= plan.Estimate;
         if (stuckReplan) Chosen = plan.Kind ?? Chosen;
         else Chosen ??= plan.Kind;
@@ -1946,7 +1952,7 @@ public sealed partial class Trip
     /// </summary>
     private TripOrder StopAtTheEdge(TripSense s)
     {
-        NoHeadway = true;
+        NoHeadway = AtAnEdge = true;
         Fail(L($"Something in the way at {NavText.Where(s.Position)} pushes the character towards the edge of the path; stopped there."));
         return TripOrder.Still();
     }
@@ -1989,7 +1995,7 @@ public sealed partial class Trip
     {
         if (f.Flying || groundTo == null || s.MoveState != 0 || sent is not { } last) return false;
         var aside = OffTheOrder(stride) >= PushedAside;
-        var push = aside && groundSpeed <= walkPace * PushedPace && s.Time - last.Since >= PushedAfter && last.Frames >= PushedAfterFrames;
+        var push = aside && groundSpeed <= OwnPace(s) * PushedPace && s.Time - last.Since >= PushedAfter && last.Frames >= PushedAfterFrames;
         if (push) pushedAside = true;
         else if (!aside && BesideTheWay(f, s.Position) <= CreepCorridor) pushedAside = false;
         return push && !groundTo(s.Position, s.Position + stride);

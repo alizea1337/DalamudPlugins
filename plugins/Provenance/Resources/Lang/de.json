@@ -2690,6 +2690,7 @@
  "Stuck once: find another path. Twice: jump and back off. Three times: side-step to a nearby spot. Then teleport to the zone's aetheryte, and only then give up. Off: find another path, teleport, give up.": "Einmal festgesteckt: einen anderen Weg suchen. Zweimal: springen und zurückweichen. Dreimal: zu einer Stelle in der Nähe ausweichen. Danach zum Ätheryten des Gebiets teleportieren und erst dann aufgeben. Aus: anderen Weg suchen, teleportieren, aufgeben.",
  "Stuck; finding another way": "Hänge fest; suche einen anderen Weg",
  "Stuck; jumping and backing off": "Hänge fest; springe und weiche zurück",
+ "Stuck; backing off": "Hänge fest; weiche zurück",
  "Stuck; side-stepping": "Hänge fest; weiche seitlich aus",
  "Summoning bell": "Rufglocke",
  "Sunset": "Sonnenuntergang",

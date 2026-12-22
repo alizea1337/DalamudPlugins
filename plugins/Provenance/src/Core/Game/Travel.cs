@@ -1632,11 +1632,11 @@ internal sealed unsafe partial class Travel
                         GotStuck(me, target);
                         if (Current == State.Failed) RouteRefusal = walkLeg.DestinationRefusal(ended, exactLanding);
                         return;
-                    // The trip already stepped aside and worked out a new way: the unsticking ladder starts at its second step. Only the
+                    // The trip already stepped aside and worked out a new way, or stopped at an edge: the unsticking ladder starts at its second step. Only the
                     // ladder's step moves on; the stuck count doesn't (a fail-fast trip still gets its one more path, the plain ladder its
                     // path again before the teleport).
                     case NavEndStep.UnstickPastNewWay:
-                        Note($"{what}: {Navigator.Name}: {ended.Text} (it stepped aside and found a new way already; unsticking from the next step)");
+                        Note($"{what}: {Navigator.Name}: {ended.Text} ({(ended.AtAnEdge ? "the same way again would lead back to that edge" : "it stepped aside and found a new way already")}; unsticking from the next step)");
                         ladderSkip = 1;
                         GotStuck(me, target);
                         return;
@@ -1976,10 +1976,12 @@ internal sealed unsafe partial class Travel
                 return true; // the next tick paths again
             case 2:
             {
-                Status = L("Stuck; jumping and backing off");
-                Note($"{what}: unstuck, jumping and backing off");
+                // Not at an edge: a jump there could carry it over.
+                var jump = lastNavFailure is not { AtAnEdge: true };
+                Status = jump ? L("Stuck; jumping and backing off") : L("Stuck; backing off");
+                Note($"{what}: unstuck, {(jump ? "jumping and " : "")}backing off");
                 var am = ActionManager.Instance();
-                if (am != null && !Services.Condition[ConditionFlag.Mounted]) am->UseAction(ActionType.GeneralAction, Jump);
+                if (jump && am != null && !Services.Condition[ConditionFlag.Mounted]) am->UseAction(ActionType.GeneralAction, Jump);
                 var away = Vector3.Normalize(new Vector3(me.X - target.X, 0, me.Z - target.Z));
                 if (float.IsNaN(away.X)) away = Vector3.UnitX;
                 var back = Navigator.NearestPoint(me + away * 6f, 4, 10) ?? me + away * 6f;

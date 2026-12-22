@@ -4,7 +4,7 @@ namespace Provenance.Core.Logic.Run;
 
 /// <summary>What Travel does after Provenance's own navigation ended a walk without arriving.</summary>
 /// <remarks>
-/// <see cref="UnstickPastNewWay"/>: the unsticking, starting past its first step (another way), which the trip already took.
+/// <see cref="UnstickPastNewWay"/>: the unsticking, starting past its first step (another way), which the trip already took or which leads back over an edge.
 /// <see cref="GiveUpForNow"/>: given up for a reason that passes.
 /// </remarks>
 internal enum NavEndStep { StoppedByPlayer, AskAgain, Unstick, UnstickPastNewWay, TeleportAndAskAgain, AskWithoutHeight, OtherLaunch, LandNearby, GiveUp, GiveUpForNow }
@@ -18,7 +18,7 @@ internal enum NavEndStep { StoppedByPlayer, AskAgain, Unstick, UnstickPastNewWay
 /// gives up at once when its caller has other places to go to (a hunt's next spawn area). Once the unsticking has begun (the
 /// character got stuck on the way), a subsequent map answer continues the recovery. Other terminal failures stop at once.
 /// A trip whose own guard already stepped aside and worked out a new way before it stopped skips the unsticking's first step (another way): it would only ask
-/// the same again (6 Dec 2026 log, Limsa's aethernet: the whole ladder seven times).
+/// the same again (6 Dec 2026 log, Limsa's aethernet: the whole ladder seven times). So does one that stopped at an edge, stepped aside or not.
 /// A bare spot another plugin named, off the ground in a trip that can't fly, is given up at once: no start gets there.
 /// A map answer about a height that may be wrong is asked again without that height before anything else: it costs nothing.
 /// </summary>
@@ -38,7 +38,7 @@ internal static class NavEndRule
             if (failure.MapAnswer && heightInDoubt) return NavEndStep.AskWithoutHeight;
         }
         return After(failure.ByPlayer, failure.Retryable, failure.MapAnswer, giveUpOnMapAnswer, canTeleport,
-            unsticking, failure.SteppedAside, failure.NoHeadway, teleportHeld);
+            unsticking, failure.SteppedAside || failure.AtAnEdge, failure.NoHeadway, teleportHeld);
     }
 
     /// <summary>A bare spot with no ground near it, on foot: a teleport to the zone's aetheryte would only be paid for the same answer.</summary>

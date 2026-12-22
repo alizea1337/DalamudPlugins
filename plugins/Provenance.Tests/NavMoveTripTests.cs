@@ -26,7 +26,7 @@ public class NavMoveTripTests
         public Vector3 At;
         public float Facing;
         public float HorizontalTravel { get; private set; }
-        public bool Mounted, Flying, InCombat;
+        public bool Mounted, Flying, InCombat, Sprinting;
         /// <summary>Swimming under water: moves in three dimensions like flying.</summary>
         public bool Diving;
         public float Speed = 6f;
@@ -61,7 +61,7 @@ public class NavMoveTripTests
         private double movingFor;
         private float lastHeading = float.NaN;
 
-        public TripSense Sense() => new(T, At, Facing, Mounted, Flying, Diving: Diving, Busy: PendingMount != null, InCombat: InCombat, ManualTakeOff: Manual);
+        public TripSense Sense() => new(T, At, Facing, Mounted, Flying, Diving: Diving, Busy: PendingMount != null, InCombat: InCombat, ManualTakeOff: Manual, Sprinting: Sprinting);
 
         public TripOrder Step(Trip trip)
         {
@@ -2268,8 +2268,8 @@ public class NavMoveTripTests
                 Assert.Equal(TripPhase.Failed, trip.Phase);
                 Assert.Contains("pushes the character towards the edge of the path", trip.Failure);
                 Assert.Null(trip.GroundFailure);
-                // On 0.3 it hasn't stepped aside yet: Travel tries another way first, then backs off, and gives up after a few tries.
-                if (half < 0.4f) Assert.Equal(NavEndStep.Unstick, AfterStop(trip));
+                // Stepped aside or not (on 0.3 it hasn't), Travel backs off first: the same way again would only lead back into the push.
+                Assert.Equal(NavEndStep.UnstickPastNewWay, AfterStop(trip));
             }
     }
 
@@ -2382,9 +2382,98 @@ public class NavMoveTripTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AfterAStopAtAnEdgeTheNextTripSeesThePushToo(bool mounted)
+    {
+        // No room to step aside, and the next trip starts where the last one stopped: all it has ever walked is the slide itself. A push shows
+        // after a tenth of a second, in which it slides on past the map's border; the real edge is 0.4 yalms further.
+        const float half = 0.45f, edge = half + 0.4f;
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var goal = new Vector3(0, 0, 60);
+            var sim = new Sim
+            {
+                Mounted = mounted, Speed = mounted ? 12f : 6f, SpeedUpSeconds = 0.18,
+                Obstacle = (at, step) => at.Z >= 10 && step.Z > 0 ? Heading.Direction(Heading.Of(step) + MathF.PI / 4) * (step.Length() / 3) : step,
+            };
+            for (var trips = 0; trips < 2; trips++)
+            {
+                var trip = new Trip(Request(goal, mounted: mounted) with { From = sim.At }, seed + trips, (_, _) => true, groundTo: (_, to) => MathF.Abs(to.X) <= half);
+                trip.Planned(Walk(sim.At, goal), sim.T);
+                sim.Run(trip, 60, t =>
+                {
+                    Assert.True(MathF.Abs(sim.At.X) <= edge, $"seed {seed}, trip {trips}: over the edge at {sim.At}, {t.Phase}, asides {t.Asides}");
+                    if (t.Phase == TripPhase.Replanning) t.Planned(Walk(sim.At, goal), sim.T);
+                    return false;
+                });
+                Assert.Equal(TripPhase.Failed, trip.Phase);
+                Assert.Contains("pushes the character towards the edge of the path", trip.Failure);
+                // The same way again at once would only lead back into it: Travel backs off first.
+                Assert.Equal(NavEndStep.UnstickPastNewWay, AfterStop(trip));
+            }
+        }
+    }
+
+    [Fact]
+    public void WhenSprintRunsOutInsideAPushItIsStillSeen()
+    {
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var goal = new Vector3(0, 0, 60);
+            var sim = BesideAnEdge(1, mounted: false);
+            sim.Speed = 8.4f;
+            var trip = new Trip(Request(goal), seed, (_, _) => true, groundTo: (_, to) => to.X <= 0.4f);
+            trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+            sim.Run(trip, 20, t =>
+            {
+                Assert.True(sim.At.X <= 0.4f, $"seed {seed}: over the edge at {sim.At}, {t.Phase}");
+                // Two strides into the slide.
+                sim.Sprinting = sim.At.X < 0.1f;
+                if (!sim.Sprinting) sim.Speed = 6f;
+                return t.Phase == TripPhase.Replanning;
+            });
+            Assert.Equal((TripPhase.Replanning, 1), (trip.Phase, trip.Asides));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SettingOffRightAtWhatPushesOnUnevenFramesTheWalkNeverGoesOverTheEdge(bool mounted)
+    {
+        // From standing (full speed after 0.18 seconds), with frames of 8 to 50 milliseconds. The real edge is 0.4 yalms beyond the map's border.
+        for (var seed = 0; seed < 20; seed++)
+        {
+            var frames = new Random(seed);
+            var goal = new Vector3(0, 0, 60);
+            var trip = new Trip(Request(goal, mounted: mounted), seed, (_, _) => true, groundTo: (_, to) => to.X <= 0.6f);
+            trip.Planned(Walk(Vector3.Zero, goal), 0);
+            var (at, facing, moving, t) = (Vector3.Zero, 0f, 0.0, 0.0);
+            while (t < 60 && !trip.Over)
+            {
+                var order = trip.Tick(new TripSense(t, at, facing, mounted, false, false, false));
+                if (trip.Phase == TripPhase.Replanning) trip.Planned(Walk(at, goal), t);
+                var frame = 0.008 + 0.042 * frames.NextDouble();
+                moving = order.Move ? moving + frame : 0;
+                if (order.Move)
+                {
+                    var step = Heading.Direction(order.Heading) * ((mounted ? 12f : 6f) * (float)(Math.Min(1, moving / 0.18) * frame));
+                    // Something slanted across the way from half a yalm to the left of it on.
+                    if (at.Z is >= 0.3f and < 4 && at.X > -0.5f && step.Z > 0) step = Heading.Direction(Heading.Of(step) + MathF.PI / 4) * (step.Length() / 2);
+                    (at, facing) = (at + step, order.Heading);
+                }
+                t += frame;
+                Assert.True(at.X <= 0.6f + 0.4f, $"seed {seed}: over the edge at {at}, {trip.Phase}, asides {trip.Asides}");
+            }
+            Assert.True(trip.Phase == TripPhase.Done, $"seed {seed}: {trip.Phase} at {at}: {trip.Failure}");
+        }
+    }
+
     /// <summary>What Travel does once this trip has ended without arriving.</summary>
     private static NavEndStep AfterStop(Trip trip)
-        => NavEndRule.After(new NavFailure(trip.Failure!, trip.FailureRetryable, SteppedAside: trip.SteppedAside, NoHeadway: trip.NoHeadway),
+        => NavEndRule.After(new NavFailure(trip.Failure!, trip.FailureRetryable, SteppedAside: trip.SteppedAside, NoHeadway: trip.NoHeadway) { AtAnEdge = trip.AtAnEdge },
             giveUpOnMapAnswer: false, canTeleport: false, unsticking: false, triedLaunch: false);
 
     [Theory]

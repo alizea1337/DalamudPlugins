@@ -14,6 +14,8 @@ public sealed partial class Trip
 {
     /// <summary>The pace before a ledge is measured over about this long (seconds): a few frames, not one frame's jitter.</summary>
     private const double PaceWindow = 0.3;
+    /// <summary>From standing the full pace is reached within this long (seconds; <see cref="MovementModel.StartRamp"/>).</summary>
+    private const double SpeedUp = 0.2;
     /// <summary>A walk-off not down on its floor within this long (seconds) is counted missed.</summary>
     private const double WalkOffLimit = 2;
     /// <summary>A walk-off has left its edge once this far past it across (yalms).</summary>
@@ -27,9 +29,15 @@ public sealed partial class Trip
     private (bool Mounted, bool Sprinting, bool Jogging, bool Swimming) paceKind;
     /// <summary>
     /// The walk's own pace of late (yalms a second), kept through turns, pauses, steps aside and new ways, and while something pushes the
-    /// character aside; 0 until it has been measured, and again after mounting, dismounting, Sprint, Jog or a swim.
+    /// character aside (a stride off the way is never taken for it); 0 until it has been measured, and again after mounting, dismounting,
+    /// Sprint, Jog or a swim.
     /// </summary>
     private float walkPace;
+    /// <summary>The riding speed the way was worked out with.</summary>
+    private float plannedRide = TripTimeModel.StartingRideSpeed;
+
+    /// <summary>The walk's own pace, and until that is measured the speed known for it: a trip can begin inside a push.</summary>
+    private float OwnPace(TripSense s) => walkPace > 0 ? walkPace : s.Mounted ? plannedRide : TripTimeModel.StartingRunSpeed;
     /// <summary>The ledge taken and not yet come out (null: none).</summary>
     private LedgeTaken? ledgeTaken;
     /// <summary>The walk leg (plan, leg) whose walk-off has been taken already.</summary>
@@ -54,12 +62,13 @@ public sealed partial class Trip
             paceFrames.Clear();
             return;
         }
-        var walking = s.MoveState == 0 && sent != null;
-        if (walking && OffTheOrder(stride) < PushedAside) walkPace *= MathF.Exp(-(float)Math.Max(0, s.Time - paceLast.At) / WalkPaceFades);
+        var walking = s.MoveState == 0 && OffTheOrder(stride) < PushedAside;
+        if (walking) walkPace *= MathF.Exp(-(float)Math.Max(0, s.Time - paceLast.At) / WalkPaceFades);
         paceFrames.Enqueue((s.Time, s.Position));
         paceLast = (s.Time, s.Position);
         while (paceFrames.Count > 1 && s.Time - paceFrames.Peek().At > PaceWindow) paceFrames.Dequeue();
-        if (walking && Pace() is var pace && pace > walkPace) walkPace = pace;
+        // Not while it is still getting up to speed: that pace would hide a push right after it set off.
+        if (walking && s.Time - sent!.Value.Since >= PaceWindow + SpeedUp && Pace() is var pace && pace > walkPace) walkPace = pace;
     }
 
     /// <summary>The pace across the ground over the frames kept (yalms a second); NaN when they span too little time.</summary>
