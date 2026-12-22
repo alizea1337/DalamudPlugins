@@ -54,4 +54,12 @@ internal static class ExchangeVisits
     /// expedition exchange: there a closed window is the player's call, and the visit stops when its time runs out.
     /// </summary>
     public static bool ReopensClosedWindow(bool singleExchange) => !singleExchange;
+
+    /// <summary>A pause asked for holds here: the way to another exchange can cost a teleport to another city.</summary>
+    public static bool HoldsBefore(bool pauseRequested, ExchangeStop current, ExchangeStop next)
+        => pauseRequested && current.Vendor != next.Vendor;
+
+    /// <summary>How many of an order are still to buy after such a pause: the player may have bought some, or learned the book, meanwhile.</summary>
+    public static int LeftAfterPause(int amount, int heldAtPause, int heldNow, bool learned)
+        => learned ? 0 : amount - Math.Clamp(heldNow - heldAtPause, 0, amount);
 }

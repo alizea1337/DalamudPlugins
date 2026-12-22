@@ -481,9 +481,8 @@ internal sealed partial class RunEngine
             Detail = Books.Status;
             if (Books.Failure is { } why) { Stop(why, true, now: true); return; }
             if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? L("Stopped."), pendingStopProblem, now: true); return; }
-            if (!Books.Finished) return;
-            if (Phase == RunPhase.Pausing) { PauseErrand(); return; }
-            if (Phase != RunPhase.Running) return;
+            if (Phase == RunPhase.Pausing && (Books.IsPaused || Books.Finished)) { PauseErrand(); return; }
+            if (Phase != RunPhase.Running || !Books.Finished) return;
             plans.Invalidate();
             ReadBooks();
             return;

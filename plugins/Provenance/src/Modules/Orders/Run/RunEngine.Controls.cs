@@ -34,7 +34,8 @@ internal sealed partial class RunEngine
         else if (Stage == RunStage.Vendors) { Shopper.RequestPause(); Headline = L("Pausing after this vendor"); }
         else if (Stage == RunStage.Retainers) { Retainers.RequestPause(); Headline = L("Pausing after this retainer"); }
         else if (Stage == RunStage.Hunt) { Hunt.RequestPause(); Headline = L("Pausing after this fight"); }
-        else if (Stage == RunStage.Learn) Headline = buyingBooks ? L("Pausing after these purchases") : L("Pausing");
+        else if (Stage == RunStage.Learn && buyingBooks) { Books.RequestPause(); Headline = L("Pausing after these purchases"); }
+        else if (Stage == RunStage.Learn) Headline = L("Pausing");
         else if (Stage == RunStage.TurnIn) { TurnIn.RequestPause(); Headline = L("Pausing after this turn-in"); }
         else if (Stage == RunStage.ToPlace) Headline = L($"Pausing at {toPlaceWhat}");
         else if (Stage is RunStage.CheckPlace or RunStage.CheckBags) Headline = L("Pausing");
@@ -91,6 +92,7 @@ internal sealed partial class RunEngine
         else if (Stage == RunStage.Retainers) Retainers.Resume();
         else if (Stage == RunStage.Hunt) Hunt.Resume();
         else if (Stage == RunStage.TurnIn) TurnIn.Resume();
+        else if (Stage == RunStage.Learn && buyingBooks) Books.Resume();
         else if (Stage == RunStage.Craft || craftingBetween)
         {
             if (scripYieldForRoom || yielding && orderSpace.Active) Crafter.RequestYield();
@@ -112,7 +114,7 @@ internal sealed partial class RunEngine
         }
         Headline = Crafting ? L("Crafting") : Stage switch
         {
-            RunStage.Learn => L("Learning"),
+            RunStage.Learn => buyingBooks && !Books.Finished ? L("Buying at the scrip exchange") : L("Learning"),
             RunStage.Retainers => L("Taking items from retainers"),
             RunStage.Vendors => L("Buying from vendors"),
             RunStage.Hunt => L("Farming monster drops"),

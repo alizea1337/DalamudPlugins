@@ -57,6 +57,9 @@ internal sealed unsafe class BookBuyer
     private bool windowOpened;
     /// <summary>The exchange window hands over at most this many in one go.</summary>
     private const int MaxPerExchange = 99;
+    private bool pauseRequested;
+    /// <summary>What the bags held of the things still to buy when a pause took hold.</summary>
+    private Dictionary<uint, int> heldAtPause = new();
 
     public BookBuyer(CoreContext core, Action<string, bool> log)
     {
@@ -68,6 +71,8 @@ internal sealed unsafe class BookBuyer
     public string? Failure { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
     public bool NeedsReview { get; private set; }
+    /// <summary>Held by a pause before the trip to another exchange.</summary>
+    public bool IsPaused { get; private set; }
     /// <summary>A shop with an exact menu path may accept only the menu labels from its own game script.</summary>
     public bool ExactMenu { get; init; }
     /// <summary>Another exchange that sells the same for the same price, for an owner that lets the trip change; null when there is none.</summary>
@@ -90,6 +95,7 @@ internal sealed unsafe class BookBuyer
         refusals = 0;
         Failure = null;
         NeedsReview = false;
+        IsPaused = pauseRequested = false;
         if (orders.Count == 0) { step = Step.Done; return; }
         StartOrder();
     }
@@ -105,6 +111,37 @@ internal sealed unsafe class BookBuyer
         travel.Cancel();
         if (step is Step.Talk or Step.Menu or Step.Window or Step.Closing) CloseWindows();
         if (!Finished) step = Step.Idle;
+        IsPaused = pauseRequested = false;
+    }
+
+    /// <summary>What this exchange still sells is bought first; the trip to another one waits for <see cref="Resume"/>.</summary>
+    public void RequestPause() => pauseRequested = true;
+
+    public void Resume()
+    {
+        pauseRequested = false;
+        if (!IsPaused) return;
+        IsPaused = false;
+        var left = orders.Select(b => b with
+        {
+            Amount = ExchangeVisits.LeftAfterPause(b.Amount, heldAtPause.GetValueOrDefault(b.ItemId), GameState.BagCount(b.ItemId),
+                PlanService.BookLearned(b.ItemId, core.Plans.Catalog!) == true),
+        }).Where(b => b.Amount > 0).ToList();
+        orders.Clear();
+        foreach (var b in left) orders.Enqueue(b);
+        if (orders.Count == 0) { step = Step.Done; return; }
+        StartOrder();
+    }
+
+    /// <summary>On from the exchange just left (or given up) to the next order, where no pause holds.</summary>
+    private void GoOn(ExchangeOffer from)
+    {
+        if (!ExchangeVisits.HoldsBefore(pauseRequested, Stop(from), Stop(Current.Offer))) { StartOrder(); return; }
+        pauseRequested = false;
+        IsPaused = true;
+        heldAtPause = orders.Select(b => b.ItemId).Distinct().ToDictionary(id => id, GameState.BagCount);
+        step = Step.Travel; // this exchange is behind: a window opened during the pause is the player's
+        Status = L("Paused");
     }
 
     private BookOrder Current => orders.Peek();
@@ -145,7 +182,7 @@ internal sealed unsafe class BookBuyer
 
     public void Tick()
     {
-        if (Finished || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
+        if (Finished || IsPaused || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
         if (step == Step.Destination && destination != null)
         {
             if (DateTime.UtcNow >= deadline) { Cancel(); Fail(L("Travel to the exchange took too long.")); return; }
@@ -184,9 +221,9 @@ internal sealed unsafe class BookBuyer
                 CloseWindows();
                 if (step == Step.Failed) return;
                 if (Windows.Any(Interact.IsOpen) || Dialogs.Any(Interact.IsOpen)) { Wait(0.3); return; }
-                orders.Dequeue();
+                var bought = orders.Dequeue();
                 if (orders.Count == 0) { step = Step.Done; Status = BeforeExchange == null ? L("Bought everything") : L("Exchange complete"); return; }
-                StartOrder();
+                GoOn(bought.Offer);
                 Wait(0.5);
                 return;
         }
@@ -487,7 +524,7 @@ internal sealed unsafe class BookBuyer
         var rest = InBuyingOrder(instead.Concat(orders.Where(b => b.Offer.NpcId != o.NpcId)));
         orders.Clear();
         foreach (var b in rest) orders.Enqueue(b);
-        StartOrder();
+        GoOn(o);
     }
 
     private void Fail(string message, bool leaveWindows = false)

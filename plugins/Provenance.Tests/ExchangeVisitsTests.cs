@@ -80,4 +80,24 @@ public sealed class ExchangeVisitsTests
         Assert.False(ExchangeVisits.ReopensClosedWindow(singleExchange: true));
         Assert.True(ExchangeVisits.ReopensClosedWindow(singleExchange: false));
     }
+
+    [Fact]
+    public void A_pause_holds_before_the_trip_to_another_exchange_and_never_between_the_windows_of_one()
+    {
+        Assert.True(ExchangeVisits.HoldsBefore(pauseRequested: true, AtRowena(), AtAgora()));
+        Assert.False(ExchangeVisits.HoldsBefore(pauseRequested: false, AtRowena(), AtAgora()));
+        Assert.False(ExchangeVisits.HoldsBefore(pauseRequested: true, AtRowena(), PlainWindow(1770001)));
+    }
+
+    [Fact]
+    public void After_a_pause_only_what_the_player_did_not_buy_or_learn_meanwhile_is_still_bought()
+    {
+        Assert.Equal(40, ExchangeVisits.LeftAfterPause(40, heldAtPause: 12, heldNow: 12, learned: false));
+        Assert.Equal(25, ExchangeVisits.LeftAfterPause(40, heldAtPause: 12, heldNow: 27, learned: false));
+        Assert.Equal(0, ExchangeVisits.LeftAfterPause(1, heldAtPause: 0, heldNow: 3, learned: false));
+        // Bought and read: the book isn't in the bags any more.
+        Assert.Equal(0, ExchangeVisits.LeftAfterPause(1, heldAtPause: 0, heldNow: 0, learned: true));
+        // Used up or sold meanwhile: no more is bought than was asked for.
+        Assert.Equal(40, ExchangeVisits.LeftAfterPause(40, heldAtPause: 12, heldNow: 2, learned: false));
+    }
 }
