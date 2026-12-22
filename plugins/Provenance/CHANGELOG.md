@@ -4,7 +4,7 @@
 
 **Stop and pause**
 
-- In levequest and Grand Company runs, Stop at a vendor (also while buying bait) now answers a purchase question that is still open with No, buys nothing more, closes the vendor's windows and ends the run within a minute.
+- In levequest and Grand Company runs, Stop at a vendor (also while buying bait) now answers an open purchase question with No, buys nothing more, closes the vendor's windows and ends the run within a minute.
 - A pause now also holds the throwing away of extras and the trip to another appraiser. A paused crafting order stays paused when everything is already gathered, during a duty, after a knock-out and with full bags.
 - Only what the run itself gathered beyond the order's amount is thrown away. Items you bought, picked yourself or took from a retainer in the meantime stay in your bags.
 - `/prov flag` and `/prov nav go` no longer take the character away from a run; they say what is running instead.
@@ -24,12 +24,12 @@
 - A vendor in the same city now comes before one that needs a teleport.
 - When an appraiser can't be reached, your collectables go to another one instead.
 - While something is running, a favourite you load or a list you import with "Replace the order" goes to the order queue instead of replacing the order. Clear order is switched off while an order runs.
-- If the game keeps refusing a crafting action for 30 seconds, the run stops and leaves that craft for you to finish.
+- If the game refuses a crafting action for 30 seconds, the run stops and leaves that craft to you.
 
 **Hunting**
 
 - Before it starts a fight, the hunt waits a short while for your health to come back to 70% and for the weakness after a knock-out to wear off. When farming monster drops, it leaves monsters more than two levels above you alone.
-- A long monster-drop order goes on while its areas still give the item.
+- A long monster-drop order goes on while its areas give the item.
 - When another plugin moves your character, the hunt stops and says so.
 
 **Logbook**
