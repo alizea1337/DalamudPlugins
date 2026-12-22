@@ -514,7 +514,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
             else if (table.State != EmjState.ScoreTransfer) ended = null;
         }
         catch (Exception e) { Untold(e); return; }
-        Story(() => story.Watch(table, now, table.State == EmjState.HandEnd ? null : ended));
+        var seen = table with { Look = (seat, slot) => EmjReader.Look(addon, seat, slot) };
+        Story(() => story.Watch(seen, now, table.State == EmjState.HandEnd ? null : ended));
     }
 
     // Writes lines of the game log. One that fails must not cost the turn: it goes quiet for the match, and advice and

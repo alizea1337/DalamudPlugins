@@ -36,7 +36,7 @@ public sealed class GameLogTests
         var lines = new GameLog().Start();
         Assert.Contains(lines, l => l.Contains("Player 1 is this client's own seat") && l.Contains("turn order"));
         // What the table doesn't show is said once instead of being guessed at in every line.
-        Assert.Contains(lines, l => l.Contains("only told for Player 1's hand and draws") && l.Contains("Whether another player discards the tile it drew is not known"));
+        Assert.Contains(lines, l => l.Contains("only told for Player 1's hand and draws") && l.Contains("Whether another player threw the tile it drew is told once the table's own marking has been recognised"));
     }
 
     [Fact]
@@ -214,6 +214,53 @@ public sealed class GameLogTests
         cap.Start();
         Assert.False(cap.Reached);
         Assert.Equal(["f"], cap.Take(["f"]));
+    }
+
+    [Fact]
+    public void TheMarkingOfADrawnTileIsLearntFromTheOwnDiscards()
+    {
+        var marks = new RiverMarks();
+        marks.Learn("dark", drawn: true);
+        marks.Learn("plain", drawn: false);
+        marks.Learn("dark", drawn: true);
+        Assert.Null(marks.Drawn("dark"));
+        marks.Learn("plain", drawn: false);
+        Assert.True(marks.Drawn("dark"));
+        Assert.False(marks.Drawn("plain"));
+        Assert.Null(marks.Drawn("red"));
+        // Seen once, such as a tile still fading in: that says nothing yet.
+        Assert.False(marks.Learn("fading", drawn: true));
+        Assert.Null(marks.Drawn("fading"));
+        // One look for both ways: it is no marking, and stays none. That is worth a line too.
+        Assert.True(marks.Learn("plain", drawn: true));
+        Assert.Equal("The table's marking can't be told apart: dark or fading or plain for a drawn tile, plain for one from the hand", marks.ToString());
+        marks.Learn("dark", drawn: true);
+        Assert.Null(marks.Drawn("dark"));
+    }
+
+    [Fact]
+    public void OthersThrowingTheTileTheyDrewIsToldOnceTheMarkingIsKnown()
+    {
+        const string First = "123m 456p 789s 1122z", Then = "123m 456p 789s 1126z", Last = "123m 456p 789s 1127z";
+        // Player 1 throws the drawn 5z, 2z from the hand, the drawn 7z, 6z from the hand.
+        string[] own = ["dark", "plain", "dark", "plain"];
+        var log = Dealt();
+        string[] Read(string hand, bool drawn, int mine, int theirs) => log.Observe(
+            Table(hand, drawn, state: drawn ? 6 : 15, rivers: [River("5z 2z 7z 6z")[..mine], River("9m 8m 7m 6m")[..theirs], [], []])
+                with { Look = (seat, slot) => seat == 0 ? own[slot] : "dark" });
+        Read(First, false, 0, 0);
+        Read(First + " 5z", true, 0, 0);
+        Read(First, false, 1, 0);
+        Assert.Equal(["Player 2 discards 9m"], Read(First, false, 1, 1));
+        Read(First + " 6z", true, 1, 1);
+        Read(Then, false, 2, 1);
+        Read(Then, false, 2, 2);
+        Read(Then + " 7z", true, 2, 2);
+        Read(Then, false, 3, 2);
+        Read(Then, false, 3, 3);
+        Read(Then + " 7z", true, 3, 3);
+        Assert.Equal(["Player 1 discards 6z (from hand)", "The table's marking is recognised: dark for a drawn tile, plain for one from the hand"], Read(Last, false, 4, 3));
+        Assert.Equal(["Player 2 discards 6m (drawn tile)"], Read(Last, false, 4, 4));
     }
 
     [Fact]

@@ -60,6 +60,11 @@ internal sealed record Reading
     public Standing? Standing { get; init; }
     /// <summary>The four scores last read whole, own seat first, for the game log: also known where the standing is not, after a match joined under way.</summary>
     public int[]? Scores { get; init; }
+    /// <summary>
+    /// How a seat's river tile is drawn besides its face, by seat and slot, for the game log: the game darkens one thrown right
+    /// after it was drawn. Read when asked, so only good in the tick of this reading.
+    /// </summary>
+    public Func<int, int, string>? Look { get; init; }
     /// <summary>The win this turn offered was passed: its label can stay in the values, and the game asks for a discard.</summary>
     public bool WinPassed { get; init; }
 }

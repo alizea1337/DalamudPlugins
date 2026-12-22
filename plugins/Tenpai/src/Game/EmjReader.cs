@@ -168,6 +168,25 @@ internal sealed unsafe class EmjReader
             Clock.Nearest(shown, label->ScreenX, label->ScreenY, scale);
     }
 
+    /// <summary>
+    /// How a river tile is drawn besides its face: every shown node of its slot by its path, with an image's part and the colours
+    /// it is multiplied by, has added and is faded with. The face's own part is left out: it may differ by the tile.
+    /// </summary>
+    public static string Look(AtkUnitBase* addon, int seat, int slot)
+    {
+        List<(nint Node, string Path)> nodes = [];
+        Collect(addon->GetNodeById(Faces.Clone(River(seat), slot)), "", 0, nodes, []);
+        List<string> look = [];
+        foreach (var (pointer, path) in nodes)
+        {
+            var node = (AtkResNode*)pointer;
+            if (!node->IsVisible()) continue;
+            look.Add($"{path}{(node->Type == NodeType.Image && Target.Icon(node) == 0 ? $" part {((AtkImageNode*)node)->PartId}" : "")} x{node->MultiplyRed},{node->MultiplyGreen},{node->MultiplyBlue}"
+                + $" +{node->AddRed},{node->AddGreen},{node->AddBlue} a{node->Color.A}");
+        }
+        return string.Join(" ", look);
+    }
+
     // The node and every node of the components under it, each once, with its path of node ids.
     private static void Collect(AtkResNode* node, string path, int depth, List<(nint, string)> into, HashSet<nint> seen)
     {
@@ -268,6 +287,9 @@ internal sealed unsafe class EmjReader
         return result;
     }
 
+    // The first tile of a seat's river.
+    private static uint River(int seat) => (uint)(118 + 3 * seat);
+
     private static int[][] Slots(AtkUnitBase* addon, uint first, int count)
     {
         List<int[]> result = [];
@@ -284,7 +306,7 @@ internal sealed unsafe class EmjReader
     public Reading Gather(AtkUnitBase* addon, int state, long now)
     {
         var rivers = new int[4][][];
-        for (int seat = 0; seat < 4; seat++) rivers[seat] = Slots(addon, (uint)(118 + 3 * seat), 25);
+        for (int seat = 0; seat < 4; seat++) rivers[seat] = Slots(addon, River(seat), 25);
         var list = ActionList(addon);
         int offered = history.Update(rivers.Select(Board.River).ToArray(), now, asking: list != null);
 

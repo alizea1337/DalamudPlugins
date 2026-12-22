@@ -33,6 +33,7 @@ internal sealed class GameLog
     private long since;
     private bool told;
     private readonly List<string> held = [];
+    private RiverMarks marks = new();
 
     /// <summary>A new match: nothing has been told yet.</summary>
     public string[] Start()
@@ -41,10 +42,11 @@ internal sealed class GameLog
         scores = null;
         key = null;
         held.Clear();
+        marks = new();
         return
         [
             "Match starts. Player 1 is this client's own seat, Players 2 to 4 follow in turn order. Tiles: m characters, p circles, s bamboo, z honours (1-4 E S W N, 5 white, 6 green, 7 red), "
-            + "0 a red five (only told for Player 1's hand and draws; discards, sets and dora show it as 5). Whether another player discards the tile it drew is not known"
+            + "0 a red five (only told for Player 1's hand and draws; discards, sets and dora show it as 5). Whether another player threw the tile it drew is told once the table's own marking has been recognised"
         ];
     }
 
@@ -186,7 +188,7 @@ internal sealed class GameLog
                 riichi[seat] = true;
                 lines.Add($"{Player(seat)} declares riichi");
             }
-            Discarded(seat, table.Rivers[seat], OthersCall(seat), lines);
+            Discarded(seat, table, OthersCall(seat), lines);
         }
         if (quad) Bonus(table, lines);
         // Another player always discards between two own draws: a hand still showing its tile after the discard draws nothing.
@@ -263,22 +265,28 @@ internal sealed class GameLog
         claimed = meld is not { Kind: MeldKind.Kan };
     }
 
-    private void Discarded(int seat, int[][] river, bool called, List<string> lines)
+    private void Discarded(int seat, Reading table, bool called, List<string> lines)
     {
+        var river = table.Rivers[seat];
         // A claimed discard keeps its slot, so a river only gets shorter while it is read wrong: nothing is told again.
         for (; discards[seat] < river.Length; discards[seat]++)
         {
             var slot = river[discards[seat]];
             // A new slot without a face has not landed yet, unless another player's call already took its tile.
             if (slot.Length == 0 && !called && discards[seat] == river.Length - 1) return;
-            string how = "";
+            string look = slot.Length == 0 ? "" : table.Look?.Invoke(seat, discards[seat]) ?? "";
+            // Whether it is the tile drawn just before: known for the own seat, by the table's marking for the others.
+            bool? thrown = seat != 0 ? marks.Drawn(look) : slot.Length == 0 || drawn == null && !claimed ? null : slot[0] == drawn;
+            bool equal = seat == 0 && thrown == true && paired, enough = false;
             if (seat == 0)
             {
-                how = slot.Length == 0 || drawn == null && !claimed ? "" : slot[0] != drawn ? " (from hand)" : paired ? " (drawn tile or its equal in hand)" : " (drawn tile)";
+                if (thrown is { } known && !equal && look.Length > 0) enough = marks.Learn(look, known);
                 drawn = null;
                 claimed = false;
             }
+            string how = equal ? " (drawn tile or its equal in hand)" : thrown switch { true => " (drawn tile)", false => " (from hand)", null => "" };
             lines.Add(slot.Length == 0 ? $"{Player(seat)} discards a tile that was called before it was read" : $"{Player(seat)} discards {new Tile(slot[0])}{how}");
+            if (enough) lines.Add($"{marks}");
             last = seat;
         }
     }
