@@ -1024,10 +1024,11 @@ internal sealed unsafe class DeliveryRun : IActivity
             DebugLog.Write("deliveries", $"{client.Name}'s cutscene ({visit}): skip {SkipCutscenesNow}, cutscene skipper hooked {SkipperText()}");
         }
         // After a rank-up on the last hand-in the client's conversation comes back (the delivery window, talk, its
-        // menu) and the event flag stays up until it ends: leaving ends it, so leaving goes on.
-        if (visit == Visit.Leave && !playing && ClientConversation())
+        // menu) and the event flag stays up until it ends: leaving ends it, so leaving goes on, and so does the aftermath
+        // once the rewards are in (the client's menu is no question of the scene's).
+        if (!playing && (visit == Visit.Leave || visit == Visit.After && rewardsAccepted) && ClientConversation())
         {
-            leaveBy = RunNow.AddSeconds(30);
+            if (visit == Visit.Leave) leaveBy = RunNow.AddSeconds(30);
             return false;
         }
         // A rank-up scene may ask its own question. Only answer the game’s skip prompt.
@@ -1103,8 +1104,11 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var watching = Services.Condition[ConditionFlag.WatchingCutscene] || Services.Condition[ConditionFlag.WatchingCutscene78];
         var cutscene = watching || Services.Condition[ConditionFlag.OccupiedInCutSceneEvent];
-        if (cutscene)
+        var backInTalk = DeliveryAftermath.BackInTalk(watching, rewardsAccepted, ClientConversation());
+        if (cutscene && !backInTalk)
         {
+            // A count the scene came before is still looked for after it, however long it played.
+            if (!rankedUp && deadline < RunNow.AddSeconds(10)) deadline = RunNow.AddSeconds(10);
             // Pausing is for the rank-up cutscene only (the flags can come up around an ordinary hand-in too).
             var rankUp = watching || Deliver.Rank(client.Id) != rankBefore;
             if (Settings.PauseForCutscenes && rankUp && !cutsceneHandled)
@@ -1124,10 +1128,10 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (rankedUp)
         {
             // The count comes before the cutscene and its rewards: go on once the rewards are accepted (or a good while
-            // has passed without a rewards window) and two quiet seconds follow (the delivery window back counts as quiet).
+            // has passed without a rewards window) and two quiet seconds follow (the client's conversation back counts as quiet).
             var rewardsDone = rewardsAccepted || RunNow - rankedAt > TimeSpan.FromSeconds(45);
             var calm = rewardsDone && !Interact.IsOpen("SatisfactionSupplyResult") && Interact.Ready("Talk") == null
-                       && (!Services.Condition[ConditionFlag.OccupiedInEvent] || DeliveryWindow.SupplyReady(client.Id));
+                       && (!Services.Condition[ConditionFlag.OccupiedInEvent] || DeliveryWindow.SupplyReady(client.Id) || backInTalk);
             if (!calm) { calmSince = default; }
             else if (calmSince == default) calmSince = RunNow;
             else if (RunNow - calmSince > TimeSpan.FromSeconds(2)) { NextVisit(); return; }
