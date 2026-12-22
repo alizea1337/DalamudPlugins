@@ -2066,7 +2066,8 @@ internal sealed unsafe partial class Travel
         hopWindows.Clear();
         // The player stopped the walk to the crystal, or kept breaking off the teleport there: the trip stops with it, never goes on.
         if (crystalTrip?.StoppedByPlayer == true) StoppedByPlayer = true;
-        var over = StoppedByPlayer || crystalTrip?.TicketFailure != null || crystalTrip?.castBrokenOff == true;
+        // Refused only because an earlier teleport's ticket question is still open, the walk across the zone line needs none.
+        var over = StoppedByPlayer || crystalTrip is { TicketFailure: not null, heldByTicket: false } || crystalTrip?.castBrokenOff == true;
         var here = Services.ClientState.TerritoryType;
         var atCrystal = crystalTrip == null || here == crystalTrip.territory;
         var route = over || hopOptional || border.NoBorders ? null
