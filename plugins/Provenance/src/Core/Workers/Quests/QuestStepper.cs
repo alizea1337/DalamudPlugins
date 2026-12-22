@@ -1234,10 +1234,10 @@ internal sealed unsafe class QuestStepper
         {
             // An object whose scene played without moving the quest: "not this one". Not tried again on these lines, a portal
             // only from where it led.
-            var moved = StepRules.AwayFrom(actedOn.At, actedOn.Zone, snap.Player, snap.Territory);
-            memory.Decoy(actedOn.Lines, decoy.Key, moved ? (actedOn.Zone, decoy.Position) : null);
+            var portal = StepRules.PortalAt(decoy, actedOn.Zone, actedOn.At, snap, memory, actedOn.Lines);
+            memory.Decoy(actedOn.Lines, decoy.Key, portal);
             Note($"{decoy.Name} ({decoy.BaseId}) played its scene without anything changing: "
-                 + (moved ? "it moved the character, so it's left alone away from it" : "a decoy on these lines"));
+                 + (portal != null ? "it moved the character, so it's left alone away from it" : "a decoy on these lines"));
         }
         else if (p.Kind == StepKind.MountAction && !firedSent)
         {

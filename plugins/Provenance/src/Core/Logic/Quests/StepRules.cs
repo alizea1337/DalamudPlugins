@@ -391,7 +391,13 @@ public sealed class StepMemory
     /// <param name="from">Where the character stands (null: anywhere).</param>
     public bool IsDecoy(string lines, ulong key, StepSnapshot? from = null)
         => lines == decoyLines && decoys.TryGetValue(key, out var decoy)
-           && !(from != null && decoy.Portal is { } portal && !StepRules.AwayFrom(portal.At, portal.Zone, from.Player, from.Territory));
+           && !(from != null && Beside(decoy.Portal, from));
+
+    /// <summary>The character is beside a thing that moved it before on these lines.</summary>
+    internal bool BesidePortal(string lines, StepSnapshot s) => lines == decoyLines && decoys.Values.Any(d => Beside(d.Portal, s));
+
+    private static bool Beside((uint Zone, Vector3 At)? portal, StepSnapshot s)
+        => portal is { } p && !StepRules.AwayFrom(p.At, p.Zone, s.Player, s.Territory);
 }
 
 /// <summary>
@@ -575,6 +581,16 @@ public static class StepRules
     /// <summary>The character isn't beside the place any more: in another zone, or further off than a talk or a use needs.</summary>
     public static bool AwayFrom(Vector3 place, uint zone, Vector3 player, uint territory)
         => territory != zone || Vector3.Distance(player, place) > 15f;
+
+    /// <summary>
+    /// Where an object stands whose scene moved the character on without moving the quest (<see cref="StepMemory.Decoy"/>); null for
+    /// any other. The character has to be away from the object too, or it would be offered again straight away. One that set the
+    /// character down beside a portal already taken is only the way back from it: taken again, it would go to and fro.
+    /// </summary>
+    /// <param name="zone">The zone it was used in, with <paramref name="stoodAt"/> the character's place then.</param>
+    public static (uint Zone, Vector3 At)? PortalAt(StepObject used, uint zone, Vector3 stoodAt, StepSnapshot s, StepMemory m, string lines)
+        => AwayFrom(stoodAt, zone, s.Player, s.Territory) && AwayFrom(used.Position, zone, s.Player, s.Territory) && !m.BesidePortal(lines, s)
+            ? (zone, used.Position) : null;
 
     /// <summary>
     /// A target is done with after <see cref="InteractTries"/> tries. A talk also once the game refused it from every spot the

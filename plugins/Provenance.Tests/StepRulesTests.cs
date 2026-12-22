@@ -1470,6 +1470,51 @@ public class StepRulesTests
         }
     }
 
+    /// <summary>
+    /// Portal 1 at 10 leads to 300, portal 2 beside that place at 305 leads back to 5, and what the step wants (3) stands at 330.
+    /// Neither ride moves the quest on.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "1 from 0, 2 from 300, 1 from 5, 3 from 300")]
+    [InlineData(false, "1 from 0, 2 from 300, 1 from 5, Go from 300")]
+    public void TheWayBackOfAPortalIsRiddenOnceAndTheFarSideIsThenSearched(bool inView, string expected)
+    {
+        var (q, _, m) = Portals();
+        StepObject Thing(ulong id, float x) => Obj(id, 2007248 + (uint)id, x, icon: 0, kind: StepObjectKind.Object);
+        var things = inView ? new[] { Thing(1, 10), Thing(2, 305), Thing(3, 330) } : [Thing(1, 10), Thing(2, 305)];
+        StepSnapshot At(float x) => Snap(1, things, player: new Vector3(x, 0, 0));
+        var trail = new List<string>();
+        float x = 0;
+        while (trail.Count < 10)
+        {
+            var next = StepRules.Decide(q, At(x), m, T0);
+            trail.Add($"{next.Target?.Id.ToString() ?? next.Kind.ToString()} from {x}");
+            if (next.Target is not { Id: 1 or 2 } used) break;
+            var stood = used.Position;
+            x = used.Id == 1 ? 300 : 5;
+            var lines = StepRules.LineKey(q, At(x));
+            m.Decoy(lines, used.Key, StepRules.PortalAt(used, Zone, stood, At(x), m, lines));
+        }
+        Assert.Equal(expected, string.Join(", ", trail));
+    }
+
+    [Theory]
+    [InlineData(300, true)]
+    [InlineData(19, true)]
+    // 17 yalms from where the character stood, but still beside the object: offered again, it would play the same scene at once.
+    [InlineData(17, false)]
+    [InlineData(-14, false)]
+    [InlineData(0, false)]
+    public void OnlyAnObjectTheCharacterIsNoLongerBesideIsAPortal(float endsAt, bool portal)
+    {
+        var (q, _, m) = Portals();
+        var used = Obj(1, 2007249, 3, icon: 0, kind: StepObjectKind.Object);
+        var after = Snap(1, [used], player: new Vector3(endsAt, 0, 0));
+        Assert.Equal(portal ? (Zone, new Vector3(3, 0, 0)) : null, StepRules.PortalAt(used, Zone, Vector3.Zero, after, m, StepRules.LineKey(q, after)));
+        // The same place in another zone is somewhere else.
+        Assert.NotNull(StepRules.PortalAt(used, Zone, Vector3.Zero, Snap(1, [used], player: new Vector3(endsAt, 0, 0), zone: Zone + 1), m, "1:0"));
+    }
+
     [Fact]
     public void OnOtherLinesPortalsAndDecoysAreForgotten()
     {
