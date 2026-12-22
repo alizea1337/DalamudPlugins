@@ -278,9 +278,9 @@ internal sealed class PluginTrip : IActivity, ICompactView, IFrameObserver
     private void End(NavTripState how, string text, bool problem, bool quiet = false, bool release = true)
     {
         // The game goes on casting a teleport whose trip was dropped, and takes its fee; past the cast nothing undoes it.
-        var casting = travel is { TeleportUnderWay: true } && !GameState.AreaLoads.Loading && Services.Condition[ConditionFlag.Casting];
+        var teleporting = travel is { TeleportUnderWay: true } && !GameState.AreaLoads.Loading;
         travel?.Cancel();
-        if (casting) PlaceDoors.CancelCast();
+        if (teleporting) Teleporter.CancelCast();
         travel = null;
         Status = text;
         log.Add(text, problem);

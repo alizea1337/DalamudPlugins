@@ -9,6 +9,7 @@ using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Move;
+using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Core.Logic.Text;
 using static Provenance.Core.Logic.Text.Loc;
@@ -476,6 +477,7 @@ internal static unsafe class Teleporter
         MoveIntent.Expect(40, "teleport to " + (d.Estate ?? d.Name));
         if (telepo->Teleport(d.AetheryteId, d.SubIndex))
         {
+            toCancel.Asked();
             var after = telepo->UseTicketInvoker.AddonId;
             if (telepo->ActiveTeleportRequest || after != 0 && after != before)
                 ticket = new(Environment.TickCount64, before, after);
@@ -484,6 +486,35 @@ internal static unsafe class Teleporter
         }
         NoteRefusal(d, "the game refused the teleport");
         return L("the game refused the teleport");
+    }
+
+    private static readonly CastToCancel toCancel = new();
+    /// <summary>The action Teleport casts, to an aetheryte and to an estate (Action sheet).</summary>
+    private const uint TeleportAction = 5;
+
+    /// <summary>
+    /// Stops the teleport of a trip that is being stopped, as the game's own cancel does: the cast under way, or, when the game took the
+    /// teleport and doesn't cast it yet, the cast as soon as it comes up (<see cref="WatchCast"/>).
+    /// </summary>
+    public static void CancelCast()
+    {
+        if (Services.Condition[ConditionFlag.Casting]) StopCasting();
+        else toCancel.Stop(DateTime.UtcNow);
+    }
+
+    /// <summary>Every frame, after the activities: the cast of a teleport whose trip was stopped before it came up (<see cref="CastToCancel"/>).</summary>
+    public static void WatchCast()
+    {
+        var casting = Services.Objects.LocalPlayer is { IsCasting: true } me && me.CastActionType == (byte)ActionType.Action && me.CastActionId == TeleportAction;
+        if (!toCancel.Tick(DateTime.UtcNow, casting, GameState.AreaLoads.Loading)) return;
+        StopCasting();
+        DebugLog.Write("travel", "the stopped trip's teleport began its cast after the stop; cancelled");
+    }
+
+    private static void StopCasting()
+    {
+        var ui = UIState.Instance();
+        if (ui != null) ui->Hotbar.CancelCast();
     }
 
     // Addon 102686 asks to spend a ticket. Addon 3217 is the ordinary destination and fee confirmation.

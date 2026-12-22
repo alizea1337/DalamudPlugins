@@ -5,7 +5,6 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using ECommons.UIHelpers.AddonMasterImplementations;
-using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
@@ -204,12 +203,5 @@ internal static unsafe class PlaceDoors
         foreach (var (text, select) in menu)
             if (string.Equals(text.Trim(), label, StringComparison.CurrentCultureIgnoreCase)) { select(); return true; }
         return false;
-    }
-
-    /// <summary>Stops a cast under way (a teleport the trip started), as the game's own cancel does.</summary>
-    public static void CancelCast()
-    {
-        var ui = UIState.Instance();
-        if (ui != null) ui->Hotbar.CancelCast();
     }
 }

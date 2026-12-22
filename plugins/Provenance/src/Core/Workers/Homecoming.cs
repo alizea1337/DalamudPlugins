@@ -329,7 +329,7 @@ internal sealed unsafe class Homecoming
         StopYardWalk();
         var loading = Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51];
         travel.Cancel();
-        if (busy && !loading && Services.Condition[ConditionFlag.Casting]) PlaceDoors.CancelCast();
+        if (busy && !loading) Teleporter.CancelCast();
         CancelNote = busy && loading ? L("The teleport was already under way.") : "";
         if (!Finished) step = Step.Idle;
     }

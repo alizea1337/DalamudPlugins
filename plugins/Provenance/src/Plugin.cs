@@ -739,6 +739,7 @@ public sealed class Plugin : IDalamudPlugin
             // A seated character stands up first: the activities wait for it (bounded), as the game refuses their casts meanwhile.
             if (!posture.HoldsActivities())
                 Activities.Tick((a, e) => Services.Log.Error(e, "{Activity} tick failed", a.Name), now, pause);
+            Teleporter.WatchCast();
             runGil.Watch(Activities.AnyActive, () => GameState.BagCount(1));
             serverBar?.Update();
             TickNavigation();
