@@ -184,24 +184,26 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         var place = area!;
         var rank = picked!.Rank!.Value;
         var now = DateTimeOffset.UtcNow;
-        deadline = now.AddMinutes(10);
-        credit = new(count, mark.Needed);
         if (!hunt)
         {
+            credit = new(count, mark.Needed);
+            deadline = credit.Deadline(now);
             travel = new Travel { GiveUpOnMapAnswer = true, AllowRecoveryTeleport = false };
             // A nearby quest NPC's saved landing can be on a different floor from this spawn.
             travel.GoTo(mark.Name, place.Territory, place.Position, 12, null, place.Height, useSavedLanding: false);
             Status = travel.Status;
             return;
         }
-        hunter = new Hunter(core, (line, _) => DebugLog.Write(LogbookRun.Key, line), _ => credit.Count,
-            npc => HuntingReader.Classify(npc, place, rank, mark.Npc, entry.JobId));
         MobSpot spawn = new(mark.Npc, mark.Name, place.Territory, place.Position, HuntingPlan.PinRadius, place.Level, place.Height);
         // The log's pin first. Where none stands there, the monster's other areas in the zone, whose ground height isn't known.
         var known = core.Plans.Catalog?.Mobs.AreasOf(mark.Npc) ?? [];
-        var further = HuntingPlan.Further(place, known.Select(a => (a.TerritoryId, a.Position, a.Radius, a.Level)))
-            .Select(a => spawn with { Position = a.Position, Radius = a.Radius, Level = a.Level, Height = null });
-        hunter.Begin([new(mark.Npc, new(count, mark.Needed - count), [spawn, .. further])], entry.JobId);
+        MobSpot[] spots = [spawn, .. HuntingPlan.Further(place, known.Select(a => (a.TerritoryId, a.Position, a.Radius, a.Level)))
+            .Select(a => spawn with { Position = a.Position, Radius = a.Radius, Level = a.Level, Height = null })];
+        credit = new(count, mark.Needed, further: spots.Length - 1);
+        deadline = credit.Deadline(now);
+        hunter = new Hunter(core, (line, _) => DebugLog.Write(LogbookRun.Key, line), _ => credit.Count,
+            npc => HuntingReader.Classify(npc, place, rank, mark.Npc, entry.JobId));
+        hunter.Begin([new(mark.Npc, new(count, mark.Needed - count), spots, HuntingPlan.Rounds(spots.Length))], entry.JobId);
         Status = L("Getting ready to fight");
     }
 
@@ -253,7 +255,8 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
             if (travel.Current == Travel.State.Failed) Fail(travel.Failure ?? L("Could not reach the hunting area."));
             return;
         }
-        if (state == HuntingState.Stalled)
+        // An attacker is fought off first, whatever it is: the hunter bounds that fight.
+        if (state == HuntingState.Stalled && !hunter!.Defending)
         {
             Fail(L("The kill count stopped changing. Check your Hunting Log."));
             return;

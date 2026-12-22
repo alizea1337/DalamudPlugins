@@ -558,7 +558,10 @@ and checks the target again. A knock-out ends the run.
 
 Each target has a ten-minute limit including travel and stuns; a credited kill leaves at least five more
 minutes for the next one. Once the first fight with an eligible
-target starts, the hunt stops after six minutes without progress or two eligible kills without credit.
+target starts, the hunt stops after six minutes without progress or two eligible kills without credit;
+a fight under way at that moment is finished first. When none stands at the log's place, the monster's other
+known areas in the zone are searched once each before the hunt gives up, and each of them adds a minute
+to these three limits.
 If the game stops showing the count, Provenance waits up to five seconds for it to return. These shorter
 timers pause during a stun, and so do the short waits while searching.
 

@@ -12,9 +12,10 @@ namespace Provenance.Core.Logic.Combat;
 /// is left the hunt gives up at once instead of going round them again. While the drops keep coming in, the rounds start over
 /// (<see cref="Counted"/>): a long order goes on as long as its areas give something.
 /// </summary>
-internal sealed class HuntSpots(int count)
+/// <param name="rounds">How often each area is searched without a new drop.</param>
+internal sealed class HuntSpots(int count, int rounds = HuntSpots.Rounds)
 {
-    /// <summary>Rounds over the areas that are reached, searching each, without a new drop before the hunt gives up on finding the monster.</summary>
+    /// <summary>Rounds over the areas that are reached, searching each, without a new drop before a drop hunt gives up on finding the monster.</summary>
     public const int Rounds = 3;
     /// <summary>One extra local wait per drop order (again after each new drop), rather than doing nothing at every empty spot.</summary>
     public static readonly TimeSpan RespawnSearch = TimeSpan.FromSeconds(90);
@@ -22,6 +23,7 @@ internal sealed class HuntSpots(int count)
     private readonly HashSet<int> lost = new();
     private readonly HashSet<int> fromAbove = new();
     private int index;
+    private int end = count * rounds;
     private (int Visit, DateTime Until)? respawn;
     private int? most;
 
@@ -40,7 +42,7 @@ internal sealed class HuntSpots(int count)
     public bool WaitForRespawn(DateTime now)
     {
         if (respawn is { } started) return index == started.Visit && now < started.Until;
-        for (var next = Spot + 1; next < count; next++)
+        for (var next = Spot + 1; next < count && index < end; next++)
             if (!lost.Contains(next)) return false;
         respawn = (index, now + RespawnSearch);
         return true;
@@ -56,6 +58,8 @@ internal sealed class HuntSpots(int count)
         if (have > most)
         {
             index %= count;
+            // Never less than one whole round from here: a single round would otherwise end with the areas after this one.
+            end = Math.Max(count * rounds, index + count);
             respawn = null;
         }
         most = Math.Max(have, most ?? have);
@@ -93,7 +97,9 @@ internal sealed class HuntSpots(int count)
         do
         {
             index++;
-            if (NoneReached || index >= count * Rounds) return false;
+            // The areas meant to come last had no way to them: the respawn wait is still due, at the next one that is reached.
+            var last = respawn == null && lost.Count > 0 ? end + count : end;
+            if (NoneReached || index >= last) return false;
         } while (lost.Contains(Spot));
         return true;
     }

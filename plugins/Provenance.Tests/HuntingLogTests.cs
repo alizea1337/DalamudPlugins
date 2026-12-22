@@ -418,7 +418,8 @@ public sealed class HuntingLogTests
         Assert.Equal(HuntingState.Working, guard.Check(1, 1, now));
         Assert.Equal(HuntingState.Working, guard.Check(1, 2, now));
         Assert.Equal(HuntingState.Stalled, guard.Check(1, 3, now));
-        Assert.Equal(HuntingState.Stalled, guard.Check(1, 2, now.AddMinutes(6), engaged: true));
+        Assert.Equal(HuntingState.Working, guard.Check(1, 2, now.AddMinutes(6), engaged: true));
+        Assert.Equal(HuntingState.Stalled, guard.Check(1, 2, now.AddMinutes(6)));
     }
 
     [Fact]

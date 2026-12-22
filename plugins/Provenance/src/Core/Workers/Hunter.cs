@@ -17,8 +17,8 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
 
-/// <summary>A monster drop to farm: how many, and where monsters that drop it spawn.</summary>
-internal sealed record HuntOrder(uint ItemId, HuntGoal Goal, IReadOnlyList<MobSpot> Spots);
+/// <summary>A monster drop to farm: how many, where monsters that drop it spawn, and how often those places are searched.</summary>
+internal sealed record HuntOrder(uint ItemId, HuntGoal Goal, IReadOnlyList<MobSpot> Spots, int Rounds = HuntSpots.Rounds);
 
 /// <summary>
 /// Farms monster drops with the chosen combat job: its best gearset, the chocobo if wanted, travel to
@@ -160,7 +160,7 @@ internal sealed unsafe class Hunter
         stanceSet = false;
         LeaveTarget();
         waitUntil = default;
-        spots = new(orders.Count > 0 ? Current.Spots.Count : 1);
+        spots = orders.Count > 0 ? new(Current.Spots.Count, Current.Rounds) : new(1);
         Go(HuntGoal.FirstStep(orders.Count));
         if (step == Step.NoOrders) Status = L("All monster drops in");
     }
@@ -717,7 +717,7 @@ internal sealed unsafe class Hunter
             else log(kills == 1 ? L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fight.") : L($"Got {Got(order)} {Name(order.ItemId)} from {kills} fights."), false);
             kills = 0;
         } while (orders.Count > 0 && Satisfied(Current));
-        spots = new(orders.Count > 0 ? Current.Spots.Count : 1);
+        spots = orders.Count > 0 ? new(Current.Spots.Count, Current.Rounds) : new(1);
         switch (HuntGoal.AfterCredit(orders.Count, pauseRequested, step == Step.Gear))
         {
             case AfterHuntDrop.Calm:

@@ -105,7 +105,8 @@ internal sealed record HuntingSlot(HuntingBook Book, int Rank, byte[] Counts)
 internal enum HuntingState { Working, Credited, Unread, Unavailable, Stalled }
 
 /// <summary>Count only progress in the selected slot. Two fights without credit or six minutes without progress end it.</summary>
-internal sealed class HuntingCredit(int initial, int needed)
+/// <param name="further">Spawn areas searched besides the first: each lengthens a search that finds nothing, so every limit is a minute longer for it.</param>
+internal sealed class HuntingCredit(int initial, int needed, int further = 0)
 {
     public int Count { get; private set; } = initial;
     private int? atLastCredit = 0;
@@ -113,14 +114,18 @@ internal sealed class HuntingCredit(int initial, int needed)
     private DateTimeOffset? changed;
 
     /// <summary>A credited kill leaves the trip at least this long for the next one.</summary>
-    private static readonly TimeSpan AfterCredit = TimeSpan.FromMinutes(5);
+    private readonly TimeSpan afterCredit = TimeSpan.FromMinutes(5 + further);
+    private readonly TimeSpan withoutCredit = TimeSpan.FromMinutes(6 + further);
+
+    /// <summary>When a trip that starts now has to be over.</summary>
+    public DateTimeOffset Deadline(DateTimeOffset start) => start.AddMinutes(10 + further);
 
     /// <summary>
     /// When the trip has to be over: later than <paramref name="deadline"/> only when the count has risen from
     /// <paramref name="before"/>. The target needs a set number of kills, so this ends.
     /// </summary>
     public DateTimeOffset Deadline(DateTimeOffset deadline, int before, DateTimeOffset now)
-        => Count > before && now + AfterCredit > deadline ? now + AfterCredit : deadline;
+        => Count > before && now + afterCredit > deadline ? now + afterCredit : deadline;
 
     public void ResumeAfterStun(TimeSpan duration)
     {
@@ -149,7 +154,8 @@ internal sealed class HuntingCredit(int initial, int needed)
         if (Count == needed) return HuntingState.Credited;
         if (fights == null) return HuntingState.Working; // Travel only, or waiting for the last fight to settle.
         if (!engaged) atLastCredit ??= fights;
-        return fights - atLastCredit >= 2 || now - changed >= TimeSpan.FromMinutes(6)
+        // The hunter bounds the fight under way: the time without credit doesn't end it halfway.
+        return fights - atLastCredit >= 2 || !engaged && now - changed >= withoutCredit
             ? HuntingState.Stalled : HuntingState.Working;
     }
 }
@@ -206,6 +212,9 @@ internal static class HuntingPlan
         => areas.Where(a => a.Territory == pin.Territory && a.Level > 0 && a.Level <= pin.Level &&
                 Vector2.Distance(a.Position, pin.Position) > a.Radius + PinRadius)
             .OrderBy(a => Vector2.Distance(a.Position, pin.Position)).ToArray();
+
+    /// <summary>How often each area is searched: further ones once, or a search that finds nothing takes many minutes per target.</summary>
+    public static int Rounds(int areas) => areas > 1 ? 1 : HuntSpots.Rounds;
 
     /// <summary>The log entry id the run uses for a target.</summary>
     public static uint EntryId(HuntingTarget target) => target.Row * 4 + (uint)target.Index;
