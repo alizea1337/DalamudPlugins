@@ -554,7 +554,7 @@ internal sealed unsafe class Homecoming
 
     /// <summary>
     /// Through the door: Yes to "Enter the estate hall?" for a house, "Go to your apartment" (and "Enter your room?") for
-    /// an apartment building, each known by the game's own text; anything else is declined and the trip stops.
+    /// an apartment building, each known by the game's own text; anything else is declined (never the game's ticket question) and the trip stops.
     /// </summary>
     private void Door()
     {

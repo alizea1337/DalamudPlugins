@@ -190,6 +190,8 @@ internal static unsafe class PlaceDoors
             // A Yes button the game moved isn't clicked: the trip stops with the reason.
             return Interact.Yes(yesno) ? Answer.Yes : Answer.Unclickable;
         }
+        // A No to the game's ticket question pays gil and teleports: never the trip's to give.
+        if (Teleporter.IsTicketQuestion(yesno->Id, text)) return Answer.NotOurs;
         if (!Interact.No(yesno)) return Answer.Unclickable;
         DebugLog.Write("travel", "[!] a question that isn't on the list was declined");
         return Answer.Declined;

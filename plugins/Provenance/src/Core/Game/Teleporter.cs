@@ -560,6 +560,16 @@ internal static unsafe class Teleporter
         return telepo->UseTicketInvoker.AddonId != 0 && AsksForTicket(telepo);
     }
 
+    /// <summary>
+    /// This Yes/No window is the game's ticket question. Only for the player or <see cref="WaitForTicket"/>: both answers teleport, a No
+    /// for gil.
+    /// </summary>
+    internal static bool IsTicketQuestion(uint window, string text)
+    {
+        var telepo = Telepo.Instance();
+        return telepo != null && telepo->UseTicketInvoker.AddonId == window || QuestionShape.AnyFits(text, ticketTexts.Value);
+    }
+
     // Let the teleport observe its own window while it loads. WaitForTicket checks the fresh
     // invoker, the game text and the player's choice before sending any reply.
     internal static bool TicketWindowOpen(TeleportTicket ticket)
