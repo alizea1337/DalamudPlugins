@@ -40,6 +40,7 @@ internal sealed partial class Mahjong
     protected override void Refresh(long now)
     {
         records.Character = player.ContentId;
+        inputs.Watch(Gui.GetAddonByName("Emj").Address);
         List<string> shown = [];
         foreach (var name in (string[])["EmjRankResult", "EmjTotalResult"])
             if (Visible(name)) shown.Add(name);

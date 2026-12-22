@@ -64,8 +64,13 @@ internal sealed class DiscardSteps
     }
 }
 
+/// <summary>One input the window took that Tenpai did not give: its number, and the hand slots showing the face it names.</summary>
+internal readonly record struct Heard(int Op, int[] Slots);
+
 /// <summary>
-/// Tells the player choosing a tile from the game's own raise and from Tenpai's. The game can show a tile raised from the
+/// Tells the player choosing a tile from the game's own raise and from Tenpai's, by two witnesses. A tile taken goes through the
+/// window as an input that names its face: one that Tenpai didn't give is a choice at once, for as long as the game doesn't
+/// show it put down. What the table shows counts beside it, heard or not. The game can show a tile raised from the
 /// start of the turn (the drawn tile, or the one under a resting cursor), so the raise the prompt first shows is no choice
 /// until the game goes on to its selecting state without Tenpai's doing. Nor is what is up as the call list comes, which can
 /// take the game on by itself. A raise that moves to another tile is one once it stays there for <see cref="Hold"/>, or never
@@ -75,10 +80,15 @@ internal sealed class DiscardSteps
 internal sealed class RaiseWatch
 {
     public const long Hold = 300, Restless = 2000;
-    /// <summary>How long a tile the player let go of keeps the turn: a tile just discarded comes down before the table shows it.</summary>
+    /// <summary>
+    /// How long a tile the player let go of, or any input of theirs, keeps the turn: a tile just discarded comes down before the
+    /// table shows it.
+    /// </summary>
     public const long Release = 1000;
     // The game may go on to selecting by itself as a turn opens; later than this only an input does it.
     private const long Opening = 1000;
+    // What the window takes from the player on their turn: a tile discarded, a call answered, a call's variant, a tile taken.
+    private const int Discards = 7, Answers = 11, Variant = 12, Takes = 15;
     private long prompt = long.MinValue, opened, last;
     private int[] first = [];
     private int firstState;
@@ -90,15 +100,29 @@ internal sealed class RaiseWatch
     private (int Selected, long Since)? moved;
     // The slots Tenpai's own input can raise: its tile and those with the same face.
     private int[]? own;
+    private int[] up = [];
+    // The tile the player's input took: every slot with its face, as the input doesn't tell them apart. early: it came as the
+    // turn opened, and nothing else of the player's since. selected: the game has been selecting with it.
+    private (long Prompt, int[] Slots, long At)? picked;
+    private bool? early;
+    private bool selected;
+    private long? input;
+    // The game takes the tile under a cursor by itself as a turn opens: such early ones say nothing.
+    private bool resting;
 
-    /// <summary>The slot the player moved the raise to and held, -2 for a raise that doesn't come to rest, or -1 while there is none.</summary>
-    public int Choice => moved is not { } m ? -1 : last - m.Since >= Hold ? m.Selected : last - moving >= Restless ? -2 : -1;
+    /// <summary>The slot the player took, -2 for a raise that doesn't come to rest, or -1 while there is none.</summary>
+    public int Choice => Judged != -1 || picked is not { } p ? Judged : p.Slots.Where(up.Contains).Append(p.Slots[0]).First();
+
+    // By what the table shows alone.
+    private int Judged => moved is not { } m ? -1 : last - m.Since >= Hold ? m.Selected : last - moving >= Restless ? -2 : -1;
 
     /// <summary>One reading of the slots the game shows raised in game state <paramref name="state"/> during <paramref name="prompt"/>.</summary>
     /// <param name="list">The call list is on screen.</param>
     public void Observe(long prompt, int state, int[] raised, long now, bool list = false)
     {
+        Close(prompt);
         last = now;
+        up = raised;
         afterCall = state == EmjState.AfterCall;
         bool anew = prompt != this.prompt || restarted;
         if (prompt != this.prompt) (listed, called) = (null, false);
@@ -107,7 +131,7 @@ internal sealed class RaiseWatch
         if (comes) listed = now;
         if (anew) (own, released) = (null, null);
         // A tile taken before the list stays taken. The turn's own tile gone on to selecting only now is the list's doing.
-        if (anew || comes && (moved == null || Choice == -1 && raised.All(first.Contains)))
+        if (anew || comes && (moved == null || Judged == -1 && raised.All(first.Contains)))
         {
             (this.prompt, opened, first, firstState) = (prompt, now, raised, restarted || comes ? EmjState.Selecting : state);
             restarted = false;
@@ -120,16 +144,54 @@ internal sealed class RaiseWatch
         // Counted anew each time the game goes on to it: a tile let go of and taken again later is an input.
         selecting = state == EmjState.Selecting ? selecting ?? now : null;
         lifts |= called && state == EmjState.Selecting;
+        Keep(state, raised, now);
         int taken = Taken(state, raised);
         if (taken == -1)
         {
-            if (Choice != -1) released = now;
+            if (Judged != -1) released = now;
             moved = null;
             moving = null;
             return;
         }
         moving ??= now;
         if (moved?.Selected != taken) moved = (taken, now);
+    }
+
+    /// <summary>For the bug report: what this session has shown about how the game takes a tile.</summary>
+    public string Habits => $"a resting cursor takes a tile {(resting ? "by itself" : "not seen")}, a tile taken after a call goes on to selecting {(lifts ? "yes" : "not seen")}";
+
+    /// <summary>The inputs the window took from the player since the last time, in the prompt that is on now.</summary>
+    public void Hear(long prompt, IEnumerable<Heard> inputs, long now)
+    {
+        foreach (var heard in inputs)
+        {
+            if (heard.Op is not (Discards or Answers or Variant or Takes)) continue;
+            input = now;
+            if (heard.Op != Takes) { early = false; continue; }
+            Close(prompt);
+            if (heard.Slots.Length > 0) (picked, early, selected) = ((prompt, heard.Slots, now), null, false);
+        }
+    }
+
+    // The tile taken in a turn that is over. One taken as it opened, with nothing done about it until the end, was only the
+    // cursor resting there.
+    private void Close(long prompt)
+    {
+        if (picked is not { } p || p.Prompt == prompt) return;
+        resting |= early == true && own == null && last - p.At >= Restless;
+        picked = null;
+    }
+
+    // It stands until the game goes back from selecting, or no longer shows it up; one never shown at all for no longer than Restless.
+    private void Keep(int state, int[] raised, long now)
+    {
+        if (picked is not { } p) return;
+        early ??= p.At - opened < Opening;
+        if (resting && early == true) { picked = null; return; }
+        selected |= state == EmjState.Selecting;
+        if (state == EmjState.Selecting || !selected && (now - p.At < Restless || raised.Any(p.Slots.Contains))) return;
+        picked = null;
+        released = now;
     }
 
     // The raised slot that is the player's doing: -1 none, -2 more than one.
@@ -162,10 +224,16 @@ internal sealed class RaiseWatch
 
     /// <summary>The player has chosen a tile other than the planned one, or any tile when none is planned (a win, a quad).</summary>
     /// <param name="win">A win on offer: only a tile taken after its list came up answers it.</param>
-    public bool Blocked(Slot? tile, bool win = false) => Choice != -1 && Choice != tile?.Number && !(win && moved?.Since < listed);
+    public bool Blocked(Slot? tile, bool win = false)
+    {
+        // A twin of the planned tile is as good.
+        int[] planned = tile is not { } t ? [] : picked is { } twins && twins.Slots.Contains(t.Number) ? twins.Slots : [t.Number];
+        bool Against(int slot, long since) => !planned.Contains(slot) && !(win && since <= listed);
+        return picked is { } p && Against(p.Slots[0], p.At) || Judged != -1 && moved is { } m && Against(Judged, m.Since);
+    }
 
-    /// <summary>A raise has moved to another tile and is not yet held long enough to tell, or was let go of only now: wait before sending.</summary>
-    public bool Unsettled => moved != null && Choice == -1 || moved == null && last - released < Release;
+    /// <summary>The player did something only now, or a raise is not yet held long enough to tell: wait before sending.</summary>
+    public bool Unsettled => last - input < Release || moved != null && Judged == -1 || moved == null && picked == null && last - released < Release;
 }
 
 internal enum Landing { None, Waiting, Landed, Wrong, Unseen }

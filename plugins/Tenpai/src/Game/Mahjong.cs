@@ -7,7 +7,7 @@ using Tenpai.Logic;
 namespace Tenpai.Game;
 
 internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureProvider textures, Journal log, Journal game,
-    RecordFile<MahjongMatch> records, IPlayerState player, IDutyState duty) : Table(gui, "Emj")
+    RecordFile<MahjongMatch> records, IPlayerState player, IDutyState duty, WindowInputs inputs) : Table(gui, "Emj")
 {
     private readonly EmjReader reader = new(data);
     private readonly Analysis<Decision> solver = new();
@@ -33,6 +33,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     private readonly PromptCycle cycle = new();
     // Tells the player raising a tile from the game's own raise; fed from every reading of a readable turn.
     private readonly RaiseWatch raise = new();
+    private readonly PromptLog<(int State, int Op, int Value)> hears = new(8);
     // What kept autoplay from sending on its turn, and what the game showed raised in which state.
     private readonly PromptLog<string> waits = new(6);
     private readonly PromptLog<(int State, string Raise, int Calls)> raises = new(8);
@@ -74,6 +75,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
 
     protected override void Clear()
     {
+        inputs.Watch(0);
         turn = null;
         plan = null;
         target = default;
@@ -207,7 +209,11 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
 
     protected override unsafe void Observe(AtkUnitBase* addon, long now, bool auto)
     {
-        long prompt = Play(addon, now, auto, out int state);
+        long prompt;
+        int state;
+        inputs.Own = true;
+        try { prompt = Play(addon, now, auto, out state); }
+        finally { inputs.Own = false; }
         // After a hand-over a tile in the river is the player's: it no longer tells whether Tenpai's input landed.
         if (Manual) landing.Cancel();
         // Every hand-over of a turn autoplay was playing is logged once per prompt with its reason (ids and numbers only).
@@ -222,6 +228,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     private unsafe long Play(AtkUnitBase* addon, long now, bool auto, out int state)
     {
         entered ??= now;
+        var given = inputs.Take();
         state = EmjReader.State(addon);
         if (reader.Broken)
         {
@@ -243,7 +250,6 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         // Gate stages per prompt: +0 a call, a pass or Next; +1 the chi sequence; +2 the discard's highlight; +3 its commit, or
         // the win that comes on offer only after the highlight.
         long prompt = cycle.Observe(state, sets, table.Rivers.Skip(1).Sum(r => r.Length)) * 4;
-        table = table with { WinPassed = prompt == passedWin };
         bool mine = BeginTurn(prompt);
         // A wrong discard seen this tick has switched autoplay off already.
         bool play = auto && Settings.Autoplay && now - entered >= Settling && mine;
@@ -254,6 +260,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         if (prompt != shownPrompt || !EmjState.Playing(state)) Undecided(now);
         if (prompt != shownPrompt) { shownPrompt = prompt; promptSince = now; why = Reason.None; detail = 0; unclear = unsure = null; disabledSince = null; }
         if (!EmjState.Playing(state)) unclear = null;
+        Hear(given, table, prompt, now);
+        table = table with { WinPassed = prompt == passedWin };
         if (state is EmjState.Result or EmjState.HandEnd)
         {
             plan = new(Call.Next, -1, []);
@@ -456,6 +464,21 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         unclear = unsure = null;
         KeepTime(addon, prompt, now, calls: true);
         if (play) Wait(prompt, "the hand is complete or the game names a win, and none is on offer yet");
+    }
+
+    // The inputs the window took that Tenpai did not give: the player's, or the game's own. Logged as numbers, so one match shows
+    // what the game sends when the player plays by hand.
+    private void Hear((int Op, int Value)[] given, Reading table, long prompt, long now)
+    {
+        foreach (var (op, value) in given)
+        {
+            if (hears.First(prompt, (table.State, op, value)))
+                log.Information("Tenpai heard an input that is not its own: {Op} {Value} (state {State}, {Time} ms into the prompt)",
+                    op, value, table.State, now - promptSince);
+            // The player passed the win themselves.
+            if (op == 11 && table.Options.Contains(Call.Tsumo) && table.Options.ElementAtOrDefault(value) == Call.Pass) passedWin = prompt;
+        }
+        raise.Hear(prompt, given.Select(g => new Heard(g.Op, table.Slots.Where(s => s.Tile.Kind >= 0 && s.Icon == g.Value).Select(s => s.Number).ToArray())), now);
     }
 
     // The player holds another tile up, or may be about to: nothing is sent now. Putting it down gives the turn back; one still

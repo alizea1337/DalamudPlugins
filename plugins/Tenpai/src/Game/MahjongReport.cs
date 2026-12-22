@@ -14,6 +14,7 @@ internal sealed partial class Mahjong
         report.Line($"Own called sets this hand: {sets}; danger gems by slot: {string.Join(",", risks)}");
         report.Line($"Turn clock at the last opening: {clockLogged}; look-ahead budget {clock.Budget} ms, prompt {shownPrompt}, engine's choice kept for prompt {fellBack}"
             + (failureNoted != null ? $", last failure {failureNoted}" : ""));
+        report.Line($"Told from the inputs: {raise.Habits}");
         report.Line($"Own panel (0 = node 38): {own?.ToString() ?? "unsure"}; match {span.Phase}, final results shown {finalShown}");
         if (turn is { } t)
         {

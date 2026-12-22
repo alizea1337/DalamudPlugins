@@ -319,9 +319,13 @@ public sealed class DiscardTests
     }
 
     // One prompt as text: "ms state raised-slots", each reading repeated every 90 ms until the next. L: the call list is on screen.
-    // o15=4: Tenpai's own highlight of slot 4 went out just before; o11: its answer to the call list. "win" is planned on the drawn
-    // tile, "quad" on none.
+    // o15=4: Tenpai's own highlight of slot 4 went out just before; o11: its answer to the call list. p15=4: the window took the
+    // player's highlight of slot 4 or its twin; p7: another input of theirs. "win" is planned on the drawn tile, "quad" on none.
     private static readonly Slot[] Twins = [new(3, 76004), new(4, 76005), new(5, 76005), new(6, 76006), new(7, 76007), new(13, 76068)];
+
+    private static Heard Input(string input) => input.StartsWith("15=")
+        ? new(15, Twins.Where(s => s.Icon == Twins.First(t => $"15={t.Number}" == input).Icon).Select(s => s.Number).ToArray())
+        : new(int.Parse(input), []);
 
     private static string Answer(string readings, string plan, long at)
     {
@@ -334,6 +338,7 @@ public sealed class DiscardTests
             int[] raised = steps[i][2] == "-" ? [] : steps[i][2].Split(',').Select(int.Parse).ToArray();
             foreach (var input in steps[i].Where(p => p[0] == 'o'))
                 if (input == "o11") watch.Restart(); else watch.Own(Twins.First(s => $"o15={s.Number}" == input), Twins);
+            watch.Hear(8, steps[i].Where(p => p[0] == 'p').Select(p => Input(p[1..])), from);
             for (long now = from; now < to; now += 90) watch.Observe(8, state, raised, now, list: steps[i].Contains("L"));
         }
         Slot? tile = plan switch { "win" => Twins[^1], "quad" => null, _ => Twins.First(s => $"{s.Number}" == plan) };
@@ -365,6 +370,78 @@ public sealed class DiscardTests
     [InlineData("0 6 13; 1500 30 13 L; 2500 30 13 o11; 3000 30 6,13", "4", 4000, "held 6")]
     public void WhatTheCallListBringsUpIsNoChoiceAndAWinWaitsOnlyForATileTakenAfterIt(string readings, string plan, long at, string answer) =>
         Assert.Equal(answer, Answer(readings, plan, at));
+
+    [Theory]
+    // At once, and wherever the table's own signs say nothing: within the turn's first second, on a turn that opens in 30,
+    // before the game is selecting, and between Tenpai's highlight and its commit.
+    [InlineData("0 6 -; 300 6 13; 900 30 13 p15=13", "4", 5000, "held 13")]
+    [InlineData("0 6 13; 900 30 13 p15=13", "13", 5000, "go")]
+    [InlineData("0 30 13; 700 30 13 p15=13", "4", 5000, "held 13")]
+    [InlineData("0 6 13; 1000 6 6,13 p15=6", "4", 6000, "held 6")]
+    [InlineData("0 28 -; 1000 28 6 p15=6", "4", 1000, "held 6")]
+    [InlineData("0 6 13; 4000 6 13 o15=4; 4100 30 4,13; 4300 30 13 p15=13", "4", 4400, "held 13")]
+    // The planned tile, or its twin: played on once the player's hands are off for a second.
+    [InlineData("0 6 13; 1000 30 4,13 p15=4", "4", 1500, "wait")]
+    [InlineData("0 6 13; 1000 30 4,13 p15=4", "4", 2100, "go")]
+    [InlineData("0 6 13; 1000 30 5,13 p15=4", "4", 2100, "go")]
+    // Another one the table shows taken after it counts too.
+    [InlineData("0 6 13; 1000 30 4,13 p15=4; 3000 30 6,13", "4", 3500, "held 6")]
+    // Put down again, the drawn tile included, which stays up by itself; or never shown at all.
+    [InlineData("0 6 13; 1000 30 6 p15=6; 2000 6 13", "4", 2900, "wait")]
+    [InlineData("0 6 13; 1000 30 6 p15=6; 2000 6 13", "4", 3200, "go")]
+    [InlineData("0 6 13; 1000 30 13 p15=13; 2000 6 13", "4", 3200, "go")]
+    [InlineData("0 6 13; 1000 6 13 p15=6", "4", 2800, "held 6")]
+    [InlineData("0 6 13; 1000 6 13 p15=6", "4", 4200, "go")]
+    // Any other input of the player's keeps Tenpai's hands off for a second; one the window sends by itself doesn't.
+    [InlineData("0 6 13; 3000 6 13 p7", "4", 3800, "wait")]
+    [InlineData("0 6 13; 3000 6 13 p7", "4", 4100, "go")]
+    [InlineData("0 6 13; 3000 6 13 p8", "4", 3800, "go")]
+    // A win waits only for a tile taken once its list is up, every other call for one taken before it as well.
+    [InlineData("0 6 13; 900 30 6,13 p15=6; 1500 30 6,13 L", "win", 4000, "go")]
+    [InlineData("0 6 7,13; 1500 30 7,13 L p15=7", "win", 4000, "go")]
+    [InlineData("0 6 13; 900 30 6,13 p15=6; 1500 30 6,13 L", "4", 4000, "held 6")]
+    [InlineData("0 6 13; 1500 30 13 L; 2500 30 6,13 L p15=6", "win", 2600, "held 6")]
+    [InlineData("0 6 13; 1500 30 13 L; 2500 30 13 o11; 3000 30 6,13 p15=6", "4", 3100, "held 6")]
+    public void ATileThePlayersInputTakesIsAChoiceWhateverTheTableShows(string readings, string plan, long at, string answer) =>
+        Assert.Equal(answer, Answer(readings, plan, at));
+
+    [Fact]
+    public void AnInputHeardWhileTheTableCouldNotBeReadCountsForItsTurnOnly()
+    {
+        var watch = new RaiseWatch();
+        watch.Observe(8, EmjState.Others, [], 0);
+        watch.Hear(12, [Input("15=6")], 5000);
+        // The first reading of the turn comes a little later.
+        watch.Observe(12, EmjState.Selecting, [6, 13], 5300);
+        Assert.True(watch.Blocked(Planned));
+        watch.Observe(16, EmjState.OwnTurn, [13], 20000);
+        Assert.False(watch.Blocked(Planned) || watch.Unsettled);
+    }
+
+    [Theory]
+    // A cursor rests on slot 7 and the game highlights that tile by itself as each turn opens: one turn goes to the player, no more.
+    [InlineData(false, "held 7", "go")]
+    // A player who takes a tile at once and discards it a little later is there: the next one counts too.
+    [InlineData(true, "held 7", "held 7")]
+    public void ATileTakenAsTheTurnOpensAndNeverTouchedAgainIsARestingCursor(bool discards, string one, string two)
+    {
+        var watch = new RaiseWatch();
+        string Turn(long prompt, long from)
+        {
+            string answer = "";
+            for (long now = from; now < from + 9000; now += 90)
+            {
+                if (now == from + 90) watch.Hear(prompt, [Input("15=7")], now);
+                watch.Observe(prompt, now < from + 180 ? EmjState.OwnTurn : EmjState.Selecting, [7, 13], now);
+                if (now == from + 4950) answer = watch.Blocked(Planned) ? $"held {watch.Choice}" : watch.Unsettled ? "wait" : "go";
+            }
+            // The discard is heard with the next prompt already open.
+            if (discards) watch.Hear(prompt + 4, [Input("7")], from + 9000);
+            return answer;
+        }
+        Assert.Equal(one, Turn(8, 0));
+        Assert.Equal(two, Turn(16, 20000));
+    }
 
     [Fact]
     public void OnceATileTakenAfterACallWentOnToSelectingARaiseThatStaysBeforeItIsOnlyAHover()
