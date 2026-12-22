@@ -69,6 +69,28 @@ public sealed class VendorSwitchTests
     }
 
     [Fact]
+    public void A_later_list_starts_elsewhere_for_what_it_would_buy_at_an_exchange_that_turned_the_run_away()
+    {
+        const uint refused = 10, fine = 11;
+
+        var moved = VendorSwitch.Avoid([(Mistletoe, refused), (Mica, fine)], new HashSet<uint> { refused }, Other);
+
+        Assert.Equal(Others[Mistletoe], Assert.Single(moved, m => m.Key == Mistletoe).Value);
+        Assert.Single(moved);
+    }
+
+    [Fact]
+    public void A_later_list_stays_with_the_exchange_when_part_of_it_is_sold_nowhere_else()
+    {
+        const uint refused = 10, alsoRefused = 11;
+
+        var moved = VendorSwitch.Avoid([(Mistletoe, refused), (Sand, refused), (Mica, alsoRefused)],
+            new HashSet<uint> { refused, alsoRefused }, Other);
+
+        Assert.Equal(new[] { Mica }, moved.Keys);
+    }
+
+    [Fact]
     public void Another_exchange_counts_only_with_the_same_price()
     {
         const uint purpleScrips = 33913, orangeScrips = 41784;

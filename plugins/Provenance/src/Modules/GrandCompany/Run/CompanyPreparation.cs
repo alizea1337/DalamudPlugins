@@ -87,7 +87,11 @@ internal sealed partial class CompanyPreparation
     private long? GilLeft() => spending.Remaining(core.Config.Security.MaxGilPerRun, startGil - GameState.BagCount(1));
 
     // Returning to the officer and replanning still belong to the same expedition.
-    public void StartBudget() => spending.Reset(core.Config.Security.MaxGilPerRun);
+    public void StartExpedition()
+    {
+        spending.Reset(core.Config.Security.MaxGilPerRun);
+        exchange.ForgetTurnedAway();
+    }
 
     public void Begin(IReadOnlyList<CompanyRequest> fullRequests, int startingGil)
     {

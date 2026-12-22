@@ -102,6 +102,7 @@ internal sealed partial class RunEngine
             run.logCraftPlace = null;
             spending.Reset(core.Config.Security.MaxGilPerRun);
             run.Shopper.ForgetTurnedAway();
+            run.Books.ForgetTurnedAway();
         }
 
         public void Begin(RecipeInfo recipe, int minimumQuality = 0, bool strictPlace = false)

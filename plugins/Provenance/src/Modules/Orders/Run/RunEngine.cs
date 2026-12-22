@@ -350,6 +350,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         // A run the player starts gives every vendor its chance again (a hosted batch keeps its expedition's list).
         continueQueueFor = null;
         Shopper.ForgetTurnedAway();
+        Books.ForgetTurnedAway();
         if (TryStart() is { } why) Notify(L($"Can't start: {why}"), true);
     }
 

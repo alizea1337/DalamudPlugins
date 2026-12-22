@@ -128,6 +128,7 @@ internal sealed partial class RunEngine
             plans.RebuildCountingScripsAgain();
             startChecks.Invalidate();
             Shopper.ForgetTurnedAway();
+            Books.ForgetTurnedAway();
             if (TryStart(recovery: saved) is { } why) Notify(L($"Can't start: {why}"), true);
         }
         finally

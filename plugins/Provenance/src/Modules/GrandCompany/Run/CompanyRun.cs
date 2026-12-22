@@ -85,7 +85,7 @@ internal sealed class CompanyRun : IActivity
         company = faction;
         character = Services.PlayerState.ContentId;
         startingGil = GameState.BagCount(1);
-        preparation.StartBudget();
+        preparation.StartExpedition();
         selection = options.Selection;
         plan = null;
         toPrepare = [];

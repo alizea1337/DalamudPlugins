@@ -33,6 +33,8 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     private readonly VendorSpending spending = new();
     private DateTime nextWindowCheck;
     private Fisher? fisher;
+    private readonly BookBuyer baitBuyer = new(core, Log) { OtherExchange = core.Plans.OtherExchange };
+    /// <summary><see cref="baitBuyer"/> while it buys.</summary>
     private BookBuyer? exchange;
     private LogEntry? target;
     private bool stopping;
@@ -181,6 +183,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
         fisher?.Dispose();
         fisher = null;
         exchanges.Clear();
+        baitBuyer.ForgetTurnedAway();
         spending.Reset(core.Config.Security.MaxGilPerRun);
         failure = null;
         stopping = betweenWindows = NeedsReview = false;
@@ -220,7 +223,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
             var amount = FishingRecords.BaitExchangeAmount(wanted, offer.Cost, GameState.CurrencyCount(offer.CurrencyItemId));
             if (amount > 0 && restock.Order(bait, held))
             {
-                exchange = new BookBuyer(core, Log) { OtherExchange = core.Plans.OtherExchange };
+                exchange = baitBuyer;
                 exchange.Begin([new BookOrder(bait, offer, amount)]);
                 return;
             }

@@ -48,8 +48,10 @@ internal sealed unsafe class BookBuyer
     private InclusionSearch? search;
     private int startCount;
     private long spent;
-    /// <summary>The exchanges this shopping list couldn't be bought at.</summary>
+    /// <summary>The exchanges something couldn't be bought at since <see cref="ForgetTurnedAway"/>.</summary>
     private readonly HashSet<uint> turnedAway = new();
+    /// <summary>How many of them this shopping list found out.</summary>
+    private int refusals;
     /// <summary>The current order's exchange window opened: from here on it is bought there or not at all.</summary>
     private bool windowOpened;
     /// <summary>The exchange window hands over at most this many in one go.</summary>
@@ -74,11 +76,17 @@ internal sealed unsafe class BookBuyer
     /// <summary>Ordered units observed in the bags after a confirmed purchase, including multi-unit packs.</summary>
     public Action<uint, long>? Received { get; init; }
 
+    /// <summary>A new run: every exchange gets its chance again.</summary>
+    public void ForgetTurnedAway() => turnedAway.Clear();
+
     public void Begin(IEnumerable<BookOrder> books)
     {
+        var list = books.ToList();
+        var elsewhere = VendorSwitch.Avoid(list.Select(b => (b.ItemId, b.Offer.NpcId)), turnedAway,
+            item => OtherExchange?.Invoke(list.First(b => b.ItemId == item).Offer, turnedAway));
         orders.Clear();
-        foreach (var b in InBuyingOrder(books)) orders.Enqueue(b);
-        turnedAway.Clear();
+        foreach (var b in InBuyingOrder(list.Select(b => elsewhere.TryGetValue(b.ItemId, out var offer) ? b with { Offer = offer } : b))) orders.Enqueue(b);
+        refusals = 0;
         Failure = null;
         NeedsReview = false;
         if (orders.Count == 0) { step = Step.Done; return; }
@@ -462,10 +470,10 @@ internal sealed unsafe class BookBuyer
     {
         var o = Current.Offer;
         if (OtherExchange == null || ExactMenu || BeforeExchange != null || o.ExactMenu || o.StartTrip != null || GameState.Occupied) { Fail(message); return; }
-        if (why != VendorStopFailure.Other) turnedAway.Add(o.NpcId);
+        if (why != VendorStopFailure.Other) { turnedAway.Add(o.NpcId); refusals++; }
         var here = orders.Where(b => b.Offer.NpcId == o.NpcId).ToList();
         var plan = VendorSwitch.Exchange(here.Select(b => b.ItemId).ToList(),
-            item => OtherExchange(here.First(b => b.ItemId == item).Offer, turnedAway), why, turnedAway.Count, windowOpened);
+            item => OtherExchange(here.First(b => b.ItemId == item).Offer, turnedAway), why, refusals, windowOpened);
         if (!plan.Switch) { Fail(message); return; }
         Interact.StopApproach();
         travel.Cancel();

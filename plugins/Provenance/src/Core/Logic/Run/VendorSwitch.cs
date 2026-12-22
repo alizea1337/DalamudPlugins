@@ -48,9 +48,18 @@ public static class VendorSwitch
     /// The same for a scrip or token exchange: another one is tried only while its window hasn't opened (after that something may be
     /// bought), and <see cref="MaxExchanges"/> at most.
     /// </summary>
-    /// <param name="turnedAway">The exchanges that turned the buyer away so far, this one included.</param>
+    /// <param name="turnedAway">The exchanges that turned the buyer away on this list so far, this one included.</param>
     public static Result<T> Exchange<T>(IReadOnlyList<uint> left, Func<uint, T?> other, VendorStopFailure why, int turnedAway, bool windowOpened) where T : class
         => Plan(left, other, windowOpened || turnedAway >= MaxExchanges ? VendorStopFailure.Other : why);
+
+    /// <summary>
+    /// For a later shopping list of the same run: what it would buy at an exchange that turned the run away already goes to others from the
+    /// start, everything planned there or nothing (as in <see cref="Exchange"/>). What isn't in the answer is bought where it was planned.
+    /// </summary>
+    public static IReadOnlyDictionary<uint, T> Avoid<T>(IEnumerable<(uint Item, uint Npc)> list, IReadOnlySet<uint> turnedAway, Func<uint, T?> other) where T : class
+        => list.Where(o => turnedAway.Contains(o.Npc)).GroupBy(o => o.Npc, o => o.Item)
+            .Select(here => Plan(here.ToList(), other, VendorStopFailure.Refused)).Where(plan => plan.Switch)
+            .SelectMany(plan => plan.Moved).ToDictionary(m => m.Item, m => m.Offer);
 }
 
 /// <summary>What one trade at an exchange costs and hands over.</summary>
