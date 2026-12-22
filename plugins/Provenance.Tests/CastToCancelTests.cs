@@ -79,6 +79,19 @@ public class CastToCancelTests
         Assert.False(cast.Tick(At(14), asking: false, casting: true, loading: false));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACastUnderWayIsNoLongerHeldBackWhateverTheGameSaysOfAQuestion(bool stopped)
+    {
+        // The game's flag is read by its place in memory: should an update move it, a stop still cancels the cast.
+        var cast = new CastToCancel();
+        cast.Asked(held: true);
+        if (stopped) cast.Stop(At(0));
+        Assert.Equal(stopped, cast.Tick(At(0.4), asking: true, casting: true, loading: false));
+        Assert.False(cast.Held);
+    }
+
     [Fact]
     public void AQuestionThatIsNotTheTripsIsNotHeldAgainstIt()
     {

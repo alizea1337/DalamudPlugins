@@ -39,7 +39,8 @@ internal sealed class CastToCancel
     /// <param name="casting">The character casts Teleport.</param>
     public bool Tick(DateTime now, bool asking, bool casting, bool loading)
     {
-        held &= asking;
+        // Held back it can't be cast, whatever the flag reads.
+        held &= asking && !casting;
         if (held)
         {
             if (until != null) until = now + Within;
