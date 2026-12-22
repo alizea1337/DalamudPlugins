@@ -14,6 +14,7 @@ English	Addon	17221	Repair as many items as possible including those in your inv
 English	Addon	14943	The requested repairs will be carried out using dark matter of a higher grade than is required. Proceed?
 English	Addon	17015	Travel to the selected destination?
 English	Addon	17016	To reduce congestion, the destination you are about to travel to has been divided into multiple identical instances.<br><br>Proceed without specifying an instance?
+English	Addon	102686	Use <ennoun(Item,1,lnum1,1,1)> to teleport free of charge? (Total: <num(lnum2)>)
 English	Addon	120	Join <string(lstr1)>'s party?
 English	Addon	121	Decline <string(lstr1)>'s party invite?
 English	Addon	1800	Accept Teleport to <ennoun(PlaceName,2,<sheet(Aetheryte,lnum1,8)>,2,1)>?
@@ -39,6 +40,7 @@ German	Addon	17221	Folgendes Material verbrauchen, um alle Gegenstände (Inventa
 German	Addon	14943	<colortype(500)><edgecolortype(501)>Da du den erforderlichen Katalysator nicht besitzt, wird ein besserer Katalysator verwendet.<edgecolortype(0)><colortype(0)><br>Trotzdem fortfahren?
 German	Addon	17015	Zum ausgewählten Ziel reisen?
 German	Addon	17016	Um das Zielgebiet zu entlasten, wurde es in mehrere Instanzen gleichen Inhalts aufgeteilt. Wird keine Instanz festgelegt, so wird zufällig eine Instanz ausgewählt.<br><br>Mit der Reise fortfahren?
+German	Addon	102686	<head(<denoun(Item,1,lnum1,1,4,1)>)> (Besitz: <num(lnum2)>) verbrauchen und gebührenfrei teleportieren?
 German	Addon	120	Der Gruppe von <string(lstr1)> beitreten?
 German	Addon	121	Die Einladung in die Gruppe von <string(lstr1)> ablehnen?
 German	Addon	1800	Zum Ätheryten <sheet(PlaceName,<sheet(Aetheryte,lnum1,8)>,0)> teleportieren lassen?
@@ -64,6 +66,7 @@ French	Addon	17221	Réparer tous les objets équipés, dans l'arsenal et dans l'
 French	Addon	14943	<colortype(500)><edgecolortype(501)>Vous ne possédez pas le catalyseur adéquat. Un catalyseur de grade supérieur sera utilisé.<edgecolortype(0)><colortype(0)><br>Confirmer<nbsp>?
 French	Addon	17015	Voulez-vous vous rendre à la destination sé<->lec<->tion<->née ?
 French	Addon	17016	La destination sé<->lec<->tion<->née est divisée en plusieurs instances pour éviter une surcharge.<br>L'instance sera choisie au<->to<->ma<->ti<->que<->ment. Continuer ?<br>(Elles sont toutes identiques en contenu.)
+French	Addon	102686	Se téléporter gratuitement en échange d'<frnoun(Item,1,lnum1,1,1)> (<num(lnum2)> possédé<if([lnum2<=1],,s)>)<nbsp>?
 French	Addon	120	Rejoindre l'équipe de <string(lstr1)><nbsp>?
 French	Addon	121	Refuser l'invitation dans l'équipe de <string(lstr1)><nbsp>?
 French	Addon	1800	Voulez-vous vous téléporter vers la destination <sheet(PlaceName,<sheet(Aetheryte,lnum1,8)>,0)><nbsp>?
@@ -89,6 +92,7 @@ Japanese	Addon	17221	装備中、アーマリーチェスト内、所持品に�
 Japanese	Addon	14943	<colortype(500)><edgecolortype(501)>必要な触媒を持っていないため、代わりに上位の触媒が消費されます。<edgecolortype(0)><colortype(0)><br>よろしいですか？
 Japanese	Addon	17015	選択した目的地へ移動します。<br>よろしいですか？
 Japanese	Addon	17016	選択した目的地は混雑緩和のため、<br>複数のインスタンスにわけられています。<br>インスタンスを指定せずに「おまかせ（自動選択）」で<br>移動します。よろしいですか？<br><br>※どのインスタンスでも内容に違いはありません。
+Japanese	Addon	102686	<sheet(Item,lnum1,0)> (所持数：<num(lnum2)>）を消費して、<br>無料でテレポしますか？
 Japanese	Addon	120	<string(lstr1)>のパーティに参加します。よろしいですか？
 Japanese	Addon	121	<string(lstr1)>のパーティ勧誘を断ります。よろしいですか？
 Japanese	Addon	1800	「<sheet(PlaceName,<sheet(Aetheryte,lnum1,8)>,0)>」へのテレポ勧誘を受けますか？

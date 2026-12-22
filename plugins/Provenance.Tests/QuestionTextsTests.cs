@@ -17,7 +17,7 @@ namespace Provenance.Tests;
 public class QuestionTextsTests
 {
     /// <summary>The rows Provenance answers (Addon), and Orbitingway's price questions (CtsWksLot).</summary>
-    private static readonly uint[] Answered = { 3406, 16915, 16934, 5719, 111, 196, 117, 112, 3787, 5452, 5451, 863, 17221, 14943, 17015, 17016 };
+    private static readonly uint[] Answered = { 3406, 16915, 16934, 5719, 111, 196, 117, 112, 3787, 5452, 5451, 863, 17221, 14943, 17015, 17016, 102686 };
 
     /// <summary>Questions from others: party invite (120), declining it (121), teleport offer (1800), leave and abandon (108), leave party (122), friend request (126), linkshell invite (134).</summary>
     private static readonly uint[] Others = { 120, 121, 1800, 108, 122, 126, 134 };
@@ -69,6 +69,12 @@ public class QuestionTextsTests
             Assert.True(shape.Fits(Filled(macro, "12")), $"{language}: {macro}");
         }
     }
+
+    [Theory]
+    [InlineData("English", "Use an Aetheryte Ticket to teleport free of charge? (Total: 12)")]
+    [InlineData("German", "Teleport-Ticket (Besitz: 12) verbrauchen und gebührenfrei teleportieren?")]
+    public void TheTicketQuestionIsKnownAsTheGameShowsIt(string language, string prompt)
+        => Assert.True(QuestionShape.FromMacro(Rows().Single(r => r.Language == language && r.Row == 102686).Macro).Fits(prompt));
 
     [Fact]
     public void NoAnsweredQuestionFitsAPartyInviteOrAnotherCommonQuestionInAnyLanguage()

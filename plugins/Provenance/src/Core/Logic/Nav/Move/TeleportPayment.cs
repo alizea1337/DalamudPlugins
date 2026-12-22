@@ -15,7 +15,7 @@ public readonly record struct TeleportPayment(int Tickets, uint? Setting, uint A
 {
     /// <summary>
     /// A ticket pays a teleport of this price for certain: the game takes one without asking, or it asks and "Use a ticket" is chosen
-    /// (<see cref="TeleportTicket"/>). Should Provenance's Yes ever not come, the window waits and no gil goes unless the player clicks No.
+    /// (<see cref="TeleportTicket"/>). Should Provenance's Yes ever not come, the game waits: no gil goes before a No.
     /// </summary>
     public bool ByTicket(long price)
         => Tickets > 0 && (Setting is 1 || Setting is 4 && price >= Allowance) || Asked(price) && Answer == TicketUse.UseTicket;
