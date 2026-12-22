@@ -302,8 +302,8 @@ public sealed partial class Trip
     /// </summary>
     private (float Heading, double Since, int Frames)? sent;
     /// <summary>
-    /// The character has stood on the map's ground on this trip. Before that (it sets off from behind a counter) nothing can push it off that
-    /// ground.
+    /// The character has stood on the map's ground since it set off, landed or came off a link. Before that (it sets off from behind a counter)
+    /// nothing can push it off that ground.
     /// </summary>
     private bool beenOnTheMap;
     /// <summary>Something pushed the character aside, and it isn't back on the way yet (<see cref="PushedOffTheMap"/>).</summary>

@@ -2591,6 +2591,35 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void SetDownBesideTheMapByALiftNothingIsAPushTowardsAnEdge()
+    {
+        // The walk to the lift was on the map; where the lift sets the character down the map has no ground, and it slides along something there.
+        var goal = new Vector3(0, 0, 60);
+        var trip = new Trip(Request(goal) with { From = new(0, 0, -30) }, 1, (_, _) => true, groundTo: (from, to) => (from.Z < 0 || from.Z > 4) && to.X <= 0.4f);
+        trip.Planned(new TripPlan(new[]
+        {
+            new TripLeg(LegKind.Walk, [new(0, 0, -30), new(0, 0, -20)]), new TripLeg(LegKind.Link, [new(0, 0, -20), Vector3.Zero], Link: Lift),
+            new TripLeg(LegKind.Walk, [Vector3.Zero, goal]),
+        }, false, "", null), 0);
+        var (at, facing) = (new Vector3(0, 0, -30), 0f);
+        for (var t = 0.0; t < 40 && !trip.Over; t += Frame)
+        {
+            var order = trip.Tick(new TripSense(t, at, facing, false, false, false, false));
+            if (trip.Phase == TripPhase.Link)
+            {
+                at.Z = MathF.Min(0, at.Z + 9 * (float)Frame);
+                if (at.Z == 0) trip.LinkTaken(t, at);
+                continue;
+            }
+            if (!order.Move) continue;
+            var slides = at.Z is >= 1 and < 2;
+            at += Heading.Direction(order.Heading + (slides ? MathF.PI / 4 : 0)) * ((slides ? 2f : 6f) * (float)Frame);
+            facing = order.Heading;
+        }
+        Assert.True(trip.Phase == TripPhase.Done && trip.Asides == 0, $"{trip.Phase} at {at}, asides {trip.Asides}: {trip.Failure}");
+    }
+
+    [Fact]
     public void AStrideNoCharacterCanMakeIsNotTheWalksPace()
     {
         // A hitch: half a second's worth of ground in one stride, seen with a short frame time. Soon after it the turn comes late.
