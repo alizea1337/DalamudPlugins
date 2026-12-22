@@ -62,6 +62,7 @@ internal sealed unsafe partial class Fisher
         failedStands.Clear();
         unbuyable.Clear();
         buyFails.Clear();
+        shopper.ForgetTurnedAway();
         lureNoted.Clear();
         standKey = null;
         amissLeaves = 0;
@@ -184,6 +185,7 @@ internal sealed unsafe partial class Fisher
             var retry = missing.Any(p => !unbuyable.ContainsKey(p.ItemId));
             log(retry ? L($"Couldn't buy bait: {why.TrimEnd('.')}. Trying again in {BuyRetryAfter.TotalSeconds:0} seconds.") : L($"Couldn't buy bait: {why}"), true);
             ranked = null;
+            baitShop.Clear(); // the vendor remembered may have turned the shopper away
             if (pausing) { PauseOnceIn(); return; }
             if (retry) Status = L($"Couldn't buy bait; trying again in {BuyRetryAfter.TotalSeconds:0} seconds");
             Go(Step.Choose, retry ? BuyRetryAfter.TotalSeconds : 1);
@@ -191,6 +193,7 @@ internal sealed unsafe partial class Fisher
         }
         if (!shopper.Finished && !shopper.IsPaused) return;
         ranked = null;
+        baitShop.Clear();
         if (pausing) { PauseOnceIn(); return; }
         if (!shopper.Finished) return; // paused, then resumed: carries on
         foreach (var p in buying) buyFails.Remove(p.ItemId);

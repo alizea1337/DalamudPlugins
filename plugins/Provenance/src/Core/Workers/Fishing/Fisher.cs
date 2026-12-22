@@ -157,8 +157,8 @@ internal sealed unsafe partial class Fisher : IDisposable
         this.angler = angler;
         this.allowBaitSubstitution = allowBaitSubstitution;
         upkeep = new Upkeep(core, log, automaticReduction);
-        shopper = new Shopper(core, log, gilBudget, spending);
-        baitShop = new BaitShop(core);
+        shopper = new Shopper(core, log, gilBudget, spending, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
+        baitShop = new BaitShop(core, shopper.TurnedAway);
         angler.Caught += OnCaught;
         angler.UsedAsBait += OnUsedAsBait;
         spear.Caught += OnSpearCaught;

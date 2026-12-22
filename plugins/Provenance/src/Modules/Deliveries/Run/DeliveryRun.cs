@@ -116,7 +116,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         this.module = module;
         crafter = new Crafter(core, Log);
         gatherer = new Gatherer(core, Log) { FallbackCollectability = id => aim.GetValueOrDefault(id) };
-        shopper = new Shopper(core, Log, GilLeft, spending);
+        shopper = new Shopper(core, Log, GilLeft, spending, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
     }
 
     // ------------------------------------------------------------------ as an activity
@@ -213,6 +213,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         stopReason = null;
         startGil = GameState.BagCount(1);
         spending.Reset(core.Config.Security.MaxGilPerRun);
+        shopper.ForgetTurnedAway();
         Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
         DebugLog.BeginSession("deliveries");
@@ -504,7 +505,12 @@ internal sealed unsafe class DeliveryRun : IActivity
                     var free = Math.Max(0, Reservations.Free(core.Config, ing.ItemId) - ingredientsTaken.GetValueOrDefault(ing.ItemId));
                     var missing = DeliveryPlanner.ToBuy(ing.Amount, possible, free);
                     ingredientsTaken[ing.ItemId] = ingredientsTaken.GetValueOrDefault(ing.ItemId) + Math.Min(free, ing.Amount * possible);
-                    if (missing > 0 && Offer(catalog, d.Client, ing.ItemId) is { } offer) purchases.Add(new Purchase(ing.ItemId, missing, offer));
+                    if (missing > 0 && Offer(catalog, d.Client, ing.ItemId) is { } offer)
+                    {
+                        // One that turned an earlier round away only when no other sells it.
+                        if (shopper.TurnedAway.Contains(offer.NpcId)) offer = MaterialStops.OtherVendor(core, ing.ItemId, shopper.TurnedAway) ?? offer;
+                        purchases.Add(new Purchase(ing.ItemId, missing, offer));
+                    }
                     else if (missing > 0) Log(L($"No vendor known for {catalog.ItemName(ing.ItemId)}."), true);
                 }
                 var useFood = (goal is DeliveryGoal.Scrips or DeliveryGoal.Gil) && Settings.UseConsumables;

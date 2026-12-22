@@ -9,14 +9,12 @@ namespace Provenance.Core.Workers.Fishing;
 /// chosen as the run's vendor stage does (<see cref="MaterialStops"/>).
 /// Offers are remembered for a minute; finding them reads the teleport list.
 /// </summary>
-internal sealed class BaitShop
+/// <param name="turnedAway">Vendors that turned the fisher's shopper away: used only when no other sells the bait.</param>
+internal sealed class BaitShop(CoreContext core, IReadOnlySet<uint> turnedAway)
 {
     private static readonly TimeSpan Keep = TimeSpan.FromMinutes(1);
 
-    private readonly CoreContext core;
     private readonly Dictionary<uint, (DateTime At, VendorOffer? Offer)> offers = new();
-
-    public BaitShop(CoreContext core) => this.core = core;
 
     public void Clear() => offers.Clear();
 
@@ -31,5 +29,6 @@ internal sealed class BaitShop
     }
 
     private VendorOffer? Find(uint itemId)
-        => core.Plans.Catalog == null ? null : MaterialStops.OtherVendor(core, itemId, new HashSet<uint>());
+        => core.Plans.Catalog == null ? null : MaterialStops.OtherVendor(core, itemId, turnedAway)
+            ?? (turnedAway.Count > 0 ? MaterialStops.OtherVendor(core, itemId, new HashSet<uint>()) : null);
 }

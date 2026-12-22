@@ -680,8 +680,9 @@ and *Gil*, crafted requests aim for the best tier your gear reliably reaches, wi
 ### Where do the components and crystals come from?
 
 What's in your bags counts first. The other components of a crafted request are bought from the vendor next
-to the client. Crystals are never bought: they have to be in your bags, and a crafted request whose crystals
-aren't there isn't planned (the plan says which crystals it needs).
+to the client, or from another one that sells them when that vendor can't be reached, found or talked to.
+Crystals are never bought: they have to be in your bags, and a crafted request whose crystals aren't there
+isn't planned (the plan says which crystals it needs).
 
 ### Why does the run go round again after the tour?
 
