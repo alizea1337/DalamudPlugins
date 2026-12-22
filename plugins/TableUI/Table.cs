@@ -113,6 +113,9 @@ internal abstract class Table(IGameGui gui, string addonName)
         return act;
     }
 
+    /// <summary>The player keeps the input back for now: the gate's time for it starts anew afterwards.</summary>
+    protected void Pause() => gate.Pause();
+
     protected bool BeginTurn(long id)
     {
         Manual = !gate.Begin(id);

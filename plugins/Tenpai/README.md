@@ -24,7 +24,7 @@ Tenpai considers ordinary hands, seven pairs and thirteen orphans. It ranks disc
 
 On top of that, the **Look-ahead** compares the engine's best few choices (discards, riichi or staying quiet, and every worthwhile call or pass) by playing each one to the end of the hand many times. It deals the tiles nobody can see in ways that fit the table: what is in the rivers, called sets and bonus indicators, and ready hands for opponents as often as their riichi and calls suggest. It never reads another player's hidden tiles. The window shows the top three with how often each won, how often it dealt in and the points it averaged. It thinks for up to the chosen time per decision (10 seconds by default, set in the settings). It stops early when one choice is clearly ahead, and it always leaves three seconds of the game's turn clock when it can read the clock. The engine's choice stands unless another is clearly better, and nothing is played until the look-ahead has finished.
 
-Tenpai leaves the first six seconds at a table to the player. It can advance recognised result buttons. If a hand cannot be read or a move stalls, play that turn yourself; a turn it has not finished goes to you with about two and a half seconds left: the window says which check failed, with a short code, and the advice keeps following the table.
+Tenpai leaves the first six seconds at a table to the player. It can advance recognised result buttons. If a hand cannot be read or a move stalls, play that turn yourself: the window says which check failed, with a short code, and the advice keeps following the table. A turn autoplay has not finished goes to you with about two and a half seconds left. While you hold another tile up, autoplay waits.
 
 ## Building locally
 

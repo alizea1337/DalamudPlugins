@@ -40,6 +40,12 @@ internal sealed class TurnGate
 
     public void HandOver() => manual = true;
 
+    /// <summary>The player keeps the input back: its time starts anew afterwards. One already sent keeps its bound.</summary>
+    public void Pause()
+    {
+        if (current != lastSent) current = null;
+    }
+
     public bool Stalled(long now) => manual || current != null && now - since >= (current == lastSent ? 2500 : 6000);
 
     public bool Take(long stage, long now, bool available, long? snapshot = null)

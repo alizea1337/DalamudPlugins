@@ -37,7 +37,7 @@ internal static class MahjongStats
         windows.Contains("EmjRankResult") || windows.Contains("EmjTotalResult");
 
     /// <summary>A table that closed in one of these states had just finished a hand, so the standings it showed are final.</summary>
-    public static bool EndedAfterHand(int lastState) => lastState is 27 or 29 or 32;
+    public static bool EndedAfterHand(int lastState) => lastState is EmjState.ScoreTransfer or EmjState.Result or EmjState.HandEnd;
 
     /// <summary>
     /// Which of the player panels (screen places) is the player's own: the one alone at the bottom, in the right-hand

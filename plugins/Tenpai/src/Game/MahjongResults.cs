@@ -12,7 +12,8 @@ internal sealed partial class Mahjong
 {
     // After every hand: 32 the end of the hand, 29 its result, 27 the scores moving. The match ends only at the game's
     // final result windows (EmjRankResult, EmjTotalResult).
-    private static readonly int[] KnownStates = [2, 6, 7, 9, 12, 15, 22, 27, 28, 29, 30, 32];
+    private static readonly int[] KnownStates = [EmjState.Deal, EmjState.OwnTurn, 7, 9, 12, EmjState.Others, 22,
+        EmjState.ScoreTransfer, EmjState.AfterCall, EmjState.Result, EmjState.Selecting, EmjState.HandEnd];
     private readonly MatchSpan span = new();
     private readonly MatchTrack standing = new();
     private string standingLogged = "";

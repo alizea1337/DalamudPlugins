@@ -63,6 +63,20 @@ public sealed class DiscardTests
         Assert.Equal(Commit.Send, steps.Next(EmjState.Selecting, Hand, 5100));
     }
 
+    [Theory]
+    [InlineData(6)]
+    [InlineData(30)]
+    public void NoDiscardGoesOutBeforeTheCallListHadItsTimeToCome(int state)
+    {
+        Assert.True(DiscardInput.ListMayCome(state, options: 0, since: 0));
+        Assert.True(DiscardInput.ListMayCome(state, 0, 799));
+        // Bounded: an ordinary turn offers nothing and is played.
+        Assert.False(DiscardInput.ListMayCome(state, 0, 800));
+        // The list is there already, or the turn follows a call and has none.
+        Assert.False(DiscardInput.ListMayCome(state, 2, 100));
+        Assert.False(DiscardInput.ListMayCome(28, 0, 100));
+    }
+
     [Fact]
     public void ATileThatIsAlreadyHighlightedIsNotHighlightedAgain()
     {
@@ -111,6 +125,16 @@ public sealed class DiscardTests
         Assert.Equal(13, watch.Choice);
         // The drawn tile being the planned one, nothing is in the way.
         Assert.False(watch.Blocked(new Slot(13, 76068)));
+    }
+
+    [Fact]
+    public void ATileTakenEarlyCountsOnceThePlayerLetsGoOfItAndTakesItAgain()
+    {
+        // Within the first second the game may have gone on to selecting by itself; back in 6 and in 30 again, it was an input.
+        var watch = Watch((6, 13, 0), (30, 13, 700), (6, 13, 2000), (30, 13, 3000));
+        Assert.True(watch.Unsettled);
+        watch.Observe(8, 30, [13], 3300);
+        Assert.True(watch.Blocked(Planned));
     }
 
     [Theory]
@@ -210,6 +234,23 @@ public sealed class DiscardTests
         beside.Observe(8, 30, [6, 13], 4400);
         Assert.Equal(6, beside.Choice);
         Assert.True(beside.Blocked(hand[0]));
+    }
+
+    [Fact]
+    public void TenpaisOwnTileComingDownByItselfNeverHoldsTheTurn()
+    {
+        // The drawn tile is up from the start. Whatever the game does with the tile Tenpai took (for a riichi first, then for the
+        // discard, then on its way to the river), that one alone says nothing about the player.
+        var watch = Watch((6, 13, 0), (6, 13, 4000));
+        watch.Own(Planned, Hand);
+        watch.Observe(8, 30, [4, 13], 4100);
+        watch.Observe(8, 30, [13], 4200);
+        watch.Observe(8, 30, [13], 9000);
+        Assert.False(watch.Blocked(Planned) || watch.Unsettled);
+        // Any other tile taken meanwhile is the player's.
+        watch.Observe(8, 30, [6, 13], 9100);
+        watch.Observe(8, 30, [6, 13], 9400);
+        Assert.True(watch.Blocked(Planned));
     }
 
     [Fact]

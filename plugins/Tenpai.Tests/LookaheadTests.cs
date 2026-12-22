@@ -344,6 +344,30 @@ public class LookaheadTests
         Assert.False(clock.Late(8, committed), $"committed at {committed} ms");
     }
 
+    [Theory]
+    [InlineData(null, 500)]
+    [InlineData(null, 2000)]
+    [InlineData(10, 500)]
+    [InlineData(10, 2000)]
+    [InlineData(11, 500)]
+    [InlineData(12, 500)]
+    [InlineData(12, 2000)]
+    [InlineData(15, 500)]
+    public void ACallListThatComesLateLeavesTheRiichiItsTimeToo(int? seconds, long at)
+    {
+        // The inputs of the test above, on a turn whose clock opened before the list was up.
+        const long Settle = 400, Again = 500;
+        var clock = Opened(seconds);
+        clock.Calls(at);
+        Assert.True(clock.Deadline >= at);
+        long deadline = clock.Deadline;
+        long committed = deadline + TurnClock.Grace + Settle + Again + Settle + Settle + DiscardSteps.Acknowledge + Settle;
+        Assert.False(clock.Late(8, committed), $"committed at {committed} ms");
+        // Only the list's coming counts, not every reading it is up on.
+        clock.Calls(at + 1000);
+        Assert.Equal(deadline, clock.Deadline);
+    }
+
     [Fact]
     public void WithTheStandingKnownEachWorldIsScoredByTheRatingItLeaves()
     {

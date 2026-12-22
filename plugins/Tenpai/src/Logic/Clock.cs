@@ -160,6 +160,17 @@ internal sealed class TurnClock
         end = ends;
     }
 
+    /// <summary>
+    /// The own turn's call list has come after the clock was opened: the search gives up the time a riichi's inputs need. It
+    /// stays so when the list closes, as those inputs are still to come.
+    /// </summary>
+    public void Calls(long now)
+    {
+        if (calls) return;
+        calls = true;
+        Deadline = Math.Min(Deadline, now + Clock.Budget((int)((end - now) / 1000), think, true));
+    }
+
     /// <summary>So little of this prompt's time is left that the player must have the turn now to play it themselves.</summary>
     public bool Late(long prompt, long now) => this.prompt == prompt && end - now <= HandOver;
 }

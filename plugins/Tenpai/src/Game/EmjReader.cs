@@ -262,7 +262,6 @@ internal sealed unsafe class EmjReader
         return list != null && list->GetItemCount() is > 0 and <= 8 && !list->IsUpdatePending ? list : null;
     }
 
-    // A prompt that carries no labels in the values (the drawn win) still names its buttons in the list.
     private Call[] ListOptions(AtkComponentList* list)
     {
         var result = new Call[list->GetItemCount()];
@@ -303,8 +302,7 @@ internal sealed unsafe class EmjReader
         var declared = declarations.Update(rivers, riichi);
 
         var options = Options(addon);
-        // The list shows what the player sees: it wins over a value run that is empty or has a stale tail.
-        if (list != null && options.Length != list->GetItemCount()) options = ListOptions(list);
+        if (list != null) options = Board.OnOffer(options, ListOptions(list));
         var slots = Faces.Hand(addon, out int[] raised, out string raise);
         return new Reading
         {

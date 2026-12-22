@@ -102,6 +102,25 @@ public class TurnGateTests
     }
 
     [Fact]
+    public void TimeThePlayerHeldTheInputBackDoesNotCountAsAStall()
+    {
+        var gate = new TurnGate();
+        gate.Begin(1);
+        Assert.False(gate.Take(2, 600, true));
+        // The player holds a tile up from 800 to 7000 ms.
+        for (long now = 800; now < 7000; now += 100) gate.Pause();
+        Assert.False(gate.Take(2, 8000, true));
+        Assert.False(gate.Stalled(8000));
+        Assert.False(gate.Take(2, 8399, true));
+        Assert.True(gate.Take(2, 8400, true));
+        // An input the game ignored still ends the turn after its bound, held back or not, and is never sent twice.
+        gate.Pause();
+        Assert.False(gate.Take(2, 10800, true));
+        Assert.False(gate.Stalled(10899));
+        Assert.True(gate.Stalled(10900));
+    }
+
+    [Fact]
     public void OnlyOneActionForAStableTurnAndNeverDuringAScene()
     {
         var gate = new TurnGate();

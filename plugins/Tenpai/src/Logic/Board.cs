@@ -74,13 +74,14 @@ internal static class Board
         if (table.Picker == true) return Fail(Reason.Picker, out reason);
         if (table.Slots.Length == 0) return Fail(Reason.NoHand, out reason);
         // State 15 is also every opponent's turn. Only the call list on screen makes it the player's prompt.
-        if (table.State == 15 && !table.Popup) return Fail(Reason.Waiting, out reason);
+        if (table.State == EmjState.Others && !table.Popup) return Fail(Reason.Waiting, out reason);
 
         // Labels stay in the addon's values after a prompt closes. They only count while a prompt is up.
-        var options = table.State != 28 && table.Popup ? table.Options : [];
+        var options = table.State != EmjState.AfterCall && table.Popup ? table.Options : [];
         if (table.Popup && options.Length == 0) return Fail(Reason.NoOptions, out reason);
-        // A win named in the values while its prompt is not readable yet: wait rather than discard past it.
-        if (options.Length == 0 && table.State != 28 && table.Options.Any(o => o is Call.Tsumo or Call.Ron))
+        // A win named in the values while its prompt is not readable yet: wait rather than discard past it. A Ron can only be one
+        // passed before: the player's own turn has no discard to win on.
+        if (options.Length == 0 && table.State != EmjState.AfterCall && table.Options.Contains(Call.Tsumo))
             return Fail(Reason.NoOptions, out reason);
 
         List<Meld> sets = [];
@@ -91,7 +92,7 @@ internal static class Board
             if (Meld.Classify(own[i]) is not { } meld) { detail = i; return Fail(Reason.OwnMeld, out reason); }
             sets.Add(meld);
         }
-        int expected = (table.State == 15 ? 13 : 14) - 3 * sets.Count;
+        int expected = (table.State == EmjState.Others ? 13 : 14) - 3 * sets.Count;
         // Slots a call or an opponent's turn left without a face are dropped, but only when the rest is exactly the hand:
         // otherwise the first unreadable slot is named.
         var slots = table.Slots;
@@ -126,13 +127,30 @@ internal static class Board
         // The dealer by the seat wind; without it, by the standing's dealer.
         int dealer = table.SeatWind is >= 0 and <= 3 ? (4 - table.SeatWind) % 4 : table.Standing?.Dealer ?? -1;
         return new(slots, visible.ToArray(), rivers[0], threats, table.Dora, options,
-            table.Riichi.Length > 0 && table.Riichi[0], table.State == 15 ? table.Offered : -1,
+            table.Riichi.Length > 0 && table.Riichi[0], table.State == EmjState.Others ? table.Offered : -1,
             Raised: table.Raised, Melds: sets.ToArray(), SeatWind: table.SeatWind, RoundWind: table.RoundWind,
             Opponents: Enumerable.Range(1, 3).Select(s => Seat(table, s, rivers[s], dealer, bonus)).ToArray(),
             Standing: table.Standing,
             // Every own discard keeps a slot, a claimed one without a face.
             Turn: table.Rivers.Length > 0 ? table.Rivers[0].Length : 0);
     }
+
+    /// <summary>
+    /// A self-drawn win whose call list is not up yet: the hand is complete, or the values name the win already. There is no
+    /// other move to make, so the list is worth waiting for. A named Ron on the own turn is only a label left from before,
+    /// and after a call the options are.
+    /// </summary>
+    /// <param name="why">Why there is no move: from <see cref="Read"/>, or from <see cref="Decision.Choose"/>.</param>
+    public static bool WinMayCome(Reading table, Reason why) =>
+        table.State is EmjState.OwnTurn or EmjState.Selecting && !table.Popup &&
+        (why == Reason.Complete || why == Reason.NoOptions && table.Options.Contains(Call.Tsumo));
+
+    /// <summary>
+    /// The calls on offer: what the list on screen shows. The addon's values name them too, but they can still hold those of a call
+    /// passed before (a drawn win writes none there), so they only stand in for a list whose lines can't be read yet.
+    /// </summary>
+    public static Call[] OnOffer(Call[] named, Call[] listed) =>
+        named.Length == listed.Length && listed.Contains(Call.Unknown) ? named : listed;
 
     private static Opponent Seat(Reading table, int seat, int[] river, int dealer, int[] bonus)
     {

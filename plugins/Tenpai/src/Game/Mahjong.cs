@@ -106,6 +106,13 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         log.Information("Tenpai turn clock opens at {Clock} s, look-ahead budget {Budget} ms of the {Setting} s setting", key, clock.Budget, Settings.ThinkSeconds);
     }
 
+    // Opens the prompt's clock, or gives it the timer's next reading.
+    private unsafe void KeepTime(AtkUnitBase* addon, long prompt, long now, bool calls)
+    {
+        if (!clock.Opened(prompt)) OpenClock(addon, prompt, now, calls);
+        else clock.Read(reader.TimeLeft(addon, now), now);
+    }
+
     // The look-ahead's decision so far and whether it is final. Only a final decision may send input; until then the
     // current leader is shown and outlined. The engine's choice stands when there is nothing to compare, the
     // budget is too short, or the search fails.
@@ -117,8 +124,10 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
             unlooked = "kept from the passed riichi";
             return (Lookahead.Decide(snapshot, prior, f.Move), true);
         }
-        if (!clock.Opened(prompt)) OpenClock(addon, prompt, now, snapshot.Options.Length > 0 && snapshot.Slots.Length % 3 == 2);
-        else clock.Read(reader.TimeLeft(addon, now), now);
+        bool calls = snapshot.Options.Length > 0 && snapshot.Slots.Length % 3 == 2;
+        KeepTime(addon, prompt, now, calls);
+        // The list can come after the clock was opened. Told before the search starts: it takes its time from the deadline.
+        if (calls) clock.Calls(now);
         if (clock.Budget < 300 || fellBack == prompt)
         {
             if (fellBack != prompt) unlooked = Settings.ThinkSeconds <= 0 ? "the look-ahead is off" : $"the turn clock left {clock.Budget} ms to look ahead";
@@ -278,6 +287,13 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         if (snapshot == null)
         {
             Note(reason, info, state, table);
+            if (mine && Board.WinMayCome(table, reason))
+            {
+                AwaitWin(addon, prompt, now, play);
+                // The check for a turn running out below is not reached from here.
+                if (clock.Late(prompt, now)) Stop(reason, info);
+                return prompt;
+            }
             unclear ??= now;
             if (now - unclear >= 800 && mine) Stop(reason, info);
             return prompt;
@@ -318,7 +334,13 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         if (plan.Action == Call.Manual)
         {
             look = null;
-            // The call list can come a moment after the drawn tile: a complete hand without its win on offer is not final yet.
+            if (mine && Board.WinMayCome(table, plan.Why))
+            {
+                (why, detail) = (plan.Why, 0);
+                AwaitWin(addon, prompt, now, play);
+                return prompt;
+            }
+            // Anything else gets a moment too: a reading can be wrong while the table is still changing.
             unsure ??= now;
             if (mine && now - unsure >= 800) Stop(plan.Why);
             return prompt;
@@ -389,6 +411,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         }
         // While an earlier discard has not landed, a flickering state that starts a new prompt must not send it twice.
         if (landing.Pending) { Wait(prompt, "the last discard has not landed yet"); return prompt; }
+        // A discard decided early, or taken over from the player, must not go out past a riichi or a quad about to be offered.
+        if (DiscardInput.ListMayCome(state, snapshot.Options.Length, now - promptSince)) return prompt;
         // The player raised the planned tile already: only the commit is left.
         if (!DiscardInput.IsHighlighted(state, table.Raised, slot))
         {
@@ -419,10 +443,22 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         landing.Sent(landingKind, table.Rivers.Length > 0 ? table.Rivers[0].Length : 0, now);
     }
 
+    // The drawn tile wins, but its call list isn't up yet. Nothing else is worth the turn, so there is no short bound: the wait
+    // ends when the turn has to go to the player (TurnClock.Late), for which the clock must run. A list that then comes with
+    // something unreadable gets its own moment.
+    private unsafe void AwaitWin(AtkUnitBase* addon, long prompt, long now, bool play)
+    {
+        unclear = unsure = null;
+        KeepTime(addon, prompt, now, calls: true);
+        if (play) Wait(prompt, "the hand is complete and its win is not on offer yet");
+    }
+
     // The player holds another tile up, or may be about to: nothing is sent now. Putting it down gives the turn back; one still
     // up when the time to play the turn is over leaves it to the player (TurnClock.Late).
     private bool Held(Slot? tile, long prompt)
     {
+        // The gate's own bound must not run out while the player decides.
+        if (raise.Blocked(tile) || raise.Unsettled) Pause();
         if (raise.Blocked(tile))
         {
             (why, detail) = (Reason.Raised, raise.Choice);

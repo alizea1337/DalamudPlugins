@@ -33,6 +33,37 @@ public class BoardTests
         Assert.Equal([Call.Riichi, Call.Pass], popup!.Options);
     }
 
+    [Theory]
+    [InlineData(6)]
+    [InlineData(30)]
+    public void ARonPassedEarlierDoesNotHoldUpTheNextOwnTurn(int state)
+    {
+        // Its label stays in the values. On the own turn there is no discard to win on, so it can only be the one left from before.
+        var turn = Board.Read(Table("1m 24688p 35s 224567z", state) with { Options = [Call.Ron, Call.Pass] }, out var reason, out _);
+        Assert.Equal(Reason.None, reason);
+        Assert.Empty(turn!.Options);
+        // A win drawn there still waits for its list.
+        var won = Table("123m 456p 789s 111z 22z", state) with { Options = [Call.Ron, Call.Pass] };
+        var plan = Decision.Choose(Board.Read(won, out _, out _)!);
+        Assert.Equal(Reason.Complete, plan.Why);
+        Assert.True(Board.WinMayCome(won, plan.Why));
+        // The win the values name themselves is never discarded past.
+        Assert.Null(Board.Read(Table("1m 24688p 35s 224567z", state) with { Options = [Call.Tsumo, Call.Pass] }, out reason, out _));
+        Assert.Equal(Reason.NoOptions, reason);
+    }
+
+    [Fact]
+    public void TheCallListOnScreenWinsOverLabelsLeftFromAnEarlierCall()
+    {
+        // A pon was passed, then the win is drawn: as many lines, other calls.
+        Assert.Equal([Call.Tsumo, Call.Pass], Board.OnOffer([Call.Pon, Call.Pass], [Call.Tsumo, Call.Pass]));
+        Assert.Equal([Call.Tsumo, Call.Pass], Board.OnOffer([], [Call.Tsumo, Call.Pass]));
+        Assert.Equal([Call.Riichi, Call.Pass], Board.OnOffer([Call.Riichi, Call.Kan, Call.Pass], [Call.Riichi, Call.Pass]));
+        // A list whose lines aren't written yet is named by the values.
+        Assert.Equal([Call.Riichi, Call.Pass], Board.OnOffer([Call.Riichi, Call.Pass], [Call.Unknown, Call.Unknown]));
+        Assert.Equal([Call.Unknown, Call.Pass], Board.OnOffer([], [Call.Unknown, Call.Pass]));
+    }
+
     [Fact]
     public void ACallPromptWithoutReadableButtonsWaits()
     {
@@ -40,6 +71,32 @@ public class BoardTests
         Assert.Equal(Reason.NoOptions, reason);
         Assert.Null(Board.Read(Table("1m 2468p 35s 224567z", 15) with { Popup = true }, out reason, out _));
         Assert.Equal(Reason.NoOptions, reason);
+    }
+
+    [Fact]
+    public void ADrawnWinIsWaitedForUntilItsCallListIsUp()
+    {
+        const string Won = "123m 456p 789s 111z 22z";
+        foreach (int state in new[] { 6, 30 })
+        {
+            // The hand is complete and nothing is on offer yet.
+            var table = Table(Won, state);
+            Assert.Equal(Reason.Complete, Decision.Choose(Board.Read(table, out _, out _)!).Why);
+            Assert.True(Board.WinMayCome(table, Reason.Complete));
+            // The values name the win before the list can be read.
+            var named = table with { Options = [Call.Tsumo, Call.Pass] };
+            Assert.Null(Board.Read(named, out var reason, out _));
+            Assert.True(Board.WinMayCome(named, reason));
+            // A ron belongs to another player's discard: a label left over.
+            Assert.False(Board.WinMayCome(table with { Options = [Call.Ron, Call.Pass] }, Reason.NoOptions));
+            // The list is up and holds no win, or can't be read: waiting brings nothing.
+            Assert.False(Board.WinMayCome(table with { Popup = true, Options = [Call.Kan, Call.Pass] }, Reason.Complete));
+            Assert.False(Board.WinMayCome(table with { Popup = true }, Reason.NoOptions));
+            Assert.False(Board.WinMayCome(table, Reason.HandCount));
+        }
+        // The first turn after a call offers no win, and another player's discard has its own list.
+        Assert.False(Board.WinMayCome(Table(Won, 28), Reason.Complete));
+        Assert.False(Board.WinMayCome(Table(Won, 15) with { Options = [Call.Tsumo] }, Reason.NoOptions));
     }
 
     [Fact]

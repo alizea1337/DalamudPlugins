@@ -12,6 +12,13 @@ internal static class DiscardInput
     public static int[] Highlight(Slot tile) => [15, tile.Icon];
     public static int[] Commit(Slot tile) => [7, tile.Number];
 
+    /// <summary>
+    /// The call list (a riichi, a quad) can come a moment after the drawn tile, <paramref name="since"/> milliseconds into the
+    /// turn: until it has had that time, no discard goes out past it. After a call there is none to wait for.
+    /// </summary>
+    public static bool ListMayCome(int state, int options, long since) =>
+        options == 0 && state != EmjState.AfterCall && since < 800;
+
     /// <summary>The tile is highlighted already (the player took it): highlighting it again could lower it.</summary>
     public static bool IsHighlighted(int state, int[] raised, Slot tile) => state == EmjState.Selecting && raised.Contains(tile.Number);
 }
@@ -92,7 +99,8 @@ internal sealed class RaiseWatch
             moved = null;
             own = null;
         }
-        if (state == EmjState.Selecting) selecting ??= now;
+        // Counted anew each time the game goes on to it: a tile let go of and taken again later is an input.
+        selecting = state == EmjState.Selecting ? selecting ?? now : null;
         int taken = Taken(state, raised);
         if (taken == -1)
         {
@@ -112,6 +120,8 @@ internal sealed class RaiseWatch
         // The tile the turn opened with can stay up beside the one taken, and so can Tenpai's own.
         var others = raised.Where(s => !first.Contains(s) && own?.Contains(s) != true).ToArray();
         if (others.Length > 0) return others.Length == 1 ? others[0] : -2;
+        // The drawn tile up alone after Tenpai's own input stays unread: the game may have lowered Tenpai's tile by itself, and
+        // taking that for a pick would hold back every discard.
         bool chosen = own == null && state == EmjState.Selecting && firstState != EmjState.Selecting && selecting - opened >= Opening;
         return !chosen ? -1 : raised.Length == 1 ? raised[0] : -2;
     }
