@@ -2609,6 +2609,36 @@ public class NavMoveTripTests
         Assert.True(trip.Phase == TripPhase.Done && trip.Asides == 0, $"{trip.Phase} at {at}, asides {trip.Asides}: {trip.Failure}");
     }
 
+    [Theory]
+    [InlineData(1.5f, true)]
+    [InlineData(6.5f, false)]
+    public void OnlyWhatWasSeenShutHereIsLearnedAsShut(float half, bool learned)
+    {
+        // Held in the middle for the whole window. After the step aside something pushes it towards the edge close to one side, beside where
+        // it was held or some yalms along, and then holds it there: only the first is a second look at the same place.
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var goal = new Vector3(0, 0, 60);
+            var ways = 0;
+            var sim = new Sim
+            {
+                Obstacle = (at, step) => at.Z < 20 || step.Z <= 0 ? step
+                    : ways == 1 && step.Z > MathF.Abs(step.X) ? new Vector3(MathF.Sign(at.X) * step.Length() / 10, 0, 0) : step with { Z = 0 },
+            };
+            var trip = new Trip(Request(goal), seed, (_, _) => true, groundTo: (_, to) => MathF.Abs(to.X) <= half);
+            trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+            sim.Run(trip, 60, t =>
+            {
+                if (t.Phase != TripPhase.Replanning) return false;
+                if (ways++ == 0) sim.At.X = MathF.Sign(sim.At.X) * (half - 0.2f);
+                t.Planned(Walk(sim.At, goal), sim.T);
+                return false;
+            });
+            Assert.Equal(TripPhase.Failed, trip.Phase);
+            Assert.True(learned == trip.GroundFailure.HasValue, $"seed {seed}: {trip.GroundFailure} asides {trip.Asides} ways {ways}: {trip.Failure}");
+        }
+    }
+
     /// <summary>What Travel does once this trip has ended without arriving.</summary>
     private static NavEndStep AfterStop(Trip trip)
         => NavEndRule.After(new NavFailure(trip.Failure!, trip.FailureRetryable, SteppedAside: trip.SteppedAside, NoHeadway: trip.NoHeadway) { AtAnEdge = trip.AtAnEdge },

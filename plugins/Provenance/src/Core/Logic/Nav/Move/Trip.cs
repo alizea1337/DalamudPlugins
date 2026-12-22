@@ -1967,10 +1967,14 @@ public sealed partial class Trip
         return TripOrder.Still();
     }
 
+    /// <summary>A push this near (yalms, a gate's width) to where a way that is shut was seen is at the same thing.</summary>
+    private const float SamePlace = 3f;
+
     /// <summary>A step aside as drawn or chosen (<see cref="asideHeading"/>, <see cref="asideLength"/>, <see cref="asideFor"/>), and then a new way.</summary>
     private TripOrder StepAside(TripSense s, PathFollower f, float wanted, bool observed, bool snag, bool pushed)
     {
-        if (!f.Flying) observedRecovery = observed ? (s.Position, wanted, !pushed || observedRecovery is { Shut: true }) : null;
+        if (!f.Flying) observedRecovery = observed ? (s.Position, wanted, !pushed
+            || observedRecovery is { Shut: true } shut && Across(s.Position, shut.Position) <= SamePlace) : null;
         asideIssued = asideOnGround = false;
         asides++;
         asideFrom = s.Position;
