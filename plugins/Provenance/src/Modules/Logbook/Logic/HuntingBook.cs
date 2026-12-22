@@ -67,8 +67,9 @@ internal sealed record HuntingArea(string Name, HuntingPlace Place, uint Territo
     public int Minimum(int rank) => Math.Max(rank * 10, Level + 2);
     public bool CanHunt(int rank, int jobLevel)
         => CanVisit && Place == HuntingPlace.Field && Level > 0 && jobLevel >= Minimum(rank);
+    // The table's level chooses the area. The monster itself only has to stand two levels below the character.
     public bool CanEngage(int rank, int currentLevel, uint territory, int actualLevel, bool inFate)
-        => !inFate && Territory == territory && actualLevel > 0 && actualLevel <= Level && CanHunt(rank, currentLevel);
+        => !inFate && Territory == territory && actualLevel > 0 && actualLevel <= currentLevel - 2 && CanHunt(rank, currentLevel);
 
     // A FATE's monster is never a mark, but one that attacks is fought off like any other.
     public HuntEnemy Enemy(bool matches, int rank, int level, uint territory, int actualLevel, bool inFate)

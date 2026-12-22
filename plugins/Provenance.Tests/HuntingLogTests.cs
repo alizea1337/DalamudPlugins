@@ -48,7 +48,8 @@ public sealed class HuntingLogTests
         var area = new HuntingArea("Greentear", HuntingPlace.Field, 148, Level: 5);
         Assert.Equal(HuntEnemy.Mark, area.Enemy(true, 0, 10, 148, 5, false));
         Assert.Equal(HuntEnemy.Other, area.Enemy(false, 0, 10, 148, 5, false));
-        Assert.Equal(HuntEnemy.Other, area.Enemy(true, 0, 10, 148, 6, false));
+        Assert.Equal(HuntEnemy.Mark, area.Enemy(true, 0, 10, 148, 6, false));
+        Assert.Equal(HuntEnemy.Other, area.Enemy(true, 0, 10, 148, 9, false));
         Assert.Equal(HuntEnemy.Other, area.Enemy(true, 0, 10, 152, 5, false));
         foreach (var matches in new[] { false, true })
         {
@@ -331,6 +332,17 @@ public sealed class HuntingLogTests
         Assert.False(area.CanEngage(1, 16, 140, 0, false));
         Assert.False(area.CanEngage(1, 16, 140, 15, false));
         Assert.False(area.CanEngage(1, 14, 140, 14, false));
+    }
+
+    [Fact]
+    public void AMarkAboveTheTablesLevelIsFoughtFromTwoLevelsAbove()
+    {
+        var area = new HuntingArea("zone", HuntingPlace.Field, 140, new(1, 2), 14);
+        Assert.True(area.CanEngage(1, 100, 140, 15, false));
+        Assert.True(area.CanEngage(1, 20, 140, 18, false));
+        Assert.False(area.CanEngage(1, 20, 140, 19, false));
+        Assert.False(area.CanEngage(1, 100, 140, 15, true)); // a FATE's, however low
+        Assert.False(area.CanEngage(1, 100, 141, 15, false));
     }
 
     [Fact]
