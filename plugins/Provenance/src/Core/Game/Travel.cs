@@ -513,6 +513,7 @@ internal sealed unsafe partial class Travel
         hopTalkAt = double.NaN;
         mainCrystal = false;
         aethernetOnly = false;
+        crystalTrip?.Cancel();
         crystalTrip = null;
         walkLeg = new();
         standstill.Reset();
