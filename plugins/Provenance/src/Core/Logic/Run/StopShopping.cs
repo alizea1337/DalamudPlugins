@@ -27,6 +27,9 @@ internal static class StopShoppingRule
         => spending?.PendingFor(shopper) > 0 ? spending.CanDecline(shopper) ? StopShopping.DeclineOrder : StopShopping.AwaitReceipt
             : atVendor ? StopShopping.LeaveWindows : StopShopping.EndNow;
 
-    /// <summary>A second stop doesn't wait for the windows to be left. A purchase already sent is still waited for, so it is counted.</summary>
-    public static bool EndsOnSecondStop(StopShopping now) => now != StopShopping.AwaitReceipt;
+    /// <summary>
+    /// A second stop doesn't wait for the windows to be left. An open order is still waited for (its own time limit ends it): it may
+    /// be on its way without the ledger knowing, before its question opens or after the can't-equip warning's Yes.
+    /// </summary>
+    public static bool EndsOnSecondStop(StopShopping now) => now is StopShopping.EndNow or StopShopping.LeaveWindows;
 }

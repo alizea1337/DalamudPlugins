@@ -51,17 +51,21 @@ public sealed class StopShoppingTests
     }
 
     [Fact]
-    public void A_second_stop_ends_at_once_unless_a_purchase_is_already_sent()
+    public void A_second_stop_ends_at_once_unless_an_order_is_open()
     {
         Assert.True(StopShoppingRule.EndsOnSecondStop(OnStop(atVendor: false)));
         Assert.True(StopShoppingRule.EndsOnSecondStop(OnStop(atVendor: true)));
 
         spending.Reset(1000);
         spending.Order(31, 0, 4, 200, Now, shopper);
-        Assert.True(StopShoppingRule.EndsOnSecondStop(OnStop(atVendor: true)));
+        // Its question isn't up yet, or the can't-equip warning got its Yes: neither is in the ledger, and it can't be declined yet.
+        Assert.False(StopShoppingRule.EndsOnSecondStop(OnStop(atVendor: true)));
 
         Assert.True(spending.TryConfirm(Now, sceneBusy: false, shopper));
         Assert.False(StopShoppingRule.EndsOnSecondStop(OnStop(atVendor: true)));
+
+        Assert.Equal(ExchangeState.Received, spending.Read(4, Now.AddSeconds(1), shopper));
+        Assert.True(StopShoppingRule.EndsOnSecondStop(OnStop(atVendor: true)));
     }
 
     [Fact]
