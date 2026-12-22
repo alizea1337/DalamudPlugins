@@ -520,6 +520,26 @@ public sealed class DiscardTests
     }
 
     [Fact]
+    public void ATileTakenRightAfterTenpaisAnswerTeachesNothingAboutACursorEither()
+    {
+        // Tenpai passes a riichi three seconds into the turn, and the player takes the drawn tile at once.
+        var watch = new RaiseWatch();
+        for (long now = 0; now < 12000; now += 90)
+        {
+            if (now == 2970) watch.Restart();
+            watch.Hear(8, now == 3510 ? [Input("15=13")] : [], now);
+            watch.Observe(8, now < 2970 ? EmjState.OwnTurn : EmjState.Selecting, [13], now, list: now is >= 1980 and < 2970);
+        }
+        Assert.True(watch.Blocked(Planned));
+        for (long now = 20000; now < 22000; now += 90)
+        {
+            watch.Hear(16, now == 20090 ? [Input("15=13")] : [], now);
+            watch.Observe(16, now < 20090 ? EmjState.OwnTurn : EmjState.Selecting, [13], now);
+        }
+        Assert.True(watch.Blocked(Planned));
+    }
+
+    [Fact]
     public void OnceATileTakenAfterACallWentOnToSelectingARaiseThatStaysBeforeItIsOnlyAHover()
     {
         var watch = new RaiseWatch();
