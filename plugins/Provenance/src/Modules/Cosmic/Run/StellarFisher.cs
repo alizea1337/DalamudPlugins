@@ -263,7 +263,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (now < waitUntil || Scene.Busy || Services.Condition[ConditionFlag.OccupiedInCutSceneEvent] ||
             Services.Condition[ConditionFlag.WatchingCutscene] || Services.Condition[ConditionFlag.WatchingCutscene78]) return Stowing.Waiting;
         var state = RodGame.Read().State;
-        if (OurRod && state == FishingState.ConfirmingCollectable && Angler.CollectablePrompt() == true && Interact.Yes())
+        if (OurRod && state == FishingState.ConfirmingCollectable && Angler.CollectablePrompt() == true && (Questions.YesHeld() || Interact.Yes()))
         {
             Wait(0.7);
             return Stowing.Waiting;

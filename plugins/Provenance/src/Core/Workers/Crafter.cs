@@ -774,6 +774,7 @@ internal sealed unsafe class Crafter
         switch (Questions.Answer(RepairQuestions.Value))
         {
             case QuestionAnswer.Answered: deadline = CraftRepair.OnInput(now, deadline); Wait(1.5); return;
+            case QuestionAnswer.Held: Wait(0.3); return;
             case QuestionAnswer.NotOurs: RepairFailed(L($"Couldn't repair: {Questions.NotOursReason}.")); return;
             case QuestionAnswer.Unclickable: RepairFailed(L($"Couldn't repair: {Questions.UnclickableReason}.")); return;
         }

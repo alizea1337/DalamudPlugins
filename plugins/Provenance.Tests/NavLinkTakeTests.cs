@@ -333,6 +333,22 @@ public class NavLinkTakeTests
     }
 
     [Fact]
+    public void A_yes_the_game_held_back_is_asked_for_again_and_starts_no_wait_for_the_ride()
+    {
+        var g = new Game();
+        var take = new LinkTake(Lift, g.T, g.At);
+        Assert.Equal(LinkAct.Interact, g.Step(take).Act);
+        g.Window = LinkWindow.YesNo;
+        Assert.Equal(LinkAct.Yes, g.Step(take).Act);
+        take.NotYet();
+        Assert.Equal(LinkAct.Yes, g.Until(take, LinkAct.Yes, 0.5).Act);
+        take.NotYet();
+        // Closed before its Yes could be clicked: the holder is talked to again, not waited for as a ride under way.
+        g.Window = LinkWindow.None;
+        Assert.Equal(LinkAct.Interact, g.Until(take, LinkAct.Interact, 7).Act);
+    }
+
+    [Fact]
     public void AnotherQuestionLeftUpEndsItAsInterruptedNotAsABadLink()
     {
         var g = new Game { Ours = false };

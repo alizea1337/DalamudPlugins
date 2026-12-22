@@ -969,7 +969,7 @@ internal sealed unsafe class LeveRun : IActivity
         if (!May("accept confirmation", 1)) return;
         switch (Questions.Answer(AcceptQuestion.Value))
         {
-            case QuestionAnswer.None: return;
+            case QuestionAnswer.None or QuestionAnswer.Held: return;
             case QuestionAnswer.NotOurs: Unknown("accept confirmation", "SelectYesno"); return;
             case QuestionAnswer.Unclickable: Stop(Questions.UnclickableReason, true); return;
         }

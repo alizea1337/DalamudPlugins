@@ -308,6 +308,7 @@ internal sealed unsafe class FortuneDrawer
             // that question (and the price question) is answered; any other is left for the player.
             var again = !(spun && !CanDraw(planet));
             var answer = Questions.Answer(again ? DrawQuestions.Value : AgainQuestion.Value, yes: again);
+            if (answer == QuestionAnswer.Held) { Wait(0.3); return; }
             if (answer == QuestionAnswer.NotOurs) { Fail(L($"Stopped at the fortune wheels: {Questions.NotOursReason}.")); return; }
             if (answer == QuestionAnswer.Unclickable) { Fail(L($"Stopped at the fortune wheels: {Questions.UnclickableReason}.")); return; }
             if (!again) { DebugLog.Write("fortune", "asked for another draw: no (nothing left to pay with)"); Wait(1); return; }
@@ -410,6 +411,7 @@ internal sealed unsafe class FortuneDrawer
         switch (Questions.Answer(PriceQuestion.Value))
         {
             case QuestionAnswer.Answered: Wait(0.8); return true;
+            case QuestionAnswer.Held: Wait(0.3); return true;
             case QuestionAnswer.NotOurs: Fail(L($"Stopped at Orbitingway: {Questions.NotOursReason}.")); return true;
             case QuestionAnswer.Unclickable: Fail(L($"Stopped at Orbitingway: {Questions.UnclickableReason}.")); return true;
             default: return false;

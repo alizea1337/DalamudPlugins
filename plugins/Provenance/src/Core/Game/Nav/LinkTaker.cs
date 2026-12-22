@@ -75,7 +75,11 @@ internal sealed unsafe class LinkTaker
                 take.InteractionResult(holder.GameObjectId, Talk(holder));
                 break;
             case LinkAct.Yes:
-                if (Questions.Answer(question) == QuestionAnswer.Unclickable) take.Refused(Questions.UnclickableReason, bad: false);
+                switch (Questions.Answer(question))
+                {
+                    case QuestionAnswer.Unclickable: take.Refused(Questions.UnclickableReason, bad: false); break;
+                    case QuestionAnswer.Held: take.NotYet(); break;
+                }
                 break;
             case LinkAct.Choose:
                 var i = OursIn(menu);

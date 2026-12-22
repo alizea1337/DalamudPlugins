@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using ECommons;
 using ECommons.UIHelpers.AddonMasterImplementations;
+using FFXIVClientStructs.FFXIV.Client.UI;
 using Lumina.Excel;
 using Lumina.Text.ReadOnly;
+using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Text;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -20,6 +22,8 @@ internal enum QuestionAnswer
     NotOurs,
     /// <summary>It was ours, but its button isn't where it should be (the game may have been updated): not clicked.</summary>
     Unclickable,
+    /// <summary>It was ours, but the game holds its Yes back for now (<see cref="Questions.YesHeld"/>): look again in a moment.</summary>
+    Held,
 }
 
 /// <summary>
@@ -94,6 +98,19 @@ internal static unsafe class Questions
         catch (Exception) { return null; }
     }
 
+    private static readonly YesHold yesHold = new();
+
+    /// <summary>
+    /// The Yes of the question that's up is still greyed out, and only just: wait, bounded (<see cref="YesHold"/>). A caller whose
+    /// confirmation is used up by the click looks here before it. False with no question up, or its button not where it should be.
+    /// </summary>
+    public static bool YesHeld()
+    {
+        var yesno = (AddonSelectYesno*)Interact.Ready("SelectYesno");
+        var button = yesno == null ? null : yesno->YesButton;
+        return yesHold.Held(DateTime.UtcNow, yesno == null ? 0u : yesno->Id, enabled: button == null || button->IsEnabled);
+    }
+
     /// <summary>
     /// Answers the Yes/No that's up (<paramref name="yes"/> or no) only when its text fits one of <paramref name="known"/>;
     /// any other is left alone for the player. Never logs the text (it can name a player).
@@ -106,6 +123,7 @@ internal static unsafe class Questions
         try { text = new AddonMaster.SelectYesno((nint)yesno).Text; }
         catch (Exception) { text = null; }
         if (!QuestionShape.AnyFits(text, known)) return QuestionAnswer.NotOurs;
+        if (yes && YesHeld()) return QuestionAnswer.Held;
         var clicked = yes ? Interact.Yes(yesno) : Interact.No(yesno);
         return clicked ? QuestionAnswer.Answered : QuestionAnswer.Unclickable;
     }

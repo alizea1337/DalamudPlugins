@@ -1099,6 +1099,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             switch (Questions.Answer(questions, yes: allowLoss))
             {
                 case QuestionAnswer.None: return;
+                case QuestionAnswer.Held: Wait(0.3); return;
                 case QuestionAnswer.NotOurs: FailVisit(Questions.NotOursReason + "."); return;
                 case QuestionAnswer.Unclickable: FailVisit(Questions.UnclickableReason + "."); return;
             }

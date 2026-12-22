@@ -305,6 +305,7 @@ internal sealed unsafe class PlanetTrip : Core.Data.IExchangeTrip
         switch (Questions.Answer(TravelQuestions.Value))
         {
             case QuestionAnswer.Answered: Wait(1); return true;
+            case QuestionAnswer.Held: Wait(0.3); return true;
             case QuestionAnswer.NotOurs: Fail(L($"Stopped the trip: {Questions.NotOursReason}.")); return true;
             case QuestionAnswer.Unclickable: Fail(L($"Stopped the trip: {Questions.UnclickableReason}.")); return true;
             default: return false;

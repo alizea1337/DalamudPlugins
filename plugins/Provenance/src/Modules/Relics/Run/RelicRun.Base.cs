@@ -86,7 +86,7 @@ internal sealed partial class RelicRun
             || RelicProduction.Bind(price.Item, 1, (uint)price.Cost) is not { } question || !question.Fits(prompt)
             || RelicShop.Prototype(price, gilShop) != BaseRow.Ready)
         { Refuse("SelectYesno"); return; }
-        if (!Allow("baseConfirm")) return;
+        if (Questions.YesHeld() || !Allow("baseConfirm")) return;
         if (!run.Press(order, "confirm", core.Config.Save, () => OwnShop()
             && Interact.VisibleWindow("SelectYesno") == id && RelicShop.Prototype(price, gilShop) == BaseRow.Ready
             && Questions.Answer([question]) == QuestionAnswer.Answered))

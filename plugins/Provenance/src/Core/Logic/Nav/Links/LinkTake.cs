@@ -162,7 +162,7 @@ public sealed class LinkTake
     /// </summary>
     public void Refused(string why, bool bad) => end ??= new LinkStep(LinkAct.Wait, Failure: why, Bad: bad);
 
-    /// <summary>The aethernet's list wasn't filled in yet: the pick is asked for again.</summary>
+    /// <summary>The aethernet's list wasn't filled in yet, or the game still held the Yes back: it is asked for again.</summary>
     public void NotYet() => answeredAt = double.NaN;
 
     public LinkStep Tick(LinkSense s)

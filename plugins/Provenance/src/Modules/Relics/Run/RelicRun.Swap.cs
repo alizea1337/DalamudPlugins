@@ -67,7 +67,7 @@ internal sealed partial class RelicRun
         if (Interact.IsOpen("SelectYesno"))
         {
             var id = Interact.VisibleWindow("SelectYesno");
-            if (id == 0 || pending.WaitingForClose(id, RelicPending.GearsetYes)) return;
+            if (id == 0 || pending.WaitingForClose(id, RelicPending.GearsetYes) || Questions.YesHeld()) return;
             if (pending.Button != "confirm" || !StillOffered(status, stock, pending)
                 || !run.CanAnswerDelivery(phase, stage, stock, spare, Scene.Busy, gearset: true)
                 || GearsetQuestion.Value is not { } known || !known.Fits(Questions.Prompt(id))

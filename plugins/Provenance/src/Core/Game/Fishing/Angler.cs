@@ -472,6 +472,7 @@ internal sealed unsafe class Angler : IDisposable
         {
             if (now < lockUntil) return;
             var known = CollectablePrompt(job?.MinimumCollectability, out var keep);
+            if (known == true && keep && Questions.YesHeld()) return;
             if (known == true && (keep ? Interact.Yes() : Interact.No()))
             {
                 promptWait.Reset();

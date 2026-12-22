@@ -200,6 +200,7 @@ internal sealed partial class RelicRun
                     ? Settings.AllowLucisBuyBack && section == sale.Shop && RelicShop.Prototype(sale, shop) == BaseRow.Ready
                     : sealRow >= 0 && RelicCompanyShop.Find(shop, sale, ItemName(sale.Item)) == sealRow);
         }
+        if (Questions.YesHeld()) return;
         if (known == null || !Matches() || !run.Press(pending, "confirm", core.Config.Save, () =>
             Matches() && Questions.Answer([known]) == QuestionAnswer.Answered)) { Refuse("SelectYesno"); return; }
         Fired("supplyConfirm");

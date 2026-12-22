@@ -424,6 +424,8 @@ internal sealed unsafe class Shopper
                 return true;
             }
             if (BindPurchase == null && AnswerCannotEquip()) return true;
+            // Before the purchase's one confirmation is used up.
+            if (Questions.YesHeld()) { Wait(0.3); return true; }
             if (BindPurchase == null ? !spending.TryConfirm(DateTime.UtcNow, Scene.Busy, this)
                 : Scene.Busy || boundPurchase?.ConfirmationAttempted == true)
             {
@@ -435,6 +437,7 @@ internal sealed unsafe class Shopper
         switch (AnswerOrder(yes: true))
         {
             case QuestionAnswer.Answered: Wait(0.5); return true;
+            case QuestionAnswer.Held: Wait(0.3); return true;
             case QuestionAnswer.NotOurs: Fail(L($"Stopped buying: {Questions.NotOursReason}.")); return true;
             case QuestionAnswer.Unclickable: Fail(L($"Stopped buying: {Questions.UnclickableReason}.")); return true;
             default: return false;

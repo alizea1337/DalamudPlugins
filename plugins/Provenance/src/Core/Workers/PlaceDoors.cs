@@ -170,7 +170,7 @@ internal static unsafe class PlaceDoors
     public static string UnclickableReason => L("The game's Yes/No window isn't as Provenance expects (the game may have been updated), so it wasn't clicked.");
 
     /// <summary>What a Yes/No that's up came to.</summary>
-    public enum Answer { NoQuestion, Yes, Declined, NotOurs, Unclickable }
+    public enum Answer { NoQuestion, Yes, Declined, NotOurs, Unclickable, Held }
 
     /// <summary>
     /// Only answers a question from the trip's own click. Yes requires the matching text from the game.
@@ -186,6 +186,7 @@ internal static unsafe class PlaceDoors
         catch (Exception) { text = ""; }
         if (ours(text))
         {
+            if (Questions.YesHeld()) return Answer.Held;
             // A Yes button the game moved isn't clicked: the trip stops with the reason.
             return Interact.Yes(yesno) ? Answer.Yes : Answer.Unclickable;
         }

@@ -214,6 +214,7 @@ internal sealed unsafe class SpearGame
         if (now < blockUntil || now < nextLeave || !CanAct() || Services.Condition[ConditionFlag.ExecutingGatheringAction]) return false;
         if (AbandonPrompt() is var prompt && prompt != null)
         {
+            if (Questions.YesHeld()) return false;
             nextLeave = now + LeaveRetryMs;
             if (!Interact.Yes(prompt)) return false;
             Services.Log.Debug("Spearfishing: abandoning the teeming waters");
@@ -377,6 +378,7 @@ internal sealed unsafe class SpearGame
     {
         var known = Angler.CollectablePrompt(MinimumCollectability, out var keep);
         if (known == null) { promptWait.Reset(); return false; }
+        if (known == true && keep && Questions.YesHeld()) return true;
         if (known == true && (keep ? Interact.Yes() : Interact.No()))
         {
             promptWait.Reset();
