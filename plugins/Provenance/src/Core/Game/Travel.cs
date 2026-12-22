@@ -411,9 +411,11 @@ internal sealed unsafe partial class Travel
     public bool AllowInZoneTeleport { get; set; } = true;
 
     /// <summary>
-    /// A map answer can use the usual rescue, unless the trip just came from the same aetheryte.
+    /// A map answer can use the usual rescue, unless the trip just came from the same aetheryte or the character stands at it: the map
+    /// would only be asked the same again.
     /// </summary>
-    private bool MapAnswerTeleport => MayRescue && Rescue() is { } to && teleportedTo != to.AetheryteId;
+    private bool MapAnswerTeleport => MayRescue && Rescue() is { } to && teleportedTo != to.AetheryteId
+        && !(Interact.Crystal(to.AetheryteId) is { } crystal && Interact.InReach(crystal) == true);
 
     /// <summary>The shipped table's times to the goal for <see cref="Rescue"/>, asked as the walk begins (null: none to go by).</summary>
     private System.Threading.Tasks.Task<Func<TeleportOption, TravelTime?>?>? rescueTimes;
