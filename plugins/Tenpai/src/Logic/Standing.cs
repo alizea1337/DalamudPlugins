@@ -133,8 +133,7 @@ internal static class Placement
             DeclinesWin(turn, standing, Call.Tsumo) && Array.FindIndex(turn.Slots, s => s.Number == 13) is var drawn and >= 0)
             return new(Call.Discard, -1, [Tsumogiri(drawn)]);
         if (plan.Action == Call.Manual) return plan;
-        if (plan.Action is Call.Tsumo or Call.Ron)
-            return Index(turn, Call.Pass) >= 0 && DeclinesWin(turn, standing, plan.Action) ? Without(turn, plan.Action) : plan;
+        if (plan.Action is Call.Tsumo or Call.Ron) return Passes(turn, standing, plan.Action) ? Without(turn, plan.Action) : plan;
         bool leads = standing.AllLast && standing.Place == 1;
         if (plan.Action == Call.Riichi && Index(turn, Call.Pass) is var pass and >= 0)
         {
@@ -154,6 +153,12 @@ internal static class Placement
         }
         return plan;
     }
+
+    /// <summary>A self-drawn win is on offer, and it is not one the standing has the hand decline.</summary>
+    public static bool TakesWin(Situation turn) =>
+        Index(turn, Call.Tsumo) >= 0 && !(turn.Standing is { Scores.Length: 4 } standing && Passes(turn, standing, Call.Tsumo));
+
+    private static bool Passes(Situation turn, Standing standing, Call win) => Index(turn, Call.Pass) >= 0 && DeclinesWin(turn, standing, win);
 
     private static int Index(Situation turn, Call call) => Array.IndexOf(turn.Options, call);
 

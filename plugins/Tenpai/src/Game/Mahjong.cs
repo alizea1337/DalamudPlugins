@@ -334,8 +334,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         // A turn autoplay has not finished goes to the player while there is time to play it. A commit just sent may still land.
         if (play && clock.Late(prompt, now) && !steps.Landing(prompt, now)) { Stop(Reason.Stalled); return prompt; }
         // A tile Tenpai highlighted is the one it commits, whatever the plan would be for the table as it reads now: only a win
-        // that comes on offer after all is taken instead.
-        if (play && steps.Tile(prompt) is { } highlighted && !snapshot.Options.Contains(Call.Tsumo))
+        // that comes on offer after all, and is not declined, is taken instead.
+        if (play && steps.Tile(prompt) is { } highlighted && !Placement.TakesWin(snapshot))
         {
             if (committing.Hand == snapshot.ActionKey()) plan = committing.Plan;
             target = Target.Read(Faces.HandNode(addon, highlighted.Number));

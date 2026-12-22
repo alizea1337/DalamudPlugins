@@ -215,6 +215,25 @@ public class StandingTests
         Assert.Equal(Call.Manual, Placement.Choose(Turn("234567m 345p 45s 88p 6s", null)).Action);
     }
 
+    [Theory]
+    // Last with the win, first with it, no standing to go by.
+    [InlineData(5000, 20000, true, false)]
+    [InlineData(19000, 20000, true, true)]
+    [InlineData(0, 0, true, true)]
+    // No line to pass it with.
+    [InlineData(5000, 20000, false, true)]
+    public void AWinThatComesOnOfferLateReplacesADiscardOnlyWhenItIsTaken(int own, int dealer, bool pass, bool taken)
+    {
+        var standing = own == 0 ? null : AllLast(own, 40000, 60000 - own - dealer, dealer);
+        var turn = Turn("234567m 345p 45s 88p 6s", standing, calls: pass ? [Call.Tsumo, Call.Pass] : [Call.Tsumo]);
+        Assert.Equal(taken, Placement.TakesWin(turn));
+        Assert.Equal(taken, Placement.Choose(turn).Action == Call.Tsumo);
+        Assert.False(Placement.TakesWin(turn with { Options = [] }));
+        Assert.False(Placement.TakesWin(turn with { Options = [Call.Riichi, Call.Pass] }));
+        // Its other line can't be read yet: still no discard past it.
+        Assert.True(Placement.TakesWin(turn with { Options = [Call.Tsumo, Call.Unknown] }));
+    }
+
     // The own hand beside its sets, the last tile drawn or, after a pon or a chi, none; the seat wind is not read.
     private static Reading Complete(string hand, string sets, int state, bool drawn, int each = 0)
     {
