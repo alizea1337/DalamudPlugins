@@ -163,10 +163,9 @@ internal sealed unsafe class EmjReader
         if (label == null) { ClockDigits = "no label"; return null; }
         ClockDigits = string.Join(" ", shown.Where(s => s.Text.Length > 0 && s.Text.All(c => char.IsAsciiDigit(c) || c == ':'))
             .Select(s => $"'{s.Text}'@{s.X - label->ScreenX:0},{s.Y - label->ScreenY:0}"));
-        // Measured at the window's normal size, whatever scale the player gave it.
         float width = Target.Read(root).Size.X, scale = width > 0 && root->Width > 0 ? width / root->Width : 1;
         return Clock.Seconds(Shown(label) ?? "", clock) ??
-            Clock.Nearest(shown.Select(s => (s.Text, (s.X - label->ScreenX) / scale, (s.Y - label->ScreenY) / scale)), 0, 0);
+            Clock.Nearest(shown, label->ScreenX, label->ScreenY, scale);
     }
 
     // The node and every node of the components under it, each once, with its path of node ids.

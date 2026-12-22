@@ -211,6 +211,15 @@ public class LookaheadTests
     }
 
     [Fact]
+    public void AWindowThreeTimesItsSizeIsMeasuredAtItsNormalSize()
+    {
+        (string, float, float)[] shown = [("5", 1689, 875), ("1", 1644, 875)];
+        Assert.Equal(15, Clock.Nearest(shown, 1644, 833, scale: 3));
+        // Unscaled the digits stand too far apart for one number.
+        Assert.Equal(1, Clock.Nearest(shown, 1644, 833));
+    }
+
+    [Fact]
     public void TheLookaheadLeavesAtLeastHalfTheTurnToAct()
     {
         Assert.Equal(7500, Clock.Budget(15, 10));

@@ -51,14 +51,15 @@ internal static class Clock
     /// reach of it; null when none is shown there. The game draws the timer as one counter per digit ('1' and '5' side by
     /// side for 15): single digits next to each other on one row are read as one number, placed at its first digit.
     /// </summary>
-    public static int? Nearest(IEnumerable<(string Text, float X, float Y)> shown, float x, float y)
+    /// <param name="scale">The size the player gave the window: distances are measured at its normal one.</param>
+    public static int? Nearest(IEnumerable<(string Text, float X, float Y)> shown, float x, float y, float scale = 1)
     {
         int? best = null;
         float distance = Reach * Reach;
-        foreach (var (text, cx, cy) in Joined(shown))
+        foreach (var (text, dx, dy) in Joined(shown.Select(s => (s.Text, (s.X - x) / scale, (s.Y - y) / scale))))
         {
             if (Shown(text) is not { } seconds) continue;
-            float d = (cx - x) * (cx - x) + (cy - y) * (cy - y);
+            float d = dx * dx + dy * dy;
             if (d <= distance) { distance = d; best = seconds; }
         }
         return best;
