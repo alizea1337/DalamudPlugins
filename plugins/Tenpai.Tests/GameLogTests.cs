@@ -328,6 +328,35 @@ public sealed class GameLogTests
     }
 
     [Fact]
+    public void AGoAroundMissedWithACallInItNamesNoSource()
+    {
+        var log = new GameLog();
+        const string Own = "123m 456p 789s 1122z";
+        log.Observe(Table(Own, state: 15));
+        log.Observe(Table(Own, state: 15, rivers: [River("5z"), [], [], []]));
+        // Every river is one tile longer; the newest of Player 1 was called.
+        Assert.Equal(["Play missed while the table could not be read: Player 1 discarded (not read); Player 2 discarded 9m; Player 3 discarded 7s; Player 4 discarded 1p",
+                "Player 3 calls pon 222p"],
+            log.Observe(Table(Own, state: 15, rivers: [[.. River("5z"), []], River("9m"), River("7s"), River("1p")], melds: [[], [], [HandTests.Hand("222p")], []])));
+    }
+
+    [Fact]
+    public void ACallAndTheCallersDiscardInOneReadingKeepTheirOrder()
+    {
+        const string Own = "123m 456p 789s 1122z";
+        // As the next player after a discard, and as the hand's first one.
+        foreach (int first in new[] { 0, -1 })
+        {
+            var log = new GameLog();
+            log.Observe(Table(Own, state: 15));
+            if (first == 0) log.Observe(Table(Own, state: 15, rivers: [River("5z"), [], [], []]));
+            int[][] own = first == 0 ? River("5z") : [];
+            Assert.Equal(["Player 4 discards a tile that was called before it was read", "Player 2 calls pon 222p from Player 4", "Player 2 discards 7s"],
+                log.Observe(Table(Own, state: 15, rivers: [own, River("7s"), [], [[]]], melds: [[], [HandTests.Hand("222p")], [], []])));
+        }
+    }
+
+    [Fact]
     public void AHandFirstSeenInItsFirstGoAroundIsJoinedUnlessItsDealWasSeen()
     {
         var first = Table("123m 456p 789s 1122z", state: 15, rivers: [[], River("9m"), River("1s"), []]);

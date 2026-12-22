@@ -172,8 +172,8 @@ internal sealed class GameLog
         // A quad comes before the bonus tile it turns up.
         bool quad = fresh.Any(sets => sets.Any(set => Meld.Classify(set) is { Kind: MeldKind.Kan }));
         if (!quad) Bonus(table, lines);
-        Missed(table, lines);
         bool OthersCall(int seat) => fresh.Where((f, other) => other != seat).Any(f => f.Count > 0);
+        Missed(table, OthersCall, lines);
         // A discard already taken in the reading it first shows in comes before the call that took it.
         int start = Enumerable.Range(0, 4).Where(seat => OthersCall(seat) && table.Rivers[seat].Length > discards[seat] && table.Rivers[seat][^1].Length == 0)
             .DefaultIfEmpty(last + 1).First();
@@ -205,17 +205,21 @@ internal sealed class GameLog
         lines.Add($"Dora shown: {Tiles(table.Dora, sorted: false)}");
     }
 
-    // Two new tiles in one river: a part of the hand was not seen. What was discarded meanwhile is told seat by seat, without
-    // an order or the player a call took its tile from.
-    private void Missed(Reading table, List<string> lines)
+    // Two new tiles in one river, or a tile taken by a call after others were discarded: a part of the hand was not seen. What
+    // was discarded meanwhile is told seat by seat, without an order or the player a call took its tile from.
+    private void Missed(Reading table, Func<int, bool> called, List<string> lines)
     {
-        if (!table.Rivers.Where((river, seat) => river.Length - discards[seat] > 1).Any()) return;
+        int New(int seat) => table.Rivers[seat].Length - discards[seat];
+        int taken = Enumerable.Range(0, 4).FirstOrDefault(seat => New(seat) == 1 && table.Rivers[seat][^1].Length == 0 && called(seat), -1);
+        // The seats whose turn came between the last discard told and the tile taken; the caller's own discard comes after it.
+        bool passed = last >= 0 && taken >= 0 && Enumerable.Range(last + 1, (taken - last + 3) % 4).Any(seat => New(seat % 4) > 0 && called(seat % 4));
+        if (!passed && !Enumerable.Range(0, 4).Any(seat => New(seat) > 1)) return;
         List<string> seats = [];
         for (int seat = 0; seat < 4; seat++)
         {
             var river = table.Rivers[seat];
             if (river.Length <= discards[seat]) continue;
-            seats.Add($"{Player(seat)} discarded {Tiles(Board.River(river[discards[seat]..]), sorted: false)}");
+            seats.Add($"{Player(seat)} discarded {string.Join(" ", river[discards[seat]..].Select(slot => slot.Length == 0 ? "(not read)" : $"{new Tile(slot[0])}"))}");
             discards[seat] = river.Length;
         }
         lines.Add("Play missed while the table could not be read: " + string.Join("; ", seats));
