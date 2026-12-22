@@ -123,6 +123,21 @@ public class TeleportChoiceTests
     }
 
     [Fact]
+    public void ATeleportHeldBackIsLeftOutOnlyWhereTheTableKnowsNoWayFromIt()
+    {
+        var held = Aetheryte(1, 90, 100);
+        var other = Aetheryte(2, 10, 100);
+        TravelTime Table(float seconds) => new(seconds, TravelSource.Table);
+        Assert.True(TeleportChoice.NoWay(held, [held, other], o => Table(o.Id == 1 ? float.PositiveInfinity : 40)));
+        Assert.False(TeleportChoice.NoWay(other, [held, other], o => Table(o.Id == 1 ? float.PositiveInfinity : 40)));
+        // A long way is still a way; no way from any may be the table's mistake; no table says nothing.
+        Assert.False(TeleportChoice.NoWay(held, [held, other], o => Table(o.Id == 1 ? 900 : 40)));
+        Assert.False(TeleportChoice.NoWay(held, [held, other], _ => Table(float.PositiveInfinity)));
+        Assert.False(TeleportChoice.NoWay(held, [held, other], _ => null));
+        Assert.False(TeleportChoice.NoWay(held, [held, other], null));
+    }
+
+    [Fact]
     public void TheRescueTakesNoAetheryteThatCostsMoreThanMayBeSpent()
     {
         var goal = new Vector3(100, 0, 0);

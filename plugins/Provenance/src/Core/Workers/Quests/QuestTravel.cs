@@ -230,15 +230,17 @@ internal sealed class QuestTravel
                 {
                     // A portal the ground doesn't lead to is no better than one that doesn't work: another way may do. What stops any
                     // trip (the player, another plugin steering, a ticket choice, a teleport) still ends this one. A refusal that passes (the
-                    // map wasn't ready, the plan took too long) says nothing about the portal: the same way once more, then the trip ends.
+                    // map wasn't ready, the plan took too long) says nothing about the portal: the same way once more, then the trip ends. Not one for
+                    // a rescue the game holds back: there the map did say that no way leads to the portal.
                     var portal = leg!.Portal;
                     var outOfReach = travel.SpotOutOfReach && !travel.StoppedByPlayer && !travel.SteeringConflict && travel.TicketFailure == null;
-                    if (outOfReach && again.Take(portal.Holder, travel.PassingRefusal, travel.AskedForTicket))
+                    var passing = travel.PassingRefusal && !travel.RescueWasHeld;
+                    if (outOfReach && again.Take(portal.Holder, passing, travel.AskedForTicket))
                     {
                         Note($"{what}: asking for the way to the portal {portal.Holder} once more ({travel.Failure})");
                         Plan();
                     }
-                    else if (outOfReach && !travel.PassingRefusal) GiveUpOnPortal(portal, $"couldn't be reached ({travel.Failure})");
+                    else if (outOfReach && !passing) GiveUpOnPortal(portal, $"couldn't be reached ({travel.Failure})");
                     else Fail(L($"couldn't get to the portal: {travel.Failure}"));
                     return;
                 }

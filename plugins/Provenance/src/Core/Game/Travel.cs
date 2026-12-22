@@ -335,6 +335,11 @@ internal sealed unsafe partial class Travel
     /// itself may well be reachable on a later try.
     /// </summary>
     public bool PassingRefusal { get; private set; }
+    /// <summary>
+    /// <see cref="PassingRefusal"/> came from a rescue the game holds back (<see cref="RescueHeld"/>): the map did answer that there is no
+    /// way from here, so a caller with another way to go needn't ask for this one again.
+    /// </summary>
+    public bool RescueWasHeld { get; private set; }
 
     /// <summary>The trip yielded its movement to another controller; do not retry until deliberately resumed.</summary>
     public bool SteeringConflict { get; private set; }
@@ -428,6 +433,10 @@ internal sealed unsafe partial class Travel
 
     /// <summary>The shipped table's times to the goal for <see cref="Rescue"/>, asked as the walk begins (null: none to go by).</summary>
     private System.Threading.Tasks.Task<Func<TeleportOption, TravelTime?>?>? rescueTimes;
+
+    /// <summary>The shipped table's times to the goal, asked where the game still holds back a teleport into its zone (<see cref="TeleportDestination"/>).</summary>
+    private System.Threading.Tasks.Task<Func<TeleportOption, TravelTime?>?>? heldTimes;
+    private bool HeldTimesPending => heldTimes is { IsCompleted: false } && DateTime.UtcNow <= deadline;
 
     private void AskRescueTimes()
         => rescueTimes = MayRescue && MayMount && Nav.OwnNavigator.MayRideIn(territory)
@@ -548,7 +557,7 @@ internal sealed unsafe partial class Travel
         ticket = leftTicket = null;
         heldByTicket = false;
         StoppedByPlayer = false;
-        SpotOutOfReach = PassingRefusal = SteeringConflict = false;
+        SpotOutOfReach = PassingRefusal = RescueWasHeld = SteeringConflict = false;
         walkingTo = null;
         mountUntil = default;
         checkedBelow = triedLaunch = false;
@@ -586,6 +595,7 @@ internal sealed unsafe partial class Travel
         teleportedTo = teleportingTo = null;
         teleportAsk?.Cancel();
         teleportAsk = null;
+        heldTimes = null;
         inZoneAsked = false;
         inZoneBusySince = null;
         inZoneChoice = false;
@@ -892,7 +902,7 @@ internal sealed unsafe partial class Travel
                     StoppedByPlayer = crystalTrip.StoppedByPlayer;
                     if (crystalTrip.SteeringConflict) FailSteeringConflict(crystalTrip.Failure!);
                     else if (crystalTrip.SpotOutOfReach)
-                        FailToReach(L($"Couldn't get to the border of {Place(line.To)}: {crystalTrip.Failure}"), crystalTrip.PassingRefusal);
+                        FailToReach(L($"Couldn't get to the border of {Place(line.To)}: {crystalTrip.Failure}"), crystalTrip.PassingRefusal, crystalTrip.RescueWasHeld);
                     else Fail(crystalTrip.Failure!);
                     return;
                 }
@@ -967,7 +977,7 @@ internal sealed unsafe partial class Travel
                 if (dest == null)
                 {
                     // The teleport choice is waiting for the map's times (a bounded wait, TeleportAsk.MapWait).
-                    if (teleportAsk != null) { Status = L($"Choosing the aetheryte in {Place(territory)}"); return; }
+                    if (teleportAsk != null || HeldTimesPending) { Status = L($"Choosing the aetheryte in {Place(territory)}"); return; }
                     FailToReach(L($"No unlocked aetheryte leads to {Place(territory)}."));
                     return;
                 }
@@ -1651,7 +1661,8 @@ internal sealed unsafe partial class Travel
                         return;
                     case NavEndStep.GiveUpForNow:
                         Note($"{what}: {Navigator.Name}: {ended.Text} (giving up for now: the game's ticket question holds back the start from the zone's aetheryte)");
-                        FailToReach(ended.Text, passing: true);
+                        RouteRefusal = walkLeg.DestinationRefusal(ended, exactLanding);
+                        FailToReach(ended.Text, rescueHeld: true);
                         return;
                 }
                 Note($"{what}: {ended.Text} Asking again.");
@@ -1904,7 +1915,7 @@ internal sealed unsafe partial class Travel
             TeleportInZone();
             return;
         }
-        if (stuckCount >= 3) FailToReach(L($"Got stuck on the way to {what}. {Navigator.Name} can't find a way there from here{Reason()}; move a bit and start again.") + RescueTooDear(), RescueHeld);
+        if (stuckCount >= 3) FailToReach(L($"Got stuck on the way to {what}. {Navigator.Name} can't find a way there from here{Reason()}; move a bit and start again.") + RescueTooDear(), rescueHeld: RescueHeld);
     }
 
     // NAV-LEGACY W9: Dismount presses on an air arrival (vnavmesh arrived hovering); own Trip.Land does this. See .scratch/nav-cut/leftovers.md.
@@ -1993,7 +2004,7 @@ internal sealed unsafe partial class Travel
                 }
                 if (step >= 4)
                 {
-                    FailToReach(inZoneTeleports > 0 ? L($"Got stuck on the way to {what}, even after jumping, backing off, side-stepping and teleporting{Reason()}. Move a bit and start again.") : L($"Got stuck on the way to {what}, even after jumping, backing off and side-stepping{Reason()}. Move a bit and start again.") + RescueTooDear(), RescueHeld);
+                    FailToReach(inZoneTeleports > 0 ? L($"Got stuck on the way to {what}, even after jumping, backing off, side-stepping and teleporting{Reason()}. Move a bit and start again.") : L($"Got stuck on the way to {what}, even after jumping, backing off and side-stepping{Reason()}. Move a bit and start again.") + RescueTooDear(), rescueHeld: RescueHeld);
                     return true;
                 }
                 return false;
@@ -2037,10 +2048,20 @@ internal sealed unsafe partial class Travel
         {
             // Weighing takes seconds, and an answer given meanwhile to a teleport already held back would be cancelled: on with that one.
             // Not for another plugin's trip, whose gil limit may rule it out where a cheaper aetheryte would do.
-            if (!HoldTeleportsToGil && unlocked.FirstOrDefault(Teleporter.HoldsBack) is { } held) return teleportTo = held;
+            // Nor one the shipped table knows has no way to the goal: it would be paid for only to teleport once more.
             var mayFly = !NoFly && !OnFoot && MayFlyIn(territory);
             // The shipped table's times are ridden: left out where the trip won't ride (a town), its straight lines walked there.
             var mayRide = MayMount && Nav.OwnNavigator.MayRideIn(territory);
+            if (!HoldTeleportsToGil && unlocked.FirstOrDefault(Teleporter.HoldsBack) is { } held)
+            {
+                heldTimes ??= mayRide ? ShippedTimes(guess, mayFly) : null;
+                // Read off the frame in a moment; never waited for past the step's deadline.
+                if (HeldTimesPending) return null;
+                var options = Options(unlocked);
+                var table = heldTimes is { IsCompletedSuccessfully: true, Result: { } shipped } ? shipped : null;
+                if (!TeleportChoice.NoWay(options.First(o => o.Id == held.AetheryteId), options, table)) return teleportTo = held;
+                Note($"{what}: the game still asks about a teleport to {held.Name}, but the shipped travel times know no way from there; choosing among the others");
+            }
             teleportAsk = TeleportAsk.ToAnotherZone(Options(unlocked), guess, Navigator.TimesIn(territory), mayFly, MapTimes(guess, mayFly),
                 mayRide ? ShippedTimes(guess, mayFly) : null, Seconds, mayRide, HoldTeleportsToGil ? Spendable : GameState.BagCount(1));
         }
@@ -2553,11 +2574,13 @@ internal sealed unsafe partial class Travel
 
     /// <summary>A failure that belongs to the spot itself (<see cref="SpotOutOfReach"/>).</summary>
     /// <param name="passing">For a reason that passes (<see cref="PassingRefusal"/>).</param>
-    private void FailToReach(string message, bool passing = false)
+    /// <param name="rescueHeld">For a rescue the game holds back, which passes too (<see cref="RescueWasHeld"/>).</param>
+    private void FailToReach(string message, bool passing = false, bool rescueHeld = false)
     {
         Fail(message);
         SpotOutOfReach = true;
-        PassingRefusal = passing;
+        PassingRefusal = passing || rescueHeld;
+        RescueWasHeld = rescueHeld;
     }
 
     /// <summary>The talk to a crystal is over: a step nearer that the talk guard is still walking ends with it.</summary>

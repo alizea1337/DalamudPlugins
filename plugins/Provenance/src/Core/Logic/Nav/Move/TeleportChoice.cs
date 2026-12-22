@@ -143,10 +143,13 @@ public static class TeleportChoice
     /// </summary>
     public static TeleportOption? Rescue(IReadOnlyList<TeleportOption> options, Vector3 goal, Func<TeleportOption, TravelTime?>? table, long spendable)
     {
-        var known = table == null ? null : TravelTimes.TableAmong(options, table);
-        return options.Where(o => o.Fee <= spendable && (known?.Invoke(o) is not { } time || float.IsFinite(time.Seconds)))
+        return options.Where(o => o.Fee <= spendable && !NoWay(o, options, table))
             .MinBy(o => o.At is { } at ? TravelTimes.Across(at, goal) : float.MaxValue);
     }
+
+    /// <summary>Whether the shipped table knows that no way leads from <paramref name="option"/> to the goal (<see cref="TravelTimes.TableAmong"/>; <paramref name="table"/> null: no table).</summary>
+    public static bool NoWay(TeleportOption option, IReadOnlyList<TeleportOption> options, Func<TeleportOption, TravelTime?>? table)
+        => table != null && TravelTimes.TableAmong(options, table)(option) is { } time && !float.IsFinite(time.Seconds);
 }
 
 /// <summary>The time from an aetheryte to a goal, from its sources in order (<see cref="TravelSource"/>).</summary>
