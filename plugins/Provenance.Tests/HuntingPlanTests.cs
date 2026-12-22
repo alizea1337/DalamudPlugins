@@ -73,7 +73,7 @@ public class HuntingPlanTests
     [Fact]
     public void Areas_further_off_in_the_pins_zone_are_searched_too_nearest_to_the_pin_first()
     {
-        (uint, Vector2, float, int) far = (140, new(310, 10), 40, 3), near = (140, new(10, 110), 15, 5);
+        HuntingSpawn far = new(140, new(310, 10), 40, 3), near = new(140, new(10, 110), 15, 5);
         Assert.Equal([near, far], HuntingPlan.Further(Field, [far, near]));
     }
 
@@ -81,12 +81,12 @@ public class HuntingPlanTests
     public void Another_zone_a_higher_or_unknown_level_and_the_pins_own_area_are_left_out()
     {
         Assert.Empty(HuntingPlan.Further(Field, [
-            (141, new(310, 10), 40, 5), // another zone
-            (140, new(310, 10), 40, 6), // above the pin's level
-            (140, new(310, 10), 40, 0), // level unknown
-            (140, new(74, 10), 40, 5), // 64 yalms off, 40 + 24 wide: the pin's search covers it
+            new(141, new(310, 10), 40, 5), // another zone
+            new(140, new(310, 10), 40, 6), // above the pin's level
+            new(140, new(310, 10), 40, 0), // level unknown
+            new(140, new(74, 10), 40, 5), // 64 yalms off, 40 + 24 wide: the pin's search covers it
         ]));
-        Assert.Single(HuntingPlan.Further(Field, [(140, new(75, 10), 40, 5)]));
+        Assert.Single(HuntingPlan.Further(Field, [new(140, new(75, 10), 40, 5)]));
         Assert.Empty(HuntingPlan.Further(Field, []));
     }
 }

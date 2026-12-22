@@ -59,6 +59,10 @@ internal static class HuntHealth
 }
 
 internal enum HuntingPlace { Unknown, Duty, Fate, Flag, Field }
+
+/// <summary>One of the areas a monster spawns in, as the shipped table has them (level 0: not known).</summary>
+internal readonly record struct HuntingSpawn(uint Territory, Vector2 Position, float Radius, int Level);
+
 internal sealed record HuntingArea(string Name, HuntingPlace Place, uint Territory = 0, Vector2 Position = default,
     int Level = 0, float? Height = null)
 {
@@ -207,8 +211,7 @@ internal static class HuntingPlan
     /// The monster's other spawn areas to search when none stands at the pin, nearest to it first: in the pin's zone, no higher
     /// in level than the pin's, and not one the search at the pin already covers.
     /// </summary>
-    public static IReadOnlyList<(uint Territory, Vector2 Position, float Radius, int Level)> Further(HuntingArea pin,
-        IEnumerable<(uint Territory, Vector2 Position, float Radius, int Level)> areas)
+    public static IReadOnlyList<HuntingSpawn> Further(HuntingArea pin, IEnumerable<HuntingSpawn> areas)
         => areas.Where(a => a.Territory == pin.Territory && a.Level > 0 && a.Level <= pin.Level &&
                 Vector2.Distance(a.Position, pin.Position) > a.Radius + PinRadius)
             .OrderBy(a => Vector2.Distance(a.Position, pin.Position)).ToArray();

@@ -197,7 +197,7 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         MobSpot spawn = new(mark.Npc, mark.Name, place.Territory, place.Position, HuntingPlan.PinRadius, place.Level, place.Height);
         // The log's pin first. Where none stands there, the monster's other areas in the zone, whose ground height isn't known.
         var known = core.Plans.Catalog?.Mobs.AreasOf(mark.Npc) ?? [];
-        MobSpot[] spots = [spawn, .. HuntingPlan.Further(place, known.Select(a => (a.TerritoryId, a.Position, a.Radius, a.Level)))
+        MobSpot[] spots = [spawn, .. HuntingPlan.Further(place, known.Select(a => new HuntingSpawn(a.TerritoryId, a.Position, a.Radius, a.Level)))
             .Select(a => spawn with { Position = a.Position, Radius = a.Radius, Level = a.Level, Height = null })];
         credit = new(count, mark.Needed, further: spots.Length - 1);
         deadline = credit.Deadline(now);
