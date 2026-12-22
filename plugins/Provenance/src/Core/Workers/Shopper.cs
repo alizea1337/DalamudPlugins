@@ -258,7 +258,7 @@ internal sealed unsafe class Shopper
         }
         if (!Left(next, open)) return;
         // A pause asked for during the visit holds here; resuming starts the current stop's trip: the next vendor, or this one again.
-        if (pauseRequested) { IsPaused = true; pauseRequested = false; Status = L("Paused"); return; }
+        if (pauseRequested) { LeaveBehind(); IsPaused = true; pauseRequested = false; Status = L("Paused"); return; }
         StartStop();
         Wait(0.5);
     }
