@@ -529,7 +529,7 @@ internal static unsafe class Teleporter
     }
 
     /// <summary>
-    /// The trip is stopped, or goes on without its teleport, while the game's ticket question holds that one back: the window stays the
+    /// The trip is stopped, fails or goes on without its teleport while the game's ticket question holds that one back: the window stays the
     /// player's, and the cast that follows the answer is cancelled, unless a trip has taken the teleport over by then
     /// (<see cref="HoldsBack"/>). Nothing says neither to the game (its program, 2026.11.25 client): a No and a closed window both pay gil and
     /// teleport, and a window taken away without an answer leaves the request open, so that no teleport is taken any more.

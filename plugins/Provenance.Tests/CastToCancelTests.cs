@@ -81,16 +81,19 @@ public class CastToCancelTests
         Assert.False(cast.Tick(At(30.5), asking: false, casting: true, loading: false));
     }
 
-    [Fact]
-    public void ATakenOverTeleportIsCancelledOnceItsNewTripIsStoppedToo()
+    [Theory]
+    [InlineData(10)] // stopped by the player
+    [InlineData(61)] // ended by itself: its minute for the question ran out
+    public void ATakenOverTeleportIsCancelledOnceItsNewTripIsOverToo(double over)
     {
         var cast = new CastToCancel();
         cast.Asked(held: true, (8, 0));
         cast.Stop(At(1));
-        cast.TakeOver((8, 0));
-        cast.Stop(At(10));
-        Assert.False(cast.Tick(At(20), asking: true, casting: false, loading: false));
-        Assert.True(cast.Tick(At(20.5), asking: false, casting: true, loading: false));
+        Assert.True(cast.TakeOver((8, 0)));
+        cast.Stop(At(over));
+        Assert.False(cast.Tick(At(over + 10), asking: true, casting: false, loading: false));
+        Assert.False(cast.Tick(At(over + 10.1), asking: false, casting: false, loading: false));
+        Assert.True(cast.Tick(At(over + 11), asking: false, casting: true, loading: false));
     }
 
     [Theory]

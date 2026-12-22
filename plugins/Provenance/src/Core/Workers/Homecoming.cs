@@ -474,7 +474,12 @@ internal sealed unsafe class Homecoming
                 var loaded = EntryLoaded;
                 if (!loaded && Teleporter.WaitForTicket(ticket) is { } wait)
                 {
-                    if (wait.Failed) Fail(wait.Status);
+                    if (wait.Failed)
+                    {
+                        // As a trip's (Travel): a late answer would still teleport.
+                        Teleporter.CancelHeld();
+                        Fail(wait.Status);
+                    }
                     else Status = wait.Status;
                     return;
                 }

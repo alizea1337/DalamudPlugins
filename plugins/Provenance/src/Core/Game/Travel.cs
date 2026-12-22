@@ -1189,7 +1189,12 @@ internal sealed unsafe partial class Travel
                         Teleporter.CancelHeld(forGood: true);
                         WalkInstead("its ticket question wasn't answered in time, or its cast was lost");
                     }
-                    else Fail(wait.Status);
+                    else
+                    {
+                        // Nobody is left to stop a late answer's teleport once the trip has failed.
+                        Teleporter.CancelHeld();
+                        Fail(wait.Status);
+                    }
                     return;
                 }
                 if (loaded && Services.ClientState.TerritoryType == territory && player != null)
