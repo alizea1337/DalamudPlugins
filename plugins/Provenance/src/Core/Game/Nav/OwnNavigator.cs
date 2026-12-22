@@ -130,7 +130,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         speeds = navigation.Experience.Speeds;
         travelTimes = new ZoneTravelTimes(maps, line => DebugLog.Write("travel", line));
         driver = new TripDriver(OpenAhead, Environment.TickCount, navigation.Experience.Trips, measures, speeds, navigation.Experience.Refusals, groundTo: GroundTo,
-            solid: (from, way, length) => BGCollisionModule.RaycastMaterialFilter(from, way, out _, length));
+            solid: SolidWithin);
     }
 
     /// <summary>The player stopped a trip (moved the character, or asked): the activity it served stops too.</summary>
@@ -903,6 +903,23 @@ internal sealed unsafe class OwnNavigator : IDisposable
         if (reaim != null) StartPlanning(reaim, retry: live.HasOwnSnag);
         else if (!plan.WalkToLaunch && plan.Failure == null && driver.Trip is { WayEnd: { } end } t && Vector3.Distance(end, t.Request.To) is var off and > 1f)
             Note($"the way ends {off:0.0} yalms from the goal itself, as near as the map's ground reaches");
+    }
+
+    /// <summary>
+    /// The live look <see cref="OpenDrop"/> asks for (framework thread). The plain cast hits only surfaces with the 0x4000 bit and passes some
+    /// railings and the unseen walls along cliff paths, so a level look asks for 0x2000 too. A look down doesn't: water carries that bit.
+    /// </summary>
+    private static bool SolidWithin(Vector3 from, Vector3 way, float length)
+    {
+        if (BGCollisionModule.RaycastMaterialFilter(from, way, out _, length)) return true;
+        if (way.Y != 0) return false;
+        var framework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
+        var collision = framework == null ? null : framework->BGCollisionModule;
+        if (collision == null || collision->ShuttingDown) return false;
+        // Mask and value, as the plain cast has them for its own bit.
+        int* filter = stackalloc int[] { 0x2000, 0, 0x2000, 0 };
+        RaycastHit hit = default;
+        return collision->RaycastMaterialFilter(&hit, &from, &way, length, 1, filter);
     }
 
     /// <summary>The short way into the flight map, checked once on the framework thread before steering.</summary>
