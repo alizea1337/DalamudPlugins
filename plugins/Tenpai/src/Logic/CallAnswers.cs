@@ -7,7 +7,7 @@ namespace Tenpai.Logic;
 /// </summary>
 internal sealed class CallAnswers
 {
-    private long on = -1, byHand = -1, passedWin = -1;
+    private long on = -1, byHand = -1, passedWin = -1, winless = -1;
     // The list as it was last on screen: by the time a click on it is heard it can be gone, and the window's values can still
     // name an older one.
     private (long Prompt, Call[] Options) list = (-1, []);
@@ -25,7 +25,9 @@ internal sealed class CallAnswers
             if (op == Heard.Answers) Answered(asked, value);
         }
         on = prompt;
-        if (table.Popup) list = (prompt, table.Options);
+        if (!table.Popup) return;
+        list = (prompt, table.Options);
+        winless = table.Listed is [Call.Kan, Call.Pass] ? prompt : -1;
     }
 
     /// <summary>Tenpai has answered.</summary>
@@ -43,6 +45,12 @@ internal sealed class CallAnswers
 
     /// <summary>The player has answered this prompt's question themselves.</summary>
     public bool ByHand(long prompt) => prompt == byHand;
+
+    /// <summary>
+    /// The own turn's list, last on screen in this prompt, offers a quad and no win. Told from exactly these two lines, read off
+    /// the list itself: one that can't be read could be the win, and a list about another player's tile, still closing, has more.
+    /// </summary>
+    public bool Winless(long prompt) => prompt == winless;
 
     /// <summary>The win this prompt offered was passed, by Tenpai or by the player.</summary>
     public bool WinPassed(long prompt) => prompt == passedWin;

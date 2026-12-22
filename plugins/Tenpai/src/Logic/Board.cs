@@ -41,6 +41,8 @@ internal sealed record Reading
     /// <summary>Visible hand slots in screen order; an icon that does not decode is kept so its slot can be named.</summary>
     public Slot[] Slots { get; init; } = [];
     public Call[] Options { get; init; } = [];
+    /// <summary>The lines read off the list on screen, before the window's own names stand in for any that can't be (<see cref="Board.OnOffer"/>).</summary>
+    public Call[] Listed { get; init; } = [];
     /// <summary>Seat, then river slot, then the tiles decoded under that slot.</summary>
     public int[][][] Rivers { get; init; } = [[], [], [], []];
     /// <summary>Seat, then called set, then its visible tiles.</summary>
@@ -67,6 +69,8 @@ internal sealed record Reading
     public Func<int, int, string>? Look { get; init; }
     /// <summary>The win this turn offered was passed: its label can stay in the values, and the game asks for a discard.</summary>
     public bool WinPassed { get; init; }
+    /// <summary>This turn's call list was read whole and offers no win (<see cref="CallAnswers.Winless"/>).</summary>
+    public bool Winless { get; init; }
     /// <summary>The own turn that is on began with a call (28), so no tile was drawn for it: also once one is raised (30).</summary>
     public bool AfterCall { get; init; }
 }

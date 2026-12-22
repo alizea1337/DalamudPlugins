@@ -263,7 +263,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         if (prompt != shownPrompt) { shownPrompt = prompt; promptSince = now; why = Reason.None; detail = 0; unclear = unsure = null; disabledSince = null; }
         if (!EmjState.Playing(state)) unclear = null;
         Hear(given, table, prompt, now);
-        table = table with { WinPassed = answers.WinPassed(prompt) };
+        table = table with { WinPassed = answers.WinPassed(prompt), Winless = answers.Winless(prompt) };
         if (state is EmjState.Result or EmjState.HandEnd)
         {
             plan = new(Call.Next, -1, []);

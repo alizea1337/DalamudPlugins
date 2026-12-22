@@ -323,7 +323,8 @@ internal sealed unsafe class EmjReader
         var declared = declarations.Update(rivers, riichi);
 
         var options = Options(addon);
-        if (list != null) options = Board.OnOffer(options, ListOptions(list));
+        var listed = list != null ? ListOptions(list) : [];
+        if (list != null) options = Board.OnOffer(options, listed);
         var slots = Faces.Hand(addon, out int[] raised, out string raise);
         return new Reading
         {
@@ -333,6 +334,7 @@ internal sealed unsafe class EmjReader
             Popup = list != null,
             Slots = slots,
             Options = options,
+            Listed = listed,
             Rivers = rivers,
             Melds = melds,
             Riichi = riichi,

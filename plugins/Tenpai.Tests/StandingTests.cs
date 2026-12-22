@@ -284,6 +284,33 @@ public class StandingTests
     }
 
     [Theory]
+    // The turn's own list was read whole and names no win: with the scorer finding none either, that is enough. Everything that
+    // keeps such a hand while the turn is closing keeps it here as well.
+    [InlineData("567p 678s 55p 78m 9m", "999m", 0, true)]
+    [InlineData("567p 678s 55p 23s 4s", "222m", 0, false)]
+    [InlineData("567p 222z 55p 23s 1s", "999m", 0, false)]
+    [InlineData("567p 55p 78m 9m", "999m 2222s", 0, false)]
+    [InlineData("567p 678s 55p 78m 9m", "999m", 16, false)]
+    [InlineData("123m 567p 678s 55p 78m 9m", "", 0, false)]
+    public void ACompleteHandIsPlayedOnAtOnceWhenItsOwnListOffersNoWin(string hand, string sets, int each, bool playedOn)
+    {
+        var table = Complete(hand, sets, 6, drawn: true, each) with { Popup = true, Options = [Call.Kan, Call.Pass] };
+        var turn = Board.Read(table, out _, out _)!;
+        Assert.False(Placement.NoWin(turn, table, closing: false));
+        Assert.Equal(Reason.Complete, Placement.Choose(turn).Why);
+        Assert.Equal(playedOn, Placement.NoWin(turn, table with { Winless = true }, closing: false));
+        if (!playedOn) return;
+        var plan = Placement.Choose(turn with { NoWin = true });
+        Assert.Contains(plan.Action, new[] { Call.Kan, Call.Pass });
+        Assert.NotEmpty(plan.Moves);
+        Assert.Contains(Lookahead.Think(turn with { NoWin = true }, plan, new Limits(Rounds: 16))!.Choice.Action, new[] { Call.Kan, Call.Pass });
+        // The list passed and gone, the discard follows.
+        Assert.Equal(Call.Discard, Placement.Choose(turn with { NoWin = true, Options = [] }).Action);
+        // The win's line, should it come after all.
+        Assert.Equal(Call.Tsumo, Placement.Choose(turn with { NoWin = true, Options = [Call.Kan, Call.Tsumo, Call.Pass] }).Action);
+    }
+
+    [Theory]
     // Nothing was drawn to win on, and a tile raised since changes nothing about that.
     [InlineData("567p 678s 55p 23s 1s", "234m", false, true)]
     [InlineData("567p 678s 55p 23s 4s", "234m", false, true)]

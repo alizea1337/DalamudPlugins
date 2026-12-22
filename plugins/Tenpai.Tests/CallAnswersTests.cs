@@ -128,6 +128,36 @@ public sealed class CallAnswersTests
         Assert.False(answers.WinPassed(16));
     }
 
+    [Theory]
+    [InlineData("Kan Pass", true)]
+    [InlineData("Kan Tsumo Pass", false)]
+    // The win's list with lines that can't be read yet: the names the values have for it are an older list's.
+    [InlineData("Unknown Unknown", false)]
+    [InlineData("Unknown Pass", false)]
+    [InlineData("Kan", false)]
+    // The question about another player's tile, still closing as the own turn starts.
+    [InlineData("Pon Kan Pass", false)]
+    [InlineData("Pon Pass", false)]
+    public void OnlyTheTurnsOwnListReadWholeSaysThatNoWinIsOnOffer(string lines, bool winless)
+    {
+        var listed = lines.Split(' ').Select(Enum.Parse<Call>).ToArray();
+        var named = Turn with { Options = [Call.Kan, Call.Pass] };
+        var answers = new CallAnswers();
+        answers.Hear(8, [], named);
+        Assert.False(answers.Winless(8));
+        var table = named with { Popup = true, Options = Board.OnOffer(named.Options, listed), Listed = listed };
+        answers.Hear(8, [], table);
+        Assert.Equal(winless, answers.Winless(8));
+        // Passed and gone, it still says so for this turn, and for no other.
+        answers.Give(8, Call.Pass, table.Options.Length - 1);
+        answers.Hear(8, [], Turn);
+        Assert.Equal(winless, answers.Winless(8));
+        Assert.False(answers.Winless(12));
+        // The win's list after all.
+        answers.Hear(8, [], Win with { Listed = [Call.Tsumo, Call.Pass] });
+        Assert.False(answers.Winless(8));
+    }
+
     [Fact]
     public void AnAnswerHeardOnceTheNextTurnIsOnBelongsToTheLastOneUnlessAListIsUpAlready()
     {

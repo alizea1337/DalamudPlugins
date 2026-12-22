@@ -212,8 +212,9 @@ internal static class Placement
     /// <summary>
     /// No win can come any more for this complete hand on the own turn, so it is discarded from like any other. Its win was
     /// passed, or after a pon or a chi nothing was drawn to win on. An open hand without a yaku is played on only once the turn is
-    /// <paramref name="closing"/>, and never while it may hold a yaku that can't be told here: the tile drawn after a quad, the
-    /// last tile of the wall, a set of winds for a seat or a round that was not read. A closed hand wins on any own draw.
+    /// <paramref name="closing"/> or its call list offers no win, and never while it may hold a yaku that can't be told here: the
+    /// tile drawn after a quad, the last tile of the wall, a set of winds for a seat or a round that was not read. A closed hand
+    /// wins on any own draw.
     /// </summary>
     public static bool NoWin(Situation turn, Reading table, bool closing)
     {
@@ -221,7 +222,7 @@ internal static class Placement
         if (table.WinPassed) return true;
         if (turn.Sets.Any(m => m.Kind == MeldKind.Kan)) return false;
         if (table.AfterCall) return DiscardInput.Drawn(turn.Slots) == null;
-        if (!closing || !turn.Sets.Any(m => m.Open) || new Known(turn).Wall <= LastTiles) return false;
+        if (!closing && !table.Winless || !turn.Sets.Any(m => m.Open) || new Known(turn).Wall <= LastTiles) return false;
         int[] held = Kind.Counts(turn.Slots.Select(s => s.Tile.Kind).Concat(turn.Sets.SelectMany(m => m.Tiles)));
         return !Enumerable.Range(27, 4).Any(wind => held[wind] >= 3) && Win(turn, tsumo: true) is { Valid: false };
     }
