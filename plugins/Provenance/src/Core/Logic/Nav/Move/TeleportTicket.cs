@@ -25,12 +25,24 @@ internal sealed class TeleportTicket(long started, uint previous, uint issued)
     private uint owner = issued != previous ? issued : 0;
     public bool Finished { get; private set; }
     public bool Asked { get; private set; }
-    /// <summary>No other teleport is to be tried after this one: the player saw the question, or the game still holds the teleport back for it.</summary>
-    public bool LeftToPlayer => Asked || stale;
+    /// <summary>
+    /// No other teleport is to be tried after this one: the player saw the question, or the game still holds the teleport back for it.
+    /// Not once a watch ended after Provenance's own answer (<see cref="AnsweredForThePlayer"/>).
+    /// </summary>
+    public bool LeftToPlayer => Asked && !Finished || stale;
     private bool stale;
+    private bool ours;
+    /// <summary>The busy server's refusal was there before the answer, so it isn't this teleport's.</summary>
+    private bool refusedBefore;
     private long? answered;
     private bool castSeen;
     private long? stoppedAt;
+
+    /// <summary>
+    /// Provenance clicked the player's standing answer (<see cref="TicketUse"/>). A teleport the busy server then refuses, or whose cast is
+    /// broken off, ends this watch: the trip may ask for it again as for any other, and the same answer is given again.
+    /// </summary>
+    public void AnsweredForThePlayer() => ours = true;
 
     private const int TravelReplyLimit = 15_000;
 
@@ -50,20 +62,21 @@ internal sealed class TeleportTicket(long started, uint previous, uint issued)
         if (Finished) return TicketStep.None;
         if (Asked)
         {
-            // The player may have chosen gil or a ticket. Never request another cast after either answer.
+            // The player may have chosen gil or a ticket. Never request another cast after either answer of theirs.
             if (answered == null && !casting && owner == invoker && owner == dialog)
                 return now - started >= 60_000 ? TicketStep.Timeout : TicketStep.Choosing;
             answered ??= now;
-            if (now - answered.Value >= 45_000) return TicketStep.Timeout;
             // The caller handles loading first. A flicker of the casting flag is not an interruption.
             if (casting) { castSeen = true; stoppedAt = null; }
-            else if (castSeen)
+            else if (castSeen) stoppedAt ??= now;
+            // Allow the teleport animation and a slow zone server before declaring the cast lost.
+            if (ours && (congested == true && !refusedBefore || !casting && now - (stoppedAt ?? answered) >= 15_000))
             {
-                stoppedAt ??= now;
-                // Allow the teleport animation and a slow zone server before declaring the cast lost.
-                if (now - stoppedAt >= 15_000) return TicketStep.Interrupted;
+                Finished = true;
+                return TicketStep.None;
             }
-            return TicketStep.Travelling;
+            if (now - answered.Value >= 45_000) return TicketStep.Timeout;
+            return now - stoppedAt >= 15_000 ? TicketStep.Interrupted : TicketStep.Travelling;
         }
 
         if (casting) { Finished = true; return TicketStep.None; }
@@ -76,6 +89,7 @@ internal sealed class TeleportTicket(long started, uint previous, uint issued)
         {
             if (held) return TicketStep.Held;
             Asked = true;
+            refusedBefore = congested == true;
             return TicketStep.Ask;
         }
 

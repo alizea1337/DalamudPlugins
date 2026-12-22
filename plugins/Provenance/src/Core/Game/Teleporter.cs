@@ -620,6 +620,7 @@ internal static unsafe class Teleporter
                 var use = TicketChoice!.Invoke() == TicketUse.UseTicket;
                 if (Questions.Answer(ticketTexts.Value, yes: use) == QuestionAnswer.Answered)
                 {
+                    ticket.AnsweredForThePlayer();
                     DebugLog.Write("travel", use ? "ticket question answered: use a ticket" : "ticket question answered: pay gil");
                     return (use ? L("Using an Aetheryte Ticket for the teleport") : L("Paying gil for the teleport"), false);
                 }
