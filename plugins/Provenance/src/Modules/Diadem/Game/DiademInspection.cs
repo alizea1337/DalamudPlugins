@@ -31,6 +31,8 @@ internal sealed unsafe class DiademInspection(Func<int> freeApproved)
     private Step step;
     private DateTime deadline, next;
     private bool spoke, viaContext;
+    /// <summary>The inspection is complete and only its window is left to close: that never fails it.</summary>
+    private bool closingComplete;
     private ApprovedProgress? supply;
     private uint scoringJob;
     private uint windowId;
@@ -100,6 +102,7 @@ internal sealed unsafe class DiademInspection(Func<int> freeApproved)
     {
         if (step is Step.Idle or Step.Done or Step.Failed) return;
         var now = DateTime.UtcNow;
+        if (closingComplete && (now >= deadline || Services.ClientState.TerritoryType != Travel.Firmament)) { Finish(); return; }
         if (now >= deadline) { Fail(L($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}.")); return; }
         if (!DiademWindows.Ready) return;
         if (step == Step.Travel)
@@ -141,7 +144,7 @@ internal sealed unsafe class DiademInspection(Func<int> freeApproved)
             supply?.Record(received, freeApproved());
             if (supply != null ? !supply.AnotherBatch(raw, allowance - Submitted, item.Batch) : scoringJob != 0)
             { Move(Step.Closing, L("Closing the inspection window"), 15); return; }
-            if (Submitted >= allowance || !HasBatch(selected)) { Finish(); return; }
+            if (Submitted >= allowance || !HasBatch(selected)) { CloseComplete(); return; }
             Move(Step.Prepare, L("Selecting the next resource"), 25);
         }
         if (window == null || window->Id != windowId) return;
@@ -178,7 +181,7 @@ internal sealed unsafe class DiademInspection(Func<int> freeApproved)
     private void Prepare(AtkUnitBase* window)
     {
         var id = selected;
-        if (!HasBatch(id) || Submitted >= allowance) { Finish(); return; }
+        if (!HasBatch(id) || Submitted >= allowance) { CloseComplete(); return; }
         item = Materials.Value[id];
         if (ActiveTab(window) != item.Tab)
         {
@@ -354,11 +357,18 @@ internal sealed unsafe class DiademInspection(Func<int> freeApproved)
             !Interact.IsOpen("InputNumeric") && !Interact.IsOpen("ContextMenu") && Interact.Ready(Window) is var window && window != null && window->Id == windowId)
             Interact.Close(Window);
         step = Step.Idle;
+        closingComplete = false;
         windowId = 0;
         item = null;
         receipt = null;
         tabAttempt = 0;
         next = default;
+    }
+
+    private void CloseComplete()
+    {
+        Move(Step.Closing, L("Closing the inspection window"), 15);
+        closingComplete = true;
     }
 
     private void Finish() { Stop(); step = Step.Done; Status = L($"Inspection complete · {Approved} approved"); }
