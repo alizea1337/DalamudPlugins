@@ -291,6 +291,8 @@ internal sealed unsafe partial class Travel
     private int inZoneTeleports;
     /// <summary>This trip has paid for a teleport within the zone.</summary>
     public bool TeleportedInZone => inZoneTeleports > 0;
+    /// <summary>The choice's teleport within the zone was given up after the game took it: the next loading screen of this walk is its own, come late.</summary>
+    private bool choiceMayLand;
     /// <summary>The teleport choice under way for this trip (another zone: which aetheryte; this zone: whether to teleport at all).</summary>
     private TeleportAsk? teleportAsk;
     /// <summary>The aetheryte the teleport choice picked (null: none yet, or the rescue within the zone, which takes the nearest).</summary>
@@ -580,6 +582,7 @@ internal sealed unsafe partial class Travel
         pathFailNoted = false;
         forceTeleport = false;
         inZoneTeleports = 0;
+        choiceMayLand = false;
         teleportedTo = teleportingTo = null;
         teleportAsk?.Cancel();
         teleportAsk = null;
@@ -850,6 +853,12 @@ internal sealed unsafe partial class Travel
         if (teleportClock.Frame(Seconds, Services.Condition[ConditionFlag.Casting], loadCame) is { } notTimed)
             Note($"{what}: teleport not timed: {notTimed}");
         if (GameState.AreaLoads.Loading) return;
+        if (choiceMayLand && GameState.AreaLoads.FinishedSince(arrivalLoad))
+        {
+            choiceMayLand = false;
+            Note($"{what}: the teleport within the zone came after it was given up; it counts as this trip's one");
+            inZoneTeleports++;
+        }
         var player = Services.Objects.LocalPlayer;
         // A zone line can take us to the destination while approaching the source crystal (Limsa).
         // Never project the old crystal onto the new zone's floor or count the crossing as a timed hop.
@@ -1392,6 +1401,7 @@ internal sealed unsafe partial class Travel
         // A link bounds its own waits, including a refused talk tried again.
         if (transport == LinkEventState.Taking)
         {
+            choiceMayLand = false; // A loading screen from here on is the link's.
             walkLeg.ResetIdle();
             return;
         }
@@ -2206,6 +2216,7 @@ internal sealed unsafe partial class Travel
     private void WalkInstead(string why)
     {
         Note($"{what}: the teleport within the zone didn't start ({why}); walking instead");
+        choiceMayLand = Current == State.Arriving;
         teleportTo = null;
         inZoneChoice = false;
         forceTeleport = false;
@@ -2520,7 +2531,7 @@ internal sealed unsafe partial class Travel
         if (next != Current) Note($"{what}: {Current} -> {next}");
         if (next != State.Walking) pathFailNoted = false;
         if (next != State.Arriving) ticket = null;
-        if (next == State.Arriving) { arrivalLoad = GameState.AreaLoads.Sequence; arrivingAt = Environment.TickCount64; }
+        if (next == State.Arriving) { arrivalLoad = GameState.AreaLoads.Sequence; arrivingAt = Environment.TickCount64; choiceMayLand = false; }
         WatchCongestion(next == State.Arriving);
         walkLeg.ResetIdle();
         standstill.Reset();
