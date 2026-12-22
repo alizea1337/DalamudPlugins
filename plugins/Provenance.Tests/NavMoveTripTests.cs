@@ -2076,7 +2076,8 @@ public class NavMoveTripTests
         // The way runs towards a quay's edge at 15 to 60 degrees off square, so the step to one side meets that edge at a slant.
         var edge = new Vector3(100, 5, 100);
         var steps = 0;
-        for (var turn = 0; turn < 360; turn += 45)
+        // Edges along the map's own grid and across it, whose border runs ragged.
+        foreach (var turn in new[] { 0, 45, 90, 135, 180, 225, 270, 315, 24, 84, 144, 204, 264, 324 })
         {
             var outwards = Heading.Direction(turn * MathF.PI / 180);
             using var map = NavGroundTests.Deck(edge, outwards, below);
@@ -2084,7 +2085,7 @@ public class NavMoveTripTests
                 for (var seed = 0; seed < 6; seed++)
                 {
                     var way = Heading.Direction((turn + off) * MathF.PI / 180);
-                    var from = edge - outwards * (0.6f + 0.8f * seed);
+                    var from = edge - outwards * (0.5f + 0.8f * seed);
                     var sim = new Sim { At = from, Mounted = mounted, Speed = mounted ? 12f : 6f, Facing = Heading.Of(way) };
                     var goal = from + way * 60;
                     var trip = new Trip(Request(goal, mounted: mounted) with { From = from }, seed, map.Walkable, groundTo: map.WalkableTo);
@@ -2102,7 +2103,7 @@ public class NavMoveTripTests
                     if (Vector3.Distance(sim.At, from) > 0.4f) steps++;
                 }
         }
-        Assert.True(steps > 300, $"only {steps} of 384 stepped aside at all");
+        Assert.True(steps > 520, $"only {steps} of 672 stepped aside at all");
     }
 
     [Fact]

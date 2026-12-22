@@ -584,6 +584,8 @@ public sealed class GroundMap : IDisposable
         if (!Locate(s, a, reach, Settings.AgentHeight, out var from, out var start, walkOnly)) return false;
         if (!Locate(s, b, MathF.Min(reach, endReach), Settings.AgentHeight, out var to, out var end, walkOnly)) return false;
         if (walkOnly && (MathF.Abs(start.Y - a.Y) > Settings.AgentClimb || MathF.Abs(end.Y - b.Y) > Settings.AgentClimb)) return false;
+        // One polygon has no gaps. A ray of a few centimetres along the map's own border can miss it, and says no at random.
+        if (from == to) return true;
         var status = s.Query.Raycast(from, Rc(start), Rc(end), walkOnly ? walkFilter : filter, out var t, out _, s.Ray, out var count, MaxRayPolygons);
         if (status.Failed() || t != float.MaxValue || count == 0) return false;
         var last = s.Ray[count - 1];

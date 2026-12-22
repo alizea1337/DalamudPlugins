@@ -168,6 +168,31 @@ public class NavGroundTests
     }
 
     [Fact]
+    public void FromTheMapsOwnEdgeTheFirstStrideInwardsIsOpenWhateverItsLength()
+    {
+        // A character that a wall or a snag stopped stands on the map's edge or a little off it. Its first strides are centimetres long.
+        var edge = new Vector3(100, 5, 100);
+        var (asked, wrong) = (0, new List<string>());
+        for (var turn = 0; turn < 360; turn += 12)
+        {
+            var outwards = Heading.Direction(turn * MathF.PI / 180);
+            var along = new Vector3(outwards.Z, 0, -outwards.X);
+            using var map = Deck(edge, outwards, 0);
+            for (var side = -6f; side <= 6; side += 0.37f)
+            {
+                var at = edge - outwards * 0.5f + along * side;
+                if (!map.WalkableTo(at, at - outwards)) continue;
+                asked++;
+                foreach (var stride in new[] { 0f, 0.004f, 0.02f, 0.1f })
+                    if (!map.WalkableTo(at, at - outwards * stride)) wrong.Add($"{turn} degrees, {side:0.00} along: {stride}");
+            }
+        }
+        Assert.True(asked > 900, $"only {asked} places asked");
+        // A stride from one polygon into the next, both on the border, can still be told no: that only cuts the odd step aside short.
+        Assert.True(wrong.Count <= asked * 4 / 100, $"{wrong.Count} of {asked * 4}: {string.Join("; ", wrong.Take(5))}");
+    }
+
+    [Fact]
     public void ATurnMustStayOnTheFloorEvenJustPastItsErodedEdge()
     {
         using var map = BuildAll(new ZoneScene.Builder().Floor(0, 0, 24, 16, 0).Build());
