@@ -118,6 +118,9 @@ internal sealed class RaiseWatch
     private long? input;
     // The game takes the tile under a cursor by itself as a turn opens: such early ones say nothing.
     private bool resting;
+    // One stood untouched for Whole in this own turn (null while it is no own turn), and in the own turn before it.
+    private bool? stood;
+    private bool stoodBefore;
 
     /// <summary>The slot the player took, -2 for a raise that doesn't come to rest, or -1 while there is none.</summary>
     public int Choice => Judged != -1 || picked is not { } p ? Judged : p.Slots.Where(up.Contains).Append(p.Slots[0]).First();
@@ -130,6 +133,7 @@ internal sealed class RaiseWatch
     public void Observe(long prompt, int state, int[] raised, long now, bool list = false)
     {
         Turn(prompt, now);
+        if (EmjState.Own(state)) stood ??= false;
         last = now;
         up = raised;
         afterCall = state == EmjState.AfterCall;
@@ -185,12 +189,14 @@ internal sealed class RaiseWatch
     }
 
     // Another turn is on: a tile taken in the last one as it opened, with nothing done about it until its time was up, was only
-    // the cursor resting there.
+    // the cursor resting there. So was one left alone for long in two own turns running, even if the player then played them:
+    // they may only have taken over a turn that was held back for it. Once can be a player thinking.
     private void Turn(long prompt, long now)
     {
         if (prompt == began.Prompt) return;
-        resting |= picked != null && early == true && own == null && last - began.At >= Whole;
-        picked = null;
+        resting |= picked != null && early == true && own == null && last - began.At >= Whole || stood == true && stoodBefore;
+        stoodBefore = stood ?? stoodBefore;
+        (picked, stood) = (null, null);
         began = (prompt, now);
     }
 
@@ -200,6 +206,7 @@ internal sealed class RaiseWatch
         if (picked is not { } p) return;
         early ??= p.At - began.At < Opening;
         if (resting && early == true) { picked = null; return; }
+        if (stood == false && early == true && own == null && now - p.At >= Whole) stood = true;
         selected |= state == EmjState.Selecting;
         if (state == EmjState.Selecting || !selected && (now - p.At < Restless || raised.Any(p.Slots.Contains))) return;
         picked = null;

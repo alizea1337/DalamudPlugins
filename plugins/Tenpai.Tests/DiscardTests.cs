@@ -459,11 +459,11 @@ public sealed class DiscardTests
     }
 
     [Theory]
-    // A cursor rests on slot 7 and the game highlights that tile by itself as each turn opens: one turn goes to the player, no more.
-    [InlineData(false, "held 7", "go")]
-    // A player who takes a tile at once and discards it a little later is there: the next one counts too.
-    [InlineData(true, "held 7", "held 7")]
-    public void ATileTakenAsTheTurnOpensAndNeverTouchedAgainIsARestingCursor(bool discards, string one, string two)
+    // A cursor rests on slot 7 and the game highlights that tile by itself as each turn opens: a turn nobody plays shows it at once.
+    [InlineData(false, "held 7", "go", "go")]
+    // A player who takes a tile at once and discards it a little later is there: the next one counts too. Twice running is the cursor.
+    [InlineData(true, "held 7", "held 7", "go")]
+    public void ATileTakenAsTheTurnOpensAndNotTouchedForLongIsARestingCursor(bool discards, string one, string two, string three)
     {
         var watch = new RaiseWatch();
         string Turn(long prompt, long from)
@@ -481,6 +481,62 @@ public sealed class DiscardTests
         }
         Assert.Equal(one, Turn(8, 0));
         Assert.Equal(two, Turn(16, 20000));
+        Assert.Equal(three, Turn(24, 40000));
+    }
+
+    // One own turn after another as "taken touched how": when the tile in slot 7 is taken and when the player does something
+    // about it, in milliseconds into the turn, and what: 7 discards, 15=6 takes another tile, down puts it down. A fourth word is
+    // when Tenpai highlights that tile itself. "-" is a turn with nothing taken.
+    private static string AfterTurns(string turns, int state)
+    {
+        var watch = new RaiseWatch();
+        long prompt = 8, start = 0;
+        string answer = "";
+        foreach (var turn in turns.Split("; ").Append("0 15000 7").Select(t => t.Split(' ')))
+        {
+            long taken = turn[0] == "-" ? -1 : long.Parse(turn[0]), touched = turn[0] == "-" ? 9000 : long.Parse(turn[1]);
+            string how = turn[0] == "-" ? "7" : turn[2];
+            for (long into = 0; into <= touched + 500; into += 100)
+            {
+                watch.Hear(prompt, into == taken ? [Input("15=7")] : into == touched && how != "down" ? [Input(how)] : [], start + into);
+                if (turn.Length > 3 && into == long.Parse(turn[3])) watch.Own(Twins[4], Twins);
+                bool down = into >= touched && how == "down";
+                watch.Observe(prompt, down ? EmjState.OwnTurn : state, down ? [13] : [7, 13], start + into);
+                if (into <= touched - 100) answer = watch.Blocked(Planned) ? $"held {watch.Choice}" : watch.Unsettled ? "wait" : "go";
+            }
+            // The other players' turns, one of them with a call on offer.
+            for (int other = 1; other <= 3; other++)
+            {
+                watch.Hear(prompt + 4 * other, [], start + 16000 + 1000 * other);
+                if (other == 2) watch.Observe(prompt + 4 * other, EmjState.Others, [], start + 16000 + 1000 * other, list: true);
+            }
+            prompt += 16;
+            start += 60000;
+        }
+        return answer;
+    }
+
+    [Theory]
+    // The turn is handed over and the player plays it, whichever way: known from the third turn on, and not before that.
+    [InlineData("0 13500 7", "held 7")]
+    [InlineData("0 13500 7; 0 13500 7", "go")]
+    [InlineData("0 13500 15=6; 0 13500 15=6", "go")]
+    [InlineData("0 13500 down; 0 13500 down", "go")]
+    // Eight seconds untouched, counted from when the tile was taken, in each of the two.
+    [InlineData("900 9000 7; 900 9000 7", "go")]
+    [InlineData("900 8800 7; 900 9000 7", "held 7")]
+    [InlineData("900 9000 7; 900 8800 7", "held 7")]
+    // Tenpai's own tile, which it couldn't discard.
+    [InlineData("0 13500 7 2000; 0 13500 7 2000", "held 7")]
+    // Not as the turn opened.
+    [InlineData("1000 13500 7; 1000 13500 7", "held 7")]
+    // Not running: a turn between them was played soon, or nothing was taken in it.
+    [InlineData("0 13500 7; 0 3000 7; 0 13500 7", "held 7")]
+    [InlineData("0 13500 7; -; 0 13500 7", "held 7")]
+    public void ATileLeftAloneForEightSecondsInTwoTurnsRunningIsARestingCursorWhateverThePlayerDoesThen(string turns, string next)
+    {
+        Assert.Equal(next, AfterTurns(turns, EmjState.Selecting));
+        Assert.Equal(next, AfterTurns(turns, EmjState.OwnTurn));
     }
 
     [Theory]
