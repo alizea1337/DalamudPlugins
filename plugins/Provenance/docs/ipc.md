@@ -167,11 +167,12 @@ or `nav` (a trip for a plugin). New activities may add names.
 
 They answer `false` (refused) when no requester is named or nothing is under way, and also:
 
-- **Pause:** the activity is already paused or being paused (by anyone), it isn't working on its own right now (an order run
-  waiting out a duty or a knock-out, for example), or it has no Pause of its own. Only the order run, Cosmic
-  Exploration, custom deliveries, allied societies, Grand Company supply, the Logbook and the Crafter page can be paused. An
-  activity that can't pause is left running: it is never stopped instead. Some activities finish what they are doing first (the
-  item being crafted), so `Run.Current` can still say `running` for a moment.
+- **Pause:** the activity is already paused or being paused (by anyone), it isn't working on its own right now (an
+  order run waiting out a duty or a knock-out, for example), it is stopping already (once the item being crafted is
+  done, for example), or it has no Pause of its own. Only the order run, Cosmic Exploration, custom deliveries, allied
+  societies, Grand Company supply, the Logbook and the Crafter page can be paused. An activity that can't pause is
+  left running: it is never stopped instead. Some activities finish what they are doing first (the item being
+  crafted), so `Run.Current` can still say `running` for a moment.
 - **Resume:** your plugin didn't make the pause. A pause the player made, one Provenance made itself, or one another plugin made
   is never resumed by your call. Once the player resumes the activity themselves, your pause is forgotten. Some activities
   (Grand Company supply, the Logbook) resume only once the pause is complete: a Resume while they are still finishing

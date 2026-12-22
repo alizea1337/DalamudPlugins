@@ -221,7 +221,7 @@ internal sealed unsafe class CosmicRun : IActivity
         Log(reason, true);
         return true;
     }
-    bool IActivity.Pausable => true;
+    bool IActivity.Pausable => !Stopping;
     /// <summary>Resumed from outside (another plugin over IPC): as the Resume button, with the reason in the log.</summary>
     bool IActivity.ResumeFor(string reason)
     {

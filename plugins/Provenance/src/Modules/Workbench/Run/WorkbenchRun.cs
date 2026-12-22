@@ -272,7 +272,7 @@ internal sealed class WorkbenchRun : IActivity
         return true;
     }
 
-    public bool Pausable => true;
+    public bool Pausable => !Stopping;
 
     /// <summary>Resumed from outside (another plugin over IPC): as the Resume button, with the reason in the log.</summary>
     public bool ResumeFor(string reason)

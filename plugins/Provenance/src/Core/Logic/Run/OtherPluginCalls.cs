@@ -103,7 +103,7 @@ public sealed class RefusalNotice
 
 /// <summary>What another plugin's pause, resume or stop may know of the activity under way, as of the last frame.</summary>
 /// <param name="Pausing">A pause was asked for and waits for what is under way to finish (the item being crafted).</param>
-/// <param name="CanPause">It has a Pause of its own (<see cref="IActivity.Pausable"/>).</param>
+/// <param name="CanPause">It would take a pause now (<see cref="IActivity.Pausable"/>).</param>
 /// <param name="PausedBy">The plugin whose request paused it (<see cref="RunPauseClaim"/>); null when none did.</param>
 public readonly record struct RunView(bool Active, bool Working, bool Paused, bool Pausing, bool CanPause, string? PausedBy);
 

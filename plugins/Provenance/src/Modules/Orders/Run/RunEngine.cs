@@ -291,7 +291,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         return true;
     }
 
-    bool IActivity.Pausable => true;
+    bool IActivity.Pausable => Phase != RunPhase.Stopping;
 
     bool IActivity.Pausing => Phase == RunPhase.Pausing;
 

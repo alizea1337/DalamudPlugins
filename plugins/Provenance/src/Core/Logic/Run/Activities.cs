@@ -58,7 +58,7 @@ public interface IActivity
     /// </summary>
     bool PauseFor(string reason) => false;
 
-    /// <summary>It has a Pause of its own (<see cref="PauseFor"/> and <see cref="ResumeFor"/> can work).</summary>
+    /// <summary>It has a Pause of its own (<see cref="PauseFor"/> and <see cref="ResumeFor"/> can work), and no stop is on its way that a pause would do nothing to.</summary>
     bool Pausable => false;
 
     /// <summary>A pause was asked for and waits for what is under way to finish (the item being crafted); not yet <see cref="Paused"/>.</summary>
