@@ -226,6 +226,7 @@ public class StandingTests
         return new()
         {
             State = state,
+            AfterCall = state == EmjState.AfterCall,
             Slots = kinds.Select((k, i) => new Slot(drawn && i == kinds.Length - 1 ? 13 : i, 76041 + k)).ToArray(),
             Melds = [melds, [], [], []],
             Rivers = Enumerable.Range(0, 4).Select(seat => gone[(seat * each)..((seat + 1) * each)]).ToArray(),
@@ -261,6 +262,21 @@ public class StandingTests
         Assert.Equal(Reason.Complete, Placement.Choose(turn).Why);
         Assert.Equal(atOnce, Placement.NoWin(turn, table, closing: false));
         Assert.Equal(closing, Placement.NoWin(turn, table, closing: true));
+    }
+
+    [Theory]
+    // Nothing was drawn to win on, and a tile raised since changes nothing about that.
+    [InlineData("567p 678s 55p 23s 1s", "234m", false, true)]
+    [InlineData("567p 678s 55p 23s 4s", "234m", false, true)]
+    // A drawn tile there may be a quad's.
+    [InlineData("567p 678s 55p 23s 1s", "234m", true, false)]
+    [InlineData("567p 55p 23s 1s", "234m 9999m", false, false)]
+    public void AfterACallACompleteHandIsPlayedOnOnceATileIsRaisedToo(string hand, string sets, bool drawn, bool playedOn)
+    {
+        var table = Complete(hand, sets, EmjState.Selecting, drawn);
+        Assert.False(Placement.NoWin(Board.Read(table, out _, out _)!, table, closing: false));
+        table = table with { AfterCall = true };
+        Assert.Equal(playedOn, Placement.NoWin(Board.Read(table, out _, out _)!, table, closing: false));
     }
 
     [Theory]

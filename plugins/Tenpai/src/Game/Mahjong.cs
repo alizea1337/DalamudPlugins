@@ -251,6 +251,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         // Gate stages per prompt: +0 a call, a pass or Next; +1 the chi sequence; +2 the discard's highlight; +3 its commit, or
         // the win that comes on offer only after the highlight.
         long prompt = cycle.Observe(state, sets, table.Rivers.Skip(1).Sum(r => r.Length)) * 4;
+        table = table with { AfterCall = cycle.AfterCall };
         bool mine = BeginTurn(prompt);
         // A wrong discard seen this tick has switched autoplay off already.
         bool play = auto && Settings.Autoplay && now - entered >= Settling && mine;

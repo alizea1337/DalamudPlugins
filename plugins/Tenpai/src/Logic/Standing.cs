@@ -215,7 +215,7 @@ internal static class Placement
         if (Shanten.OfTiles(turn.Slots.Select(s => s.Tile.Kind).ToArray()) >= 0) return false;
         if (table.WinPassed) return true;
         if (turn.Sets.Any(m => m.Kind == MeldKind.Kan)) return false;
-        if (table.State == EmjState.AfterCall) return DiscardInput.Drawn(turn.Slots) == null;
+        if (table.AfterCall) return DiscardInput.Drawn(turn.Slots) == null;
         if (!closing || !turn.Sets.Any(m => m.Open) || new Known(turn).Wall <= LastTiles) return false;
         int[] held = Kind.Counts(turn.Slots.Select(s => s.Tile.Kind).Concat(turn.Sets.SelectMany(m => m.Tiles)));
         return !Enumerable.Range(27, 4).Any(wind => held[wind] >= 3) && Win(turn, tsumo: true) is { Valid: false };

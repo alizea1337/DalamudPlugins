@@ -120,6 +120,15 @@ public class BoardTests
     }
 
     [Fact]
+    public void AfterACallAWinTheValuesNameIsAnOldOneOnceATileIsRaisedToo()
+    {
+        var table = Called("123p 678s 55p 23s 1s") with { State = EmjState.Selecting, Options = [Call.Tsumo, Call.Pass] };
+        Assert.Null(Board.Read(table, out var reason, out _));
+        Assert.Equal(Reason.NoOptions, reason);
+        Assert.NotNull(Board.Read(table with { AfterCall = true }, out _, out _));
+    }
+
+    [Fact]
     public void TheCallListOnScreenWinsOverLabelsLeftFromAnEarlierCall()
     {
         // A pon was passed, then the win is drawn: as many lines, other calls.
@@ -319,6 +328,27 @@ public class KanFlowTests
         long after = cycle.Observe(6, 1);
         Assert.NotEqual(before, after);
         Assert.Equal(after, cycle.Observe(30, 1));
+    }
+
+    [Fact]
+    public void ATurnThatBeganWithACallStaysOneUntilItIsOver()
+    {
+        var cycle = new PromptCycle();
+        cycle.Observe(15, 0);
+        Assert.False(cycle.AfterCall);
+        cycle.Observe(28, 0);
+        Assert.True(cycle.AfterCall);
+        // A tile is raised, and the called set shows only then. A reading without a state tells nothing.
+        cycle.Observe(30, 1);
+        Assert.True(cycle.AfterCall);
+        cycle.Observe(-1, 1);
+        Assert.True(cycle.AfterCall);
+        // Another player's turn, then one of the own that begins with a drawn tile.
+        cycle.Observe(15, 1);
+        Assert.False(cycle.AfterCall);
+        cycle.Observe(6, 1);
+        cycle.Observe(30, 1);
+        Assert.False(cycle.AfterCall);
     }
 
     [Fact]
