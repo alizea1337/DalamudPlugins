@@ -34,6 +34,8 @@ internal static class ShopAccess
 
     /// <summary>What a closed shop asks for, for use in a sentence: "the quest "Inscrutable Tastes"".</summary>
     public static string Needs(ShopLock closed) => closed.Quest != 0
-        ? L($"the quest \"{Services.Data.GetExcelSheet<Quest>().GetRowOrDefault(closed.Quest)?.Name.ExtractText()}\"")
+        ? closed.OrQuest == 0 ? L($"the quest \"{QuestName(closed.Quest)}\"") : L($"the quest \"{QuestName(closed.Quest)}\" or \"{QuestName(closed.OrQuest)}\"")
         : L($"the achievement \"{Services.Data.GetExcelSheet<Achievement>().GetRowOrDefault(closed.Achievement)?.Name.ExtractText()}\"");
+
+    private static string? QuestName(uint id) => Services.Data.GetExcelSheet<Quest>().GetRowOrDefault(id)?.Name.ExtractText();
 }

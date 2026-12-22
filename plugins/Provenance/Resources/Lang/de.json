@@ -6228,5 +6228,6 @@
  "Something is running, so this goes to the order queue instead of replacing the order.": "Gerade läuft etwas, deshalb kommt das in die Auftragswarteschlange, statt den Auftrag zu ersetzen.",
  "Stopped at Researchingway: {0}.": "Bei Researchingway gestoppt: {0}.",
  "the quest \"{0}\"": "die Quest „{0}“",
+ "the quest \"{0}\" or \"{1}\"": "die Quest „{0}“ oder „{1}“",
  "{0}; turning in at another appraiser instead.": "{0}; die Sammlerstücke werden stattdessen bei einem anderen Schätzmeister abgegeben."
 }

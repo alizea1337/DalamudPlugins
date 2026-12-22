@@ -5,7 +5,8 @@ using System.Linq;
 namespace Provenance.Core.Logic.Catalog;
 
 /// <summary>What keeps a shop closed to a character: a quest not done yet, or an achievement not earned (the other is 0).</summary>
-public readonly record struct ShopLock(uint Quest = 0, uint Achievement = 0);
+/// <param name="OrQuest">A second quest that opens it as well as <paramref name="Quest"/> does (0: none).</param>
+public readonly record struct ShopLock(uint Quest = 0, uint Achievement = 0, uint OrQuest = 0);
 
 /// <summary>
 /// What the game asks of a character before a shop sells an item: the quests met on the way to it (the NPC's greeting, the
@@ -35,7 +36,7 @@ public sealed record ShopGate(IReadOnlyList<uint> Quests, uint Achievement = 0)
         if (!known) return null;
         foreach (var quest in Quests)
             if (!questDone(quest)) return new ShopLock(Quest: quest);
-        if (AnyOf.Count > 0 && !AnyOf.Any(questDone)) return new ShopLock(Quest: AnyOf[0]);
+        if (AnyOf.Count > 0 && !AnyOf.Any(questDone)) return new ShopLock(Quest: AnyOf[0], OrQuest: AnyOf.ElementAtOrDefault(1));
         return Achievement != 0 && achieved(Achievement) == false ? new ShopLock(Achievement: Achievement) : null;
     }
 }

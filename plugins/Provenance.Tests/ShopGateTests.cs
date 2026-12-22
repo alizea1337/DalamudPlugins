@@ -47,16 +47,16 @@ public class ShopGateTests
     }
 
     [Fact]
-    public void Of_two_quests_named_together_either_one_opens_it()
+    public void Of_two_quests_named_together_either_one_opens_it_and_both_are_named()
     {
         var gate = ShopGate.None.And(ReachLong).AndAny([Boutique, TacoTime]);
-        Assert.Equal(new ShopLock(Quest: Boutique), Lock(gate, [ReachLong]));
+        Assert.Equal(new ShopLock(Quest: Boutique, OrQuest: TacoTime), Lock(gate, [ReachLong]));
         Assert.Null(Lock(gate, [ReachLong, Boutique]));
         Assert.Null(Lock(gate, [ReachLong, TacoTime]));
         Assert.Equal(new ShopLock(Quest: ReachLong), Lock(gate, [TacoTime]));
         Assert.Null(Lock(gate, [], known: false));
         // What comes after on the way keeps them.
-        Assert.Equal(new ShopLock(Quest: Boutique), Lock(gate.And(0, Mastery), [ReachLong], achieved: true));
+        Assert.Equal(new ShopLock(Quest: Boutique, OrQuest: TacoTime), Lock(gate.And(0, Mastery), [ReachLong], achieved: true));
     }
 
     [Fact]
