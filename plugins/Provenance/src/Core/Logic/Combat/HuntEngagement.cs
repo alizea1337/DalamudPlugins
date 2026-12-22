@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Quests;
 
 namespace Provenance.Core.Logic.Combat;
@@ -136,6 +137,14 @@ internal sealed class HuntEngagement
     /// nearer, and leaving it ends the whole hunt.
     /// </summary>
     public static bool NoWayEnds(bool byPlayer, bool attackingUs, TimeSpan trying) => byPlayer || !attackingUs || trying >= NoWayFor;
+
+    /// <summary>
+    /// Why the walk to the enemy ended, when another plugin took the character's movement over: it isn't asked for again against
+    /// that plugin, attacker or not, and the player decides. Null for any other end.
+    /// </summary>
+    /// <param name="asked">This step has asked for a walk; until then the navigator still shows how an earlier trip ended.</param>
+    public static string? SteeredAway(bool asked, bool walking, NavFailure? failure)
+        => asked && !walking && failure is { SteeringRequest: not null } ? failure.Text : null;
 
     public static bool NoTarget(ulong target) => target is 0 or 0xE000_0000;
 

@@ -43,6 +43,8 @@ internal sealed unsafe class Shopper
     private bool pauseBeforeNext;
     /// <summary>The run-log line of the purchase sent, written once the shop's receipt arrives.</summary>
     private string? receiptLine;
+    /// <summary>The can't-equip warning of the purchase under way got its Yes, which may have sent the purchase already.</summary>
+    private bool warningAccepted;
     /// <summary>Leaving a vendor (it turned the shopper away, or a pause holds before the next purchase): by when its windows must be gone, else the shopper fails.</summary>
     private DateTime leaveBy;
 
@@ -109,6 +111,11 @@ internal sealed unsafe class Shopper
     public bool ExactMenu { get; set; }
     public bool AtVendor => step is Step.Talk or Step.Menu or Step.Buying or Step.Closing;
     public bool WithVendor => failureWindow.WithActor;
+    /// <summary>
+    /// What a stop asked for now has to see to first. Only on <see cref="StopShopping.EndNow"/> does the owner end the trip itself;
+    /// otherwise it calls <see cref="RequestPause"/> with <c>beforeNextPurchase</c> and ticks on until <see cref="IsPaused"/> or <see cref="Finished"/>.
+    /// </summary>
+    public StopShopping OnStop => StopShoppingRule.For(step is not (Step.Idle or Step.Travel or Step.Done or Step.Failed), spending, this);
     public int StopsTotal => stops.Count;
     public int StopNumber => Math.Min(stopIndex + 1, stops.Count);
 
@@ -133,7 +140,10 @@ internal sealed unsafe class Shopper
         StartStop();
     }
 
-    /// <summary>Pauses once this vendor's list is bought, or, with <paramref name="beforeNextPurchase"/>, before anything more is ordered.</summary>
+    /// <summary>
+    /// Pauses once this vendor's list is bought, or, with <paramref name="beforeNextPurchase"/>, before anything more is ordered or
+    /// paid for: an order without its Yes is declined, and the vendor's windows are left.
+    /// </summary>
     public void RequestPause(bool beforeNextPurchase = false)
     {
         pauseRequested = true;
@@ -179,6 +189,8 @@ internal sealed unsafe class Shopper
             return;
         }
         if (Finished || IsPaused || DateTime.UtcNow < waitUntil) return;
+        // Before anything else at the vendor: a talk that runs out of tries now would set off for another one.
+        if (pauseBeforeNext && AtVendor && OnStop == StopShopping.LeaveWindows) LeaveVendor();
         if ((step is Step.Talk or Step.Menu) && talkBudget.Expired(DateTime.UtcNow) && !failureWindow.Open())
         {
             // A game busy with its scenes the whole time didn't turn the shopper away: no switch to another vendor for that.
@@ -243,7 +255,9 @@ internal sealed unsafe class Shopper
         var talk = Interact.IsOpen("Talk");
         var question = Interact.IsOpen("SelectYesno");
         var menus = Interact.Menu() != null || Interact.IsOpen("Shop");
-        if (!Scene.Busy && !talk && !question && !menus)
+        // The vendor's menu can come back a moment after its shop closed, so the visit is over only once the game lets the character go.
+        // Held for something else past the time for leaving, the character is no reason to fail: no window is open.
+        if (!Scene.Busy && !talk && !question && !menus && (!GameState.Occupied || DateTime.UtcNow > leaveBy))
         {
             // A pause asked for during the visit holds here; resuming starts the current stop's trip: the next vendor, or this one again.
             if (pauseRequested) { IsPaused = true; pauseRequested = false; Status = L("Paused"); return; }
@@ -264,6 +278,14 @@ internal sealed unsafe class Shopper
         Interact.Close("SelectIconString");
         Interact.Close("SelectString");
         Wait(0.3);
+    }
+
+    /// <summary>To the pause asked for through <see cref="Leave"/>. The stop stays this one, so a resume buys the rest of its list.</summary>
+    private void LeaveVendor()
+    {
+        StopTalkApproach();
+        leaveBy = DateTime.UtcNow + ClosingWithin;
+        step = Step.Leaving;
     }
 
     /// <summary>How long leaving a vendor's windows may take before the shopper gives up.</summary>
@@ -389,6 +411,7 @@ internal sealed unsafe class Shopper
         if (spending != null && Interact.Ready("SelectYesno") != null)
         {
             if (spending.PendingFor(this) == 0) { Fail(L("A purchase question was already open before buying.")); return true; }
+            if (pauseBeforeNext && OnStop == StopShopping.DeclineOrder) { DeclineOrder(); return true; }
             if (spending.CanDecline(this) && !spending.WithinLimit(core.Config.Security.MaxGilPerRun))
             {
                 var name = core.Plans.Catalog!.ItemName(spending.PendingItem);
@@ -422,6 +445,26 @@ internal sealed unsafe class Shopper
     }
 
     /// <summary>
+    /// No to the order's question, after a stop that came before its Yes: nothing is paid. The can't-equip warning is declined as
+    /// well, as its Yes could send the purchase without another question. Whatever doesn't take the No now is asked again until
+    /// the purchase's own time limit ends it, with its price still counted.
+    /// </summary>
+    private void DeclineOrder()
+    {
+        if (Scene.Busy || AnswerOrder(yes: false) != QuestionAnswer.Answered
+            && (BindPurchase != null || warningAccepted || Questions.Answer(CannotEquipQuestion.Value, yes: false) != QuestionAnswer.Answered))
+        {
+            Wait(0.3);
+            return;
+        }
+        spending!.Cancel(declined: true, this);
+        Settle(refunded: true);
+        receiptLine = null;
+        LeaveVendor();
+        Wait(0.5);
+    }
+
+    /// <summary>
     /// The warning for an item the current class can't wear, while this shopper's purchase waits: the box ticked, then Yes.
     /// It comes before the purchase question (if that follows), so it doesn't count as the purchase's one confirmation.
     /// True when it was up.
@@ -452,6 +495,7 @@ internal sealed unsafe class Shopper
         {
             DebugLog.Write("shop", forced ? "can't-equip question: Yes pressed (its button was still greyed out)" : "can't-equip question: Yes pressed");
             equipTickedAt = null;
+            warningAccepted = true;
             Wait(0.5);
         }
         else Wait(0.3);
@@ -488,8 +532,8 @@ internal sealed unsafe class Shopper
         }
         if (AnswerPurchase()) return;
         if (spending?.PendingItem > 0) { Wait(0.3); return; }
-        // The last order is settled: nothing more is bought. Leaving keeps this stop, so a resume buys the rest of its list.
-        if (pauseBeforeNext && NextToBuy() != null) { leaveBy = DateTime.UtcNow + ClosingWithin; step = Step.Leaving; return; }
+        // The last order is settled: nothing more is bought.
+        if (pauseBeforeNext) { LeaveVendor(); return; }
         var shopAddon = Interact.Ready("Shop");
         if (shopAddon == null)
         {
@@ -595,6 +639,7 @@ internal sealed unsafe class Shopper
             return;
         }
         boundPurchase = order;
+        warningAccepted = false;
         spending?.Order(next.ItemId, held, amount, items[index].CostAmount, DateTime.UtcNow, this);
         if (boundPurchase != null && buyWait.Busy(Environment.TickCount64, Scene.Busy))
         {

@@ -8,6 +8,7 @@ using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Run;
 using Provenance.Modules.Logbook.Game;
 using Provenance.Modules.Logbook.Logic;
 using static Provenance.Core.Logic.Text.Loc;
@@ -24,6 +25,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
     private enum Step { Idle, Travel, Talk, Choose, Context, DismissContext, Receipt, Close, Done, Failed }
     private readonly Travel travel = new() { RoofAware = true, NoShards = true };
     private readonly LogSaleMerchants merchants = new();
+    private readonly SecondTries again = new();
     private Step step;
     private VendorOffer? vendor;
     private ulong character, actor;
@@ -46,6 +48,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         if (UnconfirmedSale) { step = Step.Failed; Status = Failure = CheckLastSale; return; }
         Failure = null;
         nextAction = default;
+        again.Reset();
         sold = 0;
         character = Services.PlayerState.ContentId;
         if (!CheckGil(LogbookShop.Gil, first)) return;
@@ -76,6 +79,15 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         var missed = vendor!.NpcId;
         if (merchants.Next(missed, Merchants(), m => m.NpcId) is not { } merchant) { Fail(reason); return; }
         DebugLog.Write("logbook", $"Merchant {missed} left out ({reason}); trying merchant {merchant.NpcId} in zone {merchant.TerritoryId}.");
+        Cancel();
+        Visit(merchant);
+    }
+
+    /// <summary>The way was refused for a passing reason: the same merchant once more, before it is left out for the rest of the run.</summary>
+    private void TryAgain(string reason)
+    {
+        var merchant = vendor!;
+        DebugLog.Write("logbook", $"Asking for the way to merchant {merchant.NpcId} once more ({reason}).");
         Cancel();
         Visit(merchant);
     }
@@ -141,9 +153,10 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
             if (travel.Current == Travel.State.Failed)
             {
                 var why = travel.Failure ?? L("Could not reach the merchant.");
-                // Only a failure that is the merchant's own place; after a ticket question no other trip asks for a payment.
-                if (travel.SpotOutOfReach && !travel.StoppedByPlayer && travel.TicketFailure == null) TryAnother(why);
-                else Fail(why);
+                // Another trip only for a failure that is the merchant's own place, and none after a ticket question: it would ask for a payment again.
+                if (!travel.SpotOutOfReach || travel.StoppedByPlayer || travel.TicketFailure != null) Fail(why);
+                else if (again.Take(vendor!.NpcId, travel.PassingRefusal)) TryAgain(why);
+                else TryAnother(why);
             }
             else if (travel.Current == Travel.State.Arrived) Move(Step.Talk, L($"Opening the shop at {vendor!.NpcName}"), 30);
             return;

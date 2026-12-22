@@ -40,7 +40,7 @@ internal sealed class LevePreparation
 
     public void Tick() => work.Tick();
 
-    /// <summary>A craft or a catch under way ends first; walking, travelling or buying stops at once.</summary>
+    /// <summary>A craft or a catch under way ends first, and a vendor's windows are left; walking and travelling stop at once.</summary>
     public void RequestStop(string? reason) => work.RequestStop(reason);
 
     /// <summary>Stops at once (unloading): nothing is waited for.</summary>

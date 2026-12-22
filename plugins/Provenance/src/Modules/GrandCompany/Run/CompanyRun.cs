@@ -377,6 +377,7 @@ internal sealed class CompanyRun : IActivity
         {
             stopAfterPause = reason;
             Pause();
+            if (phase == Phase.Prepare) preparation.PauseToStop();
             return;
         }
         Finish(reason, problem);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Combat;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
@@ -392,6 +393,20 @@ public sealed class HuntEngagementTests
     [InlineData(true, true, 1, true)]    // the player stopped the walk
     public void No_way_to_an_attacker_ends_the_approach_only_after_some_seconds(bool byPlayer, bool attacking, int seconds, bool ends)
         => Assert.Equal(ends, HuntEngagement.NoWayEnds(byPlayer, attacking, TimeSpan.FromSeconds(seconds)));
+
+    [Fact]
+    public void A_walk_another_plugin_took_over_is_handed_to_the_player_not_asked_for_again()
+    {
+        var taken = new NavFailure("Another plugin is steering.", SteeringRequest: 7);
+        Assert.Equal(taken.Text, HuntEngagement.SteeredAway(asked: true, walking: false, taken));
+        // Before this step's first walk the navigator still shows how an earlier trip ended, and a walk under way has no end yet.
+        Assert.Null(HuntEngagement.SteeredAway(asked: false, walking: false, taken));
+        Assert.Null(HuntEngagement.SteeredAway(asked: true, walking: true, taken));
+        // No way there, or the player's own stop: not another plugin's doing.
+        Assert.Null(HuntEngagement.SteeredAway(asked: true, walking: false, new NavFailure("No way there.")));
+        Assert.Null(HuntEngagement.SteeredAway(asked: true, walking: false, new NavFailure("You moved.", ByPlayer: true)));
+        Assert.Null(HuntEngagement.SteeredAway(asked: true, walking: false, null));
+    }
 
     [Fact]
     public void A_fight_is_under_way_only_for_a_living_character_facing_an_attacker()

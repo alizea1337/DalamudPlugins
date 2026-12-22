@@ -385,6 +385,7 @@ internal sealed partial class RunEngine
         TurnIn.Begin(items ?? plans.ScripTasks.Select(t => t.Option.ItemId).ToList(),
             budget == null ? null : currency => budget.Covered(currency, Appraiser.ScripBalance(currency),
                 turnInFirst && Stock.FreeSlots() <= MinFreeSlots), plans.ScripStock.Snapshot(core.Config.Stock.Inventory));
+        if (Phase == RunPhase.Pausing) TurnIn.RequestPause();
         Add(why ?? L("Collectables done; turning them in for scrips."), false);
     }
 

@@ -230,7 +230,8 @@ internal sealed class Preparation
         // the fisher's quit is an action the game takes only when it allows it).
         if (DateTime.UtcNow >= deadline)
         {
-            End(texts().TimedOut(Status), Scene.Busy || step == Step.Craft && crafter.MidCraft);
+            // A stop at a vendor has a limit of its own (RequestStop): running into it is still that stop.
+            End(stopping && ActiveShopper != null ? stopReason ?? L("Stopped.") : texts().TimedOut(Status), Scene.Busy || step == Step.Craft && crafter.MidCraft);
             return;
         }
         // A stop with nothing to finish (planning, walking, travelling) ends now, even while the game stays busy: releasing
@@ -299,18 +300,24 @@ internal sealed class Preparation
     private string? pending, stopReason;
 
     /// <summary>
-    /// A craft or a catch under way ends first, and so does a purchase waiting for the shop's receipt (nothing more is
-    /// ordered after it); walking, travelling or going to a vendor stops at once.
+    /// A craft or a catch under way ends first; walking, travelling or going to a vendor (a trip for bait too) stops at once. At
+    /// the vendor nothing more is paid for, and its windows are left first (<see cref="StopShopping"/>).
     /// </summary>
     public void RequestStop(string? reason)
     {
         if (!Active || stopping) return;
-        if (protectManualWork && ActiveShopper != null || step == Step.Shop && !PurchasePending) { End(reason ?? L("Stopped.")); return; }
+        var buying = ActiveShopper;
+        if (buying != null && (protectManualWork || buying.OnStop == StopShopping.EndNow)) { End(reason ?? L("Stopped.")); return; }
         stopping = true;
         stopReason = reason;
         if (step == Step.Craft) crafter.RequestYield();
         if (step == Step.Fish) fisher!.RequestPause();
-        if (step == Step.Shop) shopper.RequestPause(beforeNextPurchase: true);
+        if (buying != null)
+        {
+            buying.RequestPause(beforeNextPurchase: true);
+            // The step's own limit is far longer, and a game that stays busy keeps the shopper from ending by itself.
+            deadline = DateTime.UtcNow + StopShoppingRule.Within;
+        }
         if (protectManualWork && step == Step.Gather && !gatherer.UpkeepBusy)
             departure = gatherer.StopAtNode(DateTimeOffset.UtcNow);
         Status = L("Finishing the current action before stopping");

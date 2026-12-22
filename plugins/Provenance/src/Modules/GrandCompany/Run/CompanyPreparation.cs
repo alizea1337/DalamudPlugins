@@ -44,11 +44,19 @@ internal sealed partial class CompanyPreparation
     private readonly Dictionary<uint, int> targetCounts = [];
     private uint reading;
     private bool pauseRequested, returningToOfficer;
+    /// <summary>A stop waits for the shopper to leave its vendor, within <see cref="StopShoppingRule.Within"/>.</summary>
+    private bool leavingVendor;
     // The completed hunter remains responsible for combat across a deferred PlanWork.
     private bool CheckingHunt => step == Step.Hunt || step == Step.Plan && hunter.PostDrop;
 
-    /// <summary>A craft, a catch or a fight under way: a stop lets it end first. Walking, travelling or buying stops at once.</summary>
-    public bool FinishesActionFirst => step is Step.Craft or Step.Fish or Step.ReelIn || CheckingHunt;
+    private Shopper? ActiveShopper => step == Step.Shop ? shopper : fisher?.ActiveShopper;
+
+    /// <summary>
+    /// A craft, a catch, a fight or a visit to a vendor under way: a stop lets it end first (<see cref="PauseToStop"/>). Walking,
+    /// travelling or going to a vendor, a trip for bait too, stops at once.
+    /// </summary>
+    public bool FinishesActionFirst => ActiveShopper is { } buying ? buying.OnStop != StopShopping.EndNow
+        : step is Step.Craft or Step.Fish or Step.ReelIn || CheckingHunt;
     private DateTime deadline, nextSafety, nextFieldCheck;
     private readonly VendorSpending spending = new();
     private long startGil;
@@ -114,6 +122,8 @@ internal sealed partial class CompanyPreparation
         }
         if (limit == CompanyDeadline.PreparationTimeout)
         {
+            // The stop's own limit (PauseToStop): still that stop, not a preparation that took too long.
+            if (leavingVendor) { FinishWorkerPause(); return; }
             if (step == Step.Learn && !pauseRequested) { Block(reading, L("the book could not be read.")); Replan(); return; }
             var timeout = L($"Timed out while preparing supplies ({Status}).");
             if (!pauseRequested && !Scene.Busy)
@@ -149,7 +159,8 @@ internal sealed partial class CompanyPreparation
             if (Stock.FreeSlots() <= core.Config.Security.MinFreeSlots)
             {
                 stopAfterAction = L("The bags reached the free-slot limit in Security.");
-                Pause();
+                if (ActiveShopper?.OnStop == StopShopping.EndNow) End(stopAfterAction);
+                else PauseToStop();
                 return;
             }
         }
@@ -230,6 +241,20 @@ internal sealed partial class CompanyPreparation
         Status = L("Finishing the current action before pausing");
     }
 
+    /// <summary>
+    /// <see cref="Pause"/> for a stop: a vendor's list isn't bought to its end, nothing more is paid for. Also after a pause of the
+    /// player's that would still have bought it.
+    /// </summary>
+    public void PauseToStop()
+    {
+        Pause();
+        if (leavingVendor || ActiveShopper is not { } buying) return;
+        buying.RequestPause(beforeNextPurchase: true);
+        // The step's own limit is far longer, and a game that stays busy keeps the shopper from ending by itself.
+        leavingVendor = true;
+        deadline = DateTime.UtcNow + StopShoppingRule.Within;
+    }
+
     private void TickPause()
     {
         switch (step)
@@ -298,6 +323,7 @@ internal sealed partial class CompanyPreparation
 
     private void ReleaseWorker()
     {
+        leavingVendor = false;
         switch (step)
         {
             case Step.Exchange: exchange.Cancel(); break;

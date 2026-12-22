@@ -1,0 +1,64 @@
+using System;
+using Provenance.Core.Logic.Run;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>What a stop does with a shopper, from the way to the vendor to the shop's receipt.</summary>
+public sealed class StopShoppingTests
+{
+    private static readonly DateTime Now = DateTime.UnixEpoch;
+    private readonly VendorSpending spending = new();
+    private readonly object shopper = new();
+
+    private StopShopping OnStop(bool atVendor) => StopShoppingRule.For(atVendor, spending, shopper);
+
+    [Fact]
+    public void On_the_way_a_stop_ends_the_trip_at_once()
+        => Assert.Equal(StopShopping.EndNow, OnStop(atVendor: false));
+
+    [Fact]
+    public void At_the_vendor_with_nothing_ordered_its_windows_are_left_first()
+    {
+        Assert.Equal(StopShopping.LeaveWindows, OnStop(atVendor: true));
+        // A shopper without a ledger has windows to leave too.
+        Assert.Equal(StopShopping.LeaveWindows, StopShoppingRule.For(atVendor: true, null, shopper));
+    }
+
+    [Fact]
+    public void An_order_without_its_Yes_is_declined_and_costs_nothing()
+    {
+        spending.Reset(1000);
+        spending.Order(31, 0, 4, 200, Now, shopper);
+        Assert.Equal(StopShopping.DeclineOrder, OnStop(atVendor: true));
+
+        spending.Cancel(declined: true, shopper);
+        Assert.Equal(StopShopping.LeaveWindows, OnStop(atVendor: true));
+        Assert.Equal(1000L, spending.Remaining(1000));
+    }
+
+    [Fact]
+    public void After_the_Yes_the_receipt_is_waited_for_and_the_purchase_stays_counted()
+    {
+        spending.Reset(1000);
+        spending.Order(31, 0, 4, 200, Now, shopper);
+        Assert.True(spending.TryConfirm(Now, sceneBusy: false, shopper));
+        Assert.Equal(StopShopping.AwaitReceipt, OnStop(atVendor: true));
+
+        Assert.Equal(ExchangeState.Received, spending.Read(4, Now.AddSeconds(1), shopper));
+        Assert.Equal(StopShopping.LeaveWindows, OnStop(atVendor: true));
+        Assert.Equal(200L, spending.Remaining(1000));
+    }
+
+    [Fact]
+    public void An_order_of_another_shopper_on_the_same_ledger_is_not_this_ones_to_decline()
+    {
+        spending.Order(31, 0, 4, 200, Now, new object());
+        Assert.Equal(StopShopping.LeaveWindows, OnStop(atVendor: true));
+        Assert.Equal(StopShopping.EndNow, OnStop(atVendor: false));
+    }
+
+    [Fact]
+    public void A_stop_waits_longer_than_a_receipt_may_take()
+        => Assert.True(StopShoppingRule.Within > TimeSpan.FromSeconds(ExchangeReceipt.TimeoutSeconds));
+}

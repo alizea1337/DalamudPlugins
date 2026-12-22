@@ -601,6 +601,7 @@ internal sealed unsafe class Hunter
             Go(Step.Fight);
             return;
         }
+        if (HandedOver(asked: nextMove != default)) return;
         // Provenance's own navigation couldn't make the walk it was given: that is the answer, not another walk. For an attacker,
         // whose leaving ends the hunt, the walk is asked for again a while first.
         if (nextMove != default && !Navigator.Busy && Navigator.Failure is { Retryable: false } navWhy
@@ -654,6 +655,7 @@ internal sealed unsafe class Hunter
             if (!(closingIn && Navigator.Busy)) QuestSteps.Face(mob.Position);
             if (how == RefusalMove.Walk && DateTime.UtcNow >= nextMove)
             {
+                if (HandedOver(asked: closingIn && nextMove != default)) return;
                 Navigator.MoveCloseTo(mob.Position, false, to, mayMount: false);
                 nextMove = DateTime.UtcNow.AddSeconds(1);
                 closingIn = true;
@@ -671,6 +673,14 @@ internal sealed unsafe class Hunter
         }
         if (next != 0 && BasicCombo.Use(next, mob.GameObjectId)) { struck = true; refusedHere = 0; Wait(0.3); }
         else Wait(0.1);
+    }
+
+    /// <summary>Another plugin took over the walk to the enemy: the hunt ends with that, as a trip does, and the player decides.</summary>
+    private bool HandedOver(bool asked)
+    {
+        if (HuntEngagement.SteeredAway(asked, Navigator.Busy, Navigator.Failure) is not { } why) return false;
+        Fail(why, FailureKind.Steering);
+        return true;
     }
 
     private void AfterKill()

@@ -592,8 +592,9 @@ internal sealed partial class RunEngine : IDisposable, IActivity
                 else if (Phase == RunPhase.Running) StartCrafting();
                 break;
             case RunStage.Gather: TickGathering(free); break;
-            // A finished turn-in counts as the pause point: a pause asked for meanwhile pauses there, and Resume goes on.
-            case RunStage.TurnIn: TickErrand(TurnIn.Finished, TurnIn.Failure, TurnIn.Finished, TurnIn.Status, AfterTurnIn); break;
+            // A finished turn-in counts as the pause point, as does a trip to another appraiser: a pause asked for meanwhile
+            // pauses there, and Resume goes on.
+            case RunStage.TurnIn: TickErrand(TurnIn.Finished, TurnIn.Failure, TurnIn.IsPaused || TurnIn.Finished, TurnIn.Status, AfterTurnIn); break;
             default: TickCrafting(); break;
         }
     }

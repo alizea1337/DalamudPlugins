@@ -35,7 +35,7 @@ internal sealed partial class RunEngine
         else if (Stage == RunStage.Retainers) { Retainers.RequestPause(); Headline = L("Pausing after this retainer"); }
         else if (Stage == RunStage.Hunt) { Hunt.RequestPause(); Headline = L("Pausing after this fight"); }
         else if (Stage == RunStage.Learn) Headline = buyingBooks ? L("Pausing after these purchases") : L("Pausing");
-        else if (Stage == RunStage.TurnIn) Headline = L("Pausing after this turn-in");
+        else if (Stage == RunStage.TurnIn) { TurnIn.RequestPause(); Headline = L("Pausing after this turn-in"); }
         else if (Stage == RunStage.ToPlace) Headline = L($"Pausing at {toPlaceWhat}");
         else if (Stage is RunStage.CheckPlace or RunStage.CheckBags) Headline = L("Pausing");
         else if (Stage == RunStage.Return)
@@ -90,6 +90,7 @@ internal sealed partial class RunEngine
         if (Stage == RunStage.Vendors) Shopper.Resume();
         else if (Stage == RunStage.Retainers) Retainers.Resume();
         else if (Stage == RunStage.Hunt) Hunt.Resume();
+        else if (Stage == RunStage.TurnIn) TurnIn.Resume();
         else if (Stage == RunStage.Craft || craftingBetween)
         {
             if (scripYieldForRoom || yielding && orderSpace.Active) Crafter.RequestYield();

@@ -1,0 +1,29 @@
+using System;
+
+namespace Provenance.Core.Logic.Run;
+
+/// <summary>What a stop has to see to before a shopper's trip may end.</summary>
+public enum StopShopping
+{
+    /// <summary>On the way to a vendor, or with nothing under way: ends at once.</summary>
+    EndNow,
+    /// <summary>At the vendor with nothing ordered: its windows are left first.</summary>
+    LeaveWindows,
+    /// <summary>Ordered, and the shop's question has no Yes yet: declined, so nothing is paid, then the windows are left.</summary>
+    DeclineOrder,
+    /// <summary>The Yes is sent: the shop's receipt is waited for, so the purchase is counted, then the windows are left.</summary>
+    AwaitReceipt,
+}
+
+/// <summary>One rule for every shopper: a production pass's own, the fisher's on a bait trip, the Grand Company's.</summary>
+internal static class StopShoppingRule
+{
+    /// <summary>Longer than a receipt and the leaving of the windows may take together: a game that stays busy can't hold a stop past it.</summary>
+    public static readonly TimeSpan Within = TimeSpan.FromMinutes(1);
+
+    /// <param name="atVendor">The shopper has arrived; its visit, the leaving of the windows included, isn't over.</param>
+    /// <param name="spending">The purchases' ledger, which other shoppers may share: only this one's order counts.</param>
+    public static StopShopping For(bool atVendor, VendorSpending? spending, object shopper)
+        => spending?.PendingFor(shopper) > 0 ? spending.CanDecline(shopper) ? StopShopping.DeclineOrder : StopShopping.AwaitReceipt
+            : atVendor ? StopShopping.LeaveWindows : StopShopping.EndNow;
+}

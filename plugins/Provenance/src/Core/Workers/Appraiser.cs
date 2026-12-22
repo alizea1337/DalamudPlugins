@@ -39,10 +39,14 @@ internal sealed unsafe class Appraiser
     private (uint NpcId, string Name, uint TerritoryId, System.Numerics.Vector2 Position) npc;
     /// <summary>Appraisers this visit couldn't reach, find or talk to: the next cheapest is tried instead.</summary>
     private readonly HashSet<uint> turnedAway = new();
+    private readonly SecondTries again = new();
     /// <summary>Appraisers one visit tries in all.</summary>
     private const int MaxAppraisers = 3;
     /// <summary>The appraiser's window opened on this visit: collectables may have gone in, so no other appraiser is tried.</summary>
     private bool windowOpened;
+    private bool pauseRequested;
+    /// <summary>Why the last appraiser was left, while a pause holds the next trip.</summary>
+    private string leftFor = "";
     private Step step = Step.Idle;
     private DateTime waitUntil;
     private DateTime deadline;
@@ -73,6 +77,8 @@ internal sealed unsafe class Appraiser
     public string? Failure { get; private set; }
     public bool NeedsReview { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
+    /// <summary>Held by a pause before a trip to another appraiser.</summary>
+    public bool IsPaused { get; private set; }
     public bool Capped { get; private set; }
     /// <summary>Collectables handed over this time.</summary>
     public int TurnedIn => turnedIn;
@@ -95,7 +101,9 @@ internal sealed unsafe class Appraiser
         visit.Reset();
         keptForSavedCopy.Clear();
         turnedAway.Clear();
+        again.Reset();
         windowOpened = false;
+        IsPaused = pauseRequested = false;
         Capped = false;
         turnedIn = 0;
         receipt = null;
@@ -104,6 +112,17 @@ internal sealed unsafe class Appraiser
         bagWait.Reset();
         step = Step.CheckBags;
         CheckBags();
+    }
+
+    /// <summary>The turn-in under way is finished first; a trip to another appraiser waits for <see cref="Resume"/>.</summary>
+    public void RequestPause() => pauseRequested = true;
+
+    public void Resume()
+    {
+        pauseRequested = false;
+        if (!IsPaused) return;
+        IsPaused = false;
+        GoOn(leftFor);
     }
 
     private void CheckBags()
@@ -163,6 +182,12 @@ internal sealed unsafe class Appraiser
         // Here (or elsewhere in this city) first, then the city the teleport costs the least to.
         var unlocked = Teleporter.Unlocked();
         npc = reachable.OrderBy(a => Teleporter.TripCost(a.TerritoryId, unlocked) ?? long.MaxValue).First();
+        Depart();
+        return true;
+    }
+
+    private void Depart()
+    {
         var place = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(npc.TerritoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
         travel.GoTo(L($"the collectable appraiser in {place}"), npc.TerritoryId, npc.Position, 3.5f,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId)?.Position, variedEnd: true);
@@ -172,20 +197,41 @@ internal sealed unsafe class Appraiser
         selectingItem = 0;
         tries = 0;
         step = Step.Travel;
-        return true;
     }
 
     /// <summary>
     /// This appraiser couldn't be reached, found or talked to: the collectables go to the next cheapest one, at most
     /// <see cref="MaxAppraisers"/> in all. With none left, or once the window has opened, the visit fails.
     /// </summary>
-    private void TurnedAway(string message)
+    /// <param name="passing">The way was refused for a passing reason: this appraiser is tried once more first.</param>
+    private void TurnedAway(string message, bool passing = false)
     {
-        turnedAway.Add(npc.NpcId);
+        if (!again.Take(npc.NpcId, passing)) turnedAway.Add(npc.NpcId);
         if (windowOpened || turnedAway.Count >= MaxAppraisers) { Fail(message); return; }
         Interact.StopApproach();
         travel.Cancel();
         failureWindow.Reset();
+        // The next trip can cost a teleport to another city: a pause holds before it.
+        if (pauseRequested)
+        {
+            pauseRequested = false;
+            IsPaused = true;
+            leftFor = message;
+            Status = L("Paused");
+            return;
+        }
+        GoOn(message);
+    }
+
+    /// <summary>The same appraiser once more, unless it turned this visit away: then the next one, or the visit fails with the reason.</summary>
+    private void GoOn(string message)
+    {
+        if (!turnedAway.Contains(npc.NpcId))
+        {
+            DebugLog.Write("scrips", $"asking for the way to appraiser {npc.NpcId} once more ({message})");
+            Depart();
+            return;
+        }
         if (!SetOff()) { Fail(message); return; }
         log(L($"{message.TrimEnd('.')}; turning in at another appraiser instead."), false);
     }
@@ -196,6 +242,7 @@ internal sealed unsafe class Appraiser
         travel.Cancel();
         if (step is Step.Talk or Step.Menu or Step.Window or Step.Closing) Interact.Close(Window);
         if (!Finished) step = Step.Idle;
+        IsPaused = pauseRequested = false;
     }
 
     public void Tick()
@@ -209,7 +256,7 @@ internal sealed unsafe class Appraiser
             }
             return;
         }
-        if (Finished || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
+        if (Finished || IsPaused || step == Step.Idle || DateTime.UtcNow < waitUntil) return;
         if (step == Step.CheckBags) { CheckBags(); return; }
         // An edit on the way can make even the teleport unnecessary. Once contacted, let the
         // shop open and close normally, including any receipt or cap question still in flight.
@@ -234,7 +281,7 @@ internal sealed unsafe class Appraiser
                 if (travel.Current == Travel.State.Failed)
                 {
                     // A trip the player stopped or a teleport that failed says nothing about this appraiser.
-                    if (travel.SpotOutOfReach && !travel.StoppedByPlayer) TurnedAway(travel.Failure!);
+                    if (travel.SpotOutOfReach && !travel.StoppedByPlayer) TurnedAway(travel.Failure!, travel.PassingRefusal);
                     else Fail(travel.Failure!);
                     return;
                 }
