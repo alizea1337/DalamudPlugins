@@ -26,4 +26,7 @@ internal static class StopShoppingRule
     public static StopShopping For(bool atVendor, VendorSpending? spending, object shopper)
         => spending?.PendingFor(shopper) > 0 ? spending.CanDecline(shopper) ? StopShopping.DeclineOrder : StopShopping.AwaitReceipt
             : atVendor ? StopShopping.LeaveWindows : StopShopping.EndNow;
+
+    /// <summary>A second stop doesn't wait for the windows to be left. A purchase already sent is still waited for, so it is counted.</summary>
+    public static bool EndsOnSecondStop(StopShopping now) => now != StopShopping.AwaitReceipt;
 }

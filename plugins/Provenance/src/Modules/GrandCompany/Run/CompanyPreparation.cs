@@ -57,6 +57,8 @@ internal sealed partial class CompanyPreparation
     /// </summary>
     public bool FinishesActionFirst => ActiveShopper is { } buying ? buying.OnStop != StopShopping.EndNow
         : step is Step.Craft or Step.Fish or Step.ReelIn || CheckingHunt;
+    /// <summary>A stop that waits for the vendor to be left can end now, on a second one.</summary>
+    public bool CanEndNow => leavingVendor && ActiveShopper is { } buying && StopShoppingRule.EndsOnSecondStop(buying.OnStop);
     private DateTime deadline, nextSafety, nextFieldCheck;
     private readonly VendorSpending spending = new();
     private long startGil;

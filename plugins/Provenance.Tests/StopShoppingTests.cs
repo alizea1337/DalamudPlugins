@@ -51,6 +51,20 @@ public sealed class StopShoppingTests
     }
 
     [Fact]
+    public void A_second_stop_ends_at_once_unless_a_purchase_is_already_sent()
+    {
+        Assert.True(StopShoppingRule.EndsOnSecondStop(OnStop(atVendor: false)));
+        Assert.True(StopShoppingRule.EndsOnSecondStop(OnStop(atVendor: true)));
+
+        spending.Reset(1000);
+        spending.Order(31, 0, 4, 200, Now, shopper);
+        Assert.True(StopShoppingRule.EndsOnSecondStop(OnStop(atVendor: true)));
+
+        Assert.True(spending.TryConfirm(Now, sceneBusy: false, shopper));
+        Assert.False(StopShoppingRule.EndsOnSecondStop(OnStop(atVendor: true)));
+    }
+
+    [Fact]
     public void An_order_of_another_shopper_on_the_same_ledger_is_not_this_ones_to_decline()
     {
         spending.Order(31, 0, 4, 200, Now, new object());
