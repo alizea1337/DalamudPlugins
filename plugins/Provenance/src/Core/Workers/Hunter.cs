@@ -11,6 +11,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
 using Provenance.Core.Workers.Combat;
 using Provenance.Core.Logic.Combat;
+using Provenance.Core.Logic.Nav.Links;
 using Step = Provenance.Core.Logic.Combat.HuntStep;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -73,6 +74,8 @@ internal sealed unsafe class Hunter
     private const float MountedReaimFrom = 10f;
     private bool stanceSet;
     private bool pauseRequested;
+    /// <summary>On the way with something attacking: the trip goes on past it for now (<see cref="HuntEngagement.RidesOn"/>).</summary>
+    private bool ridingOn;
     private int kills;
 
     public Hunter(CoreContext core, Action<string, bool> log, Func<uint, int>? count = null,
@@ -283,9 +286,14 @@ internal sealed unsafe class Hunter
         var active = step is Step.Approach or Step.Fight;
         var target = active ? Target() : null;
         // Let Fight observe a dead mark before switching, so another attacker can't hide a kill.
-        if (engagement.LookForAttacker(step, logEnemy != null, PostDrop) &&
-            (logEnemy == null || !active || target is { IsDead: false, CurrentHp: > 0 }) &&
-            Attacker(me) is { } attacker)
+        var attacker = engagement.LookForAttacker(step, logEnemy != null, PostDrop) &&
+            (logEnemy == null || !active || target is { IsDead: false, CurrentHp: > 0 }) ? Attacker(me) : null;
+        var wasRidingOn = ridingOn;
+        ridingOn = engagement.RidesOn(step, travel.Current == Travel.State.Walking && travel.TransportEvent == LinkEventState.None,
+            Services.Condition[ConditionFlag.Mounted], attacker != null,
+            step == Step.Travel && attacker != null && WantedAttacks(me), pauseRequested, DateTime.UtcNow);
+        if (ridingOn && !wasRidingOn) DebugLog.Write("hunt", $"attacked on the way by {attacker!.Name}: riding on");
+        if (attacker != null && !ridingOn)
         {
             if (!calm.ObserveAttacker(currentJob, classJob, kit != null, DateTime.UtcNow) ||
                 Engage(attacker, defend: true)) return;
@@ -350,6 +358,8 @@ internal sealed unsafe class Hunter
                     if (travel.TicketFailure is { } ticket) { Fail(ticket, FailureKind.Ticket); return; }
                     // Something else steers the character: no trip to another area against it, the player decides.
                     if (travel.SteeringConflict) { Fail(travel.Failure!, FailureKind.Steering); return; }
+                    // The fight can be what ended the trip (a door isn't taken in one): the attacker first, then the trip again.
+                    if (ridingOn && Engage(attacker!, defend: true)) return;
                     log(L($"Couldn't get to {Spot.Name} in {Spot.PlaceName}: {travel.Failure}"), true);
                     // Only a failure that belongs to the area (no way there, stuck all the way) leaves it out; a refused teleport, a
                     // timeout or the player's stop is passed over as before, so a monster of one area isn't lost to it.
@@ -795,6 +805,10 @@ internal sealed unsafe class Hunter
         }
         return best;
     }
+
+    /// <summary>On the trip to a spawn area: one of its own monsters is among the attackers (never a FATE's).</summary>
+    private bool WantedAttacks(IGameObject me)
+        => Services.Objects.Any(o => o is IBattleNpc n && n.NameId == Spot.NameId && !InFate(n) && AttackingParty(n, me.GameObjectId, CompanionId));
 
     private static ulong CompanionId => Services.Buddies.CompanionBuddy?.GameObject?.GameObjectId ?? 0;
     private bool AttackingParty(IBattleNpc mob, ulong player, ulong buddy)

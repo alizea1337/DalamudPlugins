@@ -24,6 +24,7 @@ internal sealed class HuntEngagement
     public ulong Target { get; private set; }
     private DateTime started;
     private DateTime? lostTarget;
+    private readonly HuntHold rideOn = new(StepRules.RideOnFor);
     public bool LogTarget { get; private set; }
 
     public bool Defending { get; set; }
@@ -48,6 +49,15 @@ internal sealed class HuntEngagement
         HuntStep.Gear => postDrop || huntingLog,
         _ => false
     };
+
+    /// <summary>
+    /// The trip rides on past what attacks, as a quest's does, for <see cref="StepRules.RideOnFor"/>: it is usually soon left
+    /// behind, and stopping for every one is slow. Asked every tick, so the clock starts over once nothing attacks.
+    /// </summary>
+    /// <param name="walking">Under way on the map: a teleport, an aethernet hop or a door isn't taken in combat.</param>
+    /// <param name="hunted">The attacker is of the kind being hunted: that one is wanted.</param>
+    public bool RidesOn(HuntStep step, bool walking, bool mounted, bool attacked, bool hunted, bool pausing, DateTime now)
+        => rideOn.Check(attacked && step == HuntStep.Travel, now) == HuntWait.Waiting && walking && mounted && !hunted && !pausing;
 
     /// <summary>Only for confirmed attackers. Break ties by distance.</summary>
     public int? DefenceRank(ulong id, HuntEnemy enemy) => enemy switch

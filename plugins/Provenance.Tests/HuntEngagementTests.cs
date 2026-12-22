@@ -88,6 +88,50 @@ public sealed class HuntEngagementTests
         }
     }
 
+    private static readonly DateTime Start = new(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+
+    private static bool Rides(HuntEngagement fight, double at, HuntStep step = HuntStep.Travel, bool walking = true, bool mounted = true,
+        bool attacked = true, bool hunted = false, bool pausing = false)
+        => fight.RidesOn(step, walking, mounted, attacked, hunted, pausing, Start.AddSeconds(at));
+
+    [Fact]
+    public void A_mounted_trip_rides_on_past_an_attacker_for_twenty_seconds()
+    {
+        var fight = new HuntEngagement();
+        Assert.True(Rides(fight, 0));
+        Assert.True(Rides(fight, 19));
+        Assert.False(Rides(fight, 20));
+        Assert.False(Rides(fight, 21));
+    }
+
+    [Fact]
+    public void On_foot_at_a_teleport_in_a_search_or_before_a_pause_the_attacker_comes_first()
+    {
+        Assert.False(Rides(new(), 0, mounted: false));
+        Assert.False(Rides(new(), 0, walking: false));
+        Assert.False(Rides(new(), 0, step: HuntStep.Search));
+        Assert.False(Rides(new(), 0, pausing: true));
+        // Nothing attacks: there is nothing to ride past.
+        Assert.False(Rides(new(), 0, attacked: false));
+    }
+
+    [Fact]
+    public void An_attacker_of_the_kind_being_hunted_is_fought_where_it_is()
+        => Assert.False(Rides(new(), 0, hunted: true));
+
+    [Fact]
+    public void The_twenty_seconds_start_over_once_nothing_attacks_or_the_trip_is_over()
+    {
+        var fight = new HuntEngagement();
+        Assert.True(Rides(fight, 0));
+        Assert.False(Rides(fight, 15, attacked: false));
+        Assert.True(Rides(fight, 16));
+        Assert.True(Rides(fight, 35));
+        Assert.False(Rides(fight, 36));
+        Assert.False(Rides(fight, 37, step: HuntStep.Fight));
+        Assert.True(Rides(fight, 60));
+    }
+
     [Fact]
     public void A_cast_at_the_player_or_chocobo_can_confirm_aggro_in_a_target_gap_only()
     {
