@@ -430,15 +430,13 @@ internal sealed unsafe class FortuneDrawer
         return entry < 0 ? null : (() => menu.Select(entry), QuestionShape.AnyFits(menu.Prompt, DrawQuestions.Value));
     }
 
-    /// <summary>Orbitingway's menu text (row 6 Big Bang fortune, 7 cosmic fortune, 9 nothing, 26 yes), up to its first placeholder.</summary>
+    /// <summary>Orbitingway's menu text (row 6 Big Bang fortune, 7 cosmic fortune, 9 nothing, 26 yes), as <see cref="DrawMenu.Label"/> has it.</summary>
     private static string Text(uint row)
     {
         try
         {
             var s = Services.Data.Excel.GetSheet<RawRow>(Dalamud.Utility.ClientLanguageExtensions.ToLumina(Services.Data.Language), "custom/009/CtsWksLot_00918");
-            var text = s.GetRowOrDefault(row)?.ReadStringColumn(1).ExtractText() ?? "";
-            var cut = text.IndexOf('(');
-            return (cut > 0 ? text[..cut] : text).Trim().TrimEnd('.');
+            return DrawMenu.Label(s.GetRowOrDefault(row)?.ReadStringColumn(1).ExtractText() ?? "");
         }
         catch (Exception e)
         {

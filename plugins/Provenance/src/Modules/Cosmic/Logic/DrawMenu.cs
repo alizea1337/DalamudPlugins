@@ -19,5 +19,12 @@ public static class DrawMenu
         return -1;
     }
 
+    /// <summary>What to look for in the menu for an entry's sheet text: up to the price in brackets, which the sheet has empty (full-width ones in Japanese).</summary>
+    public static string Label(string text)
+    {
+        var cut = text.IndexOfAny(['(', '（']);
+        return Bare(cut > 0 ? text[..cut] : text);
+    }
+
     private static string Bare(string entry) => entry.Trim().TrimEnd('.');
 }
