@@ -22,7 +22,8 @@ namespace Provenance.Core.Game.Nav;
 /// noticed by a walk spread over frames (<see cref="ActiveWalk"/>); once a change has held for <see cref="Settle"/>
 /// the zone is read again and its map carries on (<see cref="NavMaps.Refresh"/>): the tiles already built go on
 /// answering, and only those whose fingerprint changed are built again. A collider that keeps switching never sets
-/// off a re-read. Housing interiors (intended use 14) are read with the collision the game has
+/// off a re-read. A zone whose map failed is read again, twice at most (<see cref="FailedVisitRetry"/>).
+/// Housing interiors (intended use 14) are read with the collision the game has
 /// loaded, once its loading has settled (tried once a second, at most <see cref="HouseWait"/>), and are not saved:
 /// furniture changes. Furniture moved afterwards is not followed (entering again maps the house again).
 /// </remarks>
@@ -52,6 +53,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
     private readonly Dictionary<PlotGateSource, ulong> boxCursors = new();
     private uint intendedUse;
     private SteadyChange steady = new(Settle);
+    private readonly FailedVisitRetry failed = new();
     private bool walking;
     private MapLayoutKey? zoneKey;
     private MapLayoutKey? pendingKey;
@@ -161,6 +163,11 @@ internal sealed class MapWatch : IDisposable, IReportSection
             {
                 sinceTry.Restart();
                 Enter(layout, reread: false);
+            }
+            else if (failed.Due(Maps.Progress.Phase, layout, clock.Elapsed))
+            {
+                DebugLog.Write("map", $"zone {layout.Territory}: its map failed; reading the zone again");
+                Enter(layout, reread: true);
             }
         }
 

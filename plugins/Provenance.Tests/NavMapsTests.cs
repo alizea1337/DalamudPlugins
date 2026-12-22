@@ -734,6 +734,23 @@ public class NavMapsTests
     }
 
     [Fact]
+    public void AFailedVisitIsMappedOnceItsFilesCanBeReadAgain()
+    {
+        var shut = true;
+        var setup = new Setup { Reading = _ => { if (shut) throw new IOException("in use"); } };
+        using var maps = setup.Maps();
+        var at = new Vector3(8, 0, 8);
+        maps.Enter(Zone(), at);
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.Failed, maps.Progress.Phase);
+        shut = false;
+        maps.Refresh(Zone(), at);
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+        Assert.Equal(NavStatus.Ready, maps.Walkable(new Vector3(4, 0, 4), new Vector3(60, 0, 60)).Status);
+    }
+
+    [Fact]
     public void AQuestionBeforeItsTilesAreBuiltIsNotReadyAndThoseTilesGoFirst()
     {
         var setup = new Setup { Gate = new ManualResetEventSlim(false) };

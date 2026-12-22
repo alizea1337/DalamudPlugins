@@ -157,3 +157,45 @@ public class NavSteadyChangeTests
         Assert.False(watch.Observe(3, TimeSpan.FromSeconds(30)));
     }
 }
+
+/// <summary>A zone whose map failed is read again twice, and then left alone.</summary>
+public class NavFailedVisitRetryTests
+{
+    private static readonly MapLayoutKey Zone = new(133, 0, 0, 0), Other = new(148, 0, 0, 0);
+
+    private static bool Due(FailedVisitRetry retry, MapPhase phase, double seconds, MapLayoutKey? zone = null)
+        => retry.Due(phase, zone ?? Zone, TimeSpan.FromSeconds(seconds));
+
+    [Fact]
+    public void AFailedVisitIsReadAgainAfterFifteenSecondsAndOnceMoreAMinuteLater()
+    {
+        var retry = new FailedVisitRetry();
+        Assert.False(Due(retry, MapPhase.Reading, 0));
+        Assert.False(Due(retry, MapPhase.Failed, 10));
+        Assert.False(Due(retry, MapPhase.Failed, 24));
+        Assert.True(Due(retry, MapPhase.Failed, 25));
+        // The new read runs, and fails like the first.
+        Assert.False(Due(retry, MapPhase.Reading, 25.25));
+        Assert.False(Due(retry, MapPhase.Building, 25.5));
+        Assert.False(Due(retry, MapPhase.Failed, 26));
+        Assert.False(Due(retry, MapPhase.Failed, 84));
+        Assert.True(Due(retry, MapPhase.Failed, 85));
+        Assert.False(Due(retry, MapPhase.Reading, 85.25));
+        for (var t = 86; t < 10_000; t += 7) Assert.False(Due(retry, MapPhase.Failed, t));
+    }
+
+    [Fact]
+    public void AnotherZoneOrAMapThatGotDoneStartsOver()
+    {
+        var retry = new FailedVisitRetry();
+        Assert.False(Due(retry, MapPhase.Failed, 0));
+        Assert.True(Due(retry, MapPhase.Failed, 15));
+        Assert.False(Due(retry, MapPhase.Failed, 16, Other));
+        Assert.False(Due(retry, MapPhase.Failed, 30, Other));
+        Assert.True(Due(retry, MapPhase.Failed, 31, Other));
+        Assert.False(Due(retry, MapPhase.Ready, 33, Other));
+        Assert.False(Due(retry, MapPhase.Failed, 40, Other));
+        Assert.False(Due(retry, MapPhase.Failed, 54, Other));
+        Assert.True(Due(retry, MapPhase.Failed, 55, Other));
+    }
+}
