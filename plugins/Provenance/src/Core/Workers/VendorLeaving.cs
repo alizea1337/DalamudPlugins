@@ -15,8 +15,8 @@ internal sealed class VendorLeaving(ActivityHost activities) : IFrameObserver
 {
     private readonly LeftVisit visit = new();
 
-    /// <param name="answerBy">A click on the vendor is still out: its talk may open until then.</param>
-    public void Begin(ulong vendor, DateTime answerBy) => visit.Begin(vendor, DateTime.UtcNow, answerBy);
+    /// <param name="answerBy">A click on the vendor is still out: its talk may open until then. Null: none is.</param>
+    public void Begin(ulong vendor, DateTime? answerBy) => visit.Begin(vendor, DateTime.UtcNow, answerBy);
 
     /// <summary>A shopper sets off again.</summary>
     public void End() => visit.End();

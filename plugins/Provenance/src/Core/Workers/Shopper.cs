@@ -710,7 +710,7 @@ internal sealed unsafe class Shopper
     /// </summary>
     private void LeaveBehind()
     {
-        if (!ExactMenu && failureWindow.HadContact) core.VendorLeaving.Begin(failureWindow.Actor, step == Step.Talk ? waitUntil : default);
+        if (!ExactMenu && failureWindow.HadContact) core.VendorLeaving.Begin(failureWindow.Actor, step == Step.Talk ? waitUntil : null);
     }
 
     /// <summary>

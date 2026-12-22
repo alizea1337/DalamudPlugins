@@ -105,6 +105,31 @@ public sealed class LeftVisitTests
     }
 
     [Fact]
+    public void The_menu_that_comes_back_a_moment_after_the_windows_were_gone_is_closed()
+    {
+        visit.Begin(Vendor, Stop);
+
+        // Nothing is open and the character is free, but the shop closed only just now.
+        Assert.False(CloseNow(0.02));
+        Assert.False(CloseNow(0.3));
+        Assert.True(CloseNow(0.4, open: true, occupied: true));
+        // It came back and is closed: from here on a free character means it is over.
+        Assert.False(CloseNow(0.7));
+        Assert.False(visit.Active);
+    }
+
+    [Fact]
+    public void A_window_opened_a_second_after_the_visit_is_the_players()
+    {
+        visit.Begin(Vendor, Stop);
+
+        Assert.False(CloseNow(0.5));
+        Assert.False(CloseNow(1));
+        Assert.False(visit.Active);
+        Assert.False(CloseNow(1.1, open: true, occupied: true));
+    }
+
+    [Fact]
     public void After_five_seconds_a_window_that_will_not_close_stays()
     {
         visit.Begin(Vendor, Stop, answerBy: Stop);

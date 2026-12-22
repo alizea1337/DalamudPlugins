@@ -4,13 +4,17 @@ namespace Provenance.Core.Logic.Run;
 
 /// <summary>
 /// The visit to an NPC a run was stopped in the middle of: its windows are closed once the run has ended, for
-/// <see cref="WindowLeaving.Within"/> at most. It is over for good the moment the game lets the character go, so what opens
-/// after that (a later visit's, another activity's or the player's own) is never closed. Asked every frame.
+/// <see cref="WindowLeaving.Within"/> at most. Once one of them was seen, or the time for its menu to come back is up, it is over for
+/// good the moment the game lets the character go, so what opens after that (a later visit's, another activity's or the player's own) is
+/// never closed. Asked every frame.
 /// </summary>
 internal sealed class LeftVisit
 {
     /// <summary>A close, the one the stop itself sent included, gets this long to land before the next.</summary>
     private static readonly TimeSpan CloseEvery = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>The vendor's menu may still come back this long after a visit whose windows were gone, to a character that is free.</summary>
+    private static readonly TimeSpan MenuBackWithin = TimeSpan.FromSeconds(1);
 
     private readonly WindowLeaving leaving = new();
     private ulong npc;
@@ -18,11 +22,11 @@ internal sealed class LeftVisit
 
     public bool Active => npc != 0;
 
-    /// <param name="answerBy">A talk was just asked for: until then the game may still open it for a character that is free.</param>
-    public void Begin(ulong npc, DateTime now, DateTime answerBy)
+    /// <param name="answerBy">A talk was just asked for: until then the game may still open it for a character that is free. Null: only the menu can come back.</param>
+    public void Begin(ulong npc, DateTime now, DateTime? answerBy = null)
     {
         this.npc = npc;
-        this.answerBy = answerBy;
+        this.answerBy = answerBy ?? now + MenuBackWithin;
         nextClose = now + CloseEvery;
         leaving.Begin(now, WindowLeaving.Within);
     }
