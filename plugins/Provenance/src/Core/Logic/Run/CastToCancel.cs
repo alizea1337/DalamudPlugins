@@ -17,6 +17,8 @@ internal sealed class CastToCancel
     private bool asked;
     /// <summary>The game still asks whether a ticket pays for that teleport.</summary>
     private bool held;
+    /// <summary>The player asked for that teleport themself (<see cref="Keep"/>).</summary>
+    private bool players;
     private (uint Aetheryte, byte SubIndex) to;
     private DateTime? until;
 
@@ -26,7 +28,7 @@ internal sealed class CastToCancel
     /// <summary>The game took a teleport.</summary>
     /// <param name="held">It asks first whether a ticket pays for it.</param>
     /// <param name="to">Where it goes, as the game takes it.</param>
-    public void Asked(bool held, (uint Aetheryte, byte SubIndex) to = default) => (asked, this.held, this.to, until) = (true, held, to, null);
+    public void Asked(bool held, (uint Aetheryte, byte SubIndex) to = default) => (asked, this.held, this.to, until, players) = (true, held, to, null, false);
 
     /// <summary>The game still holds the teleport to <paramref name="to"/> back, stopped or not.</summary>
     public bool Holds((uint Aetheryte, byte SubIndex) to) => held && this.to == to;
@@ -39,12 +41,20 @@ internal sealed class CastToCancel
         return true;
     }
 
+    /// <summary>The player asked for the teleport just taken themself: it stays theirs, also when a trip that took it over is stopped.</summary>
+    public void Keep() => players = true;
+
     public void Forget() => (asked, until) = (false, null);
 
-    /// <summary>The trip waiting for a teleport was stopped, or goes on without it, while no cast was up.</summary>
-    public void Stop(DateTime now)
+    /// <summary>
+    /// The trip waiting for a teleport was stopped, or goes on without it, while no cast was up. False when there is none to cancel, or
+    /// it is the player's own.
+    /// </summary>
+    public bool Stop(DateTime now)
     {
-        if (asked) (asked, until) = (false, now + Within);
+        if (!asked || players) return false;
+        (asked, until) = (false, now + Within);
+        return true;
     }
 
     /// <summary>Every frame: true when the cast under way is the stopped trip's and has to be cancelled.</summary>

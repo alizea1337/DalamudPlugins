@@ -452,8 +452,16 @@ internal static unsafe class Teleporter
         return null;
     }
 
-    /// <summary>For a one-off command with no automatic arrival retry; its ticket question is followed by <see cref="WatchTicket"/>.</summary>
-    public static string? Teleport(Destination d) => Teleport(d, out oneOffTicket);
+    /// <summary>
+    /// For the player's one-off command, with no automatic arrival retry; its ticket question is followed by <see cref="WatchTicket"/>. The
+    /// teleport stays the player's when a trip that took it over is stopped.
+    /// </summary>
+    public static string? Teleport(Destination d)
+    {
+        var why = Teleport(d, out oneOffTicket);
+        if (why == null) toCancel.Keep();
+        return why;
+    }
 
     private static TeleportTicket? oneOffTicket;
 
@@ -531,15 +539,15 @@ internal static unsafe class Teleporter
     /// <summary>
     /// The trip is stopped, fails or goes on without its teleport while the game's ticket question holds that one back: the window stays the
     /// player's, and the cast that follows the answer is cancelled, unless a trip has taken the teleport over by then
-    /// (<see cref="HoldsBack"/>). Nothing says neither to the game (its program, 2026.11.25 client): a No and a closed window both pay gil and
-    /// teleport, and a window taken away without an answer leaves the request open, so that no teleport is taken any more.
+    /// (<see cref="HoldsBack"/>) or it is the player's own (<see cref="Teleport(Destination)"/>). Nothing says neither to the game (its
+    /// program, 2026.11.25 client): a No and a closed window both pay gil and teleport, and a window taken away without an answer leaves
+    /// the request open, so that no teleport is taken any more.
     /// </summary>
     /// <param name="forGood">No later trip takes it over: its question had its time.</param>
     public static void CancelHeld(bool forGood = false)
     {
         if (forGood) heldTicket = null;
-        if (!toCancel.Held) return;
-        toCancel.Stop(DateTime.UtcNow);
+        if (!toCancel.Held || !toCancel.Stop(DateTime.UtcNow)) return;
         Services.Chat.Print("[Provenance] " + L("The game still asks how to pay for a teleport. Choose either answer: Provenance then cancels the teleport, unless a trip still needs it."));
         DebugLog.Write("travel", $"the ticket question is still open for a teleport no longer needed: it is cancelled once the player has answered{(forGood ? "" : ", unless a trip takes it over")}");
     }

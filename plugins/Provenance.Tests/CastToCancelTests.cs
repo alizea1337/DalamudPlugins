@@ -90,10 +90,26 @@ public class CastToCancelTests
         cast.Asked(held: true, (8, 0));
         cast.Stop(At(1));
         Assert.True(cast.TakeOver((8, 0)));
-        cast.Stop(At(over));
+        Assert.True(cast.Stop(At(over)));
         Assert.False(cast.Tick(At(over + 10), asking: true, casting: false, loading: false));
         Assert.False(cast.Tick(At(over + 10.1), asking: false, casting: false, loading: false));
         Assert.True(cast.Tick(At(over + 11), asking: false, casting: true, loading: false));
+    }
+
+    [Fact]
+    public void ATeleportThePlayerAskedForThemselfOutlivesTheTripThatTookItOver()
+    {
+        var cast = new CastToCancel();
+        cast.Asked(held: true, (8, 0));
+        cast.Keep();
+        Assert.True(cast.TakeOver((8, 0)));
+        Assert.False(cast.Stop(At(10)));
+        Assert.True(cast.Held);
+        Assert.False(cast.Tick(At(20), asking: true, casting: false, loading: false));
+        Assert.False(cast.Tick(At(20.5), asking: false, casting: true, loading: false));
+        // The next teleport is a trip's own again.
+        cast.Asked(held: true, (8, 0));
+        Assert.True(cast.Stop(At(40)));
     }
 
     [Theory]
