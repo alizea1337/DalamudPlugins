@@ -327,9 +327,15 @@ public sealed class DiscardTests
         ? new(15, Twins.Where(s => s.Icon == Twins.First(t => $"15={t.Number}" == input).Icon).Select(s => s.Number).ToArray())
         : new(int.Parse(input), []);
 
-    private static string Answer(string readings, string plan, long at)
+    private static string Answer(string readings, string plan, long at, bool taught = false)
     {
         var watch = new RaiseWatch();
+        // A turn before it that nobody touched, with the tile in slot 7 taken as it opened: a cursor rests there.
+        for (long now = -20000; taught && now < -8000; now += 90)
+        {
+            watch.Hear(4, now == -20000 ? [Input("15=7")] : [], now);
+            watch.Observe(4, EmjState.Selecting, [7, 13], now);
+        }
         var steps = readings.Split("; ").Select(s => s.Split(' ')).ToArray();
         for (int i = 0; i < steps.Length; i++)
         {
@@ -414,6 +420,28 @@ public sealed class DiscardTests
     [InlineData("0 6 7,13; 90 6 7,13 L; 1000 30 7,13 L p15=7", "win", 6000, "held 7")]
     public void ATileThePlayersInputTakesIsAChoiceWhateverTheTableShows(string readings, string plan, long at, string answer) =>
         Assert.Equal(answer, Answer(readings, plan, at));
+
+    [Theory]
+    // Slot 7 is under a cursor known to rest there, or not known to. After Tenpai's riichi or pass the game goes on to selecting
+    // by itself and may take that tile with it, as when a turn opens; nobody answers within 300 ms.
+    [InlineData("0 6 7,13; 450 6 7,13 L; 3000 6 7,13 o11; 3090 30 7,13 p15=7", "go", "go")]
+    [InlineData("0 6 7,13; 450 6 7,13 L; 3000 6 7,13 o11; 3500 30 7,13 p15=7", "go", "held 7")]
+    [InlineData("0 6 7,13; 450 6 7,13 L; 3000 6 7,13 o11; 4100 30 7,13 p15=7", "held 7", "held 7")]
+    // Another tile than what was up is the player's.
+    [InlineData("0 6 7,13; 450 6 7,13 L; 3000 6 7,13 o11; 3090 6 7,13; 3180 30 6,13 p15=6", "held 6", "held 6")]
+    [InlineData("0 6 7,13; 450 6 7,13 L; 3090 30 6,13 o11 p15=6", "held 6", "held 6")]
+    // The same as the call list comes late, but only for a cursor known to rest there, and no later than 300 ms.
+    [InlineData("0 6 7,13; 1500 6 7,13 L; 1590 30 7,13 L p15=7", "go", "held 7")]
+    [InlineData("0 6 7,13; 1500 6 7,13 L; 1800 30 7,13 L p15=7", "held 7", "held 7")]
+    [InlineData("0 6 7,13; 1500 6 7,13 L; 1590 30 6,13 L p15=6", "held 6", "held 6")]
+    [InlineData("0 6 7,13; 1500 30 6,13 L p15=6", "held 6", "held 6")]
+    // Taken before the list it was not the list's doing.
+    [InlineData("0 6 7,13; 1400 30 7,13 p15=7; 1500 30 7,13 L", "held 7", "held 7")]
+    public void WhatTheGameTakesByItselfAfterTheListOrTenpaisAnswerIsNoChoice(string readings, string resting, string unknown)
+    {
+        Assert.Equal(resting, Answer(readings, "4", 9000, taught: true));
+        Assert.Equal(unknown, Answer(readings, "4", 9000));
+    }
 
     [Theory]
     // Slots 4 and 5 show the same face, and so do 7 and 13 here. The player took one of them, which the game shows up in 30:
