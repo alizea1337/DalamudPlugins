@@ -220,7 +220,7 @@ public class NavMoveDriverTests
     }
 
     [Fact]
-    public void AnEdgeStopCountsForTheNextTripOnly()
+    public void AnEdgeStopCountsUntilATripEndsElsewhere()
     {
         // Set off from off the map's ground a trip isn't stopped for a push off it, unless the trip before stopped at an edge right there.
         var world = new World { Slide = 10 };
@@ -234,10 +234,17 @@ public class NavMoveDriverTests
             return driver.TakeEnd()?.Failure?.AtAnEdge;
         }
         Assert.True(Run(60 * Vector3.UnitZ));
-        var stopped = world.At;
+        var stopped = world.At = world.At with { X = 0.7f };
+        // A trip that never left the place changes nothing.
+        driver.Go(Request(world.At, 60 * Vector3.UnitZ), Zone, world.T);
+        driver.Planned(new TripPlan([], false, "", "no way"), world.T);
+        do world.Step(driver); while (driver.Busy);
+        Assert.Equal(stopped, world.At);
+        Assert.False(driver.TakeEnd()?.Failure?.AtAnEdge);
+        Assert.True(Run(60 * Vector3.UnitZ));
         world.Slide = float.PositiveInfinity;
         Assert.Null(Run(Vector3.Zero));
-        (world.At, world.Slide) = (stopped with { X = 0.7f }, 10);
+        (world.At, world.Slide) = (stopped, 10);
         Assert.NotEqual(true, Run(60 * Vector3.UnitZ));
     }
 

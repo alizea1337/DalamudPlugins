@@ -71,7 +71,7 @@ public static class Surfaces
     /// <summary>
     /// Three bits (0x1000, 0x2000, 0x4000) that vary the way the game editor's three kinds of collision (camera,
     /// character, line of sight) would; 99.7% of all triangles carry 0x2000, the rest is far scenery. Our own reading,
-    /// not proven: nothing acts on which is which. Used only to tell a mark for fishing (none of them) from a surface. Another bot's names for
+    /// not proven: only the live look for an open edge (OpenDrop) acts on which is which. Else used to tell a mark for fishing (none of them) from a surface. Another bot's names for
     /// two of them (trusted by the owner): 0x2000 "hit boundaries", 0x4000 "pass-through boundaries"; its 0x10_0000 is called "safety ledge".
     /// </summary>
     public const ulong CollisionKinds = 0x7000;

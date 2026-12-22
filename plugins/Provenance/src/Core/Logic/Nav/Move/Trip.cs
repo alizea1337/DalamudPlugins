@@ -769,7 +769,7 @@ public sealed partial class Trip
         if (!walkingToLaunch) Ways++;
         if (plan.Times is { } model)
         {
-            plannedRide = model.RideSpeed;
+            planned = model;
             if (!rideSpeedSeen) rideSpeed = model.RideSpeed;
         }
         Estimate ??= plan.Estimate;
@@ -2043,7 +2043,7 @@ public sealed partial class Trip
     }
 
     /// <summary>Whether the ground falls away just ahead, by the game's collision; without one to ask (a test), where the map's ground ends it does.</summary>
-    private bool FallsAway(Vector3 at, float heading) => solid == null || OpenDrop.Ahead(solid, at, heading, beyondTheMap: !beenOnTheMap);
+    private bool FallsAway(Vector3 at, float heading) => solid == null || OpenDrop.Ahead(solid, at, heading, beyondTheMap: fromAnEdge && !beenOnTheMap);
 
     /// <summary>The map is asked this far ahead (yalms) whether the way comes back onto it: its border runs ragged.</summary>
     private const float WayAhead = 1.5f;

@@ -187,8 +187,9 @@ public sealed class TripDriver
     /// <summary>The last landing the game refused one of this driver's trips, the other one it refused that trip (null: none), where that trip was going, the zone and when (null: none).</summary>
     private (Vector3 Spot, Vector3? Again, Vector3 Goal, uint Zone, double At)? refused;
     private double lastNow = double.NaN;
-    /// <summary>Where the last trip stopped, and the zone, if that was at an edge (null: it wasn't).</summary>
+    /// <summary>Where a trip stopped at an edge, and the zone, until one ends or sets off elsewhere (null: none did).</summary>
     private (Vector3 At, uint Zone)? edgeStop;
+    private bool AtEdgeStop(Vector3 at, uint zone) => edgeStop is { } edge && edge.Zone == zone && Vector3.Distance(edge.At, at) <= Trip.SamePlace;
     private Trip? trip;
     private ulong requestNumber;
     private ulong? playerWindowRequest;
@@ -433,10 +434,11 @@ public sealed class TripDriver
         // The second landing refused on one trip is kept away from the next time too, without waiting for the store's own count. It was
         // tried for the same goal as the first, however far off it lay.
         if (recent?.Again is { } again && (refusedBefore != null || NearGoal(again))) known = [.. known, again];
+        if (!AtEdgeStop(r.From, zone)) edgeStop = null;
         trip = new Trip(r, seeds.Next(), openAhead, Exact, asides, refusedBefore, known.Length > 0 ? known : null, groundTo, solid)
         {
             ZoneSnagAt = BlockedAt(character, zone, now),
-            FromAnEdge = edgeStop is { } edge && edge.Zone == zone && Vector3.Distance(edge.At, r.From) <= Trip.SamePlace,
+            FromAnEdge = edgeStop != null,
         };
         trip.Begin(now, snagAt);
         return (GoResult.Started, r);
@@ -759,7 +761,8 @@ public sealed class TripDriver
         trip = null;
         hooks = false;
         Ended(t, now);
-        edgeStop = t.AtAnEdge ? (at, territory) : null;
+        if (t.AtAnEdge) edgeStop = (at, territory);
+        else if (!AtEdgeStop(at, territory)) edgeStop = null;
         if (t.Phase == TripPhase.Done) Arrived(t, at, now);
         else
         {
