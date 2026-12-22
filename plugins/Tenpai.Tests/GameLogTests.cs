@@ -381,6 +381,16 @@ public sealed class GameLogTests
     }
 
     [Fact]
+    public void ACompleteHandThatIsPlayedOnSaysThatItCannotWin()
+    {
+        var turn = Board.Read(Table("567p 678s 55p 23s 1s", state: 28, melds: [[HandTests.Hand("234m")], [], [], []]), out _, out _)! with { NoWin = true };
+        var plan = Placement.Choose(turn);
+        Assert.EndsWith("; complete, but no win can come; autoplay on", GameLog.Decision(turn, plan, plan, null, null, 20, "autoplay on")[0]);
+        turn = turn with { NoWin = false };
+        Assert.DoesNotContain("no win", GameLog.Decision(turn, plan, plan, null, null, 20, "autoplay on")[0]);
+    }
+
+    [Fact]
     public void ALookAheadThatPlayedNoHandIsNoReason()
     {
         var turn = Board.Read(Table("123m 456p 789s 1122z 5z", drawn: true), out _, out _)!;

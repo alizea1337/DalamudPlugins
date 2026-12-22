@@ -383,7 +383,7 @@ internal sealed class GameLog
         lines.Add($"Player 1 decides ({(own ? "own turn" : $"answering {(turn.Offered >= 0 ? new Tile(turn.Offered) : "an unread tile")}")}, {turn.Turns} discards so far{offered}): "
             + Tiles(turn.Slots.Where(s => !own || s.Number != DiscardInput.DrawnSlot).Select(s => s.Tile))
             + (drawn.Length > 0 ? $" + {drawn[0]} drawn" : "")
-            + (turn.Sets.Length > 0 ? $", sets {string.Join(" ", turn.Sets.Select(m => Tiles(m.Tiles)))}" : "") + $"; {input}");
+            + (turn.Sets.Length > 0 ? $", sets {string.Join(" ", turn.Sets.Select(m => Tiles(m.Tiles)))}" : "") + (turn.NoWin ? "; complete, but no win can come" : "") + $"; {input}");
         string engines = Choice(turn, prior), chosen = Choice(turn, plan);
         if (prior.Moves.Length == 0) lines.Add($"  engine: {engines}");
         else
