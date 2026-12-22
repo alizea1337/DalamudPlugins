@@ -38,6 +38,21 @@ public sealed class NavEndRuleTests
     }
 
     [Fact]
+    public void A_start_from_the_zones_aetheryte_the_game_only_holds_back_gives_the_spot_up_for_now()
+    {
+        static NavEndStep Next(NavFailure failure, bool giveUpOnMapAnswer = false, bool canTeleport = false, bool bareSpotOnFoot = false)
+            => NavEndRule.After(failure, giveUpOnMapAnswer, canTeleport, false, false, bareSpotOnFoot, teleportHeld: true);
+        var noWay = new NavFailure("no way", MapAnswer: true);
+        // The game still asks its ticket question about another teleport: once it is answered, the spot may be reached after all.
+        Assert.Equal(NavEndStep.GiveUpForNow, Next(noWay));
+        // The teleport wouldn't have been taken anyway: a caller with other places, a bare spot off the ground, a failure that isn't the map's.
+        Assert.Equal(NavEndStep.GiveUp, Next(noWay, giveUpOnMapAnswer: true));
+        Assert.Equal(NavEndStep.GiveUp, Next(noWay with { GoalOffGround = true }, bareSpotOnFoot: true));
+        Assert.Equal(NavEndStep.GiveUp, Next(new("mount")));
+        Assert.Equal(NavEndStep.StoppedByPlayer, Next(noWay with { ByPlayer = true }));
+    }
+
+    [Fact]
     public void No_way_to_a_height_that_may_be_wrong_is_asked_again_without_it_before_anything_else()
     {
         static NavEndStep Next(NavFailure failure, bool heightInDoubt, bool unsticking = false)

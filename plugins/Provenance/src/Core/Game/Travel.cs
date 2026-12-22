@@ -329,7 +329,8 @@ internal sealed unsafe partial class Travel
     public bool SpotOutOfReach { get; private set; }
     /// <summary>
     /// <see cref="SpotOutOfReach"/> came from the navigator refusing the way for a passing reason (a map still being built, a
-    /// zone change, a cutscene): another place may do, but the spot itself may well be reachable on a later try.
+    /// zone change, a cutscene), or from a rescue the game holds back (<see cref="RescueHeld"/>): another place may do, but the spot
+    /// itself may well be reachable on a later try.
     /// </summary>
     public bool PassingRefusal { get; private set; }
 
@@ -415,11 +416,11 @@ internal sealed unsafe partial class Travel
     public bool AllowInZoneTeleport { get; set; } = true;
 
     /// <summary>
-    /// A map answer can use the usual rescue, unless the trip just came from the same aetheryte or the character stands at it: the map
-    /// would only be asked the same again.
+    /// The rescue a map answer can use: the usual one, but none when the trip just came from that aetheryte or the character stands at
+    /// it, as the map would only be asked the same again.
     /// </summary>
-    private bool MapAnswerTeleport => MayRescue && Rescue() is { } to && !Teleporter.Refuses(to) && teleportedTo != to.AetheryteId
-        && !(Interact.Crystal(to.AetheryteId) is { } crystal && Interact.InReach(crystal) == true);
+    private Teleporter.Destination? MapAnswerRescue => MayRescue && Rescue() is { } to && teleportedTo != to.AetheryteId
+        && !(Interact.Crystal(to.AetheryteId) is { } crystal && Interact.InReach(crystal) == true) ? to : null;
 
     /// <summary>The shipped table's times to the goal for <see cref="Rescue"/>, asked as the walk begins (null: none to go by).</summary>
     private System.Threading.Tasks.Task<Func<TeleportOption, TravelTime?>?>? rescueTimes;
@@ -461,6 +462,9 @@ internal sealed unsafe partial class Travel
 
     /// <summary>Not while the game asks its ticket question for another teleport: it would refuse this one, and the character stand there for it.</summary>
     private bool CanRecoverByTeleport => MayRescue && Rescue() is { } to && !Teleporter.Refuses(to);
+
+    /// <summary>Only that question keeps the trip from the rescue: once it is answered, the spot may be reached after all.</summary>
+    private bool RescueHeld => MayRescue && Rescue() is { } to && Teleporter.Refuses(to);
 
     /// <summary>
     /// The rules for buildings and raised floors (Travel.Indoors.cs): out of a building on foot first, a target under a
@@ -877,10 +881,7 @@ internal sealed unsafe partial class Travel
                     StoppedByPlayer = crystalTrip.StoppedByPlayer;
                     if (crystalTrip.SteeringConflict) FailSteeringConflict(crystalTrip.Failure!);
                     else if (crystalTrip.SpotOutOfReach)
-                    {
-                        FailToReach(L($"Couldn't get to the border of {Place(line.To)}: {crystalTrip.Failure}"));
-                        PassingRefusal = crystalTrip.PassingRefusal;
-                    }
+                        FailToReach(L($"Couldn't get to the border of {Place(line.To)}: {crystalTrip.Failure}"), crystalTrip.PassingRefusal);
                     else Fail(crystalTrip.Failure!);
                     return;
                 }
@@ -1576,8 +1577,10 @@ internal sealed unsafe partial class Travel
                 // Unsticking has begun while the trip is stuck at least once and hasn't made real headway since (the count starts over
                 // after HeadwayAfterStuck yalms, above); until then a map answer goes on with the unsticking.
                 var bareSpotOnFoot = BareSpot && !MayFlyTrip;
-                switch (NavEndRule.After(ended, GiveUpOnMapAnswer, MapAnswerTeleport, stuckCount > 0, triedLaunch, bareSpotOnFoot,
-                    heightInDoubt: outSpot == null && approxHeight.InDoubt))
+                var rescue = MapAnswerRescue;
+                var held = rescue != null && Teleporter.Refuses(rescue);
+                switch (NavEndRule.After(ended, GiveUpOnMapAnswer, rescue != null && !held, stuckCount > 0, triedLaunch, bareSpotOnFoot,
+                    heightInDoubt: outSpot == null && approxHeight.InDoubt, teleportHeld: held))
                 {
                     case NavEndStep.OtherLaunch:
                         triedLaunch = true;
@@ -1629,6 +1632,10 @@ internal sealed unsafe partial class Travel
                         RouteRefusal = walkLeg.DestinationRefusal(ended, exactLanding);
                         FailToReach(ended.Text + (ended.MapAnswer && !NavEndRule.OutOfReach(ended, bareSpotOnFoot) ? RescueTooDear() : ""));
                         return;
+                    case NavEndStep.GiveUpForNow:
+                        Note($"{what}: {Navigator.Name}: {ended.Text} (giving up for now: the game's ticket question holds back the start from the zone's aetheryte)");
+                        FailToReach(ended.Text, passing: true);
+                        return;
                 }
                 Note($"{what}: {ended.Text} Asking again.");
             }
@@ -1665,11 +1672,7 @@ internal sealed unsafe partial class Travel
                 Note(noPath
                     ? $"{what}: {Navigator.Name} found no path for {idle.TotalSeconds:0} seconds"
                     : $"{what}: paths issued for {idle.TotalSeconds:0} seconds without getting anywhere");
-                if (Navigator.Failure is { Retryable: true } waiting)
-                {
-                    FailToReach(waiting.Text);
-                    PassingRefusal = true;
-                }
+                if (Navigator.Failure is { Retryable: true } waiting) FailToReach(waiting.Text, passing: true);
                 else GotStuck(me, target);
                 return;
             }
@@ -1884,7 +1887,7 @@ internal sealed unsafe partial class Travel
             TeleportInZone();
             return;
         }
-        if (stuckCount >= 3) FailToReach(L($"Got stuck on the way to {what}. {Navigator.Name} can't find a way there from here{Reason()}; move a bit and start again.") + RescueTooDear());
+        if (stuckCount >= 3) FailToReach(L($"Got stuck on the way to {what}. {Navigator.Name} can't find a way there from here{Reason()}; move a bit and start again.") + RescueTooDear(), RescueHeld);
     }
 
     // NAV-LEGACY W9: Dismount presses on an air arrival (vnavmesh arrived hovering); own Trip.Land does this. See .scratch/nav-cut/leftovers.md.
@@ -1973,7 +1976,7 @@ internal sealed unsafe partial class Travel
                 }
                 if (step >= 4)
                 {
-                    FailToReach(inZoneTeleports > 0 ? L($"Got stuck on the way to {what}, even after jumping, backing off, side-stepping and teleporting{Reason()}. Move a bit and start again.") : L($"Got stuck on the way to {what}, even after jumping, backing off and side-stepping{Reason()}. Move a bit and start again.") + RescueTooDear());
+                    FailToReach(inZoneTeleports > 0 ? L($"Got stuck on the way to {what}, even after jumping, backing off, side-stepping and teleporting{Reason()}. Move a bit and start again.") : L($"Got stuck on the way to {what}, even after jumping, backing off and side-stepping{Reason()}. Move a bit and start again.") + RescueTooDear(), RescueHeld);
                     return true;
                 }
                 return false;
@@ -2527,10 +2530,12 @@ internal sealed unsafe partial class Travel
     }
 
     /// <summary>A failure that belongs to the spot itself (<see cref="SpotOutOfReach"/>).</summary>
-    private void FailToReach(string message)
+    /// <param name="passing">For a reason that passes (<see cref="PassingRefusal"/>).</param>
+    private void FailToReach(string message, bool passing = false)
     {
         Fail(message);
         SpotOutOfReach = true;
+        PassingRefusal = passing;
     }
 
     /// <summary>The talk to a crystal is over: a step nearer that the talk guard is still walking ends with it.</summary>

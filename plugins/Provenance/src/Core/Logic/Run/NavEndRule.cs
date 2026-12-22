@@ -3,8 +3,11 @@ using Provenance.Core.Logic.Nav.Move;
 namespace Provenance.Core.Logic.Run;
 
 /// <summary>What Travel does after Provenance's own navigation ended a walk without arriving.</summary>
-/// <remarks><see cref="UnstickPastNewWay"/>: the unsticking, starting past its first step (another way), which the trip already took.</remarks>
-internal enum NavEndStep { StoppedByPlayer, AskAgain, Unstick, UnstickPastNewWay, TeleportAndAskAgain, AskWithoutHeight, OtherLaunch, LandNearby, GiveUp }
+/// <remarks>
+/// <see cref="UnstickPastNewWay"/>: the unsticking, starting past its first step (another way), which the trip already took.
+/// <see cref="GiveUpForNow"/>: given up for a reason that passes.
+/// </remarks>
+internal enum NavEndStep { StoppedByPlayer, AskAgain, Unstick, UnstickPastNewWay, TeleportAndAskAgain, AskWithoutHeight, OtherLaunch, LandNearby, GiveUp, GiveUpForNow }
 
 /// <summary>
 /// The navigator's reason decides. A passing one (the map still being built, a zone change) is asked again. A stop on the way
@@ -23,8 +26,9 @@ internal static class NavEndRule
 {
     /// <param name="bareSpotOnFoot">The goal is a bare spot (<c>Travel.BareSpot</c>) and the trip can't fly.</param>
     /// <param name="heightInDoubt">The trip asked with a height that may be wrong (<see cref="SpotHeight.InDoubt"/>).</param>
+    /// <param name="teleportHeld">Only the game's ticket question about another teleport keeps the trip from starting over from the zone's aetheryte.</param>
     public static NavEndStep After(NavFailure failure, bool giveUpOnMapAnswer, bool canTeleport, bool unsticking, bool triedLaunch,
-        bool bareSpotOnFoot = false, bool heightInDoubt = false)
+        bool bareSpotOnFoot = false, bool heightInDoubt = false, bool teleportHeld = false)
     {
         if (!failure.ByPlayer && !failure.Retryable)
         {
@@ -34,7 +38,7 @@ internal static class NavEndRule
             if (failure.MapAnswer && heightInDoubt) return NavEndStep.AskWithoutHeight;
         }
         return After(failure.ByPlayer, failure.Retryable, failure.MapAnswer, giveUpOnMapAnswer, canTeleport,
-            unsticking, failure.SteppedAside, failure.NoHeadway);
+            unsticking, failure.SteppedAside, failure.NoHeadway, teleportHeld);
     }
 
     /// <summary>A bare spot with no ground near it, on foot: a teleport to the zone's aetheryte would only be paid for the same answer.</summary>
@@ -42,13 +46,14 @@ internal static class NavEndRule
 
     /// <param name="steppedAside">The trip stepped aside and planned again on its own before it stopped (<see cref="Nav.Move.NavFailure.SteppedAside"/>).</param>
     public static NavEndStep After(bool byPlayer, bool retryable, bool mapAnswer, bool giveUpOnMapAnswer, bool canTeleport, bool unsticking = false,
-        bool steppedAside = false, bool noHeadway = false)
+        bool steppedAside = false, bool noHeadway = false, bool teleportHeld = false)
     {
         if (byPlayer) return NavEndStep.StoppedByPlayer;
         if (retryable) return NavEndStep.AskAgain;
         if (!mapAnswer && !noHeadway) return NavEndStep.GiveUp;
         if (unsticking) return NavEndStep.Unstick;
         if (!mapAnswer) return steppedAside ? NavEndStep.UnstickPastNewWay : NavEndStep.Unstick;
-        return !giveUpOnMapAnswer && canTeleport ? NavEndStep.TeleportAndAskAgain : NavEndStep.GiveUp;
+        if (giveUpOnMapAnswer) return NavEndStep.GiveUp;
+        return canTeleport ? NavEndStep.TeleportAndAskAgain : teleportHeld ? NavEndStep.GiveUpForNow : NavEndStep.GiveUp;
     }
 }
