@@ -49,9 +49,9 @@ internal sealed class CosmicCompact : ICompactView
             }
             if (!loop.Active)
                 return new(Palette.TextFaint, L("Cosmic Exploration"), L("not running"), fraction, goal);
-            var detail = loop.Stopping ? L("stopping after this craft") : loop.Paused ? L("paused") : loop.Pausing ? L("pausing after this craft") : loop.Mission is { } m ? m.Label : loop.Status;
+            var detail = CompactText.Held(loop.Stopping, loop.Paused, loop.Pausing, L("pausing after this craft")) ?? loop.Mission?.Label ?? loop.Status;
             var parts = loop.Missions == 1 ? L($"{loop.Missions} mission, +{loop.Earned:N0}") : L($"{loop.Missions} missions, +{loop.Earned:N0}");
-            return new(loop.Paused || loop.Pausing || loop.Stopping ? Palette.Warn : Palette.Accent, L("Cosmic Exploration"), detail, fraction, $"{goal}, {parts}");
+            return new(Palette.RunColor(loop.Stopping, loop.Paused, loop.Pausing), L("Cosmic Exploration"), detail, fraction, $"{goal}, {parts}");
         }
     }
 

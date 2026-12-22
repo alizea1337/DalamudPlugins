@@ -22,6 +22,18 @@ public class CompactCardLogicTests
         Assert.Equal(expected, CompactText.Timing(left, elapsed));
     }
 
+    [Theory]
+    [InlineData(false, false, false, null)]
+    [InlineData(false, false, true, "pausing after this node")]
+    [InlineData(false, true, false, "paused")]
+    [InlineData(true, false, false, "stopping after this craft")]
+    // A stop asked for during a pause on its way is what happens next; a pause in place is over any still on its way.
+    [InlineData(true, false, true, "stopping after this craft")]
+    [InlineData(false, true, true, "paused")]
+    [InlineData(true, true, true, "stopping after this craft")]
+    public void What_holds_a_run_is_its_stop_then_its_pause_then_the_pause_on_its_way(bool stopping, bool paused, bool pausing, string? expected)
+        => Assert.Equal(expected, CompactText.Held(stopping, paused, pausing, "pausing after this node"));
+
     private static readonly DateTime T0 = new(2026, 12, 5, 14, 0, 0, DateTimeKind.Utc);
 
     [Fact]

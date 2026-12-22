@@ -73,6 +73,9 @@ internal static class Palette
     /// <summary>A check that passed (the tour's ticks): a soft green, beside <see cref="Danger"/> for one that didn't.</summary>
     public static readonly Vector4 Good = Hex(0x9FD39A);
 
+    /// <summary>A run under way: straw while it is stopping, paused or about to pause (<see cref="Logic.Run.CompactText.Held"/> has the words), else the accent.</summary>
+    public static Vector4 RunColor(bool stopping, bool paused, bool pausing) => stopping || paused || pausing ? Warn : Accent;
+
     public static Vector4 JobColor(Job job) => job switch
     {
         Job.Carpenter => Hex(0xD8B48A),     // wood

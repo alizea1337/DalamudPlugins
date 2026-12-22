@@ -22,6 +22,13 @@ public static class CompactText
         return "";
     }
 
+    /// <summary>
+    /// What holds a run: the stop waiting for its craft, else the pause, else the pause on its way (<paramref name="pausingText"/>,
+    /// as each run finishes something else first). Null while it simply works.
+    /// </summary>
+    public static string? Held(bool stopping, bool paused, bool pausing, string pausingText)
+        => stopping ? L("stopping after this craft") : paused ? L("paused") : pausing ? pausingText : null;
+
     /// <summary>"7 min", "1 h 05 min".</summary>
     public static string Span(TimeSpan span)
     {

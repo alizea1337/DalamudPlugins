@@ -40,18 +40,18 @@ internal sealed class TribeCompact : ICompactView
             if (!loop.Active)
                 return new(Palette.TextFaint, L("Tribes"), L("not running"), null, Game.Tribes.Ready ? left : "");
             var detail = loop.Waiting != null ? loop.WaitingForCutscene ? L("paused for a cutscene") : L("waiting for you")
-                : loop.Stopping ? L("stopping after this craft") : loop.Paused ? L("paused") : loop.Pausing ? L("pausing after this craft or node") : loop.Visiting is { } t ? t.Name : loop.Status;
+                : CompactText.Held(loop.Stopping, loop.Paused, loop.Pausing, L("pausing after this craft or node")) ?? loop.Visiting?.Name ?? loop.Status;
             if (loop.Unlocking is { } unlocking)
             {
                 var steps = unlocking.Unlock;
                 var done = steps.Count(u => Game.Tribes.QuestDone(u.QuestId));
                 float? part = steps.Count > 0 ? Math.Clamp(done / (float)steps.Count, 0f, 1f) : null;
-                return new(loop.Paused || loop.Pausing || loop.Stopping ? Palette.Warn : Palette.Accent, L("Tribes"), detail, part,
+                return new(Palette.RunColor(loop.Stopping, loop.Paused, loop.Pausing), L("Tribes"), detail, part,
                     L($"Unlocking {unlocking.Name}: {done} of {steps.Count} quests done"));
             }
             var total = loop.Completed + loop.Plan.Count;
             float? fraction = total > 0 ? Math.Clamp(loop.Completed / (float)total, 0f, 1f) : null;
-            return new(loop.Paused || loop.Pausing || loop.Stopping ? Palette.Warn : Palette.Accent, L("Tribes"), detail, fraction,
+            return new(Palette.RunColor(loop.Stopping, loop.Paused, loop.Pausing), L("Tribes"), detail, fraction,
                 total == 1 ? L($"{loop.Completed} of {total} daily done, {left}") : L($"{loop.Completed} of {total} dailies done, {left}"));
         }
     }

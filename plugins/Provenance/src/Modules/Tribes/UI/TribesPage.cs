@@ -52,12 +52,12 @@ internal sealed class TribesPage : Page
         => Loop.Active
             ? Loop.Waiting != null
                 ? (Loop.WaitingForCutscene ? L("Paused for a quest cutscene") : L("Waiting for you: see the top of the page"), Palette.Warn)
-                : (Loop.Status, Loop.Paused || Loop.Pausing || Loop.Stopping ? Palette.Warn : Palette.Accent)
+                : (Loop.Status, Palette.RunColor(Loop.Stopping, Loop.Paused, Loop.Pausing))
             : Loop.Problem != null ? (L("The run stopped with a problem; see below"), Palette.Warn)
             : Data is { Tribes.Count: > 0 } && Game.Tribes.Ready ? (L($"{Game.Tribes.AllowancesLeft} of {Game.Tribes.DailyAllowance} allowances left today"), Palette.TextMuted) : null;
 
     public override (Vector4 Color, bool Pulse)? Live
-        => Loop.Active ? (Loop.Paused || Loop.Pausing || Loop.Stopping ? Palette.Warn : Palette.Accent, Loop.Working) : null;
+        => Loop.Active ? (Palette.RunColor(Loop.Stopping, Loop.Paused, Loop.Pausing), Loop.Working) : null;
 
     public override IEnumerable<FooterAction> Actions
     {
