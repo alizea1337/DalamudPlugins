@@ -131,7 +131,7 @@ internal sealed class GameLog
         last = -1;
         Array.Clear(discards);
         Array.Clear(riichi);
-        foreach (var told in sets) told.Clear();
+        foreach (var known in sets) known.Clear();
         bonus = table.Dora.Length;
         standingTold = table.Standing != null;
         honbaTold = table.Standing is { HonbaRead: true };
@@ -229,9 +229,9 @@ internal sealed class GameLog
     }
 
     // The sets not told yet, whatever order the table shows them in.
-    private static List<int[]> Fresh(int[][] shown, List<int[]> told)
+    private static List<int[]> Fresh(int[][] shown, List<int[]> known)
     {
-        List<int[]> left = [.. told], fresh = [];
+        List<int[]> left = [.. known], fresh = [];
         foreach (var set in shown)
         {
             int same = left.FindIndex(t => t.Order().SequenceEqual(set.Order()));
