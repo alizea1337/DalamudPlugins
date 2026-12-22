@@ -239,8 +239,10 @@ internal sealed unsafe partial class Travel
     /// from as far below the crystal as Travel's own arrival rule takes it (<see cref="WalkRise"/>).
     /// </summary>
     private bool mainCrystal;
+    /// <summary>The map has no ground near the NPC the trip goes to: the walk is asked for to within the reach of a talk (<see cref="TravelLeg.AskWider"/>).</summary>
+    private bool walkWider;
     /// <summary>The range the walk is asked for: a yalm less than the trip's own reach (a margin for stopping), a main crystal's whole range.</summary>
-    private float WalkWithin => mainCrystal ? range : Math.Max(1, range - 1);
+    private float WalkWithin => walkWider ? TravelLeg.TalkReach : mainCrystal ? range : Math.Max(1, range - 1);
     /// <summary>
     /// How far above or below the target the walk counts as there (<see cref="Logic.Nav.Move.TripRequest.Rise"/>): for a main crystal Travel's
     /// own arrival rule on the ground (the larger of <see cref="MaxRise"/> and a yalm less than the range), else the caller's allowance for a
@@ -529,6 +531,7 @@ internal sealed unsafe partial class Travel
         hopTalkAt = double.NaN;
         mainCrystal = false;
         aethernetOnly = false;
+        walkWider = false;
         crystalTrip?.Cancel();
         crystalTrip = null;
         walkLeg = new();
@@ -638,7 +641,7 @@ internal sealed unsafe partial class Travel
         airArrivalPress = default;
         airArrivalPresses = 0;
         airArrivalMoved = false;
-        checkedBelow = false;
+        checkedBelow = walkWider = false;
         lastIssuedTo = null;
         pathFailNoted = false;
         noPath = false;
@@ -1524,6 +1527,14 @@ internal sealed unsafe partial class Travel
             if (walkingTo != null && !retarget && Navigator.Failure is { } ended && !ReferenceEquals(ended, lastNavFailure))
             {
                 lastNavFailure = ended;
+                if (outSpot == null && TravelLeg.AskWider(ended, WalkWithin, talkTarget: !BareSpot && seen is { } stand
+                    && Interact.At(stand) is { ObjectKind: ObjectKind.EventNpc or ObjectKind.EventObj }))
+                {
+                    walkWider = true;
+                    walkingTo = null;
+                    Note($"{what}: {Navigator.Name}: {ended.Text} Asking once more for ground within {TravelLeg.TalkReach:0.#} yalms of it");
+                    return;
+                }
                 // Unsticking has begun while the trip is stuck at least once and hasn't made real headway since (the count starts over
                 // after HeadwayAfterStuck yalms, above); until then a map answer goes on with the unsticking.
                 var bareSpotOnFoot = BareSpot && !MayFlyTrip;
@@ -1578,15 +1589,18 @@ internal sealed unsafe partial class Travel
             // (an NPC behind a counter): asked again, the way would be the same. With the NPC or object in view, the game
             // decides: there when it lets the character interact from here, otherwise that is the answer, with the
             // reason. A bare spot (nothing standing there) goes on as before: asked again, then the usual recoveries.
-            if (walkingTo is { } was && !retarget && outSpot == null && seen is { } spot && Navigator.Short is { } near
-                && Vector3.Distance(near.Goal, was) <= 1f && Vector3.Distance(near.End, me) <= 1.5f && Interact.At(spot) is { } there)
+            // The same where the wider walk (AskWider) ended: it stands on the ground round a target that has none itself.
+            if (walkingTo is { } was && !retarget && outSpot == null && seen is { } spot
+                && (Navigator.Short is { } near && Vector3.Distance(near.Goal, was) <= 1f && Vector3.Distance(near.End, me) <= 1.5f
+                    || walkWider && Navigator.Failure == null && flat <= TravelLeg.TalkReach + StandstillWalks.StopMargin)
+                && Interact.At(spot) is { } there)
             {
                 Navigator.Stop();
                 // The game's check not there (a patch moved it): unknown, so the talk itself is tried from here.
                 var inReach = Interact.InReach(there);
                 if (inReach is not false)
                 {
-                    Note($"{what}: arrived as close as {Navigator.MapName} gets, {flat:0.0} yalms from the target ({near.By:0.0} yalms past the map's ground); "
+                    Note($"{what}: arrived as close as {Navigator.MapName} gets, {flat:0.0} yalms from the target{(Navigator.Short is { } by ? $" ({by.By:0.0} yalms past the map's ground)" : "")}; "
                          + (inReach == true ? "the game lets the character interact from here" : "the game's reach check isn't there, trying from here"));
                     Current = State.Arrived;
                     Status = L($"Arrived at {what}");

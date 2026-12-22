@@ -10,6 +10,7 @@ using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
+using Provenance.Core.Logic.Run;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -315,6 +316,25 @@ public class NavGroundlessGoalTests
         var maps = new LoadedTripMaps(ground, null, ZoneFixes.Empty);
         Assert.NotNull(Plan(maps, OnFoot(new Vector3(-30, 0, 3), 5) with { PreciseEnd = true }).Failure);
         Assert.NotNull(Plan(maps, OnFoot(new Vector3(-30, 0, 3), 3)).Failure);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnNpcOnNoGroundIsOutOfAUsualWalksRangeAndInTheReachOfATalk(bool mayFly)
+    {
+        var scene = Plaza();
+        using var ground = Ground(scene);
+        var maps = new LoadedTripMaps(ground, mayFly ? AirMapBuilder.Build(scene) : null, ZoneFixes.Empty);
+        var usual = OnFoot(new Vector3(-50, 0, -50), 2) with { MayFly = mayFly, MayMount = mayFly, Mounted = mayFly };
+        var failed = Plan(maps, usual);
+        Assert.NotNull(failed.Failure);
+        Assert.True(failed.GoalOffGround, failed.Failure);
+        var wider = Plan(maps, usual with { Range = TravelLeg.TalkReach });
+        Assert.Null(wider.Failure);
+        var end = wider.Legs[^1].Points[^1];
+        Assert.InRange(Across(end, Crystal), 4f, 5.5f);
+        Assert.True(end.Y < 1f, $"the way ends at {end}, off the plaza's ground");
     }
 
     [Fact]

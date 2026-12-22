@@ -58,6 +58,22 @@ public class TravelLegTests
         Assert.False(Check(2));
         Assert.False(Check(5));
     }
+
+    [Fact]
+    public void AnNpcWithNoGroundNearItIsAskedForOnceMoreFromTheReachOfATalk()
+    {
+        var off = new NavFailure("no ground near it", MapAnswer: true) { GoalOffGround = true };
+        Assert.True(TravelLeg.AskWider(off, asked: 2, talkTarget: true));
+        // The wider walk was the last word: not asked a second time.
+        Assert.False(TravelLeg.AskWider(off, asked: 5.5f, talkTarget: true));
+        // A bare spot, a crystal or a target not in view: nobody to talk to from there.
+        Assert.False(TravelLeg.AskWider(off, asked: 2, talkTarget: false));
+        // Ground of its own that isn't joined to the way: a start from the aetheryte may get right up to it.
+        Assert.False(TravelLeg.AskWider(off with { GoalOffGround = false }, asked: 2, talkTarget: true));
+        Assert.False(TravelLeg.AskWider(off with { ByPlayer = true }, asked: 2, talkTarget: true));
+        Assert.False(TravelLeg.AskWider(off with { Retryable = true }, asked: 2, talkTarget: true));
+    }
+
     [Theory]
     [InlineData(128, 129, 128, true)]  // Limsa: already on the Upper Decks
     [InlineData(129, 129, 128, false)] // still approaching the main crystal

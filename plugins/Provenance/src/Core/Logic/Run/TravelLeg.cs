@@ -155,6 +155,18 @@ internal sealed class TravelLeg(ulong? request = null)
         => failure is null or { MapAnswer: true, ByPlayer: false, Retryable: false }
             && target.Y - me.Y > maxRise && Vector3.DistanceSquared(me, target) <= 25f;
 
+    /// <summary>How far off an NPC or object the wider walk may end (yalms): the game takes a talk from up to about six.</summary>
+    public const float TalkReach = 5.5f;
+
+    /// <summary>
+    /// The map has no ground near the NPC or object the walk goes to (it stands on a stage, behind a deep counter): the walk is asked for once
+    /// more with <see cref="TalkReach"/>, where the planner aims at ground round the target, before the trip pays for a teleport or gives up.
+    /// </summary>
+    /// <param name="asked">The range the failed walk was asked for: the wider one isn't asked for again.</param>
+    /// <param name="talkTarget">An NPC or object is in view at the goal, so the game can say whether it is in reach from where the walk ends.</param>
+    public static bool AskWider(NavFailure failure, float asked, bool talkTarget)
+        => failure is { MapAnswer: true, GoalOffGround: true, ByPlayer: false, Retryable: false } && talkTarget && asked < TalkReach;
+
     public static bool NeedsDescent(bool inFlight, bool diving, bool ownLanding, bool approachingCover,
         float flat, float range, float rise, float maxRise)
         => inFlight && !diving && !ownLanding && !approachingCover && flat <= range + 2f && rise > maxRise;
