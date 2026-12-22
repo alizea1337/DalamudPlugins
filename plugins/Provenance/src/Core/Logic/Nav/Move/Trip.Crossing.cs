@@ -118,6 +118,8 @@ public sealed partial class Trip
                 return MissedCrossing(link, s.Time, L("Couldn't get off the mount for the ledge."), observed: false);
             return TripOrder.Still(press.Value);
         }
+        // Got off the mount for it: the crossing's own time starts now.
+        if (tries > 0) (tries, phaseSince) = (0, s.Time);
         if (s.Time - phaseSince > CrossingLimit) return MissedCrossing(link, s.Time, L("Taking the ledge took too long."), observed: !s.Occupied);
         if (MathF.Abs(s.Position.Y - key.Y) > LandingLevel)
             return MissedCrossing(link, s.Time, L("The take-off point is on a different level."));

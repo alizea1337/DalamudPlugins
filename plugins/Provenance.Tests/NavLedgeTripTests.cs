@@ -229,6 +229,41 @@ public class NavLedgeTripTests
     }
 
     [Fact]
+    public void A_slow_dismount_leaves_the_time_to_line_up_for_the_jump()
+    {
+        var trip = Started(Jump);
+        var at = RunUp + 3 * Vector3.UnitX;
+        TripOrder Step(double t, bool mounted)
+        {
+            var order = trip.Tick(new TripSense(t, at, 0, mounted, false, false, false));
+            Assert.Null(order.Rejected);
+            return order;
+        }
+        // The first press is lost, the second one takes: off the mount after 5.8 seconds, three yalms beside the run-up.
+        for (var t = 0.0; t <= 5.8; t += 1 / 30.0) Step(t, mounted: true);
+        var press = TripPress.None;
+        for (var t = 5.8 + 1 / 30.0; t < 12 && press != TripPress.Jump; t += 1 / 30.0)
+        {
+            var order = Step(t, mounted: false);
+            press = order.Press;
+            // Two seconds more until the character moves as it is told.
+            if (order.Move && t >= 7.8) at += Heading.Direction(order.Heading) * 0.2f;
+        }
+        Assert.Equal(TripPress.Jump, press);
+    }
+
+    [Fact]
+    public void A_mount_that_never_comes_off_ends_the_crossing()
+    {
+        var trip = Started(Jump);
+        GroundLink? rejected = null;
+        var t = 0.0;
+        for (; t < 12 && rejected == null; t += 1 / 30.0) rejected = trip.Tick(new TripSense(t, RunUp, 0, true, false, false, false)).Rejected;
+        Assert.Equal(Jump, rejected);
+        Assert.InRange(t, 5.9, 6.2);
+    }
+
+    [Fact]
     public void A_moved_goal_waits_for_verified_footing_and_restarts_from_the_landing()
     {
         var driver = new TripDriver();
