@@ -226,15 +226,7 @@ internal sealed unsafe class Shopper
                 return;
 
             case Step.Closing:
-                Interact.Close("Shop");
-                Interact.Close("SelectIconString");
-                Interact.Close("SelectString");
-                if (Interact.IsOpen("Shop"))
-                {
-                    if (leaving.Late(DateTime.UtcNow)) { Fail(L("A window of the last vendor stayed open; check it before resuming.")); return; }
-                    Wait(0.3);
-                    return;
-                }
+                if (!Left(CounterVisit.Leave(leaving, CounterVisit.Vendor), CounterVisit.AnyOpen(CounterVisit.Vendor))) return;
                 stopIndex++;
                 if (pauseRequested) { LeaveBehind(); IsPaused = true; Status = L("Paused"); pauseRequested = false; if (stopIndex >= stops.Count) step = Step.Done; return; }
                 if (stopIndex >= stops.Count) { step = Step.Done; Status = L("Bought everything"); return; }
@@ -258,25 +250,30 @@ internal sealed unsafe class Shopper
     {
         var question = Interact.IsOpen("SelectYesno");
         var open = question || CounterVisit.AnyOpen(CounterVisit.Vendor);
-        switch (leaving.Next(DateTime.UtcNow, open, GameState.Occupied, Scene.Busy))
+        var next = leaving.Next(DateTime.UtcNow, open, GameState.Occupied, Scene.Busy);
+        if (next == LeavingStep.Close)
         {
-            case LeavingStep.TimedOut when open || Scene.Busy:
-                FailedItems = [];
-                Fail(L("A window of the last vendor stayed open; check it before resuming."));
-                return;
-            // Held for something else past the time for leaving, the character is no reason to fail: no window is open.
-            case LeavingStep.Done or LeavingStep.TimedOut:
-                // A pause asked for during the visit holds here; resuming starts the current stop's trip: the next vendor, or this one again.
-                if (pauseRequested) { IsPaused = true; pauseRequested = false; Status = L("Paused"); return; }
-                StartStop();
-                Wait(0.5);
-                return;
-            case LeavingStep.Close:
-                if (question) AnswerOrder(yes: false);
-                CounterVisit.Close(CounterVisit.Vendor);
-                break;
+            if (question) AnswerOrder(yes: false);
+            CounterVisit.Close(CounterVisit.Vendor);
         }
-        Wait(0.3);
+        if (!Left(next, open)) return;
+        // A pause asked for during the visit holds here; resuming starts the current stop's trip: the next vendor, or this one again.
+        if (pauseRequested) { IsPaused = true; pauseRequested = false; Status = L("Paused"); return; }
+        StartStop();
+        Wait(0.5);
+    }
+
+    /// <summary>
+    /// The visit's windows are gone. Held for something else past the time for leaving, the character is no reason to fail; a window
+    /// still <paramref name="open"/> then is.
+    /// </summary>
+    private bool Left(LeavingStep step, bool open)
+    {
+        if (step is LeavingStep.Close or LeavingStep.Wait) { Wait(0.3); return false; }
+        if (step == LeavingStep.Done || !open && !Scene.Busy) return true;
+        FailedItems = [];
+        Fail(L("A window of the last vendor stayed open; check it before resuming."));
+        return false;
     }
 
     /// <summary>To the pause asked for through <see cref="Leave"/>. The stop stays this one, so a resume buys the rest of its list.</summary>
