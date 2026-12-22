@@ -1885,8 +1885,9 @@ public sealed partial class Trip
             return order;
         }
         var went = Flat(s.Position - before);
-        var pushed = PushedOffTheMap(s, went, f);
-        if (!pushed && !walkingToLaunch && WayLeavesTheMap(s, went))
+        var steppingOff = SteppingOffALedge(s, f);
+        var pushed = !steppingOff && PushedOffTheMap(s, went, f);
+        if (!pushed && !steppingOff && !walkingToLaunch && WayLeavesTheMap(s, went))
         {
             pushedWays++;
             stuckReplan = true;
@@ -2026,6 +2027,10 @@ public sealed partial class Trip
         => pushedAside && pushedWays < MostPushedWays && groundTo != null && s.MoveState == 0 && !s.Swimming && sent is { } last && !groundTo(s.Position, s.Position + stride)
            && !groundTo(s.Position, s.Position + Heading.Direction(last.Heading) * WayAhead)
            && FallsAway(s.Position, last.Heading);
+
+    /// <summary>The way goes off a ledge on purpose here: within a stride or two of its edge, and past it, the map's ground ends as planned.</summary>
+    private bool SteppingOffALedge(TripSense s, PathFollower f)
+        => legs[leg].Drop is >= 0 and var drop && (f.Next > drop || f.Next == drop && Across(s.Position, f.Target) <= WayAhead);
 
     /// <summary>How far a stride went off the way the character was sent along (radians); NaN where it stood or wasn't sent at full push.</summary>
     private float OffTheOrder(Vector3 stride)

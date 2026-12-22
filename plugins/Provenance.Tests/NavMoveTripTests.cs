@@ -2532,6 +2532,32 @@ public class NavMoveTripTests
         }
     }
 
+    [Theory]
+    [InlineData(false, 11)]
+    [InlineData(true, 11)]
+    [InlineData(false, 9.2f)]
+    [InlineData(true, 9.2f)]
+    public void WhatBrushesTheWalkOnItsWayOffALedgeIsNoPushTowardsAnEdge(bool mounted, float until)
+    {
+        // The way drops off a ledge at 10 yalms on purpose. Something turns the last strides before it (and, further on, the first ones in the air).
+        var edge = 10 * Vector3.UnitZ;
+        var below = new Vector3(0, -2, 11.5f);
+        var goal = new Vector3(0, -2, 40);
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var sim = BesideAnEdge(1, mounted, 8.6f, until);
+            var trip = new Trip(Request(goal, mounted: mounted), seed, (_, _) => true, groundTo: (_, to) => to.Z <= 10);
+            trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, edge, below, goal], Drop: 1)], false, "", null), sim.T);
+            sim.Run(trip, 40, t =>
+            {
+                Assert.True(t.Phase is TripPhase.Walk or TripPhase.Done, $"seed {seed}: {t.Phase} at {sim.At}");
+                if (sim.At.Z > 10.2f) sim.At.Y = -2;
+                return false;
+            });
+            Assert.True(trip.Phase == TripPhase.Done, $"seed {seed}: {trip.Phase} at {sim.At}: {trip.Failure}");
+        }
+    }
+
     /// <summary>What Travel does once this trip has ended without arriving.</summary>
     private static NavEndStep AfterStop(Trip trip)
         => NavEndRule.After(new NavFailure(trip.Failure!, trip.FailureRetryable, SteppedAside: trip.SteppedAside, NoHeadway: trip.NoHeadway) { AtAnEdge = trip.AtAnEdge },
