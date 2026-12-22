@@ -102,7 +102,7 @@ internal sealed class RaiseWatch
     private int[] first = [];
     private int firstState;
     private long? selecting, moving, released, listed, answered, highlighted;
-    private bool restarted;
+    private bool restarted, deaf;
     // lifts: the highlight Tenpai gave after a call (called) took the game on to selecting. The player's, the same input, does
     // so too, and a tile raised before that is only hovered.
     private bool afterCall, called, lifts;
@@ -112,7 +112,7 @@ internal sealed class RaiseWatch
     private int[] up = [];
     // The tile the player's input took: every slot with its face, as the input doesn't tell them apart. early: it came as the
     // turn opened, and nothing else of the player's since. selected: the game has been selecting with it.
-    // Up: it was up already on the reading before.
+    // Up: it was up already on the reading before; the drawn tile, which is up by itself, only alone.
     private (int[] Slots, long At, bool Up)? picked;
     private bool? early;
     private bool selected;
@@ -138,6 +138,7 @@ internal sealed class RaiseWatch
         if (EmjState.Own(state)) stood ??= false;
         last = now;
         up = raised;
+        this.deaf = deaf;
         afterCall = state == EmjState.AfterCall;
         bool anew = prompt != this.prompt || restarted;
         if (prompt != this.prompt) (listed, answered, highlighted, called) = (null, null, null, false);
@@ -187,7 +188,7 @@ internal sealed class RaiseWatch
             if (heard.Slots.Length == 0) continue;
             // Taken again, the tile may be put down: that the game was selecting with it still counts.
             selected = selected && picked is { } p && p.Slots.SequenceEqual(heard.Slots);
-            (picked, early) = ((heard.Slots, now, heard.Slots.Any(up.Contains)), null);
+            (picked, early) = ((heard.Slots, now, heard.Slots.Any(s => up.Contains(s) && (s != DiscardInput.DrawnSlot || up.Length == 1))), null);
         }
         // Only now: a discard heard with the next turn already on is about the last one.
         Turn(prompt, now);
@@ -213,7 +214,14 @@ internal sealed class RaiseWatch
         if (early == null)
         {
             early = p.At - began.At < Opening;
-            if (resting && early == true || p.Up && Itself(p.At)) { picked = null; return; }
+            if (resting && early == true) { picked = null; return; }
+            if (p.Up && Itself(p.At))
+            {
+                // It may have gone up only after the turn's first reading: staying up says nothing either.
+                first = [.. first, .. p.Slots];
+                picked = null;
+                return;
+            }
         }
         if (stood == false && early == true && own == null && now - p.At >= Whole) stood = true;
         selected |= state == EmjState.Selecting;
@@ -237,7 +245,9 @@ internal sealed class RaiseWatch
         if (others.Length > 0) return others.Length == 1 ? others[0] : -2;
         // The drawn tile up alone after Tenpai's own input stays unread: the game may have lowered Tenpai's tile by itself, and
         // taking that for a pick would hold back every discard.
-        bool chosen = own == null && state == EmjState.Selecting && firstState != EmjState.Selecting && selecting - opened >= Opening;
+        // Where the inputs can't be heard, a tile taken with the list up shows here alone, and nobody takes one within Hold.
+        long byItself = deaf && opened == listed ? Hold : Opening;
+        bool chosen = own == null && state == EmjState.Selecting && firstState != EmjState.Selecting && selecting - opened >= byItself;
         return !chosen ? -1 : raised.Length == 1 ? raised[0] : -2;
     }
 
@@ -248,10 +258,11 @@ internal sealed class RaiseWatch
     public void Restart() => (restarted, answered) = (true, last);
 
     /// <summary>Tenpai is about to raise <paramref name="tile"/> itself; the same face elsewhere in the hand may be shown instead.</summary>
-    public void Own(Slot tile, IEnumerable<Slot> hand)
+    /// <param name="sent">Its highlight went out; false where the tile was up already.</param>
+    public void Own(Slot tile, IEnumerable<Slot> hand, bool sent = true)
     {
         called |= afterCall;
-        highlighted = last;
+        if (sent) highlighted = last;
         own = hand.Where(s => s.Icon == tile.Icon).Select(s => s.Number).Append(tile.Number).ToArray();
         moved = null;
         moving = null;

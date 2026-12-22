@@ -319,7 +319,8 @@ public sealed class DiscardTests
     }
 
     // One prompt as text: "ms state raised-slots", each reading repeated every 90 ms until the next. L: the call list is on screen.
-    // o15=4: Tenpai's own highlight of slot 4 went out just before; o11: its answer to the call list. p15=4: the window took the
+    // o15=4: Tenpai's own highlight of slot 4 went out just before, k15=4: it was up already and none was sent; o11: Tenpai's answer
+    // to the call list. p15=4: the window took the
     // player's highlight of slot 4 or its twin; p7: another input of theirs. "win" is planned on the drawn tile, "quad" on none.
     private static readonly Slot[] Twins = [new(3, 76004), new(4, 76005), new(5, 76005), new(6, 76006), new(7, 76007), new(13, 76068)];
 
@@ -342,8 +343,8 @@ public sealed class DiscardTests
             long from = long.Parse(steps[i][0]), to = i + 1 < steps.Length ? long.Parse(steps[i + 1][0]) : at + 1;
             int state = int.Parse(steps[i][1]);
             int[] raised = steps[i][2] == "-" ? [] : steps[i][2].Split(',').Select(int.Parse).ToArray();
-            foreach (var input in steps[i].Where(p => p[0] == 'o'))
-                if (input == "o11") watch.Restart(); else watch.Own(Twins.First(s => $"o15={s.Number}" == input), Twins);
+            foreach (var input in steps[i].Where(p => p[0] is 'o' or 'k'))
+                if (input == "o11") watch.Restart(); else watch.Own(Twins.First(s => $"15={s.Number}" == input[1..]), Twins, sent: input[0] == 'o');
             watch.Hear(8, steps[i].Where(p => p[0] == 'p').Select(p => Input(p[1..])), from);
             for (long now = from; now < to; now += 90) watch.Observe(8, state, raised, now, list: steps[i].Contains("L"), deaf: deaf);
         }
@@ -452,6 +453,12 @@ public sealed class DiscardTests
     [InlineData("0 6 7,13; 2000 6 7,13 o15=4; 2090 30 4,7,13 p15=7", "go", "held 7")]
     [InlineData("0 6 7,13; 2000 6 7,13 o15=4; 2090 30 4,7,13; 2400 30 4,7,13 p15=7", "held 7", "held 7")]
     [InlineData("0 6 7,13; 2000 6 7,13 o15=4; 2090 30 4,6,13 p15=6", "held 6", "held 6")]
+    // One that went up only after the turn's first reading is the cursor's all the same.
+    [InlineData("0 6 13; 90 6 7,13; 2000 6 7,13 o15=4; 2090 30 4,7,13 p15=7", "go", "held 7")]
+    // The drawn tile is up by itself: with another tile up beside it, the cursor doesn't rest there.
+    [InlineData("0 6 7,13; 2000 6 7,13 o15=4; 2090 30 4,7,13 p15=13", "held 13", "held 13")]
+    // The player had raised the planned tile, so nothing was sent for it.
+    [InlineData("0 6 7,13; 1000 30 4,7,13 p15=4; 2100 30 4,7,13 k15=4; 2190 30 7,13 p15=7", "held 7", "held 7")]
     public void WhatTheGameTakesByItselfAfterTheListOrTenpaisAnswerIsNoChoice(string readings, string resting, string unknown)
     {
         Assert.Equal(resting, Answer(readings, "4", 9000, taught: true));
@@ -462,6 +469,7 @@ public sealed class DiscardTests
     // The drawn tile taken with the call list up shows only as the game goes on to selecting. The window's inputs would name it; where
     // they can't be heard, that alone counts, except right after the list, which can take the game on by itself.
     [InlineData("0 6 13; 450 6 13 L; 3000 30 13 L", "go", "held 13")]
+    [InlineData("0 6 13; 1500 6 13 L; 2200 30 13 L", "go", "held 13")]
     [InlineData("0 6 13; 1500 6 13 L; 1700 30 13 L", "go", "go")]
     public void WhereTheInputsCannotBeHeardWhatTheTableShowsDecides(string readings, string heard, string deaf)
     {

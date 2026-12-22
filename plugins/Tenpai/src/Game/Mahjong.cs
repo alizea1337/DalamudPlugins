@@ -437,13 +437,14 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         if (DiscardInput.ListMayCome(state, snapshot.Options.Length, now - promptSince)) return prompt;
         // The player raised the planned tile already, or its twin: only the commit is left.
         slot = raise.Twin(slot, snapshot.Slots);
-        if (!DiscardInput.IsHighlighted(state, table.Raised, slot))
+        bool lift = !DiscardInput.IsHighlighted(state, table.Raised, slot);
+        if (lift)
         {
             if (!MayAct(prompt + 2, now, true, key)) return prompt;
             // The window's answer tells nothing about the highlight: the next readings do.
             if (Fire(addon, DiscardInput.Highlight(slot)) == null) { Stop(Reason.Refused); return prompt; }
         }
-        raise.Own(slot, snapshot.Slots);
+        raise.Own(slot, snapshot.Slots, lift);
         steps.Highlighted(prompt, slot, now);
         committing = (plan, snapshot.ActionKey());
         return prompt;
