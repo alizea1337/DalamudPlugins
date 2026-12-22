@@ -350,6 +350,48 @@ public class NavQuestGateRefreshTests
         Assert.InRange(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, goal, mayFly: true, () => [across]).Value!.Value.Y, 29.7f, 30.5f);
     }
 
+    [Theory]
+    [InlineData(60)]
+    [InlineData(-60)]
+    public void AGoalLevelWithTheCharactersGroundIsNotAimedAtAPlatformFarOverOrUnderIt(float platform)
+    {
+        // Eight yalms past the ground's edge, in the water: a lift's platform lies two yalms from it across, but far over or under it.
+        var from = new Vector3(4, 0, 4);
+        using var maps = GroundWithPlatforms(from, (20, 44, platform));
+        Vector3 Aim(bool knownHeight) => Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, new Vector3(72, 0, 32), mayFly: false,
+            () => [TransporterTo(new(86, platform, 32))], knownHeight).Value);
+
+        Assert.InRange(Aim(knownHeight: true).Y, -0.3f, 0.5f);
+        // The character's own height stands in for one nobody knows: it says nothing about the goal's.
+        Assert.InRange(Aim(knownHeight: false).Y, platform - 0.3f, platform + 0.5f);
+    }
+
+    [Fact]
+    public void APlatformNearerAGoalsHeightThanTheCharactersGroundIsAimedAtThoughTheHeightIsOff()
+    {
+        var from = new Vector3(4, 0, 4);
+        using var maps = GroundWithPlatforms(from, (20, 44, 60));
+
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, new Vector3(72, 45, 32), mayFly: false,
+            () => [TransporterTo(new(86, 60, 32))], knownHeight: true).Value);
+
+        Assert.InRange(floor.Y, 59.7f, 60.5f);
+    }
+
+    [Theory]
+    [InlineData(30, 60)]
+    [InlineData(60, 30)]
+    public void OfTwoPlatformsOverEachOtherTheOneAtTheGoalsHeightIsAimedAt(float first, float second)
+    {
+        var from = new Vector3(4, 0, 4);
+        using var maps = GroundWithPlatforms(from, (20, 44, 30), (20, 44, 60));
+
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, new Vector3(82, 60, 32), mayFly: false,
+            () => [TransporterTo(new(86, first, 24)), TransporterTo(new(86, second, 24))], knownHeight: true).Value);
+
+        Assert.InRange(floor.Y, 59.7f, 60.5f);
+    }
+
     [Fact]
     public void AGoalTwoTransportersAwayIsAimedAtWhereTheSecondLands()
     {

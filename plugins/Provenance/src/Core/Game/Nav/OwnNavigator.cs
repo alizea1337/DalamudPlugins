@@ -247,9 +247,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     public bool MoveCloseTo(Vector3 destination, bool fly, float range, LinkRules rules, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false)
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, bool knownHeight = false)
         => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, rules, preciseEnd, floor, mapWaitSeconds, variedWithin,
-            exactLanding, rideFollows, rise, landOnGoal, continuing, targetMoved, redirect);
+            exactLanding, rideFollows, rise, landOnGoal, continuing, targetMoved, redirect, knownHeight);
 
     /// <summary>
     /// A trip (the one going on carries on when it goes there already, or takes the new goal when it moved a little).
@@ -268,9 +268,10 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <param name="targetMoved">Travel saw the target itself move: the trip is a pursuit (<see cref="TripDriver.Go"/>).</param>
     /// <param name="redirect">The caller's goal changed for another while moving: the trip under way takes it (<see cref="TripDriver.Go"/>).</param>
     /// <param name="rules">The links it never takes (<see cref="TripRequest.Links"/>).</param>
+    /// <param name="knownHeight">The goal's height is its own (<see cref="TripRequest.KnownHeight"/>).</param>
     public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce, LinkRules rules, bool preciseEnd = false,
         RouteFloor floor = RouteFloor.Exact, double? mapWaitSeconds = null, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false)
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, bool knownHeight = false)
     {
         if (disposed) return false;
         // A trip takes over from a direct drive: a caller still steering is told on its next ask.
@@ -298,7 +299,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             MayFly: mayFly && (state.Flying || state.Diving || Travel.MayFlyHere()),
             MayMount: mayMount && (row?.Mount ?? false),
             Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving)
-            { PreciseEnd = preciseEnd, VariedEnd = variedWithin > 0 && !preciseEnd, EndRange = preciseEnd ? 0 : variedWithin, ExactLanding = exactLanding, RideFollows = rideFollows && (row?.Mount ?? false), Floor = floor, LandOnGoal = landOnGoal, MapWaitSeconds = mapWaitSeconds,
+            { PreciseEnd = preciseEnd, VariedEnd = variedWithin > 0 && !preciseEnd, EndRange = preciseEnd ? 0 : variedWithin, ExactLanding = exactLanding, RideFollows = rideFollows && (row?.Mount ?? false), Floor = floor, KnownHeight = knownHeight, LandOnGoal = landOnGoal, MapWaitSeconds = mapWaitSeconds,
               Links = rules, Rise = preciseEnd ? TripPlanner.BesideRise : rise,
               Occupied = preciseEnd ? Array.Empty<Vector3>() : PlayersNear(to, MathF.Max(variedWithin, 0f) + OccupiedReach + LandingReach) };
         // A cast refuses only a new trip: the one going on may be casting its own mount.
@@ -417,13 +418,13 @@ internal sealed unsafe class OwnNavigator : IDisposable
         return Logic.Run.Landing.LaunchPath(floor, Candidates(), Travel.RoofOver, (a, b) => maps.WalkNow(snapshot, a, b));
     }
 
-    public Vector3? CoveredFloor(Vector3 guess, bool mayFly, LinkRules rules)
+    public Vector3? CoveredFloor(Vector3 guess, bool knownHeight, bool mayFly, LinkRules rules)
     {
         if (Services.Objects.LocalPlayer is not { } me) return null;
         var from = me.Position;
         var zone = Services.ClientState.TerritoryType;
         if (maps.RouteCoverageFor(zone, from, guess) != RouteCoverage.Covered) return null;
-        var answer = NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, guess, mayFly, () => UsableLinks(zone, from, rules));
+        var answer = NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, guess, mayFly, () => UsableLinks(zone, from, rules), knownHeight);
         return answer is { IsReady: true, Value: { } floor } && maps.RouteCoverageFor(zone, from, floor) == RouteCoverage.Covered ? floor : null;
     }
 
@@ -1010,7 +1011,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         if (original.Floor != RouteFloor.Exact && original.FloorHint == null)
         {
             var answer = NavTripMaps.ResolveFloor(maps, original.Floor, from, original.To, request.MayFly,
-                () => UsableLinks(saidZone, from, request.Links));
+                () => UsableLinks(saidZone, from, request.Links), original.KnownHeight);
             if (!answer.IsReady && !MayPlan(RouteCoverage.MissingTiles, now)) return;
             if (answer.Value is { } floor)
             {

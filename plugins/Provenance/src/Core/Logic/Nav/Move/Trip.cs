@@ -838,6 +838,7 @@ public sealed partial class Trip
         FollowPreviousRoute(request with
         {
             From = latest.From, To = latest.To, Range = latest.Range, Rise = latest.Rise, Floor = latest.Floor, FloorHint = latest.FloorHint,
+            KnownHeight = latest.KnownHeight,
             Mounted = latest.Mounted, Flying = latest.Flying, Diving = latest.Diving, Occupied = latest.Occupied,
         });
         landing = null;

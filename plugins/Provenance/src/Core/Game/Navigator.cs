@@ -58,8 +58,8 @@ internal static class Navigator
     public static string? RouteMapStatus => own?.RouteMapStatus;
     public static bool WaitingForRouteMap => RouteMapStatus != null;
     public static Vector3? ResolvedFloor => own?.ResolvedFloor;
-    public static Vector3? CoveredFloor(Vector3 guess, bool mayFly, LinkRules rules)
-        => own?.CoveredFloor(guess, mayFly, rules);
+    public static Vector3? CoveredFloor(Vector3 guess, bool knownHeight, bool mayFly, LinkRules rules)
+        => own?.CoveredFloor(guess, knownHeight, mayFly, rules);
 
     /// <summary>The trip is bringing the character down: a flight that lands lies ahead or is under way (<see cref="Trip.Landing"/>).</summary>
     public static bool Landing => own?.Landing ?? false;
@@ -109,13 +109,15 @@ internal static class Navigator
     /// <param name="continuing">The active request when Travel follows the same moving target.</param>
     /// <param name="targetMoved">Travel saw the target itself move (not a marker found, not a walk-out spot): the trip is a pursuit.</param>
     /// <param name="redirect">The caller's goal changed for another while moving: the trip under way takes it without stopping (<see cref="CanRedirect"/>).</param>
+    /// <param name="knownHeight">The destination's height is its own, not a guess (<see cref="TripRequest.KnownHeight"/>).</param>
     public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, LinkRules rules = default)
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, LinkRules rules = default,
+        bool knownHeight = false)
     {
         AskToStand();
         return own?.MoveCloseTo(destination, fly, range, rules, mayMount, preciseEnd, mapWaitSeconds, floor, variedWithin, exactLanding, rideFollows, rise,
-            landOnGoal, continuing, targetMoved, redirect) ?? false;
+            landOnGoal, continuing, targetMoved, redirect, knownHeight) ?? false;
     }
 
     /// <summary>An open alternative with a short dry walk back to the stand.</summary>

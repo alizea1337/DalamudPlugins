@@ -248,6 +248,8 @@ public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool May
     /// </summary>
     public bool RideFollows { get; init; }
     public RouteFloor Floor { get; init; }
+    /// <summary>The goal's height is its own, not the character's standing in for one nobody knows (<see cref="NavTripMaps.ResolveFloor"/>).</summary>
+    public bool KnownHeight { get; init; }
     /// <summary>
     /// The trip lands on its goal itself (a vista on a plank or an awning the flight map has no free air over): a flight ending
     /// within <see cref="TripPlanner.LandingAcross"/> across and <see cref="TripPlanner.LandDepth"/> above the goal comes down on it,

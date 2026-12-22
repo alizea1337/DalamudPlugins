@@ -1304,7 +1304,7 @@ internal sealed unsafe partial class Travel
         // A varied end keeps inside the caller's own reach (this.range), not the yalm less the walk is asked for.
         var accepted = within is { } range ? Navigator.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
                 exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows, rise: rise, landOnGoal: landOnGoal && fly && !openSpot,
-                continuing: continuing, targetMoved: targetMoved, redirect: redirect, rules: Links)
+                continuing: continuing, targetMoved: targetMoved, redirect: redirect, rules: Links, knownHeight: approxHeight.Value != null)
             : Navigator.MoveTo(destination, fly, mayMount, floor: floor, rules: Links);
         var planning = accepted && Navigator.Pathfinding;
         walkLeg.Issued(accepted ? Navigator.ActiveRequest : null, followTarget ? destination : null, floor, planning);
@@ -1725,7 +1725,7 @@ internal sealed unsafe partial class Travel
         if (ground.HasValue) return ground;
         // The wider floor search reaches at most forty yalms to either side of the marker.
         var nearby = Math.Abs(me.X - guess.X) <= range + 40 && Math.Abs(me.Z - guess.Z) <= range + 40;
-        var covered = nearby && !Navigator.Busy ? Navigator.CoveredFloor(guess, MayFlyTrip, Links) : null;
+        var covered = nearby && !Navigator.Busy ? Navigator.CoveredFloor(guess, approxHeight.Value != null, MayFlyTrip, Links) : null;
         return walkLeg.MarkerArrival(active, Navigator.Pathfinding, !Navigator.Busy && Navigator.Failure == null, guess, covered);
     }
 

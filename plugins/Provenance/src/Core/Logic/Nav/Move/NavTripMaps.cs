@@ -53,14 +53,15 @@ public sealed class NavTripMaps : ITripMaps
     /// under the ground whose nearest floor is a sheet below it, joined to nothing, takes the character's ground over it (from the air, the
     /// ground the flight lands on). A goal with none of the character's ground near it takes the ground there that one of the
     /// <paramref name="links"/> that can be taken now sets the character down on (on foot, one it can walk to), and only without one the
-    /// nearest ground further off.
+    /// nearest ground further off. Where the goal's height is known (<paramref name="knownHeight"/>: not the character's own standing in for
+    /// it), the nearest the goal of all these grounds is taken, so a platform far over or under the goal isn't.
     /// </summary>
     internal static NavAnswer<Vector3?> ResolveFloor(NavMaps maps, RouteFloor floor, Vector3 from, Vector3 goal, bool mayFly,
-        Func<IReadOnlyList<NavLink>>? links = null)
+        Func<IReadOnlyList<NavLink>>? links = null, bool knownHeight = false)
     {
         if (floor == RouteFloor.Exact) return new(NavStatus.Ready, null);
         if (floor == RouteFloor.Flag) return maps.NearestJoined(goal, 3f, 400f, from);
-        var near = maps.NearestJoined(goal, 5f, 200f, from);
+        var near = maps.NearestJoined(goal, NearAcross, 200f, from);
         if (!near.IsReady) return near;
         if (near.Value is { } nearest && maps.GroundOverSheet(goal, nearest, from, SheetRise) is { IsReady: true, Value: { } over })
             return new(NavStatus.Ready, over);
@@ -72,14 +73,23 @@ public sealed class NavTripMaps : ITripMaps
         }
         if (near.Value != null) return near;
         var usable = links?.Invoke() ?? [];
+        Vector3? landed = null;
         foreach (var landing in usable.Select(l => l.To).Distinct())
         {
             // Only inside the box searched below: a landing further off asks for no tiles of its own.
             if (MathF.Abs(landing.X - goal.X) > FarAcross || MathF.Abs(landing.Z - goal.Z) > FarAcross) continue;
-            var there = maps.NearestJoined(goal, 5f, 200f, landing, noPockets: true);
-            if (!there.IsReady || there.Value != null && (mayFly || LeadsThere(maps, usable, from, landing))) return there;
+            var there = maps.NearestJoined(goal, NearAcross, 200f, landing, noPockets: true);
+            if (!there.IsReady) return there;
+            if (there.Value is not { } ground || landed is { } nearer && Vector3.Distance(nearer, goal) <= Vector3.Distance(ground, goal)
+                || !mayFly && !LeadsThere(maps, usable, from, landing)) continue;
+            if (!knownHeight) return there;
+            landed = ground;
         }
-        return maps.NearestJoined(goal, FarAcross, 300f, from);
+        // None of the character's ground lies this near across.
+        if (landed is { } beside && Vector3.Distance(beside, goal) <= NearAcross) return new(NavStatus.Ready, beside);
+        var far = maps.NearestJoined(goal, FarAcross, 300f, from);
+        if (!far.IsReady || landed is not { } on) return far;
+        return far.Value is { } walked && Vector3.Distance(walked, goal) < Vector3.Distance(on, goal) ? far : new(NavStatus.Ready, on);
     }
 
     /// <summary>
@@ -105,6 +115,9 @@ public sealed class NavTripMaps : ITripMaps
             return maps.NearestJoined(link.From, reach, reach, start, noPockets: true) is not { IsReady: true, Value: null };
         }
     }
+
+    /// <summary>Ground this far to either side of a goal lies near it.</summary>
+    private const float NearAcross = 5f;
 
     /// <summary>With no ground near a goal, ground this far to either side of it is looked for.</summary>
     private const float FarAcross = 40f;

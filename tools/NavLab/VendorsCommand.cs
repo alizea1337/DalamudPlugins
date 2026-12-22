@@ -135,9 +135,9 @@ public sealed class VendorsCommand : ICommand
         var after = 0;
         foreach (var (id, xz, at) in vendors)
         {
-            float Off((Vector3 From, bool Flying) way, float height)
-                => NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, way.From, new Vector3(xz.X, height, xz.Y), way.Flying, () => links).Value is { } floor ? MathF.Abs(floor.Y - at.Y) : float.MaxValue;
-            var off = ways.Select(w => (Without: Off(w, w.From.Y), With: Off(w, at.Y))).ToList();
+            float Off((Vector3 From, bool Flying) way, float? height)
+                => NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, way.From, new Vector3(xz.X, height ?? way.From.Y, xz.Y), way.Flying, () => links, height != null).Value is { } floor ? MathF.Abs(floor.Y - at.Y) : float.MaxValue;
+            var off = ways.Select(w => (Without: Off(w, null), With: Off(w, at.Y))).ToList();
             var wrong = off.Any(o => o.Without > OtherFloor);
             if (wrong) before++;
             if (off.Any(o => o.Without > OtherFloor && o.With <= OtherFloor) && !off.Any(o => o.With > OtherFloor && o.With > o.Without))

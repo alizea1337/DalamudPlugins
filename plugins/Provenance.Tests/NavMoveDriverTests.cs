@@ -702,6 +702,14 @@ public class NavMoveDriverTests
     }
 
     [Fact]
+    public void ARedirectToAnotherMarkerTakesWhetherItsHeightIsKnown()
+    {
+        var (driver, request) = CruisingToMarker(100 * Vector3.UnitZ);
+        var next = request with { To = 150 * Vector3.UnitZ, KnownHeight = true };
+        Assert.True(driver.Go(next, Zone, Frame, continuing: driver.ActiveRequest, redirect: true).Plan!.KnownHeight);
+    }
+
+    [Fact]
     public void AWalkToOpenGroundBeforeTakingOffCantBeRedirected()
     {
         // The walk to the take-off point was chosen for the old goal: a new goal starts a new trip rather than walking there first.
