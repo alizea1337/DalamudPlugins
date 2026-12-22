@@ -228,6 +228,16 @@ public sealed class HuntSpotsTests
     }
 
     [Fact]
+    public void Three_rounds_stay_three_with_an_area_no_trip_reached()
+    {
+        var spots = new HuntSpots(3);
+        Assert.True(spots.TravelFailed(false));
+        var searches = 1;
+        while (spots.NotFound()) searches++;
+        Assert.Equal(6, searches);
+    }
+
+    [Fact]
     public void Without_a_drop_one_round_ends_at_the_last_area()
     {
         var spots = new HuntSpots(3, rounds: 1);

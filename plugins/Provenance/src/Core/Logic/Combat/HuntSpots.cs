@@ -97,8 +97,8 @@ internal sealed class HuntSpots(int count, int rounds = HuntSpots.Rounds)
         do
         {
             index++;
-            // The areas meant to come last had no way to them: the respawn wait is still due, at the next one that is reached.
-            var last = respawn == null && lost.Count > 0 ? end + count : end;
+            // The areas meant to come last in the only round had no way to them: the respawn wait is still due, at the next one that has.
+            var last = rounds == 1 && respawn == null && lost.Count > 0 ? end + count : end;
             if (NoneReached || index >= last) return false;
         } while (lost.Contains(Spot));
         return true;
