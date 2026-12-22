@@ -33,6 +33,9 @@ internal sealed class CastToCancel
     /// <summary>The game still holds the teleport to <paramref name="to"/> back, stopped or not.</summary>
     public bool Holds((uint Aetheryte, byte SubIndex) to) => held && this.to == to;
 
+    /// <summary>The game still holds the teleport back, and nobody wants it: its cast is cancelled once the player has answered.</summary>
+    public bool Unwanted => held && until != null;
+
     /// <summary>A trip wants the teleport the game holds back: its cast is let through again. False when it holds back none there.</summary>
     public bool TakeOver((uint Aetheryte, byte SubIndex) to)
     {

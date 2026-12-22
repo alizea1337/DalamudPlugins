@@ -180,6 +180,27 @@ public class CastToCancelTests
     }
 
     [Fact]
+    public void AHeldTeleportIsUnwantedOnlyOnceItsTripIsStopped()
+    {
+        var cast = new CastToCancel();
+        cast.Asked(held: true, to: (8, 0));
+        Assert.False(cast.Unwanted);
+        cast.Stop(At(1));
+        Assert.True(cast.Unwanted);
+        // Taken over by another trip; stopped again; answered.
+        Assert.True(cast.TakeOver((8, 0)));
+        Assert.False(cast.Unwanted);
+        cast.Stop(At(2));
+        cast.Tick(At(3), asking: false, casting: false, loading: false);
+        Assert.False(cast.Unwanted);
+        // The player's own isn't cancelled by anyone.
+        cast.Asked(held: true, to: (8, 0));
+        cast.Keep();
+        cast.Stop(At(4));
+        Assert.False(cast.Unwanted);
+    }
+
+    [Fact]
     public void ANewTeleportOrALoadingScreenTakesTheStopBack()
     {
         // Another trip starts at once: its teleport is wanted.

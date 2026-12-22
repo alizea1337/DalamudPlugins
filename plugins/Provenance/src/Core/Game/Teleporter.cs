@@ -519,6 +519,22 @@ internal static unsafe class Teleporter
     /// <summary>The game holds back the very teleport to <paramref name="d"/> with its ticket question: a trip that asks for it goes on with that one.</summary>
     public static bool HoldsBack(Destination d) => heldTicket is { Finished: false } && toCancel.Holds((d.AetheryteId, d.SubIndex));
 
+    /// <summary>
+    /// The teleport the game holds back belongs to a trip that was stopped: it is cancelled once its question is answered. Not one the player
+    /// asked for themself, which goes through.
+    /// </summary>
+    public static bool HeldIsUnwanted => heldTicket is { Finished: false } && toCancel.Unwanted;
+
+    /// <summary>
+    /// A trip that wants another teleport has to have this question answered first (<see cref="HeldTeleport"/>): its watch, with its limits started
+    /// afresh. The teleport itself stays unwanted.
+    /// </summary>
+    public static TeleportTicket? WatchHeld()
+    {
+        heldTicket?.TakenOver(Environment.TickCount64);
+        return heldTicket;
+    }
+
     /// <summary>The game would refuse a teleport to <paramref name="d"/>: it still asks its ticket question for another one, or for one given up for good.</summary>
     public static bool Refuses(Destination d) => Asking && !HoldsBack(d);
 

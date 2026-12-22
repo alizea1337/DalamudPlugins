@@ -4134,6 +4134,7 @@
  "The teleport was interrupted. Check the game window before trying again.": "Der Teleport wurde unterbrochen. Prüfe das Spielfenster vor einem neuen Versuch.",
  "Waiting for the teleport to finish": "Warte auf den Abschluss des Teleports",
  "The ticket decision or the teleport took too long. Check the game window before trying again.": "Die Ticketauswahl oder der Teleport hat zu lange gedauert. Prüfe das Spielfenster vor einem neuen Versuch.",
+ "The game still asks how to pay for a teleport to {0}, but no way leads from there to {1}. Choose either answer: Provenance then cancels it and teleports to another aetheryte.": "Das Spiel fragt noch, wie du einen Teleport nach {0} bezahlen möchtest, aber von dort führt kein Weg zu {1}. Wähle eine der beiden Antworten: Provenance bricht ihn danach ab und teleportiert zu einem anderen Ätheryten.",
  "The game still asks how to pay for a teleport. Choose either answer: Provenance then cancels the teleport, unless a trip still needs it.": "Das Spiel fragt noch, wie du einen Teleport bezahlen möchtest. Wähle eine der beiden Antworten: Provenance bricht den Teleport danach ab, außer eine Reise braucht ihn noch.",
  "The game still has a pending teleport request. Check the game window before trying again.": "Im Spiel ist noch ein Teleport offen. Prüfe das Spielfenster vor einem neuen Versuch.",
  "the game refused the teleport": "das Spiel hat den Teleport abgelehnt",

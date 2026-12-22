@@ -336,8 +336,8 @@ internal sealed unsafe partial class Travel
     /// </summary>
     public bool PassingRefusal { get; private set; }
     /// <summary>
-    /// <see cref="PassingRefusal"/> came from a rescue the game holds back (<see cref="RescueHeld"/>): the map did answer that there is no
-    /// way from here, so a caller with another way to go needn't ask for this one again.
+    /// <see cref="PassingRefusal"/> came from a rescue the game holds back (<see cref="RescueHeld"/>): the way from here was tried (the map
+    /// has none, or the unsticking ran out), so a caller with another way to go needn't ask for this one again.
     /// </summary>
     public bool RescueWasHeld { get; private set; }
 
@@ -433,10 +433,6 @@ internal sealed unsafe partial class Travel
 
     /// <summary>The shipped table's times to the goal for <see cref="Rescue"/>, asked as the walk begins (null: none to go by).</summary>
     private System.Threading.Tasks.Task<Func<TeleportOption, TravelTime?>?>? rescueTimes;
-
-    /// <summary>The shipped table's times to the goal, asked where the game still holds back a teleport into its zone (<see cref="TeleportDestination"/>).</summary>
-    private System.Threading.Tasks.Task<Func<TeleportOption, TravelTime?>?>? heldTimes;
-    private bool HeldTimesPending => heldTimes is { IsCompleted: false } && DateTime.UtcNow <= deadline;
 
     private void AskRescueTimes()
         => rescueTimes = MayRescue && MayMount && Nav.OwnNavigator.MayRideIn(territory)
@@ -595,6 +591,8 @@ internal sealed unsafe partial class Travel
         teleportedTo = teleportingTo = null;
         teleportAsk?.Cancel();
         teleportAsk = null;
+        heldTeleport = null;
+        heldTo = null;
         heldTimes = null;
         inZoneAsked = false;
         inZoneBusySince = null;
@@ -973,11 +971,12 @@ internal sealed unsafe partial class Travel
                     Enter(State.WaitingForMap, 90);
                     return;
                 }
+                if (ClearsHeldTeleport()) return;
                 var dest = TeleportDestination(out var noMappedRoute);
                 if (dest == null)
                 {
                     // The teleport choice is waiting for the map's times (a bounded wait, TeleportAsk.MapWait).
-                    if (teleportAsk != null || HeldTimesPending) { Status = L($"Choosing the aetheryte in {Place(territory)}"); return; }
+                    if (teleportAsk != null) { Status = L($"Choosing the aetheryte in {Place(territory)}"); return; }
                     FailToReach(L($"No unlocked aetheryte leads to {Place(territory)}."));
                     return;
                 }
@@ -1009,7 +1008,6 @@ internal sealed unsafe partial class Travel
                     return;
                 }
                 Status = L($"Teleporting to {dest.Name}");
-                teleportingTo = dest.AetheryteId;
                 if (Teleporter.Teleport(dest, out ticket) is { } why)
                 {
                     switch (TeleportRefusals.After(inZoneChoice, DateTime.UtcNow > deadline))
@@ -1026,6 +1024,8 @@ internal sealed unsafe partial class Travel
                     nextTry = DateTime.UtcNow.AddSeconds(1);
                     return;
                 }
+                // Only now: one the game refused isn't where the character comes out.
+                teleportingTo = dest.AetheryteId;
                 teleportClock.Cast(Seconds, inZone: Services.ClientState.TerritoryType == territory);
                 Enter(State.Arriving, 45);
                 return;
@@ -2028,6 +2028,70 @@ internal sealed unsafe partial class Travel
         Enter(State.Teleporting, 20);
     }
 
+    /// <summary>A stopped trip's teleport into this trip's zone, still held back by the game's ticket question, and the shipped table's times for it.</summary>
+    private HeldTeleport? heldTeleport;
+    private Teleporter.Destination? heldTo;
+    private System.Threading.Tasks.Task<Func<TeleportOption, TravelTime?>?>? heldTimes;
+
+    /// <summary>
+    /// True while a teleport left behind has to be got out of the way first, as the shipped table knows no way to the goal from there
+    /// (<see cref="HeldTeleport"/>): the status asks for the answer, or the player's standing choice gives it, and its cast is cancelled.
+    /// </summary>
+    private bool ClearsHeldTeleport()
+    {
+        if (heldTeleport == null)
+        {
+            // Another plugin's trip chooses within its gil limit and never takes one over.
+            if (forceTeleport || HoldTeleportsToGil || teleportTo != null || teleportAsk != null || !Teleporter.HeldIsUnwanted
+                || Aetherytes(territory).FirstOrDefault(Teleporter.HoldsBack) is not { } held) return false;
+            (heldTeleport, heldTo) = (new HeldTeleport(Seconds), held);
+            heldTimes = MayMount && Nav.OwnNavigator.MayRideIn(territory)
+                ? ShippedTimes(new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y), !NoFly && !OnFoot && MayFlyIn(territory)) : null;
+        }
+        if (heldTo == null) return false;
+        switch (heldTeleport.Step(Seconds, Teleporter.Asking, heldTimes is not { IsCompleted: false }, HeldLeadsNowhere))
+        {
+            case HeldTeleportStep.TakeOver:
+                heldTo = null;
+                return false;
+            case HeldTeleportStep.LookUp:
+                Status = L($"Choosing the aetheryte in {Place(territory)}");
+                return true;
+            case HeldTeleportStep.Answer:
+                if (leftTicket == null)
+                {
+                    leftTicket = Teleporter.WatchHeld();
+                    Note($"{what}: the game still asks about a teleport to {heldTo.Name}, but the shipped travel times know no way from there; its answer first, then another aetheryte");
+                }
+                if (Teleporter.WaitForTicket(leftTicket) is { Failed: true } over) { HeldNotAnswered(over.Status); return true; }
+                Status = L($"The game still asks how to pay for a teleport to {heldTo.Name}, but no way leads from there to {what}. Choose either answer: Provenance then cancels it and teleports to another aetheryte.");
+                return true;
+            case HeldTeleportStep.Settle:
+                Status = L("Waiting for the cast to finish");
+                return true;
+            case HeldTeleportStep.GiveUp:
+                HeldNotAnswered(L("The ticket decision or the teleport took too long. Check the game window before trying again."));
+                return true;
+            default:
+                heldTo = null;
+                Enter(State.Teleporting);
+                return false;
+        }
+    }
+
+    private bool HeldLeadsNowhere()
+    {
+        var options = Options(Aetherytes(territory));
+        return heldTimes is { IsCompletedSuccessfully: true, Result: { } table } && options.FirstOrDefault(o => o.Id == heldTo!.AetheryteId) is { } held
+            && TeleportChoice.NoWay(held, options, table);
+    }
+
+    private void HeldNotAnswered(string why)
+    {
+        heldByTicket = true;
+        Fail(why);
+    }
+
     /// <summary>
     /// Where the teleport goes: the aetheryte the teleport choice picked; for the rescue within the zone, its own (<see cref="Rescue"/>);
     /// for another zone, the one there the game still holds a teleport back to, else the choice (<see cref="TeleportAsk"/>) by the quickest
@@ -2048,20 +2112,10 @@ internal sealed unsafe partial class Travel
         {
             // Weighing takes seconds, and an answer given meanwhile to a teleport already held back would be cancelled: on with that one.
             // Not for another plugin's trip, whose gil limit may rule it out where a cheaper aetheryte would do.
-            // Nor one the shipped table knows has no way to the goal: it would be paid for only to teleport once more.
+            if (!HoldTeleportsToGil && unlocked.FirstOrDefault(Teleporter.HoldsBack) is { } held) return teleportTo = held;
             var mayFly = !NoFly && !OnFoot && MayFlyIn(territory);
             // The shipped table's times are ridden: left out where the trip won't ride (a town), its straight lines walked there.
             var mayRide = MayMount && Nav.OwnNavigator.MayRideIn(territory);
-            if (!HoldTeleportsToGil && unlocked.FirstOrDefault(Teleporter.HoldsBack) is { } held)
-            {
-                heldTimes ??= mayRide ? ShippedTimes(guess, mayFly) : null;
-                // Read off the frame in a moment; never waited for past the step's deadline.
-                if (HeldTimesPending) return null;
-                var options = Options(unlocked);
-                var table = heldTimes is { IsCompletedSuccessfully: true, Result: { } shipped } ? shipped : null;
-                if (!TeleportChoice.NoWay(options.First(o => o.Id == held.AetheryteId), options, table)) return teleportTo = held;
-                Note($"{what}: the game still asks about a teleport to {held.Name}, but the shipped travel times know no way from there; choosing among the others");
-            }
             teleportAsk = TeleportAsk.ToAnotherZone(Options(unlocked), guess, Navigator.TimesIn(territory), mayFly, MapTimes(guess, mayFly),
                 mayRide ? ShippedTimes(guess, mayFly) : null, Seconds, mayRide, HoldTeleportsToGil ? Spendable : GameState.BagCount(1));
         }
