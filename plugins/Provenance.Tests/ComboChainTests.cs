@@ -415,6 +415,15 @@ public class MobPickTests
     }
 
     [Fact]
+    public void A_monster_of_too_high_a_level_is_refused_with_its_own_reason()
+    {
+        var seen = new[] { (Npc: "high", Seen: new MobSeen(true, false, false, 5, 5, TooHigh: true)) };
+        Assert.False(MobPick.Takes(seen[0].Seen));
+        Assert.Empty(MobPick.Ranked(seen, 30));
+        Assert.Equal("1 seen: 1 too high a level", MobPick.Why([seen[0].Seen]));
+    }
+
+    [Fact]
     public void The_reason_counts_every_monster_seen()
     {
         MobSeen[] seen = [new(true, true, false, 5, 5), new(true, false, false, 300, 100), new(true, false, false, 300, 100), new(false, false, false, 5, 5)];

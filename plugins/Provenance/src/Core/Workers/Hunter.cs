@@ -480,8 +480,9 @@ internal sealed unsafe class Hunter
         // Prefer monsters near the saved area or the character, but don't discard an eligible matching monster
         // already loaded by the game just because its saved spawn area was inaccurate. The Hunting Log judges the level itself.
         var kind = MobPick.OfKind(Services.Objects.OfType<IBattleNpc>(), spot.NameId, n => n.NameId,
-            n => new MobSeen(OffensiveTarget(n) && (logEnemy != null || MobPick.LevelAllows(n.Level, me.Level)), n.StatusFlags.HasFlag(StatusFlags.InCombat), givenUp.Contains(n.GameObjectId),
-                Vector2.Distance(new Vector2(n.Position.X, n.Position.Z), spot.Position), Vector3.Distance(n.Position, me.Position), InFate(n)));
+            n => new MobSeen(OffensiveTarget(n), n.StatusFlags.HasFlag(StatusFlags.InCombat), givenUp.Contains(n.GameObjectId),
+                Vector2.Distance(new Vector2(n.Position.X, n.Position.Z), spot.Position), Vector3.Distance(n.Position, me.Position), InFate(n),
+                TooHigh: logEnemy == null && !MobPick.LevelAllows(n.Level, me.Level)));
         var mob = MobPick.Ranked(kind, spot.Radius).FirstOrDefault();
         var now = DateTime.UtcNow;
         if (mob != null)

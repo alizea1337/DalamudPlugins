@@ -293,11 +293,12 @@ public sealed class CombatCalm(TimeSpan calm, TimeSpan limit)
 }
 
 /// <summary>A monster of the kind being farmed, as the hunter sees it while searching.</summary>
-/// <param name="Attackable">A living, targetable combatant eligible for the offensive action, and no higher in level than the hunt takes.</param>
+/// <param name="Attackable">A living, targetable combatant eligible for the offensive action.</param>
 /// <param name="FromSpot">How far it is from the spawn area's centre (on the ground).</param>
 /// <param name="FromMe">How far it is from the character.</param>
 /// <param name="InFate">The monster belongs to a FATE: never farmed (owner, 2026-12-21).</param>
-public readonly record struct MobSeen(bool Attackable, bool InCombat, bool GivenUp, float FromSpot, float FromMe, bool InFate = false);
+/// <param name="TooHigh">Its level is higher than the hunt takes (<see cref="MobPick.LevelAllows"/>).</param>
+public readonly record struct MobSeen(bool Attackable, bool InCombat, bool GivenUp, float FromSpot, float FromMe, bool InFate = false, bool TooHigh = false);
 
 /// <summary>Which monsters of the farmed kind the hunter goes for, and why it went for none.</summary>
 public static class MobPick
@@ -317,7 +318,7 @@ public static class MobPick
     /// </summary>
     public static bool LevelAllows(int monster, int character) => monster <= character + 2;
 
-    public static bool Takes(MobSeen m) => m.Attackable && !m.InCombat && !m.GivenUp && !m.InFate;
+    public static bool Takes(MobSeen m) => m.Attackable && !m.InCombat && !m.GivenUp && !m.InFate && !m.TooHigh;
 
     /// <summary>Local targets first; a valid monster in view is still worth taking if the saved spawn area was wrong.</summary>
     public static IEnumerable<T> Ranked<T>(IEnumerable<(T Npc, MobSeen Seen)> seen, float radius)
@@ -330,11 +331,12 @@ public static class MobPick
     public static string Why(IReadOnlyCollection<MobSeen> seen)
     {
         if (seen.Count == 0) return "";
-        int fighting = 0, given = 0, not = 0, taken = 0, fate = 0;
+        int fighting = 0, given = 0, not = 0, taken = 0, fate = 0, high = 0;
         foreach (var m in seen)
         {
             if (Takes(m)) taken++;
             else if (m.InFate) fate++;
+            else if (m.TooHigh) high++;
             else if (!m.Attackable) not++;
             else if (m.InCombat) fighting++;
             else if (m.GivenUp) given++;
@@ -344,6 +346,7 @@ public static class MobPick
         if (fighting > 0) parts.Add($"{fighting} in a fight");
         if (given > 0) parts.Add($"{given} given up");
         if (not > 0) parts.Add($"{not} not attackable");
+        if (high > 0) parts.Add($"{high} too high a level");
         if (fate > 0) parts.Add($"{fate} in a FATE");
         return $"{seen.Count} seen: {string.Join(", ", parts)}";
     }
