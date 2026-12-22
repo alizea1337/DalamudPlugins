@@ -52,7 +52,7 @@ public sealed partial class Trip
     {
         if (++mapReplans > 3)
         {
-            Fail(L("The ground on the way kept changing."));
+            Fail(L("The ground on the way kept changing."), retryable: true);
             return;
         }
         Note = L("The ground on the way changed. Finding a new way from here.");

@@ -547,4 +547,24 @@ public class NavLedgeTripTests
         Assert.Contains("the trip stopped", line);
         Assert.Null(driver.TakeEndedLedge());
     }
+
+    [Fact]
+    public void The_ground_that_keeps_changing_is_asked_for_again()
+    {
+        var goal = Jump.To + Vector3.UnitZ * 40;
+        var plan = new TripPlan([new TripLeg(LegKind.Walk, [Jump.To, goal])], false, "", null);
+        var trip = new Trip(new TripRequest(Jump.To, goal, 1, false, true, false, false, false), 7, null);
+        trip.Planned(plan, 0);
+        for (var t = 1; t <= 3; t++)
+        {
+            trip.MapChanged(t);
+            Assert.Equal(TripPhase.Replanning, trip.Phase);
+            trip.Tick(Feet(t + 0.1, Jump.To));
+            trip.Planned(plan, t + 0.2);
+        }
+        trip.MapChanged(4);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        // It may well have settled a moment later.
+        Assert.True(trip.FailureRetryable);
+    }
 }
