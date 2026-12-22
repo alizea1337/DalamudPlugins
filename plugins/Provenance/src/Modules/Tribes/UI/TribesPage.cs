@@ -52,12 +52,12 @@ internal sealed class TribesPage : Page
         => Loop.Active
             ? Loop.Waiting != null
                 ? (Loop.WaitingForCutscene ? L("Paused for a quest cutscene") : L("Waiting for you: see the top of the page"), Palette.Warn)
-                : (Loop.Status, Loop.Paused || Loop.Pausing ? Palette.Warn : Palette.Accent)
+                : (Loop.Status, Loop.Paused || Loop.Pausing || Loop.Stopping ? Palette.Warn : Palette.Accent)
             : Loop.Problem != null ? (L("The run stopped with a problem; see below"), Palette.Warn)
             : Data is { Tribes.Count: > 0 } && Game.Tribes.Ready ? (L($"{Game.Tribes.AllowancesLeft} of {Game.Tribes.DailyAllowance} allowances left today"), Palette.TextMuted) : null;
 
     public override (Vector4 Color, bool Pulse)? Live
-        => Loop.Active ? (Loop.Paused || Loop.Pausing ? Palette.Warn : Palette.Accent, Loop.Working) : null;
+        => Loop.Active ? (Loop.Paused || Loop.Pausing || Loop.Stopping ? Palette.Warn : Palette.Accent, Loop.Working) : null;
 
     public override IEnumerable<FooterAction> Actions
     {
@@ -73,12 +73,13 @@ internal sealed class TribesPage : Page
         }
     }
 
-    /// <summary>The run's buttons while it goes: Stop, and Pause / Resume (also on the compact strip).</summary>
+    /// <summary>The run's buttons while it goes: Stop, and Pause / Resume, or Stop alone while a stop is on its way (also on the compact strip).</summary>
     public static IEnumerable<FooterAction> TribeRunActions(TribeRun loop)
     {
         yield return new FooterAction(L("Stop"), Ui.Kind.Danger, FontAwesomeIcon.Stop, () => loop.Stop(),
             Tooltip: loop.Paused ? L("Ends the run. Dailies already accepted stay in your journal.")
                 : L("Stops once the item being crafted is finished; anything else stops right away. Dailies already accepted stay in your journal."));
+        if (loop.Stopping) yield break;
         if (loop.Paused)
             yield return new FooterAction(L("Resume"), Ui.Kind.Primary, FontAwesomeIcon.Play, loop.Resume,
                 Tooltip: loop.Waiting != null && !loop.WaitingForCutscene ? L("Carries on once you've done what it asked.") : L("Carries on where it paused."));

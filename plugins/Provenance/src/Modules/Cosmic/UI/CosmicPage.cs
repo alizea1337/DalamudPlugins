@@ -59,11 +59,12 @@ internal sealed class CosmicPage : Page
     }
 
 
-    /// <summary>The Cosmic loop's buttons while it runs: Stop, and Pause / Resume.</summary>
+    /// <summary>The Cosmic loop's buttons while it runs: Stop, and Pause / Resume (Stop alone while a stop is on its way).</summary>
     public static IEnumerable<FooterAction> CosmicRunActions(Run.CosmicRun loop)
     {
         yield return new FooterAction(L("Stop"), Ui.Kind.Danger, FontAwesomeIcon.Stop, () => Services.Framework.RunOnFrameworkThread(() => loop.Stop()),
             Tooltip: loop.Paused ? L("Ends the loop. A mission under way stays as it is.") : L("Stops once the item being crafted is finished. A mission under way stays as it is."));
+        if (loop.Stopping) yield break;
         if (loop.Paused)
             yield return new FooterAction(L("Resume"), Ui.Kind.Primary, FontAwesomeIcon.Play, () => Services.Framework.RunOnFrameworkThread(loop.Resume), Tooltip: L("Carries on where it paused."));
         else if (loop.Pausing)

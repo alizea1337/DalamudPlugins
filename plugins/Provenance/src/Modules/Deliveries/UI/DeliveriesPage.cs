@@ -62,11 +62,12 @@ internal sealed class DeliveriesPage : Page
         }
     }
 
-    /// <summary>The run's buttons while it goes: Stop, and Pause / Resume.</summary>
+    /// <summary>The run's buttons while it goes: Stop, and Pause / Resume (Stop alone while a stop is on its way).</summary>
     public static IEnumerable<FooterAction> DeliveryRunActions(DeliveryRun loop)
     {
         yield return new FooterAction(L("Stop"), Ui.Kind.Danger, FontAwesomeIcon.Stop, () => _ = OnFramework(L("stop custom deliveries"), () => loop.Stop()),
             Tooltip: loop.Paused ? L("Ends the run.") : L("Stops once the item being crafted is finished; anything else stops right away."));
+        if (loop.Stopping) yield break;
         if (loop.Paused)
             yield return new FooterAction(L("Resume"), Ui.Kind.Primary, FontAwesomeIcon.Play, () => _ = OnFramework(L("resume custom deliveries"), loop.Resume), Tooltip: L("Carries on where it paused."));
         else if (loop.Pausing)

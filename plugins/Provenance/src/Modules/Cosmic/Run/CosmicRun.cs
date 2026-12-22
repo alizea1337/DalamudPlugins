@@ -251,6 +251,8 @@ internal sealed unsafe class CosmicRun : IActivity
     public bool Paused { get; private set; }
     /// <summary>Asked to pause while crafting: it pauses once the item under way is finished.</summary>
     public bool Pausing { get; private set; }
+    /// <summary>Asked to stop: it stops once the item under way is finished.</summary>
+    public bool Stopping => Active && stopAfterCraft;
 
     /// <summary>
     /// Pauses: right away (the trip, buying, fortunes and gathering stop where they are; fishing reels in), or after the
@@ -1328,7 +1330,7 @@ internal sealed unsafe class CosmicRun : IActivity
         }
         crafter.Tick();
         if (craftMastery != null && crafter.SynthesisUnderWay) craftMastery.SynthesisStarted(DateTime.UtcNow);
-        Status = crafter.Status.Length > 0 ? crafter.Status : L("Crafting");
+        if (!Stopping) Status = crafter.Status.Length > 0 ? crafter.Status : L("Crafting");
         if (stopAfterCraft && (crafter.IsPaused || craftMastery != null && crafter.Finished)) { Finish(L("Stopped."), false); return; }
         if (!crafter.Finished) return;
         if (crafter.Failure is { } why)
@@ -1759,7 +1761,7 @@ internal sealed unsafe class CosmicRun : IActivity
     private void TickCritical()
     {
         critical.Tick();
-        Status = critical.Status;
+        if (!Stopping || !Crafting) Status = critical.Status;
         if (stopAfterCraft && (crafter.IsPaused || critical.Recovering != null))
         {
             // The craft the stop waited for failed: waiting for the mission to clear could take its whole time limit.

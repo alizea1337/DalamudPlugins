@@ -3982,6 +3982,7 @@
  "paused while a run is going": "pausiert, solange ein Lauf läuft",
  "pausing after this craft": "pausiert nach diesem Herstellen",
  "pausing after this craft or node": "pausiert nach dieser Herstellung oder diesem Sammelpunkt",
+ "stopping after this craft": "stoppt nach dieser Herstellung",
  "pausing {0}": "das Pausieren von {0}",
  "per kind, on top of what the catches need": "pro Sorte, zusätzlich zu dem, was die Fänge brauchen",
  "picked for you": "für dich gewählt",

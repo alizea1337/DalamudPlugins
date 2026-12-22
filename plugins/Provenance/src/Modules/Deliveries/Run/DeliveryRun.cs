@@ -152,6 +152,8 @@ internal sealed unsafe class DeliveryRun : IActivity
     public bool Working => Active && !Paused;
     public bool Paused { get; private set; }
     public bool Pausing { get; private set; }
+    /// <summary>Asked to stop: it stops once the item under way is finished.</summary>
+    public bool Stopping => Active && stopReason != null;
     public string Status { get; private set; } = "";
     public string? Problem { get; private set; }
     public IReadOnlyList<CompactLine> Lines => log.Lines;
@@ -231,6 +233,8 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (step == Step.Craft && crafter.FinishingCraft && !problem && !Paused)
         {
             stopReason = reason;
+            // The stop takes the place of a pause asked for before it: taking that one back would undo the stop.
+            Pausing = false;
             crafter.RequestPause();
             Status = L("Stopping after this craft");
             return;
@@ -241,7 +245,8 @@ internal sealed unsafe class DeliveryRun : IActivity
     /// <summary>Pauses after the item being crafted, otherwise right away.</summary>
     public void Pause()
     {
-        if (!Active || Paused || Pausing) return;
+        // A stop on its way ends the run at the end of this craft: a pause would lose it.
+        if (!Active || Paused || Pausing || Stopping) return;
         if (step == Step.Craft && crafter.Started && !crafter.Finished)
         {
             crafter.RequestPause();
