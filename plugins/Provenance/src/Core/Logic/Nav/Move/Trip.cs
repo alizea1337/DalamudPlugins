@@ -1908,7 +1908,8 @@ public sealed partial class Trip
             case StuckVerdict.StepAside when walkingToLaunch:
             case StuckVerdict.Fail when walkingToLaunch:
                 return PlanFromLaunch(s, false);
-            case StuckVerdict.StepAside when PreciseFinalCorner(f):
+            // Pushed towards an edge with the end still some way off, it steps aside like any other walk.
+            case StuckVerdict.StepAside when PreciseFinalCorner(f) && (!pushed || Across(s.Position, f.End) <= SpotCorrectionRange):
                 Fail(L("Couldn't stand close enough at the end of the walk."));
                 return TripOrder.Still();
             case StuckVerdict.StepAside:

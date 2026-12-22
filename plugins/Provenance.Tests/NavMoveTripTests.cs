@@ -2509,6 +2509,29 @@ public class NavMoveTripTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PushedOnTheWayToAnExactEndTheWalkStepsAsideLikeAnyOther(bool near)
+    {
+        // A straight walk to a bank: its last stretch is the whole way. Only right at the end is there no step aside from it.
+        var goal = new Vector3(0, 0, near ? 12.6f : 40);
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var sim = BesideAnEdge(1, mounted: false);
+            var trip = new Trip(Request(goal, range: 0.1f) with { PreciseEnd = true }, seed, (_, _) => true, groundTo: (_, to) => to.X <= 0.4f);
+            trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+            sim.Run(trip, 40, t =>
+            {
+                Assert.True(sim.At.X <= 0.4f, $"seed {seed}: over the edge at {sim.At}, {t.Phase}");
+                if (t.Phase == TripPhase.Replanning) t.Planned(Walk(sim.At, goal), sim.T);
+                return false;
+            });
+            if (near) Assert.Equal((TripPhase.Failed, 0, "Couldn't stand close enough at the end of the walk."), (trip.Phase, trip.Asides, trip.Failure));
+            else Assert.True(trip.Phase == TripPhase.Done, $"seed {seed}: {trip.Phase} at {sim.At}: {trip.Failure}");
+        }
+    }
+
     /// <summary>What Travel does once this trip has ended without arriving.</summary>
     private static NavEndStep AfterStop(Trip trip)
         => NavEndRule.After(new NavFailure(trip.Failure!, trip.FailureRetryable, SteppedAside: trip.SteppedAside, NoHeadway: trip.NoHeadway) { AtAnEdge = trip.AtAnEdge },
