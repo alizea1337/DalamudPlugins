@@ -47,7 +47,7 @@ internal sealed unsafe class Shopper
     private bool warningAccepted;
     /// <summary>Leaving a vendor (it turned the shopper away, or a pause holds before the next purchase): by when its windows must be gone, else the shopper fails.</summary>
     private DateTime leaveBy;
-    /// <summary>The failure came at the vendor, not on the way there: windows open since then can be that visit's.</summary>
+    /// <summary>The failure came at the vendor, after it took a click: windows open since then can be that visit's.</summary>
     private bool failedAtVendor;
 
     /// <summary>Another vendor for an item, leaving out the NPCs named; null when there's none. Null: no other vendor is tried.</summary>
@@ -107,7 +107,8 @@ internal sealed unsafe class Shopper
     private bool OtherPurchasePending => spending?.PendingItem > 0 && spending.PendingFor(this) == 0;
     public string? Failure { get; private set; }
     /// <summary>The trip to the vendor ended because the player moved the character, another plugin steered it, or a ticket question came up.</summary>
-    public bool SteeredAway => travel.StoppedByPlayer || travel.SteeringConflict || travel.TicketFailure != null;
+    public bool SteeredAway => travel.StoppedByPlayer || travel.SteeringConflict || ticketAsked;
+    private bool ticketAsked;
     public bool Finished => step is Step.Done or Step.Failed;
     public bool IsPaused { get; private set; }
     public bool ExactMenu { get; set; }
@@ -711,9 +712,10 @@ internal sealed unsafe class Shopper
     {
         StopTalkApproach();
         spending?.Cancel(declined: false, this);
+        ticketAsked = travel.TicketFailure != null; // forgotten once the trip is cancelled
         travel.Cancel();
         Status = message;
-        failedAtVendor = AtVendor;
+        failedAtVendor = AtVendor && failureWindow.HadContact;
         if (boundPurchase == null && failureWindow.Begin())
         {
             step = Step.FailureCleanup;
@@ -732,7 +734,7 @@ internal sealed unsafe class Shopper
     /// <summary>
     /// After a failure at the vendor, for an owner that goes on without the purchase: true while that visit's talk, menu or shop is still
     /// being left or the game holds the character, for <see cref="LeaveWithin"/> at most (what is open then stays open). A question is
-    /// never answered here. After a failed trip nothing is touched: a window open then isn't this visit's.
+    /// never answered here. Before the vendor took a click nothing is touched: a window open then isn't this visit's.
     /// </summary>
     public bool StillLeaving()
     {
