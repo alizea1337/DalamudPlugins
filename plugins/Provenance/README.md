@@ -142,7 +142,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   *Aetheryte Tickets* (Settings, Navigation) to answer it for you. Both answers teleport. If you stop or pause the trip
   while the question is open, or it ends after a minute without an answer, choose either one: Provenance then cancels the
   teleport. If you resume before you answer and the trip still needs that teleport to reach another zone, it waits for your
-  answer again and goes ahead with it. Only a Logbook trip to sell to a merchant doesn't: answer before you resume it. A
+  answer again and goes ahead with it. A Logbook trip to sell to a merchant doesn't: answer before you resume it. A
   teleport within the zone that would only save time is given up after a minute without an answer, and the trip goes on
   without it.
   Close any open Yes/No question and let a pending teleport finish before starting another teleport.
