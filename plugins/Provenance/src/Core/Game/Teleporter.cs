@@ -583,9 +583,9 @@ internal static unsafe class Teleporter
         var busy = Scene.Busy;
         var prompt = !busy && !ticket.Asked && invoker != 0 && invoker == dialog ? Questions.Prompt(invoker) : null;
         // The ticket asks for an answer once: not before the game lets go of the Yes that is to be pressed.
-        if (prompt != null && TicketChoice?.Invoke() == TicketUse.UseTicket && Questions.YesHeld()) prompt = null;
+        var held = prompt != null && TicketChoice?.Invoke() == TicketUse.UseTicket && Questions.YesHeld();
         var step = ticket.Observe(Environment.TickCount64, asking, Services.Condition[ConditionFlag.Casting],
-            busy, invoker, dialog, prompt, prompt == null ? [] : ticketTexts.Value, congested);
+            busy, invoker, dialog, prompt, prompt == null ? [] : ticketTexts.Value, congested, held);
         switch (step)
         {
             case TicketStep.Ask when TicketChoice?.Invoke() is TicketUse.UseTicket or TicketUse.PayGil:
@@ -603,6 +603,7 @@ internal static unsafe class Teleporter
                     : L($"Choose whether to use your {ticketName.Value} in the game's window.");
                 if (step == TicketStep.Ask) Echo.Print(choice);
                 return (choice, false);
+            case TicketStep.Held:
             case TicketStep.Travelling:
                 return (L("Waiting for the teleport to finish"), false);
             case TicketStep.Timeout:

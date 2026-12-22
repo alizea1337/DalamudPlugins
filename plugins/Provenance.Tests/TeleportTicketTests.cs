@@ -203,6 +203,21 @@ public class TeleportTicketTests
         Assert.Equal(TicketStep.Ask, request.Observe(12_100, false, false, false, 42, 42, Prompt, Known, false));
     }
 
+    [Theory]
+    [InlineData(true, null, 10_000)]
+    [InlineData(false, null, 10_000)]
+    [InlineData(true, false, 15_000)]
+    [InlineData(false, false, 15_000)]
+    public void AQuestionWhoseYesIsStillGreyedOutIsWaitedForPastTheReplyLimit(bool asking, bool? congested, int limit)
+    {
+        var request = new TeleportTicket(0, 0, 42);
+        // Not None: with nothing to wait for, the trip would ask for its teleport again at that very limit.
+        for (var now = limit - 1_000; now < limit + 1_000; now += 100)
+            Assert.Equal(TicketStep.Held, request.Observe(now, asking, false, false, 42, 42, Prompt, Known, congested, held: true));
+        Assert.False(request.Asked);
+        Assert.Equal(TicketStep.Ask, request.Observe(limit + 1_000, asking, false, false, 42, 42, Prompt, Known, congested));
+    }
+
     [Fact]
     public void DelayedOwnerWithoutAMatchingPromptExpiresAtTheReplyLimit()
     {

@@ -3,7 +3,7 @@ using Provenance.Core.Logic.Text;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
-internal enum TicketStep { None, Ask, Choosing, Travelling, Timeout, Interrupted, Stale }
+internal enum TicketStep { None, Held, Ask, Choosing, Travelling, Timeout, Interrupted, Stale }
 
 /// <summary>How Provenance answers the game's question whether to spend an Aetheryte Ticket on a teleport.</summary>
 public enum TicketUse { Ask, UseTicket, PayGil }
@@ -40,8 +40,9 @@ internal sealed class TeleportTicket(long started, uint previous, uint issued)
         !Finished && answered == null && dialog != 0 &&
         (owner != 0 ? owner == dialog && invoker == dialog : now - started < TravelReplyLimit);
 
+    /// <param name="held">The answer needs the Yes, which is still greyed out (<see cref="Run.YesHold"/> bounds it): the reply limits wait too.</param>
     public TicketStep Observe(long now, bool asking, bool casting, bool busy, uint invoker, uint dialog,
-        string? text, IReadOnlyList<QuestionShape> known, bool? congested = null)
+        string? text, IReadOnlyList<QuestionShape> known, bool? congested = null, bool held = false)
     {
         if (Finished) return TicketStep.None;
         if (Asked)
@@ -70,6 +71,7 @@ internal sealed class TeleportTicket(long started, uint previous, uint issued)
         if (owner == 0 && invoker != previous && now - started < replyLimit) owner = invoker;
         if (!busy && owner != 0 && owner == invoker && owner == dialog && QuestionShape.AnyFits(text, known))
         {
+            if (held) return TicketStep.Held;
             Asked = true;
             return TicketStep.Ask;
         }
