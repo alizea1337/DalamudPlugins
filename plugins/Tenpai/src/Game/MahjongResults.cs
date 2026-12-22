@@ -79,7 +79,7 @@ internal sealed partial class Mahjong
             standing.Start(EastOnly(row));
             standingLogged = "";
             probedStates.Clear();
-            untold = false;
+            untold = landed = false;
             cap.Start();
             Story(story.Start);
         }

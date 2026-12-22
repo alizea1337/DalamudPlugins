@@ -558,6 +558,9 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
 
     private void Add(Func<string[]> lines) => Story(() => { story.Add(lines()); return []; });
 
+    // A landing was told in this match.
+    private bool landed;
+
     // Checks that the tile Tenpai discarded is the one that landed in the own river. A different tile switches autoplay
     // off: the slot numbers the input uses no longer match what is read.
     private void Land(Reading table, long now)
@@ -569,6 +572,11 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
             Halt("Tenpai turned autoplay off: the tile it discarded wasn't the one it chose. Play on yourself; a bug report (/tenpai bugreport) helps fix it.",
                 "Tenpai hat die Automatik ausgeschaltet: Der abgeworfene Stein war nicht der gewählte. Spiel selbst weiter; ein Fehlerbericht (/tenpai bugreport) hilft, es zu beheben.");
             HandOver();
+        }
+        else if (result == Landing.Landed && !landed)
+        {
+            landed = true;
+            log.Information("Tenpai's discard (kind {Planned}) landed in the river", landingKind);
         }
         else if (result == Landing.Unseen) log.Information("Tenpai did not see its discard (kind {Planned}) land in the river", landingKind);
     }
