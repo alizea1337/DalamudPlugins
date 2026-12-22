@@ -108,6 +108,18 @@ public class BoardTests
     }
 
     [Fact]
+    public void AWinThatWasPassedIsNotWaitedForAgain()
+    {
+        // Its label stays in the values, and the game asks for a discard.
+        var table = Called("123p 678s 55p 23s 1s") with { Options = [Call.Tsumo, Call.Pass], WinPassed = true };
+        var turn = Board.Read(table, out var reason, out _);
+        Assert.Equal(Reason.None, reason);
+        Assert.Empty(turn!.Options);
+        // The list still being up says the pass was not taken: the question stands.
+        Assert.Equal([Call.Tsumo, Call.Pass], Board.Read(table with { Popup = true }, out _, out _)!.Options);
+    }
+
+    [Fact]
     public void TheCallListOnScreenWinsOverLabelsLeftFromAnEarlierCall()
     {
         // A pon was passed, then the win is drawn: as many lines, other calls.

@@ -58,6 +58,8 @@ internal sealed record Reading
     public int RoundWind { get; init; }
     /// <summary>Where the match stands, built by the game side from the panels; null when not known.</summary>
     public Standing? Standing { get; init; }
+    /// <summary>The win this turn offered was passed: its label can stay in the values, and the game asks for a discard.</summary>
+    public bool WinPassed { get; init; }
 }
 
 /// <summary>
@@ -81,7 +83,7 @@ internal static class Board
         if (table.Popup && options.Length == 0) return Fail(Reason.NoOptions, out reason);
         // A win named in the values while its prompt is not readable yet: wait rather than discard past it. A Ron can only be one
         // passed before: the player's own turn has no discard to win on. So can a Tsumo beside a whole hand that is not complete.
-        bool named = options.Length == 0 && table.State != EmjState.AfterCall && table.Options.Contains(Call.Tsumo);
+        bool named = options.Length == 0 && table.State != EmjState.AfterCall && !table.WinPassed && table.Options.Contains(Call.Tsumo);
 
         List<Meld> sets = [];
         var own = table.Melds.Length > 0 ? table.Melds[0] : [];

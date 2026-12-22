@@ -19,6 +19,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     private int landingKind = -1;
     private long? disabledSince;
     private long handedLogged = -1, playedPrompt = -1, pickedPrompt = -1;
+    // The prompt whose self-drawn win was passed.
+    private long passedWin = -1;
     private Situation? turn;
     private Decision? plan;
     private Target target;
@@ -239,6 +241,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         // Gate stages per prompt: +0 a call, a pass or Next; +1 the chi sequence or the riichi tile; +2 the discard's
         // highlight; +3 its commit.
         long prompt = cycle.Observe(state, sets, table.Rivers.Skip(1).Sum(r => r.Length)) * 4;
+        table = table with { WinPassed = prompt == passedWin };
         bool mine = BeginTurn(prompt);
         // A wrong discard seen this tick has switched autoplay off already.
         bool play = auto && Settings.Autoplay && now - entered >= Settling && mine;
@@ -386,6 +389,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
                 if (!reader.ActionReady(addon, snapshot, plan)) { Stop(Reason.NotReady); return prompt; }
                 if (Fire(addon, [11, plan.Option]) == null) { Stop(Reason.Refused); return prompt; }
                 if (EmjState.Own(state)) raise.Restart();
+                if (plan.Action == Call.Pass && snapshot.Options.Contains(Call.Tsumo)) passedWin = prompt;
                 if (plan.Action == Call.Riichi)
                     declared = ((snapshot with { Options = [] }).ActionKey(), snapshot.Slots[plan.Moves[0].Index].Number);
                 else if (plan.Action == Call.Chi) chi = (plan.Low, snapshot.Offered);

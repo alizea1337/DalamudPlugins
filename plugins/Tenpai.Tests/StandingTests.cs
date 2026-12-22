@@ -263,6 +263,17 @@ public class StandingTests
         Assert.Equal(closing, Placement.NoWin(turn, table, closing: true));
     }
 
+    [Theory]
+    [InlineData("567p 678s 55p 23s 1s", "234m")]
+    [InlineData("567p 678s 55p 23s 4s", "234m")]
+    [InlineData("567p 55p 23s 1s", "234m 9999m")]
+    [InlineData("123m 567p 678s 55p 23s 1s", "")]
+    public void AfterAPassedWinTheHandIsPlayedOnAtOnce(string hand, string sets)
+    {
+        var table = Complete(hand, sets, 6, drawn: true) with { WinPassed = true };
+        Assert.True(Placement.NoWin(Board.Read(table, out _, out _)!, table, closing: false));
+    }
+
     [Fact]
     public void AHandThatIsNotCompleteHasNoWinToRuleOut()
     {
