@@ -87,9 +87,13 @@ internal sealed class RaiseWatch
     public const long Release = 1000;
     // The game may go on to selecting by itself as a turn opens; later than this only an input does it.
     private const long Opening = 1000;
+    // No turn's time is up before ten seconds: one that ended well before that was played, whether that was heard or not.
+    private const long Whole = 8000;
     // What the window takes from the player on their turn: a tile discarded, a call answered, a call's variant, a tile taken.
     private const int Discards = 7, Answers = 11, Variant = 12, Takes = 15;
+    // opened starts anew with the call list and Tenpai's answers; began is the turn's real start.
     private long prompt = long.MinValue, opened, last;
+    private (long Prompt, long At) began = (long.MinValue, 0);
     private int[] first = [];
     private int firstState;
     private long? selecting, moving, released, listed;
@@ -103,7 +107,7 @@ internal sealed class RaiseWatch
     private int[] up = [];
     // The tile the player's input took: every slot with its face, as the input doesn't tell them apart. early: it came as the
     // turn opened, and nothing else of the player's since. selected: the game has been selecting with it.
-    private (long Prompt, int[] Slots, long At)? picked;
+    private (int[] Slots, long At)? picked;
     private bool? early;
     private bool selected;
     private long? input;
@@ -120,7 +124,7 @@ internal sealed class RaiseWatch
     /// <param name="list">The call list is on screen.</param>
     public void Observe(long prompt, int state, int[] raised, long now, bool list = false)
     {
-        Close(prompt);
+        Turn(prompt, now);
         last = now;
         up = raised;
         afterCall = state == EmjState.AfterCall;
@@ -157,7 +161,7 @@ internal sealed class RaiseWatch
         if (moved?.Selected != taken) moved = (taken, now);
     }
 
-    /// <summary>For the bug report: what this session has shown about how the game takes a tile.</summary>
+    /// <summary>For the bug report: what the match has shown about how the game takes a tile.</summary>
     public string Habits => $"a resting cursor takes a tile {(resting ? "by itself" : "not seen")}, a tile taken after a call goes on to selecting {(lifts ? "yes" : "not seen")}";
 
     /// <summary>The inputs the window took from the player since the last time, in the prompt that is on now.</summary>
@@ -168,25 +172,28 @@ internal sealed class RaiseWatch
             if (heard.Op is not (Discards or Answers or Variant or Takes)) continue;
             input = now;
             if (heard.Op != Takes) { early = false; continue; }
-            Close(prompt);
-            if (heard.Slots.Length > 0) (picked, early, selected) = ((prompt, heard.Slots, now), null, false);
+            Turn(prompt, now);
+            if (heard.Slots.Length > 0) (picked, early, selected) = ((heard.Slots, now), null, false);
         }
+        // Only now: a discard heard with the next turn already on is about the last one.
+        Turn(prompt, now);
     }
 
-    // The tile taken in a turn that is over. One taken as it opened, with nothing done about it until the end, was only the
-    // cursor resting there.
-    private void Close(long prompt)
+    // Another turn is on: a tile taken in the last one as it opened, with nothing done about it until its time was up, was only
+    // the cursor resting there.
+    private void Turn(long prompt, long now)
     {
-        if (picked is not { } p || p.Prompt == prompt) return;
-        resting |= early == true && own == null && last - p.At >= Restless;
+        if (prompt == began.Prompt) return;
+        resting |= picked != null && early == true && own == null && last - began.At >= Whole;
         picked = null;
+        began = (prompt, now);
     }
 
     // It stands until the game goes back from selecting, or no longer shows it up; one never shown at all for no longer than Restless.
     private void Keep(int state, int[] raised, long now)
     {
         if (picked is not { } p) return;
-        early ??= p.At - opened < Opening;
+        early ??= p.At - began.At < Opening;
         if (resting && early == true) { picked = null; return; }
         selected |= state == EmjState.Selecting;
         if (state == EmjState.Selecting || !selected && (now - p.At < Restless || raised.Any(p.Slots.Contains))) return;

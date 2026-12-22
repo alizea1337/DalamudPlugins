@@ -31,8 +31,9 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     private const long Settling = 6000;
     private (long Hand, int Slot)? declared;
     private readonly PromptCycle cycle = new();
-    // Tells the player raising a tile from the game's own raise; fed from every reading of a readable turn.
-    private readonly RaiseWatch raise = new();
+    // Tells the player raising a tile from the game's own raise; fed from every reading of a readable turn. A new one for every
+    // match: what it has learnt about a resting cursor may be wrong, and must not go on for longer.
+    private RaiseWatch raise = new();
     private readonly PromptLog<(int State, int Op, int Value)> hears = new(8);
     // What kept autoplay from sending on its turn, and what the game showed raised in which state.
     private readonly PromptLog<string> waits = new(6);

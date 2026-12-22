@@ -76,6 +76,7 @@ internal sealed partial class Mahjong
             settle = new();
             lastState = -1;
             latest = new int?[4];
+            raise = new();
             standing.Start(EastOnly(row));
             standingLogged = "";
             probedStates.Clear();

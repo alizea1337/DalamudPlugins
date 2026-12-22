@@ -443,6 +443,38 @@ public sealed class DiscardTests
         Assert.Equal(two, Turn(16, 20000));
     }
 
+    [Theory]
+    // The drawn tile is taken in two turns running, and no discard is heard. All in milliseconds into the turn: when the tile is
+    // taken, when the call list comes (0: never), from when on the table can be read, and when the turn is over.
+    // Only a tile taken as the turn itself opened can be a resting cursor's.
+    [InlineData(500, 0, 0, 12000, "go")]
+    [InlineData(999, 0, 0, 12000, "go")]
+    [InlineData(1000, 0, 0, 12000, "held 13")]
+    // Right after a call list that came late, it was taken well into the turn: a hand is at the table.
+    [InlineData(3500, 3000, 0, 12000, "held 13")]
+    [InlineData(3500, 3000, 3000, 12000, "held 13")]
+    // No turn's time is up this soon: somebody discarded, heard or not.
+    [InlineData(500, 0, 0, 6000, "held 13")]
+    public void OnlyATileTakenAsAWholeTurnOpensTeachesThatACursorRests(long taken, long list, long readable, long over, string second)
+    {
+        var watch = new RaiseWatch();
+        string Turn(long prompt, long from)
+        {
+            string answer = "";
+            for (long into = 0; into < over; into++)
+            {
+                if (into % 90 != 0 && into != taken) continue;
+                bool up = list != 0 && into >= list;
+                watch.Hear(prompt, into == taken ? [Input("15=13")] : [], from + into);
+                if (into >= readable) watch.Observe(prompt, into >= taken || up ? EmjState.Selecting : EmjState.OwnTurn, [13], from + into, up);
+                if (into <= taken + 1800) answer = watch.Blocked(Planned) ? $"held {watch.Choice}" : watch.Unsettled ? "wait" : "go";
+            }
+            return answer;
+        }
+        Assert.Equal("held 13", Turn(8, 0));
+        Assert.Equal(second, Turn(16, 20000));
+    }
+
     [Fact]
     public void OnceATileTakenAfterACallWentOnToSelectingARaiseThatStaysBeforeItIsOnlyAHover()
     {
