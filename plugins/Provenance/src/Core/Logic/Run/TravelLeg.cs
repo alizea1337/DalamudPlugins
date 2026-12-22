@@ -174,6 +174,14 @@ internal sealed class TravelLeg(ulong? request = null)
     /// <summary>Arriving at a spot whose height is known (and isn't in view yet): this far above or below it at most, or the trip's own reach when wider.</summary>
     public const float SpotRise = 10f;
 
+    /// <summary>
+    /// How far above or below the target the character may stand and be there: <paramref name="seenRise"/> for a target in view, the spot's own
+    /// allowance until then (at the foot of its cliff, or on the floor below, the trip isn't there yet and goes on up or round), and no limit
+    /// (null) on a quest mount that is kept, whose action reaches up and down.
+    /// </summary>
+    public static float? ArrivalRise(bool keepMount, bool seen, float seenRise, float range)
+        => keepMount ? null : seen ? seenRise : Math.Max(SpotRise, range);
+
     public static bool InArrivalRange(Vector3 me, Vector3 target, float range, float? maxRise)
         => Vector2.DistanceSquared(new(me.X, me.Z), new(target.X, target.Z)) <= range * range
             && (maxRise == null || Math.Abs(me.Y - target.Y) <= maxRise);

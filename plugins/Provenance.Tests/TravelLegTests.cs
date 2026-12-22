@@ -438,6 +438,24 @@ public class TravelLegTests
     }
 
     [Fact]
+    public void AVendorNotInViewYetIsArrivedAtOnItsOwnFloorNotTwentyYalmsBelow()
+    {
+        var vendor = new Vector3(0, 41, 0);
+        static bool There(Vector3 me, Vector3 target, bool seen = false, bool keepMount = false, float range = 3.5f)
+            => TravelLeg.InArrivalRange(me, target, range, TravelLeg.ArrivalRise(keepMount, seen, seenRise: 3, range));
+        Assert.False(There(new Vector3(2, 21, 0), vendor));
+        Assert.True(There(new Vector3(2, 41, 0), vendor));
+        // Its height is the table's or the map's: within ten yalms, or the trip's own range where that is wider.
+        Assert.True(There(new Vector3(2, 32, 0), vendor));
+        Assert.False(There(new Vector3(2, 21, 0), vendor, range: 15));
+        Assert.True(There(new Vector3(2, 21, 0), vendor, range: 25));
+        // In view, the reach up and down of a talk decides; on a quest mount that is kept, nothing does.
+        Assert.False(There(new Vector3(2, 32, 0), vendor, seen: true));
+        Assert.True(There(new Vector3(2, 39, 0), vendor, seen: true));
+        Assert.True(There(new Vector3(2, 21, 0), vendor, seen: true, keepMount: true));
+    }
+
+    [Fact]
     public void ATripToAVariedEndSpotIsNotCutShortAtTheEdgeOfTravelsRange()
     {
         // The spot lies 1.9 from the node (inside 2.8 less 0.6), on the side the walk comes from.

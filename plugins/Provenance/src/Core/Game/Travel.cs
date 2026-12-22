@@ -1387,9 +1387,7 @@ internal sealed unsafe partial class Travel
         var rise = seen is { } at && !KeepMount ? Math.Abs(me.Y - at.Y) : 0f;
         // On the ground, a big target (an aetheryte on its plinth, range 6) is reached from lower down than an NPC.
         var maxRise = Services.Condition[ConditionFlag.InFlight] ? MaxRise : Math.Max(MaxRise, range - 1f);
-        // A spot not in view: at the foot of its cliff (or above it) isn't there yet; the walk goes on to it (the trip
-        // paths up or round).
-        float? arrivalRise = KeepMount ? null : seen.HasValue ? maxRise : Math.Max(SpotRise, range);
+        var arrivalRise = TravelLeg.ArrivalRise(KeepMount, seen.HasValue, maxRise, range);
         // Provenance's own navigation lands its flight itself: nothing below cuts in while it does (see OwnTripLanding).
         var transferring = walkLeg.Owns(active) && Navigator.HoldForTransfer(moved);
         var ownLanding = OwnTripLanding || transferring;
