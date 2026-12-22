@@ -45,8 +45,8 @@ internal sealed unsafe class Appraiser
     /// <summary>The appraiser's window opened on this visit: collectables may have gone in, so no other appraiser is tried.</summary>
     private bool windowOpened;
     private bool pauseRequested;
-    /// <summary>Why the last appraiser was left, while a pause holds the next trip.</summary>
-    private string leftFor = "";
+    /// <summary>Why the last appraiser was left, while a pause holds the next trip; null: the trip to this one failed, and the next tick decides on it.</summary>
+    private string? leftFor;
     private Step step = Step.Idle;
     private DateTime waitUntil;
     private DateTime deadline;
@@ -77,7 +77,7 @@ internal sealed unsafe class Appraiser
     public string? Failure { get; private set; }
     public bool NeedsReview { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
-    /// <summary>Held by a pause before a trip to another appraiser.</summary>
+    /// <summary>Held by a pause before another trip.</summary>
     public bool IsPaused { get; private set; }
     public bool Capped { get; private set; }
     /// <summary>Collectables handed over this time.</summary>
@@ -114,7 +114,7 @@ internal sealed unsafe class Appraiser
         CheckBags();
     }
 
-    /// <summary>The turn-in under way is finished first; a trip to another appraiser waits for <see cref="Resume"/>.</summary>
+    /// <summary>The turn-in under way is finished first; another trip waits for <see cref="Resume"/>.</summary>
     public void RequestPause() => pauseRequested = true;
 
     public void Resume()
@@ -122,7 +122,7 @@ internal sealed unsafe class Appraiser
         pauseRequested = false;
         if (!IsPaused) return;
         IsPaused = false;
-        GoOn(leftFor);
+        if (leftFor is { } message) GoOn(message);
     }
 
     private void CheckBags()
@@ -212,16 +212,17 @@ internal sealed unsafe class Appraiser
         travel.Cancel();
         failureWindow.Reset();
         // The next trip can cost a teleport to another city: a pause holds before it.
-        if (pauseRequested)
-        {
-            pauseRequested = false;
-            IsPaused = true;
-            step = Step.Travel; // this appraiser is behind: a collectables window opened during the pause is the player's
-            leftFor = message;
-            Status = L("Paused");
-            return;
-        }
+        if (pauseRequested) { Hold(message); return; }
         GoOn(message);
+    }
+
+    private void Hold(string? message)
+    {
+        pauseRequested = false;
+        IsPaused = true;
+        step = Step.Travel; // this appraiser is behind: a collectables window opened during the pause is the player's
+        leftFor = message;
+        Status = L("Paused");
     }
 
     /// <summary>The same appraiser once more, unless it turned this visit away: then the next one, or the visit fails with the reason.</summary>
@@ -279,13 +280,13 @@ internal sealed unsafe class Appraiser
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
-                // With a pause asked for, no new trip: it can cost a teleport.
-                if (!pauseRequested && travel.AgainWithoutHeight()) return;
                 if (travel.Current == Travel.State.Failed)
                 {
                     // A trip the player stopped or a teleport that failed says nothing about this appraiser.
-                    if (travel.SpotOutOfReach && !travel.StoppedByPlayer) TurnedAway(travel.Failure!, travel.PassingRefusal);
-                    else Fail(travel.Failure!);
+                    if (!travel.SpotOutOfReach || travel.StoppedByPlayer) Fail(travel.Failure!);
+                    // With a pause asked for, no new trip, not even the one without the height: it can cost a teleport.
+                    else if (pauseRequested) Hold(null);
+                    else if (!travel.AgainWithoutHeight()) TurnedAway(travel.Failure!, travel.PassingRefusal);
                     return;
                 }
                 if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(60); }
