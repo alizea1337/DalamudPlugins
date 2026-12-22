@@ -418,6 +418,17 @@ public sealed class DiscardTests
     [InlineData("0 6 7,13; 90 6 7,13 L; 900 30 7,13 L p15=7", "win", 6000, "go")]
     [InlineData("0 6 13; 90 6 13 L; 900 30 6,13 L p15=6", "win", 6000, "held 6")]
     [InlineData("0 6 7,13; 90 6 7,13 L; 1000 30 7,13 L p15=7", "win", 6000, "held 7")]
+    // Clicked again to put it down: the drawn tile too, though it stays up by itself, and in one reading with the state.
+    [InlineData("0 6 13; 1000 30 13 p15=13; 2000 6 13 p15=13", "4", 2900, "wait")]
+    [InlineData("0 6 13; 1000 30 13 p15=13; 2000 6 13 p15=13", "4", 3100, "go")]
+    [InlineData("0 6 13; 1000 30 6 p15=6; 2000 6 13 p15=6", "4", 3100, "go")]
+    // Clicked again and still taken; another one clicked before the game shows it.
+    [InlineData("0 6 13; 1000 30 6,13 p15=6; 2000 30 6,13 p15=6", "4", 9000, "held 6")]
+    [InlineData("0 6 13; 1000 30 6,13 p15=6; 1500 30 6,13 L; 2500 30 6,13 L p15=6", "win", 9000, "held 6")]
+    [InlineData("0 6 13; 1000 30 13 p15=13; 2000 6 6,13 p15=6", "4", 9000, "held 6")]
+    // The drawn tile taken, which the game never went on to selecting with: its being up says nothing.
+    [InlineData("0 6 13; 1000 6 13 p15=13", "4", 2800, "held 13")]
+    [InlineData("0 6 13; 1000 6 13 p15=13", "4", 4200, "go")]
     public void ATileThePlayersInputTakesIsAChoiceWhateverTheTableShows(string readings, string plan, long at, string answer) =>
         Assert.Equal(answer, Answer(readings, plan, at));
 

@@ -183,7 +183,10 @@ internal sealed class RaiseWatch
             input = now;
             if (heard.Op != Heard.Takes) { early = false; continue; }
             Turn(prompt, now);
-            if (heard.Slots.Length > 0) (picked, early, selected) = ((heard.Slots, now, heard.Slots.Any(up.Contains)), null, false);
+            if (heard.Slots.Length == 0) continue;
+            // Taken again, the tile may be put down: that the game was selecting with it still counts.
+            selected = selected && picked is { } p && p.Slots.SequenceEqual(heard.Slots);
+            (picked, early) = ((heard.Slots, now, heard.Slots.Any(up.Contains)), null);
         }
         // Only now: a discard heard with the next turn already on is about the last one.
         Turn(prompt, now);
@@ -202,6 +205,7 @@ internal sealed class RaiseWatch
     }
 
     // It stands until the game goes back from selecting, or no longer shows it up; one never shown at all for no longer than Restless.
+    // The drawn tile is up by itself.
     private void Keep(int state, int[] raised, long now)
     {
         if (picked is not { } p) return;
@@ -212,7 +216,7 @@ internal sealed class RaiseWatch
         }
         if (stood == false && early == true && own == null && now - p.At >= Whole) stood = true;
         selected |= state == EmjState.Selecting;
-        if (state == EmjState.Selecting || !selected && (now - p.At < Restless || raised.Any(p.Slots.Contains))) return;
+        if (state == EmjState.Selecting || !selected && (now - p.At < Restless || raised.Any(s => s != DiscardInput.DrawnSlot && p.Slots.Contains(s)))) return;
         picked = null;
         released = now;
     }
