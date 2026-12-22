@@ -646,9 +646,10 @@ internal sealed class GameCatalog : IGameCatalog
         Inns = found.OrderBy(i => i.City).ToList();
     }
 
+    internal readonly record struct AppraiserNpc(uint NpcId, string Name, NpcPlace Place);
+
     /// <summary>Collectable appraisers with a known position (cities and open zones).</summary>
-    public IReadOnlyList<(uint NpcId, string Name, uint TerritoryId, System.Numerics.Vector2 Position, float? Height)> Appraisers { get; private set; }
-        = Array.Empty<(uint, string, uint, System.Numerics.Vector2, float?)>();
+    public IReadOnlyList<AppraiserNpc> Appraisers { get; private set; } = Array.Empty<AppraiserNpc>();
 
     private void IndexAppraisers()
     {
@@ -668,12 +669,12 @@ internal sealed class GameCatalog : IGameCatalog
                 return c.Script.Any(s => s.ScriptArg == AppraiserShop) || c.SpecialLinks.RowId == AppraiserShop;
             return false;
         }
-        var found = new List<(uint, string, uint, System.Numerics.Vector2, float?)>();
-        foreach (var (npcId, (territory, position, height)) in VendorIndex.LoadPositions())
+        var found = new List<AppraiserNpc>();
+        foreach (var (npcId, place) in VendorIndex.LoadPositions())
         {
-            if (territories.GetRowOrDefault(territory) is not { } t || t.TerritoryIntendedUse.RowId is not (0 or 1)) continue;
+            if (territories.GetRowOrDefault(place.Territory) is not { } t || t.TerritoryIntendedUse.RowId is not (0 or 1)) continue;
             if (npcs.GetRowOrDefault(npcId) is not { } npc || !npc.ENpcData.Any(d => Leads(d.RowId, 0))) continue;
-            found.Add((npcId, names.GetRowOrDefault(npcId)?.Singular.ExtractText() ?? "collectable appraiser", territory, position, height));
+            found.Add(new AppraiserNpc(npcId, names.GetRowOrDefault(npcId)?.Singular.ExtractText() ?? "collectable appraiser", place));
         }
         Appraisers = found;
     }

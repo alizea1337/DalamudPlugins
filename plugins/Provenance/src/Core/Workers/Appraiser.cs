@@ -36,7 +36,7 @@ internal sealed unsafe class Appraiser
     private readonly Travel travel = new() { RoofAware = true };
     private readonly List<uint> items = new();
     private readonly ScripBagWait bagWait = new();
-    private (uint NpcId, string Name, uint TerritoryId, System.Numerics.Vector2 Position, float? Height) npc;
+    private GameCatalog.AppraiserNpc npc;
     /// <summary>Appraisers this visit couldn't reach, find or talk to: the next cheapest is tried instead.</summary>
     private readonly HashSet<uint> turnedAway = new();
     private readonly SecondTries again = new();
@@ -178,20 +178,20 @@ internal sealed unsafe class Appraiser
     /// <summary>The trip to the cheapest appraiser that hasn't turned this visit away; false when there is none.</summary>
     private bool SetOff()
     {
-        var reachable = core.Plans.Catalog!.Appraisers.Where(a => !turnedAway.Contains(a.NpcId) && Teleporter.CanReach(a.TerritoryId)).ToList();
+        var reachable = core.Plans.Catalog!.Appraisers.Where(a => !turnedAway.Contains(a.NpcId) && Teleporter.CanReach(a.Place.Territory)).ToList();
         if (reachable.Count == 0) return false;
         // Here (or elsewhere in this city) first, then the city the teleport costs the least to.
         var unlocked = Teleporter.Unlocked();
-        npc = reachable.OrderBy(a => Teleporter.TripCost(a.TerritoryId, unlocked) ?? long.MaxValue).First();
+        npc = reachable.OrderBy(a => Teleporter.TripCost(a.Place.Territory, unlocked) ?? long.MaxValue).First();
         Depart();
         return true;
     }
 
     private void Depart()
     {
-        var place = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(npc.TerritoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
-        travel.GoTo(L($"the collectable appraiser in {place}"), npc.TerritoryId, npc.Position, 3.5f,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId)?.Position, npc.Height, variedEnd: true, heightFromTable: true);
+        var place = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(npc.Place.Territory)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
+        travel.GoTo(L($"the collectable appraiser in {place}"), npc.Place.Territory, npc.Place.Position, 3.5f,
+            () => Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId)?.Position, npc.Place.Height, variedEnd: true, heightFromTable: true);
         talkTries = 0;
         menuTry = 0;
         phase = 0;
