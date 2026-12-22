@@ -15,7 +15,7 @@ public enum StopShopping
     AwaitReceipt,
 }
 
-/// <summary>One rule for every shopper: a production pass's own, the fisher's on a bait trip, the Grand Company's.</summary>
+/// <summary>One rule for the stops that leave a vendor first: a production pass's own, the fisher's on a bait trip, the Grand Company's.</summary>
 internal static class StopShoppingRule
 {
     /// <summary>Longer than a receipt and the leaving of the windows may take together: a game that stays busy can't hold a stop past it.</summary>

@@ -187,7 +187,10 @@ internal sealed unsafe partial class Travel
     private int stuckCount;
     /// <summary>Teleports or hops asked again this trip because no loading screen came (the player moved, the window closed).</summary>
     private int noLoadRetries;
-    /// <summary>This trip ended because its teleport's cast kept being broken off (by moving, mostly): nothing goes on from there by itself.</summary>
+    /// <summary>
+    /// This trip ended because its teleport's cast kept being broken off (by moving, mostly), or the server stayed too busy for it, which
+    /// refuses a zone line as well: nothing goes on from there by itself.
+    /// </summary>
     private bool castBrokenOff;
     /// <summary>Since when an open aethernet list has waited for the game's scene tasks (default: not waiting).</summary>
     private DateTime pickBusySince;
@@ -1146,6 +1149,7 @@ internal sealed unsafe partial class Travel
                     var answer = congestion.Seen(Seconds);
                     if (answer.Action == CongestionAction.GiveUp)
                     {
+                        castBrokenOff = true;
                         Fail(L($"The server stayed too busy to leave the area after {CongestionRetry.Tries} tries."));
                         return;
                     }

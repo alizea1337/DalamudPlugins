@@ -369,8 +369,9 @@ internal sealed unsafe class FortuneDrawer
     }
 
     /// <summary>
-    /// After a draw that failed at the counter: true while a window of the visit is still open, for five seconds at most. Closed again on
-    /// each look, since nothing closes while the game has scene tasks pending, which is why some of the draws fail.
+    /// After a draw that failed at the counter: true while a window of the visit is still open or the game holds the character (his menu
+    /// can come back a moment after another window closed), for five seconds at most. Closed again on each look, since nothing closes
+    /// while the game has scene tasks pending, which is why some of the draws fail.
     /// </summary>
     public bool StillLeaving()
     {
@@ -380,7 +381,7 @@ internal sealed unsafe class FortuneDrawer
             .Append("WKSLottery").Where(w => Interact.IsOpen(w)).ToList();
         foreach (var w in open) Interact.Close(w);
         Wait(0.3);
-        return open.Count > 0;
+        return open.Count > 0 || GameState.Occupied;
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);

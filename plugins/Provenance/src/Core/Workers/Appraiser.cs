@@ -216,6 +216,7 @@ internal sealed unsafe class Appraiser
         {
             pauseRequested = false;
             IsPaused = true;
+            step = Step.Travel; // this appraiser is behind: a collectables window opened during the pause is the player's
             leftFor = message;
             Status = L("Paused");
             return;

@@ -53,8 +53,8 @@ internal sealed class QuestTravel
     private bool triedCloser;
     private PortalLeg? leg;
     private int legs;
-    /// <summary>The zone an earlier leg already paid for a teleport within (0: none): the legs after it pay for none there.</summary>
-    private uint paidIn;
+    /// <summary>The zones an earlier leg already paid for a teleport within: the legs after it pay for none there.</summary>
+    private readonly HashSet<uint> paidIn = new();
     /// <summary>Portals the way to was refused for a passing reason: the same way is asked for once more.</summary>
     private readonly SecondTries again = new();
     private int tries;
@@ -125,7 +125,7 @@ internal sealed class QuestTravel
         }
         triedCloser = false;
         legs = 0;
-        paidIn = 0;
+        paidIn.Clear();
         broken.Clear();
         again.Reset();
         Failure = null;
@@ -347,7 +347,7 @@ internal sealed class QuestTravel
             }
         }
         // The leg before this one, however it ended (before the next trip clears its count; the first leg has none).
-        if (legs > 0 && travel.TeleportedInZone) paidIn = leg?.Portal.Territory ?? territory;
+        if (legs > 0 && travel.TeleportedInZone) paidIn.Add(leg?.Portal.Territory ?? territory);
         if (++legs > MaxLegs) { Fail(L($"couldn't find the way to {what} (too many legs).")); return; }
 
         leg = PortalRoute.First(here, me.Value, territory, spot, Portals.List, CanTeleport, broken);
@@ -355,7 +355,7 @@ internal sealed class QuestTravel
         if (leg != null && leg.Portal.Territory == here
             && PortalRoute.First(here, me.Value, here, leg.Portal.At, Portals.List, CanTeleport, broken) is { } inner && inner.Portal != leg.Portal)
             leg = inner;
-        travel.AllowInZoneTeleport = (leg?.Portal.Territory ?? territory) != paidIn;
+        travel.AllowInZoneTeleport = !paidIn.Contains(leg?.Portal.Territory ?? territory);
 
         if (leg == null)
         {
