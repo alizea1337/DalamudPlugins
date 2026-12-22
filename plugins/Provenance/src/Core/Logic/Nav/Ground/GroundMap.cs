@@ -1296,17 +1296,19 @@ public sealed class GroundMap : IDisposable
     /// stands at <paramref name="from"/>: a closed pocket of ground (the hollow inside a rock, which the map keeps as
     /// floor of its own) is passed over unless the character stands on it. Null when there is none; where
     /// <paramref name="from"/> is off the map (in the air), the plain nearest point, or with <paramref name="noPockets"/> the nearest
-    /// that isn't on a closed pocket.
+    /// that isn't on a closed pocket. With <paramref name="crossings"/> a pocket a jump, a drop or a door leads onto isn't closed
+    /// (<see cref="LedOnto"/>).
     /// </summary>
-    public Vector3? NearestJoined(Vector3 point, float halfXz, float halfY, Vector3 from, bool walkOnly = false, bool noPockets = false)
-        => Read((point, halfXz, halfY, from, walkOnly, noPockets), static (map, s, q) =>
+    public Vector3? NearestJoined(Vector3 point, float halfXz, float halfY, Vector3 from, bool walkOnly = false, bool noPockets = false,
+        bool crossings = false)
+        => Read((point, halfXz, halfY, from, walkOnly, noPockets, crossings), static (map, s, q) =>
         {
             if (!map.Locate(s, q.from, 1f, map.Settings.AgentHeight, out var startRef, out _))
             {
-                if (q.noPockets) return map.LocateJoined(s, q.point, q.halfXz, q.halfY, 0, out _, out var open, q.walkOnly) ? open : (Vector3?)null;
+                if (q.noPockets) return map.LocateJoined(s, q.point, q.halfXz, q.halfY, 0, out _, out var open, q.walkOnly, q.crossings) ? open : (Vector3?)null;
                 return map.Locate(s, q.point, q.halfXz, q.halfY, out _, out var plain, q.walkOnly) ? plain : (Vector3?)null;
             }
-            return map.LocateJoined(s, q.point, q.halfXz, q.halfY, startRef, out _, out var at, q.walkOnly) ? at : (Vector3?)null;
+            return map.LocateJoined(s, q.point, q.halfXz, q.halfY, startRef, out _, out var at, q.walkOnly, q.crossings) ? at : (Vector3?)null;
         });
 
     /// <summary>A closed patch of ground of at most this many polygons can be a sheet (<see cref="GroundOverSheet"/>).</summary>
@@ -1438,9 +1440,10 @@ public sealed class GroundMap : IDisposable
 
     /// <summary>
     /// <see cref="Locate"/>, nearest first, leaving out polygons on a closed pocket (fewer than <see cref="PocketLimit"/>
-    /// polygons all told) that <paramref name="startRef"/> isn't on.
+    /// polygons all told) that <paramref name="startRef"/> isn't on, nor, with <paramref name="crossings"/>, led onto.
     /// </summary>
-    private bool LocateJoined(Searcher s, Vector3 point, float halfXz, float halfY, long startRef, out long reference, out Vector3 at, bool walkOnly = false)
+    private bool LocateJoined(Searcher s, Vector3 point, float halfXz, float halfY, long startRef, out long reference, out Vector3 at, bool walkOnly = false,
+        bool crossings = false)
     {
         var centre = Rc(point);
         var found = Collect(s, centre, new RcVec3f(halfXz, halfY, halfXz), walkOnly ? walkFilter : filter);
@@ -1455,7 +1458,7 @@ public sealed class GroundMap : IDisposable
             if (poly != startRef)
             {
                 var island = Closed(poly, PocketLimit);
-                if (island != null && !island.Contains(startRef))
+                if (island != null && !island.Contains(startRef) && !(crossings && LedOnto(island, startRef)))
                 {
                     (pockets ??= new HashSet<long>()).UnionWith(island);
                     continue;
@@ -1491,6 +1494,63 @@ public sealed class GroundMap : IDisposable
             }
         }
         return seen;
+    }
+
+    /// <summary>
+    /// Whether jumps, drops or doors lead onto a closed pocket from open ground or from the one <paramref name="startRef"/> is on, over other
+    /// pockets too. One that only leads off it doesn't count, nor one the character missed (<see cref="RejectLink"/>).
+    /// </summary>
+    private bool LedOnto(HashSet<long> pocket, long startRef)
+    {
+        var seen = new HashSet<long>(pocket);
+        var landings = new Queue<HashSet<long>>();
+        landings.Enqueue(pocket);
+        while (landings.Count > 0)
+            foreach (var start in CrossingsOnto(landings.Dequeue()))
+            {
+                if (seen.Contains(start)) continue;
+                if (Closed(start, PocketLimit) is not { } before || before.Contains(startRef)) return true;
+                seen.UnionWith(before);
+                landings.Enqueue(before);
+            }
+        return false;
+    }
+
+    /// <summary>The polygons where a jump, a drop or a door that ends on <paramref name="landing"/> starts.</summary>
+    private List<long> CrossingsOnto(HashSet<long> landing)
+    {
+        // A tile carries the links that start in it, and they end no further than its neighbours.
+        var round = new HashSet<TileCoord>();
+        foreach (var reference in landing)
+        {
+            mesh.GetTileAndPolyByRefUnsafe(reference, out var under, out _);
+            for (var x = -1; x <= 1; x++)
+                for (var z = -1; z <= 1; z++) round.Add(new TileCoord(under.data.header.x + x, under.data.header.y + z));
+        }
+        var rejected = Volatile.Read(ref rejectedLinks);
+        var starts = new List<long>();
+        foreach (var coord in round)
+        {
+            if (!tiles.TryGetValue(coord, out var entry) || entry.Ref == 0) continue;
+            var tile = mesh.GetTileByRef(entry.Ref);
+            if (tile?.data?.offMeshCons == null) continue;
+            foreach (var connection in tile.data.offMeshCons)
+            {
+                var poly = tile.data.polys[connection.poly];
+                if (GroundTileBuilder.KindOfArea(poly.GetArea()) is not (LinkKind.Jump or LinkKind.Drop or LinkKind.Door)
+                    || rejected.Contains((uint)connection.userId)) continue;
+                long from = 0, to = 0;
+                for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
+                {
+                    if (tile.links[k].edge == 0) from = tile.links[k].refs;
+                    else to = tile.links[k].refs;
+                }
+                if (from == 0 || to == 0) continue;
+                if (landing.Contains(to)) starts.Add(from);
+                if ((connection.flags & DtDetour.DT_OFFMESH_CON_BIDIR) != 0 && landing.Contains(from)) starts.Add(to);
+            }
+        }
+        return starts;
     }
 
     /// <summary><see cref="Locate"/>'s measure of one polygon: null when its nearest point lies outside the box.</summary>

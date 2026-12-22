@@ -577,14 +577,15 @@ public sealed class NavMaps : INavMaps, IDisposable
 
     /// <summary>
     /// The walkable point nearest <paramref name="point"/> within the box, of ground joined to where the character stands
-    /// at <paramref name="from"/> (a closed pocket, such as the hollow inside a rock, is passed over).
+    /// at <paramref name="from"/> (a closed pocket, such as the hollow inside a rock, is passed over; with <paramref name="crossings"/> not
+    /// one that jumps, drops or doors lead onto).
     /// </summary>
-    public NavAnswer<Vector3?> NearestJoined(Vector3 point, float halfXz, float halfY, Vector3 from, bool noPockets = false)
+    public NavAnswer<Vector3?> NearestJoined(Vector3 point, float halfXz, float halfY, Vector3 from, bool noPockets = false, bool crossings = false)
     {
         if (Unanswerable(out var s) is { } why) return new(why, null);
         var here = Built(s!, Area.Round(point, halfXz));
         if (!Built(s!, Area.Round(from, 1)) || !here) return new(NavStatus.NotReady, null);
-        return new(NavStatus.Ready, s!.Ground.NearestJoined(point, halfXz, halfY, from, noPockets: noPockets));
+        return new(NavStatus.Ready, s!.Ground.NearestJoined(point, halfXz, halfY, from, noPockets: noPockets, crossings: crossings));
     }
 
     /// <summary>

@@ -51,6 +51,21 @@ public class NavGroundLinkTests
         Assert.Equal(PathEnd.Complete, map.FindPath(new Vector3(24, 0, 8), new Vector3(4, 0, 8)).End);
     }
 
+    [Theory]
+    [InlineData(LinkKind.Door, true, false, true)]
+    [InlineData(LinkKind.Door, false, false, false)] // it leads off the patch only
+    [InlineData(LinkKind.Door, true, true, false)] // the character missed it
+    [InlineData(LinkKind.Lift, true, false, false)] // the trip planner's to take
+    public void AClosedPatchADoorLeadsOntoIsNearestGroundOnlyWhereCrossingsCount(LinkKind kind, bool bothWays, bool missed, bool found)
+    {
+        using var map = Build(Gap(), new GroundLink(new Vector3(20, 0, 8), new Vector3(9, 0, 8), kind, bothWays, Id: 7));
+        if (missed) map.RejectLink(7);
+        Vector3 from = new(4, 0, 8), beyond = new(24, 0, 8);
+
+        Assert.Null(map.NearestJoined(beyond, 3, 3, from));
+        Assert.Equal(found, map.NearestJoined(beyond, 3, 3, from, crossings: true) != null);
+    }
+
     [Fact]
     public void ATileCarriesOnlyLinksStartingInItAndEndingNear()
     {

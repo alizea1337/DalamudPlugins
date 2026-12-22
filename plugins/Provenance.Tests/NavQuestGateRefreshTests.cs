@@ -276,15 +276,19 @@ public class NavQuestGateRefreshTests
 
     /// <summary>Wide ground at 0, and beyond its edge at x 64 platforms joined to nothing, x 74 to 90.</summary>
     private static NavMaps GroundWithPlatforms(Vector3 from, params (float ZFrom, float ZTo, float Y)[] platforms)
+        => GroundWithSlabs(from, [.. platforms.Select(p => (74f, 90f, p.ZFrom, p.ZTo, p.Y))]);
+
+    /// <summary>Wide ground at 0 up to its edge at x 64, and slabs of ground of their own beyond it.</summary>
+    private static NavMaps GroundWithSlabs(Vector3 from, params (float XFrom, float XTo, float ZFrom, float ZTo, float Y)[] slabs)
     {
         var mesh = NavTestFiles.Pcb(0x7004,
         [
             (new(0, 0, 0), new(64, 0, 64), new(64, 0, 0)),
             (new(0, 0, 0), new(0, 0, 64), new(64, 0, 64)),
-            .. platforms.SelectMany(p => new (Vector3, Vector3, Vector3)[]
+            .. slabs.SelectMany(p => new (Vector3, Vector3, Vector3)[]
             {
-                (new(74, p.Y, p.ZFrom), new(90, p.Y, p.ZTo), new(90, p.Y, p.ZFrom)),
-                (new(74, p.Y, p.ZFrom), new(74, p.Y, p.ZTo), new(90, p.Y, p.ZTo)),
+                (new(p.XFrom, p.Y, p.ZFrom), new(p.XTo, p.Y, p.ZTo), new(p.XTo, p.Y, p.ZFrom)),
+                (new(p.XFrom, p.Y, p.ZFrom), new(p.XFrom, p.Y, p.ZTo), new(p.XTo, p.Y, p.ZTo)),
             }),
         ]);
         var maps = new NavMaps(new MapEnvironment { Files = _ => mesh, Plan = new WorkerPlan(1, ThreadPriority.Normal, false) }) { Enabled = true };
@@ -348,6 +352,42 @@ public class NavQuestGateRefreshTests
         Assert.InRange(floor.X, 60, 64.5f);
         // A flight gets to the goal's own ground without it.
         Assert.InRange(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, goal, mayFly: true, () => [across]).Value!.Value.Y, 29.7f, 30.5f);
+    }
+
+    [Theory]
+    [InlineData(2, 0, true, true)] // a jump away
+    [InlineData(6, 0, false, false)] // too far to jump
+    [InlineData(1, -4, true, false)] // dropped down to
+    [InlineData(1, 4, false, true)] // dropped down from
+    public async Task ATransporterOnASmallPatchIsReachedOnlyOverAJumpOrDropOntoIt(float gap, float height, bool reached, bool wayBack)
+    {
+        var from = new Vector3(4, 0, 4);
+        using var maps = GroundWithSlabs(from, (64 + gap, 76 + gap, 46, 58, height), (74, 90, 26, 38, 30));
+        var goal = new Vector3(82, 30, 32);
+        var entrance = new Vector3(70 + gap, height, 52);
+
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, goal, mayFly: false,
+            () => [Transporter(entrance, new(87, 30, 29))]).Value);
+
+        Assert.InRange(floor.Y, reached ? 29.7f : -0.3f, reached ? 30.5f : 0.5f);
+        async Task<bool> Way(Vector3 a, Vector3 b)
+            => (await TripPlanner.Plan(new NavTripMaps(maps), new TripRequest(a, b, 1, false, false, false, false, false), CancellationToken.None)).Failure == null;
+        Assert.Equal((reached, wayBack), (await Way(from, entrance), await Way(entrance, from)));
+    }
+
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(6, false)]
+    public void ATransporterTwoJumpsAwayIsReachedOnlyWhenTheFirstIs(float gap, bool reached)
+    {
+        // Two small patches a jump apart, the transporter on the further one.
+        var from = new Vector3(4, 0, 4);
+        using var maps = GroundWithSlabs(from, (64 + gap, 70 + gap, 46, 58, 0), (72 + gap, 78 + gap, 46, 58, 0), (74, 90, 26, 38, 30));
+
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, new Vector3(82, 30, 32), mayFly: false,
+            () => [Transporter(new(75 + gap, 0, 52), new(87, 30, 29))]).Value);
+
+        Assert.InRange(floor.Y, reached ? 29.7f : -0.3f, reached ? 30.5f : 0.5f);
     }
 
     [Theory]

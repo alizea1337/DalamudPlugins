@@ -94,9 +94,9 @@ public sealed class NavTripMaps : ITripMaps
 
     /// <summary>
     /// Whether the character can walk to a link that sets it down at <paramref name="landing"/>, from where it stands or from where another
-    /// such link sets it down. Only a link that leaves from a closed pocket is ruled out (<see cref="GroundMap.NearestJoined"/>): two larger
-    /// grounds count as joined, as the doors, jumps and drops between them aren't looked at. Only the whole map can say no: on a part-built one
-    /// open ground can look like a pocket.
+    /// such link sets it down. Only a link that leaves from a closed pocket no jump, drop or door leads onto is ruled out
+    /// (<see cref="GroundMap.NearestJoined"/>): two larger grounds count as joined. Only the whole map can say no: on a part-built one open
+    /// ground can look like a pocket.
     /// </summary>
     private static bool LeadsThere(NavMaps maps, IReadOnlyList<NavLink> links, Vector3 from, Vector3 landing)
     {
@@ -114,7 +114,7 @@ public sealed class NavTripMaps : ITripMaps
         bool WalksTo(NavLink link, Vector3 start)
         {
             var reach = link.Holder.Type == LinkTrigger.Aetheryte ? LinkPlanner.CrystalReach : LinkPlanner.HolderReach;
-            return maps.NearestJoined(link.From, reach, reach, start, noPockets: true) is not { IsReady: true, Value: null };
+            return maps.NearestJoined(link.From, reach, reach, start, noPockets: true, crossings: true) is not { IsReady: true, Value: null };
         }
     }
 
