@@ -370,9 +370,11 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         if (!final) return prompt;
         if (plan.Action != Call.Discard)
         {
-            // On the own turn a tile the player took comes before a win, a quad or a riichi as well. A quad discards none.
+            // On the own turn a tile the player took comes before a win, a quad or a riichi as well. A quad discards none, and the
+            // drawn tile, which the game itself shows raised, doesn't hold back the win it makes.
             if (play && EmjState.Own(state) &&
-                Held(plan.Action != Call.Kan && plan.Moves.Length > 0 ? snapshot.Slots[plan.Moves[0].Index] : null, prompt)) return prompt;
+                Held(plan.Action == Call.Tsumo ? DiscardInput.Drawn(snapshot.Slots)
+                    : plan.Action != Call.Kan && plan.Moves.Length > 0 ? snapshot.Slots[plan.Moves[0].Index] : null, prompt)) return prompt;
             if (MayAct(prompt, now, play, key))
             {
                 // The window's answer tells nothing certain; a call the game did not take leaves the gate waiting, and the turn

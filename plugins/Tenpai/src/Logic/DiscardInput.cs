@@ -9,6 +9,9 @@ internal static class DiscardInput
 {
     public const int DrawnSlot = 13;
 
+    /// <summary>The drawn tile, or null while the hand has none.</summary>
+    public static Slot? Drawn(IEnumerable<Slot> hand) => hand.Where(s => s.Number == DrawnSlot).Select(s => (Slot?)s).FirstOrDefault();
+
     public static int[] Highlight(Slot tile) => [15, tile.Icon];
     public static int[] Commit(Slot tile) => [7, tile.Number];
 
@@ -99,6 +102,9 @@ internal sealed class RaiseWatch
             moved = null;
             own = null;
         }
+        // The drawn tile can lift a reading later than the turn's first one; before any tile is highlighted that is the game's doing.
+        if (state == EmjState.OwnTurn && raised.Contains(DiscardInput.DrawnSlot) && !first.Contains(DiscardInput.DrawnSlot))
+            first = [.. first, DiscardInput.DrawnSlot];
         // Counted anew each time the game goes on to it: a tile let go of and taken again later is an input.
         selecting = state == EmjState.Selecting ? selecting ?? now : null;
         int taken = Taken(state, raised);

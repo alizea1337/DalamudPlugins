@@ -80,8 +80,8 @@ internal static class Board
         var options = table.State != EmjState.AfterCall && table.Popup ? table.Options : [];
         if (table.Popup && options.Length == 0) return Fail(Reason.NoOptions, out reason);
         // A win named in the values while its prompt is not readable yet: wait rather than discard past it. A Ron can only be one
-        // passed before: the player's own turn has no discard to win on.
-        if (options.Length == 0 && table.State != EmjState.AfterCall && table.Options.Contains(Call.Tsumo))
+        // passed before: the player's own turn has no discard to win on. So can a Tsumo beside a hand that reads as not complete.
+        if (options.Length == 0 && table.State != EmjState.AfterCall && table.Options.Contains(Call.Tsumo) && !Incomplete(table.Slots))
             return Fail(Reason.NoOptions, out reason);
 
         List<Meld> sets = [];
@@ -134,6 +134,10 @@ internal static class Board
             // Every own discard keeps a slot, a claimed one without a face.
             Turn: table.Rivers.Length > 0 ? table.Rivers[0].Length : 0);
     }
+
+    // Every tile is read and they make no complete hand.
+    private static bool Incomplete(Slot[] slots) =>
+        slots.All(s => s.Tile.Kind >= 0) && Shanten.OfTiles(slots.Select(s => s.Tile.Kind).ToArray()) >= 0;
 
     /// <summary>
     /// A self-drawn win whose call list is not up yet: the hand is complete, or the values name the win already. There is no

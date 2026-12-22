@@ -48,7 +48,23 @@ public class BoardTests
         Assert.Equal(Reason.Complete, plan.Why);
         Assert.True(Board.WinMayCome(won, plan.Why));
         // The win the values name themselves is never discarded past.
-        Assert.Null(Board.Read(Table("1m 24688p 35s 224567z", state) with { Options = [Call.Tsumo, Call.Pass] }, out reason, out _));
+        Assert.Null(Board.Read(won with { Options = [Call.Tsumo, Call.Pass] }, out reason, out _));
+        Assert.Equal(Reason.NoOptions, reason);
+    }
+
+    [Theory]
+    [InlineData(6)]
+    [InlineData(30)]
+    public void ADrawnWinNamedForAHandThatIsNotCompleteIsALabelLeftFromBefore(int state)
+    {
+        var table = Table("1m 24688p 35s 224567z", state) with { Options = [Call.Tsumo, Call.Pass] };
+        var turn = Board.Read(table, out var reason, out _);
+        Assert.Equal(Reason.None, reason);
+        Assert.Empty(turn!.Options);
+        // A tile that can't be read yet may be the one that completes it: still waited for.
+        var slots = table.Slots.ToArray();
+        slots[^1] = slots[^1] with { Icon = 0 };
+        Assert.Null(Board.Read(table with { Slots = slots }, out reason, out _));
         Assert.Equal(Reason.NoOptions, reason);
     }
 

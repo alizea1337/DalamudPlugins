@@ -179,6 +179,38 @@ public sealed class DiscardTests
     }
 
     [Fact]
+    public void TheDrawnTileMayLiftOnlyAfterTheTurnsFirstReading()
+    {
+        // The first reading shows no tile up yet, the next one the drawn tile. It stays up beside the tile Tenpai then takes.
+        Slot[] hand = [new(4, 76005), new(6, 76006), new(13, 76068)];
+        var watch = Watch((6, -1, 0), (6, 13, 100), (6, 13, 1200));
+        watch.Own(hand[0], hand);
+        foreach (long now in new[] { 1300, 1500, 1800 })
+        {
+            watch.Observe(8, 30, [4, 13], now);
+            Assert.False(watch.Unsettled);
+            Assert.False(watch.Blocked(hand[0]));
+        }
+        // Another tile the player takes beside it still counts.
+        watch.Observe(8, 30, [6, 13], 1900);
+        watch.Observe(8, 30, [6, 13], 2200);
+        Assert.True(watch.Blocked(hand[0]));
+        // So does a quick pick after resting on the drawn tile, or on another one, as the turn opens.
+        Assert.True(Watch((6, -1, 0), (6, 13, 100), (6, 7, 200), (30, 7, 300), (30, 7, 600)).Blocked(Planned));
+    }
+
+    [Fact]
+    public void ADrawnWinIsNotHeldBackByTheDrawnTilesOwnRaise()
+    {
+        // The win's list comes late and the game goes on to selecting with it: the drawn tile, up all along, reads as taken.
+        var watch = Watch((6, 13, 0), (6, 13, 1400), (30, 13, 1500), (30, 13, 1900));
+        Assert.True(watch.Blocked(null));
+        Assert.False(watch.Blocked(DiscardInput.Drawn([new(4, 76005), new(13, 76068)])));
+        // Another tile the player took still comes before the win.
+        Assert.True(Watch((6, 13, 0), (30, 6, 1500), (30, 6, 1900)).Blocked(DiscardInput.Drawn([new(4, 76005), new(13, 76068)])));
+    }
+
+    [Fact]
     public void AMovedRaiseThatGoesBackBeforeItHoldsStartsOver()
     {
         var watch = Watch((30, -1, 0), (30, 6, 100), (30, -1, 300), (30, 7, 350), (30, 7, 600));
