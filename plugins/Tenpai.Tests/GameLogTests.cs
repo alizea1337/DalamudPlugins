@@ -314,6 +314,26 @@ public sealed class GameLogTests
     }
 
     [Fact]
+    public void AnAnswerWithoutALookAheadSaysWhatEveryCallWasWorth()
+    {
+        var asked = Board.Read(Table("123m 789p 45s 22z 55z 7z", state: 15) with { Popup = true, Options = [Call.Pon, Call.Pass], Offered = 31 }, out _, out _)!;
+        string? Weighed(Situation turn, Look? look = null)
+        {
+            var plan = Placement.Choose(turn);
+            return GameLog.Decision(turn, plan, plan, look, null, 20, "autoplay on").SingleOrDefault(l => l.StartsWith("  calls weighed: "));
+        }
+        // The white dragons: ready on eight tiles (3s and 6s) that pay 1,000 each.
+        Assert.Equal("  calls weighed: pon ready, value 8,000", Weighed(asked));
+        Assert.Equal("  calls weighed: none is worth more than a pass", Weighed(asked with { Offered = 28 }));
+        Assert.Equal("  calls weighed: none, a riichi is on the table", Weighed(asked with { Threats = [[1]] }));
+        Assert.Equal("  calls weighed: none, the tile on offer was not read", Weighed(asked with { Offered = -1 }));
+        // Compared by the look-ahead, or no question about a call at all.
+        var pon = new Candidate(Call.Pon, 31);
+        Assert.Null(Weighed(asked, new Look(Placement.Choose(asked), [new Tally(pon, 64, 1000, 0.3, 0.1), new Tally(new Candidate(Call.Pass, -1), 64, 500, 0.2, 0.1)], 64, 900, true, pon)));
+        Assert.Null(Weighed(Board.Read(Table("123m 456p 789s 1122z 5z", drawn: true), out _, out _)!));
+    }
+
+    [Fact]
     public void ALookAheadThatPlayedNoHandIsNoReason()
     {
         var turn = Board.Read(Table("123m 456p 789s 1122z 5z", drawn: true), out _, out _)!;

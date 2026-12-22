@@ -386,9 +386,15 @@ internal sealed class GameLog
                 var tile = turn.Slots[m.Index].Tile;
                 double risk = Defence.Risk(tile.Kind, turn.Opponents ?? [], seen, turn.Bonus);
                 return string.Create(CultureInfo.InvariantCulture,
-                    $"{tile} {(m.Distance == 0 ? "ready" : $"{m.Distance} away")}, accepts {m.Copies}{(m.Furiten ? " (furiten)" : "")}, value {m.Value:#,0}, risk {Percent(risk)}");
+                    $"{tile} {Away(m.Distance)}, accepts {m.Copies}{(m.Furiten ? " (furiten)" : "")}, value {m.Value:#,0}, risk {Percent(risk)}");
             })));
         }
+        if (prior.Weighed is { } weighed && look is not { Tallies.Length: > 1 })
+            lines.Add("  calls weighed: " + (turn.Offered < 0 ? "none, the tile on offer was not read"
+                : turn.Threats.Length > 0 ? "none, a riichi is on the table"
+                : weighed.Count == 0 ? "none is worth more than a pass"
+                : string.Join("; ", weighed.Select(w => string.Create(CultureInfo.InvariantCulture,
+                    $"{Move(new(w.Plan.Action, turn.Offered, w.Plan.Low))} {Away(w.Distance)}, value {w.Value:#,0}")))));
         bool compared = look is { Tallies.Length: > 1, Rounds: > 0 };
         if (look != null && compared)
             lines.Add(string.Create(CultureInfo.InvariantCulture, $"  look-ahead ({look.Rounds} hands, {look.Elapsed} ms): ")
@@ -404,6 +410,8 @@ internal sealed class GameLog
         lines.Add($"  chooses {chosen}: {why}{(safe ? ", favouring safety" : "")}; decided in {took} ms");
         return lines.ToArray();
     }
+
+    private static string Away(int distance) => distance == 0 ? "ready" : $"{distance} away";
 
     private static string Percent(double share) => (share * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
 

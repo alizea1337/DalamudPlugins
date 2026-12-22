@@ -34,16 +34,15 @@ internal static class Calls
     /// <summary>A ron is dead while the player's own river holds any tile the hand waits on.</summary>
     public static bool Furiten(Hand hand, IEnumerable<int> ownRiver) => Waits(hand).Intersect(ownRiver).Any();
 
-    /// <summary>Answer another player's discard with pon, chi or kan, or pass. <paramref name="hand"/> holds 13 less three per set.</summary>
-    public static CallPlan Respond(Hand hand, int offered, Call[] options, bool threatened)
-    {
-        var taken = Choices(hand, offered, options, threatened);
-        // Earlier candidates win ties: a kan has to be strictly better than the pon.
-        return taken.Count == 0 ? new(Call.Pass) : taken.Aggregate((a, b) =>
+    /// <summary>The answer to another player's discard: the best of <see cref="Choices"/>, or a pass. Earlier ones win ties: a kan has to be strictly better than the pon.</summary>
+    public static CallPlan Best(List<(CallPlan Plan, int Distance, long Value)> taken) =>
+        taken.Count == 0 ? new(Call.Pass) : taken.Aggregate((a, b) =>
             b.Distance < a.Distance || b.Distance == a.Distance && b.Value > a.Value ? b : a).Plan;
-    }
 
-    /// <summary>Every call worth taking over a pass, in the order pon, chi (lowest sequence first), kan.</summary>
+    /// <summary>
+    /// Every call of another player's discard worth taking over a pass, in the order pon, chi (lowest sequence first), kan.
+    /// <paramref name="hand"/> holds 13 less three per set.
+    /// </summary>
     public static List<(CallPlan Plan, int Distance, long Value)> Choices(Hand hand, int offered, Call[] options, bool threatened)
     {
         List<(CallPlan Plan, int Distance, long Value)> taken = [];

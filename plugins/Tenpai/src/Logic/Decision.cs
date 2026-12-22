@@ -134,6 +134,9 @@ internal sealed record Situation(Slot[] Slots, int[] Visible, int[] OwnRiver, in
 
 internal sealed record Decision(Call Action, int Option, Discard[] Moves, Reason Why = Reason.None, int Low = -1)
 {
+    /// <summary>The calls worth more than a pass on another player's tile (<see cref="Calls.Choices"/>), for the log; null when none were asked about.</summary>
+    public List<(CallPlan Plan, int Distance, long Value)>? Weighed { get; init; }
+
     public static Decision Refuse(Reason why) => new(Call.Manual, -1, [], why);
 
     public bool Matches(Situation turn, ReadOnlySpan<Call> displayed) =>
@@ -176,8 +179,10 @@ internal sealed record Decision(Call Action, int Option, Discard[] Moves, Reason
         if (!own)
         {
             if (turn.Options.Length == 0 || hand == null) return Refuse(Reason.OddOptions);
-            var call = turn.Locked ? new CallPlan(Call.Pass) : Calls.Respond(hand, turn.Offered, turn.Options, turn.Threats.Length > 0);
-            return call.Action == Call.Pass ? Pass([]) : new(call.Action, Index(call.Action), [], Low: call.Low);
+            if (turn.Locked) return Pass([]);
+            var weighed = Calls.Choices(hand, turn.Offered, turn.Options, turn.Threats.Length > 0);
+            var call = Calls.Best(weighed);
+            return (call.Action == Call.Pass ? Pass([]) : new(call.Action, Index(call.Action), [], Low: call.Low)) with { Weighed = weighed };
         }
 
         int[] allowed = Enumerable.Range(0, tiles.Length)
