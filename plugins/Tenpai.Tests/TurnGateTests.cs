@@ -81,7 +81,8 @@ public class TurnGateTests
         var job = new Analysis<string>();
         Assert.Null(job.Get(10, 0, () => "old"));
         Assert.Null(job.Get(11, 100, () => "new"));
-        Assert.True(SpinWait.SpinUntil(() => job.Get(11, 200, () => "new") == "new", 2000));
+        // Real time: a busy build machine can keep the background task waiting for a thread for seconds.
+        Assert.True(SpinWait.SpinUntil(() => job.Get(11, 200, () => "new") == "new", 30_000));
         Assert.Null(job.Get(12, 300, () => "third"));
         Assert.Null(job.Get(12, 5000, () => "third"));
         Assert.True(job.Expired);
