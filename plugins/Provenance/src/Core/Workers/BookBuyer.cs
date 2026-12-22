@@ -132,7 +132,7 @@ internal sealed unsafe class BookBuyer
     {
         var o = Current.Offer;
         travel.GoTo(L($"{o.NpcName} in {o.PlaceName}"), o.TerritoryId, o.Position, 3.5f,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => id == o.NpcId)?.Position, o.Height, variedEnd: true);
+            () => Interact.Nearest(ObjectKind.EventNpc, id => id == o.NpcId)?.Position, o.Height, variedEnd: true, heightFromTable: true);
         talkTries = 0;
         menuTry = 0;
         windowOpened = false;
@@ -174,7 +174,6 @@ internal sealed unsafe class BookBuyer
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.AgainWithoutHeight()) return;
                 if (travel.Current == Travel.State.Failed) { FailAtExchange(travel.Failure!, travel.SpotOutOfReach && !travel.StoppedByPlayer ? VendorStopFailure.OutOfReach : VendorStopFailure.Other); return; }
                 if (travel.Current == Travel.State.Arrived) { arrival.Begin(DateTime.UtcNow); step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(60); }
                 return;

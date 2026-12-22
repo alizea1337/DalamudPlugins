@@ -305,7 +305,8 @@ internal sealed unsafe class Homecoming
         var wardWalk = spot?.InHousingWard == true;
         travel.OnFoot = estateWalk;
         travel.AllowInZoneTeleport = allowLocalTeleport && !estateWalk && !wardWalk;
-        travel.GoTo(what, territory, xz, within, exact, height, useAethernet: allowLocalTeleport && !estateWalk, useSavedLanding: !estateWalk && !wardWalk);
+        travel.GoTo(what, territory, xz, within, exact, height, useAethernet: allowLocalTeleport && !estateWalk, useSavedLanding: !estateWalk && !wardWalk,
+            heightFromTable: next == Then.Talk); // the innkeeper's; a saved spot's height is the player's own
         arrivalLoad = null;
         then = next;
         step = Step.Travel;
@@ -378,7 +379,6 @@ internal sealed unsafe class Homecoming
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
-                if (then == Then.Talk && travel.AgainWithoutHeight()) return;
                 if (travel.Current == Travel.State.Failed)
                 {
                     // Inside the house, apartment or inn room already: the walk to its saved point failed, but anywhere in it is

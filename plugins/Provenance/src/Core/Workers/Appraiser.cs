@@ -45,8 +45,8 @@ internal sealed unsafe class Appraiser
     /// <summary>The appraiser's window opened on this visit: collectables may have gone in, so no other appraiser is tried.</summary>
     private bool windowOpened;
     private bool pauseRequested;
-    /// <summary>Why the last appraiser was left, while a pause holds the next trip; null: the trip to this one failed, and the next tick decides on it.</summary>
-    private string? leftFor;
+    /// <summary>Why the last appraiser was left, while a pause holds the next trip.</summary>
+    private string leftFor = "";
     private Step step = Step.Idle;
     private DateTime waitUntil;
     private DateTime deadline;
@@ -123,7 +123,7 @@ internal sealed unsafe class Appraiser
         pauseRequested = false;
         if (!IsPaused) return;
         IsPaused = false;
-        if (leftFor is { } message) GoOn(message);
+        GoOn(leftFor);
     }
 
     private void CheckBags()
@@ -191,7 +191,7 @@ internal sealed unsafe class Appraiser
     {
         var place = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(npc.TerritoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
         travel.GoTo(L($"the collectable appraiser in {place}"), npc.TerritoryId, npc.Position, 3.5f,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId)?.Position, npc.Height, variedEnd: true);
+            () => Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId)?.Position, npc.Height, variedEnd: true, heightFromTable: true);
         talkTries = 0;
         menuTry = 0;
         phase = 0;
@@ -213,17 +213,16 @@ internal sealed unsafe class Appraiser
         travel.Cancel();
         failureWindow.Reset();
         // The next trip can cost a teleport to another city: a pause holds before it.
-        if (pauseRequested) { Hold(message); return; }
+        if (pauseRequested)
+        {
+            pauseRequested = false;
+            IsPaused = true;
+            step = Step.Travel; // this appraiser is behind: a collectables window opened during the pause is the player's
+            leftFor = message;
+            Status = L("Paused");
+            return;
+        }
         GoOn(message);
-    }
-
-    private void Hold(string? message)
-    {
-        pauseRequested = false;
-        IsPaused = true;
-        step = Step.Travel; // this appraiser is behind: a collectables window opened during the pause is the player's
-        leftFor = message;
-        Status = L("Paused");
     }
 
     /// <summary>The same appraiser once more, unless it turned this visit away: then the next one, or the visit fails with the reason.</summary>
@@ -284,10 +283,8 @@ internal sealed unsafe class Appraiser
                 if (travel.Current == Travel.State.Failed)
                 {
                     // A trip the player stopped or a teleport that failed says nothing about this appraiser.
-                    if (!travel.SpotOutOfReach || travel.StoppedByPlayer) Fail(travel.Failure!);
-                    // With a pause asked for, no new trip, not even the one without the height: it can cost a teleport.
-                    else if (pauseRequested) Hold(null);
-                    else if (!travel.AgainWithoutHeight()) TurnedAway(travel.Failure!, travel.PassingRefusal);
+                    if (travel.SpotOutOfReach && !travel.StoppedByPlayer) TurnedAway(travel.Failure!, travel.PassingRefusal);
+                    else Fail(travel.Failure!);
                     return;
                 }
                 if (travel.Current == Travel.State.Arrived) { arrival.Begin(DateTime.UtcNow); step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(60); }

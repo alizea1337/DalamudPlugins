@@ -166,10 +166,8 @@ internal sealed unsafe partial class Travel
 
     private uint territory;
     private Vector2 approx;
-    /// <summary>The target's height when the caller knows it (a Level row, a spawn point); null: from where the player stands.</summary>
-    private float? approxHeight;
-    /// <summary>The same trip without the height its caller gave (null: it gave none, or a saved landing's applies).</summary>
-    private Action? withoutHeight;
+    /// <summary>The target's height when the caller knows it (a Level row, a spawn point, the shipped vendor table); without one: from where the player stands.</summary>
+    private SpotHeight approxHeight = new(null);
     /// <summary>Arriving at a spot whose height is known (and isn't in view yet): this far above or below it at most, or the trip's own reach when wider.</summary>
     public const float SpotRise = TravelLeg.SpotRise;
     private float range;
@@ -420,7 +418,7 @@ internal sealed unsafe partial class Travel
 
     private void AskRescueTimes()
         => rescueTimes = MayRescue && MayMount && Nav.OwnNavigator.MayRideIn(territory)
-            ? ShippedTimes(new Vector3(approx.X, approxHeight ?? 0, approx.Y), !NoFly && MayFlyIn(territory)) : null;
+            ? ShippedTimes(new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y), !NoFly && MayFlyIn(territory)) : null;
 
     /// <summary>
     /// Where the rescue within the zone teleports to (<see cref="TeleportChoice.Rescue"/>): the aetheryte nearest the goal, but none the
@@ -489,8 +487,10 @@ internal sealed unsafe partial class Travel
     /// How far above or below the spot the walk counts as there (<see cref="Logic.Quests.StepPlan.WalkRise"/>: a quest's marked spot or area); 0, the
     /// navigator's usual. Not for a saved landing, which is walked to like any spot to stand on.
     /// </param>
+    /// <param name="heightFromTable"><paramref name="height"/> is the shipped vendor table's, which a patch can make wrong (<see cref="SpotHeight"/>).</param>
     public void GoTo(string description, uint territoryId, Vector2 approximateXz, float withinYalms, Func<Vector3?>? exactPosition, float? height = null,
-        bool useAethernet = true, bool useSavedLanding = true, bool variedEnd = false, bool exactLanding = false, bool landOnGoal = false, float walkRise = 0f)
+        bool useAethernet = true, bool useSavedLanding = true, bool variedEnd = false, bool exactLanding = false, bool landOnGoal = false, float walkRise = 0f,
+        bool heightFromTable = false)
     {
         // A spot the player saved for this NPC: the trip ends there, at its height (walked to like any known spot).
         var saved = SavedLandingFor(useSavedLanding, territoryId, approximateXz);
@@ -502,15 +502,13 @@ internal sealed unsafe partial class Travel
             exactPosition = () => spot;
             withinYalms = Math.Min(withinYalms, 1.5f);
         }
-        withoutHeight = height == null || saved != null ? null
-            : () => GoTo(description, territoryId, approximateXz, withinYalms, exactPosition, null, useAethernet, useSavedLanding, variedEnd, exactLanding, landOnGoal, walkRise);
         what = description;
         teleportClock.CutShort();
         // A cast running as the trip starts (the clock only sees frames while a trip runs): a teleport waits for it to be over.
         teleportClock.Frame(Seconds, Services.Condition[ConditionFlag.Casting], GameState.AreaLoads.Loading);
         territory = territoryId;
         approx = approximateXz;
-        approxHeight = height;
+        approxHeight = new(height, heightFromTable && saved == null);
         range = withinYalms;
         // A saved landing is the player's own spot: the trip ends on it.
         this.variedEnd = variedEnd && saved == null;
@@ -583,7 +581,7 @@ internal sealed unsafe partial class Travel
         if (OnFoot) { Fail(L($"{what} is in another zone, and what you carry doesn't go along on a teleport.")); return; }
         if (useAethernet && territory == Firmament) { StartFirmament(); return; }
         // The one reach rule (Teleporter.WayInto): a teleport, else the aethernet, else walked in across zone lines from where the trip can get to.
-        var (way, borderRoute) = Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight ?? 0, approx.Y), useAethernet, fromHere: true, borders: !border.NoBorders);
+        var (way, borderRoute) = Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y), useAethernet, fromHere: true, borders: !border.NoBorders);
         switch (way)
         {
             case ReachWay.Here:
@@ -637,7 +635,7 @@ internal sealed unsafe partial class Travel
         Note($"{what}: the goal is now {description}, within {withinYalms:0.#} yalms; re-aimed while moving");
         what = description;
         approx = approximateXz;
-        approxHeight = height;
+        approxHeight = new(height);
         range = withinYalms;
         exactLanding = false;
         spotWalkRise = walkRise;
@@ -819,19 +817,6 @@ internal sealed unsafe partial class Travel
         else LeaveCrystal();
         crystalTrip?.Cancel();
         Current = State.Idle;
-    }
-
-    /// <summary>Starts a failed trip once more without the height it was given, where that may help (<see cref="FailedTrip"/>); true when it did.</summary>
-    public bool AgainWithoutHeight()
-    {
-        if (Current != State.Failed || withoutHeight is not { } again) return false;
-        var end = new FailedTrip(HeightGiven: true, SpotOutOfReach, PassingRefusal, TargetSeen: exact?.Invoke() != null,
-            Ended: StoppedByPlayer || SteeringConflict || TicketFailure != null);
-        if (!end.AgainWithoutHeight) return false;
-        Note($"{what}: not reached at the height given ({approxHeight:0}); once more without it");
-        Cancel();
-        again();
-        return true;
     }
 
     public void Tick()
@@ -1373,6 +1358,7 @@ internal sealed unsafe partial class Travel
             return;
         }
         var seen = exact?.Invoke();
+        if (seen is { } own) approxHeight.Seen(own.Y);
         var active = Navigator.ActiveRequest;
         // Check the first movement before deciding whether the old link or landing owns this frame.
         var moved = !walkingOut && seen is { } sight && walkingTo is { } sent && !walkLeg.FollowsMarker(active)
@@ -1382,7 +1368,7 @@ internal sealed unsafe partial class Travel
             walkLeg.ResetIdle();
             return;
         }
-        var guess = walkLeg.MarkerHint(active, new Vector3(approx.X, approxHeight ?? me.Y, approx.Y));
+        var guess = walkLeg.MarkerHint(active, new Vector3(approx.X, approxHeight.Value ?? me.Y, approx.Y));
         if (AwaitRouteMap(me, seen ?? guess, seen.HasValue ? RouteFloor.Exact : RouteFloor.Nearby, active)) return;
         // A planner can repeat its search after a layout change. Pin only the floor of the accepted route.
         var ground = walkLeg.GroundFor(active, !Navigator.Pathfinding ? Navigator.ResolvedFloor : null);
@@ -1562,7 +1548,8 @@ internal sealed unsafe partial class Travel
                 // Unsticking has begun while the trip is stuck at least once and hasn't made real headway since (the count starts over
                 // after HeadwayAfterStuck yalms, above); until then a map answer goes on with the unsticking.
                 var bareSpotOnFoot = BareSpot && !MayFlyTrip;
-                switch (NavEndRule.After(ended, GiveUpOnMapAnswer, MapAnswerTeleport, stuckCount > 0, triedLaunch, bareSpotOnFoot))
+                switch (NavEndRule.After(ended, GiveUpOnMapAnswer, MapAnswerTeleport, stuckCount > 0, triedLaunch, bareSpotOnFoot,
+                    heightInDoubt: outSpot == null && approxHeight.InDoubt))
                 {
                     case NavEndStep.OtherLaunch:
                         triedLaunch = true;
@@ -1597,6 +1584,14 @@ internal sealed unsafe partial class Travel
                     case NavEndStep.TeleportAndAskAgain:
                         Note($"{what}: {Navigator.Name}: {ended.Text} (the map's answer from here; starting over from the zone's aetheryte instead of unsticking)");
                         TeleportInZone();
+                        return;
+                    case NavEndStep.AskWithoutHeight:
+                        Note($"{what}: {Navigator.Name}: {ended.Text} Asking once more without the vendor table's height ({approxHeight.Value:0})");
+                        approxHeight.LeaveOut();
+                        // Another goal: what the walk found out about the last one goes; its five minutes go on.
+                        walkingTo = null;
+                        walkLeg.ResetIdle();
+                        ResetIndoors(trip: false);
                         return;
                     case NavEndStep.LandNearby:
                         if (Services.Condition[ConditionFlag.InFlight] && LandWhereStuck(me, target)) return;
@@ -1967,6 +1962,7 @@ internal sealed unsafe partial class Travel
         walkingTo = null;
         forceTeleport = Services.ClientState.TerritoryType == territory;
         inZoneTeleports++;
+        approxHeight.StartAfresh();
         // The rescue takes the aetheryte nearest the goal (not the choice's), settled here: the one the map answer was weighed with.
         teleportTo = forceTeleport ? Rescue() : null;
         inZoneChoice = false;
@@ -1987,7 +1983,7 @@ internal sealed unsafe partial class Travel
         if (forceTeleport) return Rescue();
         var unlocked = Aetherytes(territory);
         if (unlocked.Count == 0) return Teleporter.NearestTo(territory, before);
-        var guess = new Vector3(approx.X, approxHeight ?? 0, approx.Y);
+        var guess = new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y);
         if (teleportAsk == null)
         {
             var mayFly = !NoFly && !OnFoot && MayFlyIn(territory);
@@ -2016,7 +2012,7 @@ internal sealed unsafe partial class Travel
             if (Services.ClientState.TerritoryType != territory) return false;
             var stops = Teleporter.AethernetStops(territory);
             if (stops.Count < 2) return false;
-            var goal = new Vector3(approx.X, approxHeight ?? me.Y, approx.Y);
+            var goal = new Vector3(approx.X, approxHeight.Value ?? me.Y, approx.Y);
             // Priced as the trip will be planned (Sprint, Jog), on foot where the zone or the trip doesn't ride.
             var times = Navigator.TripTimesIn(territory);
             var mayRide = MayMount && Nav.OwnNavigator.MayRideIn(territory);
@@ -2057,7 +2053,7 @@ internal sealed unsafe partial class Travel
         var here = Services.ClientState.TerritoryType;
         var atCrystal = crystalTrip == null || here == crystalTrip.territory;
         var route = over || hopOptional || border.NoBorders ? null
-            : Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight ?? 0, approx.Y), useAethernet: false,
+            : Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y), useAethernet: false,
                 starts: [new BorderStart(here, Services.Objects.LocalPlayer?.Position, 0f)]).Border;
         // The teleport to the crystal was refused: from the zone next door the line leads straight in; further off the way there would be
         // a walk through whole zones.
@@ -2138,7 +2134,7 @@ internal sealed unsafe partial class Travel
             if (!mayTeleport || Teleporter.Blocked() != null || !teleportClock.Quiet(Seconds)) return false;
             inZoneOptions = Aetherytes(territory);
             if (inZoneOptions.Count == 0) return false;
-            var goal = new Vector3(approx.X, approxHeight ?? me.Y, approx.Y);
+            var goal = new Vector3(approx.X, approxHeight.Value ?? me.Y, approx.Y);
             var mayFly = !NoFly && MayFlyHere();
             var mayRide = MayMount && Nav.OwnNavigator.MayRideIn(territory);
             teleportAsk = TeleportAsk.InThisZone(Options(inZoneOptions), me, goal, Navigator.TimesIn(territory), mayFly, Spendable, MapTimes(goal, mayFly),

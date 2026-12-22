@@ -38,6 +38,25 @@ public sealed class NavEndRuleTests
     }
 
     [Fact]
+    public void No_way_to_a_height_that_may_be_wrong_is_asked_again_without_it_before_anything_else()
+    {
+        static NavEndStep Next(NavFailure failure, bool heightInDoubt, bool unsticking = false)
+            => NavEndRule.After(failure, false, true, unsticking, false, heightInDoubt: heightInDoubt);
+        var noWay = new NavFailure("no way", MapAnswer: true);
+        Assert.Equal(NavEndStep.AskWithoutHeight, Next(noWay, heightInDoubt: true));
+        Assert.Equal(NavEndStep.TeleportAndAskAgain, Next(noWay, heightInDoubt: false));
+        // Also in the middle of the unsticking, whose last step is a paid teleport.
+        Assert.Equal(NavEndStep.AskWithoutHeight, Next(noWay, heightInDoubt: true, unsticking: true));
+        // A stop on the way, a refused take-off or landing, a passing refusal and the player's stop say nothing about the height.
+        Assert.Equal(NavEndStep.Unstick, Next(new("stuck", NoHeadway: true), heightInDoubt: true));
+        Assert.Equal(NavEndStep.GiveUp, Next(new("mount"), heightInDoubt: true));
+        Assert.Equal(NavEndStep.OtherLaunch, Next(new("launch", TakeOffRefused: true), heightInDoubt: true));
+        Assert.Equal(NavEndStep.LandNearby, Next(new("landing", LandingRefused: true), heightInDoubt: true));
+        Assert.Equal(NavEndStep.AskAgain, Next(new("still being built", Retryable: true), heightInDoubt: true));
+        Assert.Equal(NavEndStep.StoppedByPlayer, Next(noWay with { ByPlayer = true }, heightInDoubt: true));
+    }
+
+    [Fact]
     public void A_bare_spot_off_the_ground_is_given_up_on_foot_without_paying_for_the_same_answer()
     {
         // Another plugin's trip to a spot with nothing standing there: no ground near it, and no flying to reach it by.

@@ -171,7 +171,7 @@ internal sealed unsafe class Shopper
         core.VendorLeaving.End();
         var offer = Stop.First().Offer;
         travel.GoTo(L($"{offer.NpcName} in {offer.PlaceName}"), offer.TerritoryId, offer.Position, 3.5f,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId)?.Position, offer.Height, variedEnd: true);
+            () => Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId)?.Position, offer.Height, variedEnd: true, heightFromTable: true);
         failureWindow.Reset();
         menuTry = 0;
         StopTalkApproach();
@@ -209,7 +209,6 @@ internal sealed unsafe class Shopper
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.AgainWithoutHeight()) return;
                 if (travel.Current == Travel.State.Failed) { FailAtStop(travel.Failure!, travel.SpotOutOfReach && !travel.StoppedByPlayer ? VendorStopFailure.OutOfReach : VendorStopFailure.Other); return; }
                 if (travel.Current == Travel.State.Arrived) { talkBudget.Start(DateTime.UtcNow); arrival.Begin(DateTime.UtcNow); step = Step.Talk; }
                 return;

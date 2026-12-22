@@ -78,6 +78,7 @@ internal sealed partial class RelicRun
         classChoice = null;
         Vector3 position;
         float? elevation = null;
+        var fromTable = false;
         string name;
         if (target is Phase.Shop or Phase.BaseShop or Phase.Swap or Phase.Supply)
         {
@@ -97,6 +98,7 @@ internal sealed partial class RelicRun
                 territory = where.Territory;
                 position = new(where.Position.X, 0, where.Position.Y);
                 elevation = where.Height;
+                fromTable = true;
             }
             name = catalogue.Vendors[npc];
         }
@@ -116,7 +118,8 @@ internal sealed partial class RelicRun
         travel.GoTo(name, territory, new Vector2(position.X, position.Z), StepRules.TalkWithin,
             () => QuestTravel.GiverNpc(territory, npc)?.Position,
             height: target is Phase.Accept or Phase.Deliver ? position.Y : elevation,
-            useAethernet: RelicGuard.UseAethernet(territory == Travel.Firmament, Teleporter.NearestTo(territory, null) != null));
+            useAethernet: RelicGuard.UseAethernet(territory == Travel.Firmament, Teleporter.NearestTo(territory, null) != null),
+            heightFromTable: fromTable);
     }
 
     private void TickTravel()
@@ -125,9 +128,6 @@ internal sealed partial class RelicRun
         travel.Tick();
         Status = travel.Status;
         if (!travel.Done) return;
-        // A quest giver's height is the game's own; a vendor's can come from our table, which a patch can make wrong.
-        if (destination is not (Phase.Accept or Phase.Deliver) && travel.AgainWithoutHeight())
-        { Enter(Phase.Travel, L($"Travelling to {catalogue.Vendors[npc]}"), 360000); return; }
         if (travel.Current != Travel.State.Arrived) { Stop(travel.Failure); return; }
         Enter(destination, destination switch
         {

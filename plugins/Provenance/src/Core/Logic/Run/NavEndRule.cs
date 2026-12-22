@@ -4,7 +4,7 @@ namespace Provenance.Core.Logic.Run;
 
 /// <summary>What Travel does after Provenance's own navigation ended a walk without arriving.</summary>
 /// <remarks><see cref="UnstickPastNewWay"/>: the unsticking, starting past its first step (another way), which the trip already took.</remarks>
-internal enum NavEndStep { StoppedByPlayer, AskAgain, Unstick, UnstickPastNewWay, TeleportAndAskAgain, OtherLaunch, LandNearby, GiveUp }
+internal enum NavEndStep { StoppedByPlayer, AskAgain, Unstick, UnstickPastNewWay, TeleportAndAskAgain, AskWithoutHeight, OtherLaunch, LandNearby, GiveUp }
 
 /// <summary>
 /// The navigator's reason decides. A passing one (the map still being built, a zone change) is asked again. A stop on the way
@@ -17,18 +17,21 @@ internal enum NavEndStep { StoppedByPlayer, AskAgain, Unstick, UnstickPastNewWay
 /// A trip whose own guard already stepped aside and worked out a new way before it stopped skips the unsticking's first step (another way): it would only ask
 /// the same again (6 Dec 2026 log, Limsa's aethernet: the whole ladder seven times).
 /// A bare spot another plugin named, off the ground in a trip that can't fly, is given up at once: no start gets there.
+/// A map answer about a height that may be wrong is asked again without that height before anything else: it costs nothing.
 /// </summary>
 internal static class NavEndRule
 {
     /// <param name="bareSpotOnFoot">The goal is a bare spot (<c>Travel.BareSpot</c>) and the trip can't fly.</param>
+    /// <param name="heightInDoubt">The trip asked with a height that may be wrong (<see cref="SpotHeight.InDoubt"/>).</param>
     public static NavEndStep After(NavFailure failure, bool giveUpOnMapAnswer, bool canTeleport, bool unsticking, bool triedLaunch,
-        bool bareSpotOnFoot = false)
+        bool bareSpotOnFoot = false, bool heightInDoubt = false)
     {
         if (!failure.ByPlayer && !failure.Retryable)
         {
             if (OutOfReach(failure, bareSpotOnFoot)) return NavEndStep.GiveUp;
             if (failure.TakeOffRefused) return triedLaunch ? NavEndStep.GiveUp : NavEndStep.OtherLaunch;
             if (failure.LandingRefused) return NavEndStep.LandNearby;
+            if (failure.MapAnswer && heightInDoubt) return NavEndStep.AskWithoutHeight;
         }
         return After(failure.ByPlayer, failure.Retryable, failure.MapAnswer, giveUpOnMapAnswer, canTeleport,
             unsticking, failure.SteppedAside, failure.NoHeadway);
