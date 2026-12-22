@@ -320,7 +320,7 @@ internal sealed unsafe class Appraiser
         if (target == null) { TurnedAway(L($"Couldn't find the {npc.Name} here.")); return; }
         Status = L($"Talking to the {npc.Name}");
         if (Interact.RefusalOnFoot(target) is { } why) { TurnedAway(L($"Couldn't talk to the {npc.Name}: {why}.")); return; }
-        if (talkTries >= 6) { Fail(L($"Couldn't talk to the {npc.Name}.")); return; }
+        if (talkTries >= VendorTalkBudget.MaxClicks) { Fail(L($"Couldn't talk to the {npc.Name}.")); return; }
         // Only clicks sent count: while the character steps to a better spot, none goes out.
         var sent = Interact.TryStart(target);
         if (sent.HasValue) talkTries++;

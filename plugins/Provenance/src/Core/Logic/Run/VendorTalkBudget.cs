@@ -7,7 +7,8 @@ namespace Provenance.Core.Logic.Run;
 /// <summary>A vendor gets a bounded number of clicks, not a bounded number of guard polls.</summary>
 internal sealed class VendorTalkBudget
 {
-    private const int MaxClicks = 6;
+    /// <summary>The most a talk takes until the game's refusal stands (<see cref="TalkTries"/>): three from the mount, then four on foot.</summary>
+    public const int MaxClicks = 7;
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
     private DateTime deadline;
     private int clicks;

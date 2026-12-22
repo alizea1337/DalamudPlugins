@@ -244,7 +244,7 @@ internal sealed unsafe class BookBuyer
         if (npc == null) { FailAtExchange(L($"Couldn't find {o.NpcName} here."), VendorStopFailure.Refused); return; }
         Status = L($"Talking to {o.NpcName}");
         if (Interact.RefusalOnFoot(npc) is { } why) { FailAtExchange(L($"Couldn't talk to {o.NpcName}: {why}."), VendorStopFailure.Refused); return; }
-        if (talkTries >= 6) { FailAtExchange(L($"Couldn't talk to {o.NpcName}."), VendorStopFailure.Refused); return; }
+        if (talkTries >= VendorTalkBudget.MaxClicks) { FailAtExchange(L($"Couldn't talk to {o.NpcName}."), VendorStopFailure.Refused); return; }
         // Only clicks sent count: while the character steps to a better spot, none goes out.
         var sent = Interact.TryStart(npc);
         if (sent.HasValue) talkTries++;

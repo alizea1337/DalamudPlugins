@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using Provenance.Core.Logic.Run;
 using Xunit;
 
@@ -43,10 +44,42 @@ public sealed class VendorTalkBudgetTests
         for (var i = 0; i < 50; i++) budget.Observe(null);
         Assert.False(budget.ClicksUsed);
         Assert.False(budget.Expired(now + TalkTries.StepPatience * 2));
-        for (var i = 0; i < 5; i++) budget.Observe(false);
+        for (var i = 0; i < 6; i++) budget.Observe(false);
         Assert.True(budget.ClicksUsed);
         budget.Start(now);
         Assert.False(budget.ClicksUsed);
+    }
+
+    [Fact]
+    public void A_vendor_refused_from_the_mount_and_on_foot_is_given_up_for_the_games_refusal_before_the_clicks_run_out()
+    {
+        const ulong vendor = 1;
+        var tries = new TalkTries();
+        var budget = new VendorTalkBudget();
+        var now = DateTime.UnixEpoch;
+        var me = Vector3.Zero;
+        var mounted = true;
+        var clicks = 0;
+        budget.Start(now);
+        for (; !budget.Expired(now); now = now.AddSeconds(1))
+        {
+            if (tries.GivenUp(vendor, me, now, mounted) != null)
+            {
+                if (!mounted) break;
+                mounted = false;
+            }
+            Assert.False(budget.ClicksUsed);
+            var next = tries.Next(now, vendor, me, stepRunning: false, mounted: mounted, clickBlind: true);
+            if (next.Move == TalkMove.Step) me.X += 1;
+            if (next.Move != TalkMove.Click) continue;
+            tries.Clicked(now, vendor, me, mounted, next.NoSight);
+            tries.Seen(now, TalkTries.UnableFromHere);
+            budget.Observe(false);
+            clicks++;
+        }
+        Assert.NotNull(tries.GivenUp(vendor, me, now, mounted));
+        // Three from the mount (as it stands and after two steps), four on foot (one more without the sight check).
+        Assert.Equal(7, clicks);
     }
 
     [Fact]
@@ -55,7 +88,7 @@ public sealed class VendorTalkBudgetTests
         var budget = new VendorTalkBudget();
         var now = DateTime.UnixEpoch;
         budget.Start(now);
-        for (var i = 0; i < 6; i++) budget.Observe(true);
+        for (var i = 0; i < 7; i++) budget.Observe(true);
         Assert.True(budget.ClicksUsed);
         // Long after arrival the talk budget has run out; the shop closing gives the talk a fresh one.
         Assert.True(budget.ShopClosed(now.AddMinutes(5)));
