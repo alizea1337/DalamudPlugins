@@ -19,10 +19,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     private int landingKind = -1;
     private long? disabledSince;
     private long handedLogged = -1, playedPrompt = -1;
-    // Who has answered the call list, Tenpai or the player.
+    // Who has answered the call list, Tenpai or the player, and whether a self-drawn win was passed.
     private readonly CallAnswers answers = new();
-    // The prompt whose self-drawn win was passed.
-    private long passedWin = -1;
     private Situation? turn;
     private Decision? plan;
     private Target target;
@@ -264,7 +262,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         if (prompt != shownPrompt) { shownPrompt = prompt; promptSince = now; why = Reason.None; detail = 0; unclear = unsure = null; disabledSince = null; }
         if (!EmjState.Playing(state)) unclear = null;
         Hear(given, table, prompt, now);
-        table = table with { WinPassed = prompt == passedWin };
+        table = table with { WinPassed = answers.WinPassed(prompt) };
         if (state is EmjState.Result or EmjState.HandEnd)
         {
             plan = new(Call.Next, -1, []);
@@ -415,7 +413,6 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
                 if (Fire(addon, [11, plan.Option]) == null) { Stop(Reason.Refused); return prompt; }
                 answers.Give(prompt, plan.Action, plan.Option);
                 if (EmjState.Own(state)) raise.Restart();
-                if (plan.Action == Call.Pass && snapshot.Options.Contains(Call.Tsumo)) passedWin = prompt;
                 if (plan.Action == Call.Riichi)
                     declared = ((snapshot with { Options = [] }).ActionKey(), snapshot.Slots[plan.Moves[0].Index].Number);
                 else if (plan.Action == Call.Chi) chi = (plan.Low, snapshot.Offered);
@@ -486,8 +483,6 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
             if (hears.First(prompt, (table.State, op, value)))
                 log.Information("Tenpai heard an input that is not its own: {Op} {Value} (state {State}, {Time} ms into the prompt)",
                     op, value, table.State, now - promptSince);
-            // The player passed the win themselves.
-            if (op == 11 && table.Options.Contains(Call.Tsumo) && table.Options.ElementAtOrDefault(value) == Call.Pass) passedWin = prompt;
         }
         answers.Hear(prompt, given, table);
         raise.Hear(prompt, given.Select(g => new Heard(g.Op, table.Slots.Where(s => s.Tile.Kind >= 0 && s.Icon == g.Value).Select(s => s.Number).ToArray())), now);

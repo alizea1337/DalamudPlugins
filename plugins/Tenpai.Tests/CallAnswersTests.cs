@@ -65,6 +65,69 @@ public sealed class CallAnswersTests
         Assert.False(answers.ByHand(12));
     }
 
+    private static readonly Reading Turn = new() { State = EmjState.OwnTurn };
+    private static readonly Reading Win = Turn with { Popup = true, Options = [Call.Tsumo, Call.Pass] };
+
+    [Theory]
+    // Closed at once by the click: nothing is on offer any more, or the values still name an older call.
+    [InlineData(1, false, false, true)]
+    [InlineData(1, false, true, true)]
+    [InlineData(1, true, false, true)]
+    // The win taken, or no line of the list at all.
+    [InlineData(0, false, false, false)]
+    [InlineData(0, true, false, false)]
+    [InlineData(2, false, false, false)]
+    [InlineData(-1, false, false, false)]
+    public void AWinThePlayerPassesIsToldFromTheListAsItWasBeforeTheClick(int line, bool stillUp, bool oldNames, bool passed)
+    {
+        var answers = new CallAnswers();
+        answers.Hear(8, [], Turn);
+        answers.Hear(8, [], Win);
+        // Unreadable for a moment, as while it updates.
+        answers.Hear(8, [], Turn);
+        Assert.False(answers.WinPassed(8));
+        answers.Hear(8, [(11, line)], stillUp ? Win : oldNames ? Turn with { Options = [Call.Pass, Call.Ron] } : Turn);
+        Assert.Equal(passed, answers.WinPassed(8));
+        answers.Hear(8, [], Turn);
+        Assert.Equal(passed, answers.WinPassed(8));
+        // The last click counts.
+        if (stillUp) answers.Hear(8, [(11, 0)], Turn);
+        Assert.Equal(passed && !stillUp, answers.WinPassed(8));
+        // It is about this turn only.
+        answers.Hear(12, [], Turn);
+        Assert.False(answers.WinPassed(12));
+    }
+
+    [Fact]
+    public void AListNeverSeenOnScreenPassesNoWin()
+    {
+        // Names alone can be left from an earlier call: a win thrown away for them would be lost.
+        var answers = new CallAnswers();
+        answers.Hear(8, [], Win);
+        answers.Hear(12, [], Turn with { Options = [Call.Tsumo, Call.Pass] });
+        answers.Hear(12, [(11, 1)], Turn with { Options = [Call.Tsumo, Call.Pass] });
+        Assert.False(answers.WinPassed(12));
+        // Another call passed is no win passed.
+        answers.Hear(16, [], Win with { Options = [Call.Riichi, Call.Pass] });
+        answers.Hear(16, [(11, 1)], Turn);
+        Assert.False(answers.WinPassed(16));
+    }
+
+    [Fact]
+    public void AWinTenpaiPassesCountsToo()
+    {
+        var answers = new CallAnswers();
+        answers.Hear(8, [], Win);
+        answers.Give(8, Call.Pass, 1);
+        Assert.True(answers.WinPassed(8));
+        answers.Hear(12, [], Win);
+        answers.Give(12, Call.Tsumo, 0);
+        Assert.False(answers.WinPassed(12));
+        answers.Hear(16, [], Pon);
+        answers.Give(16, Call.Pass, 1);
+        Assert.False(answers.WinPassed(16));
+    }
+
     [Fact]
     public void AnAnswerHeardOnceTheNextTurnIsOnBelongsToTheLastOneUnlessAListIsUpAlready()
     {
