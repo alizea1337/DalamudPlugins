@@ -26,7 +26,7 @@ public class NavMoveTripTests
         public Vector3 At;
         public float Facing;
         public float HorizontalTravel { get; private set; }
-        public bool Mounted, Flying, InCombat, Sprinting;
+        public bool Mounted, Flying, InCombat, Sprinting, Swimming;
         /// <summary>Swimming under water: moves in three dimensions like flying.</summary>
         public bool Diving;
         public float Speed = 6f;
@@ -61,7 +61,7 @@ public class NavMoveTripTests
         private double movingFor;
         private float lastHeading = float.NaN;
 
-        public TripSense Sense() => new(T, At, Facing, Mounted, Flying, Diving: Diving, Busy: PendingMount != null, InCombat: InCombat, ManualTakeOff: Manual, Sprinting: Sprinting);
+        public TripSense Sense() => new(T, At, Facing, Mounted, Flying, Diving: Diving, Busy: PendingMount != null, InCombat: InCombat, ManualTakeOff: Manual, Sprinting: Sprinting, Swimming: Swimming);
 
         public TripOrder Step(Trip trip)
         {
@@ -2484,6 +2484,25 @@ public class NavMoveTripTests
             var sim = BesideAnEdge(1, mounted, 10, 12);
             var trip = new Trip(Request(goal, mounted: mounted), seed, (_, _) => true, groundTo: (_, to) => MathF.Abs(to.X) <= 0.4f,
                 solid: (from, way, length) => way.Y < 0 || MathF.Abs(from.X + way.X * length) >= 0.9f);
+            trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+            sim.Run(trip, 40);
+            Assert.True(trip.Phase == TripPhase.Done && trip.Asides == 0, $"seed {seed}: {trip.Phase} at {sim.At}, asides {trip.Asides}: {trip.Failure}");
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void OffTheMapAndInTheWaterNothingIsAPushTowardsAnEdge(bool mounted, bool swimming)
+    {
+        // It sets off where the map has no ground (behind a counter, on a crate) and slides along something there; or it swims.
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var goal = new Vector3(0, 0, 40);
+            var sim = BesideAnEdge(1, mounted, 0.5f, 2);
+            sim.Swimming = swimming;
+            var trip = new Trip(Request(goal, mounted: mounted), seed, (_, _) => true, groundTo: (from, to) => (swimming || from.Z > 4) && to.X <= 0.4f);
             trip.Planned(Walk(Vector3.Zero, goal), sim.T);
             sim.Run(trip, 40);
             Assert.True(trip.Phase == TripPhase.Done && trip.Asides == 0, $"seed {seed}: {trip.Phase} at {sim.At}, asides {trip.Asides}: {trip.Failure}");

@@ -301,6 +301,11 @@ public sealed partial class Trip
     /// in the heading (null: it wasn't: a pause, a creep).
     /// </summary>
     private (float Heading, double Since, int Frames)? sent;
+    /// <summary>
+    /// The character has stood on the map's ground on this trip. Before that (it sets off from behind a counter) nothing can push it off that
+    /// ground.
+    /// </summary>
+    private bool beenOnTheMap;
     /// <summary>Something pushed the character aside, and it isn't back on the way yet (<see cref="PushedOffTheMap"/>).</summary>
     private bool pushedAside;
     /// <summary>The new ways worked out because the old one led off the map from where a push had left the character.</summary>
@@ -1995,7 +2000,9 @@ public sealed partial class Trip
     /// </summary>
     private bool PushedOffTheMap(TripSense s, Vector3 stride, PathFollower f)
     {
-        if (f.Flying || groundTo == null || s.MoveState != 0 || sent is not { } last) return false;
+        if (f.Flying || groundTo == null || s.Swimming) return false;
+        beenOnTheMap = beenOnTheMap || groundTo(s.Position, s.Position);
+        if (!beenOnTheMap || s.MoveState != 0 || sent is not { } last) return false;
         var aside = OffTheOrder(stride) >= PushedAside;
         var push = aside && groundSpeed <= OwnPace(s) * PushedPace && s.Time - last.Since >= PushedAfter && last.Frames >= PushedAfterFrames;
         if (push) pushedAside = true;
@@ -2015,7 +2022,7 @@ public sealed partial class Trip
     /// past the crate and cuts the corner. It isn't pushed any more, so a new way from there does, without a step aside.
     /// </summary>
     private bool WayLeavesTheMap(TripSense s, Vector3 stride)
-        => pushedAside && pushedWays < MostPushedWays && groundTo != null && s.MoveState == 0 && sent is { } last && !groundTo(s.Position, s.Position + stride)
+        => pushedAside && pushedWays < MostPushedWays && groundTo != null && s.MoveState == 0 && !s.Swimming && sent is { } last && !groundTo(s.Position, s.Position + stride)
            && !groundTo(s.Position, s.Position + Heading.Direction(last.Heading) * WayAhead)
            && FallsAway(s.Position, last.Heading);
 
