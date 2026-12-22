@@ -132,10 +132,13 @@ internal sealed unsafe partial class Travel
     public static Action<MeasureSample>? Measured { get; set; }
 
     /// <summary>
-    /// What the run going now may still spend under the Security tab's gil limit (set by the plugin; null: no run, or no limit). A
-    /// teleport within the zone the teleport choice weighs is held to it.
+    /// What the run going now may still spend under the Security tab's gil limit (set by the plugin; null: no run, or no limit). Every
+    /// teleport within the zone is held to it (<see cref="Spendable"/>); one to another zone isn't, as the trip can't get there otherwise.
     /// </summary>
     public static Func<long?>? GilLeft { get; set; }
+
+    /// <summary>What a teleport within the zone may cost: held to the gil limit and to what the bags hold, so one the game would refuse for want of gil isn't chosen.</summary>
+    private static long Spendable => RunGil.Spendable(GilLeft?.Invoke(), GameState.BagCount(1));
     private readonly TeleportClock teleportClock = new();
     private TeleportTicket? ticket;
     private static double Seconds => Environment.TickCount64 / 1000.0;
@@ -392,24 +395,27 @@ internal sealed unsafe partial class Travel
     /// <summary>
     /// A map answer can use the usual rescue, unless the trip just came from the same aetheryte.
     /// </summary>
-    private bool MapAnswerTeleport => CanRecoverByTeleport
-        && teleportedTo != Rescue()?.AetheryteId;
+    private bool MapAnswerTeleport => MayRescue && Rescue() is { } to && teleportedTo != to.AetheryteId;
 
     /// <summary>The shipped table's times to the goal for <see cref="Rescue"/>, asked as the walk begins (null: none to go by).</summary>
     private System.Threading.Tasks.Task<Func<TeleportOption, TravelTime?>?>? rescueTimes;
 
     private void AskRescueTimes()
-        => rescueTimes = CanRecoverByTeleport && MayMount && Nav.OwnNavigator.MayRideIn(territory)
+        => rescueTimes = MayRescue && MayMount && Nav.OwnNavigator.MayRideIn(territory)
             ? ShippedTimes(new Vector3(approx.X, approxHeight ?? 0, approx.Y), !NoFly && MayFlyIn(territory)) : null;
 
-    /// <summary>Where the rescue within the zone teleports to (<see cref="TeleportChoice.Rescue"/>): the aetheryte nearest the goal, but none the shipped table knows has no way to it.</summary>
+    /// <summary>
+    /// Where the rescue within the zone teleports to (<see cref="TeleportChoice.Rescue"/>): the aetheryte nearest the goal, but none the
+    /// shipped table knows has no way to it, nor one that costs more than may be spent (<see cref="Spendable"/>). Null where none is left.
+    /// </summary>
     private Teleporter.Destination? Rescue()
     {
         var goal = new Vector3(approx.X, 0, approx.Y);
         var unlocked = Aetherytes(territory);
+        // A zone only an estate leads to (no public aetheryte unlocked).
+        if (unlocked.Count == 0) return Teleporter.NearestTo(territory, goal) is { } home && home.GilCost <= Spendable ? home : null;
         var table = rescueTimes is { IsCompletedSuccessfully: true, Result: { } shipped } ? shipped : null;
-        return TeleportChoice.Rescue(Options(unlocked), goal, table) is { } pick
-            ? unlocked.First(d => d.AetheryteId == pick.Id) : Teleporter.NearestTo(territory, goal);
+        return TeleportChoice.Rescue(Options(unlocked), goal, table, Spendable) is { } pick ? unlocked.First(d => d.AetheryteId == pick.Id) : null;
     }
 
     /// <summary>The aetheryte this trip last teleported to (into the zone, or within it); null before any.</summary>
@@ -423,8 +429,10 @@ internal sealed unsafe partial class Travel
     /// </summary>
     public bool BareSpot { get; init; }
 
-    private bool CanRecoverByTeleport => AllowRecoveryTeleport && AllowInZoneTeleport && !OnFoot && !KeepMount && !FailFast && !aethernetOnly && inZoneTeleports == 0
-        && Teleporter.NearestTo(territory, null) != null;
+    /// <summary>This trip may start over from the zone's aetheryte (once), whatever that costs.</summary>
+    private bool MayRescue => AllowRecoveryTeleport && AllowInZoneTeleport && !OnFoot && !KeepMount && !FailFast && !aethernetOnly && inZoneTeleports == 0;
+
+    private bool CanRecoverByTeleport => MayRescue && Rescue() != null;
 
     /// <summary>
     /// The rules for buildings and raised floors (Travel.Indoors.cs): out of a building on foot first, a target under a
@@ -1545,7 +1553,7 @@ internal sealed unsafe partial class Travel
                     case NavEndStep.GiveUp:
                         Note($"{what}: {Navigator.Name}: {ended.Text} (giving up without unsticking)");
                         RouteRefusal = walkLeg.DestinationRefusal(ended, exactLanding);
-                        FailToReach(ended.Text);
+                        FailToReach(ended.Text + (ended.MapAnswer ? RescueTooDear() : ""));
                         return;
                 }
                 Note($"{what}: {ended.Text} Asking again.");
@@ -1799,7 +1807,7 @@ internal sealed unsafe partial class Travel
             TeleportInZone();
             return;
         }
-        if (stuckCount >= 3) FailToReach(L($"Got stuck on the way to {what}. {Navigator.Name} can't find a way there from here{Reason()}; move a bit and start again."));
+        if (stuckCount >= 3) FailToReach(L($"Got stuck on the way to {what}. {Navigator.Name} can't find a way there from here{Reason()}; move a bit and start again.") + RescueTooDear());
     }
 
     // NAV-LEGACY W9: Dismount presses on an air arrival (vnavmesh arrived hovering); own Trip.Land does this. See .scratch/nav-cut/leftovers.md.
@@ -1888,7 +1896,7 @@ internal sealed unsafe partial class Travel
                 }
                 if (step >= 4)
                 {
-                    FailToReach(inZoneTeleports > 0 ? L($"Got stuck on the way to {what}, even after jumping, backing off, side-stepping and teleporting{Reason()}. Move a bit and start again.") : L($"Got stuck on the way to {what}, even after jumping, backing off and side-stepping{Reason()}. Move a bit and start again."));
+                    FailToReach(inZoneTeleports > 0 ? L($"Got stuck on the way to {what}, even after jumping, backing off, side-stepping and teleporting{Reason()}. Move a bit and start again.") : L($"Got stuck on the way to {what}, even after jumping, backing off and side-stepping{Reason()}. Move a bit and start again.") + RescueTooDear());
                     return true;
                 }
                 return false;
@@ -2078,10 +2086,8 @@ internal sealed unsafe partial class Travel
             if (inZoneOptions.Count == 0) return false;
             var goal = new Vector3(approx.X, approxHeight ?? me.Y, approx.Y);
             var mayFly = !NoFly && MayFlyHere();
-            // Held to the gil limit and to what the bags hold: a teleport the game would refuse for want of gil isn't chosen.
-            var spendable = RunGil.Spendable(GilLeft?.Invoke(), GameState.BagCount(1));
             var mayRide = MayMount && Nav.OwnNavigator.MayRideIn(territory);
-            teleportAsk = TeleportAsk.InThisZone(Options(inZoneOptions), me, goal, Navigator.TimesIn(territory), mayFly, spendable, MapTimes(goal, mayFly),
+            teleportAsk = TeleportAsk.InThisZone(Options(inZoneOptions), me, goal, Navigator.TimesIn(territory), mayFly, Spendable, MapTimes(goal, mayFly),
                 mayRide ? ShippedTimes(goal, mayFly) : null, Seconds, mayRide);
         }
         if (teleportAsk == null) return false;
@@ -2467,6 +2473,11 @@ internal sealed unsafe partial class Travel
 
     /// <summary>Provenance's own navigation's last reason, for the end of a failure message: " (the reason)", or nothing.</summary>
     private string Reason() => lastNavFailure is { } f ? $" ({f.Text.TrimEnd('.')})" : "";
+
+    /// <summary>For the end of a failure message: the trip would have started over from the zone's aetheryte, but for the price; or nothing.</summary>
+    private string RescueTooDear()
+        => MayRescue && Teleporter.NearestTo(territory, null) != null && Rescue() == null
+            ? " " + L("Starting over from the aetheryte would cost more gil than you have or than your gil limit still allows.") : "";
 
     private static void Note(string text) => DebugLog.Write("travel", text);
 

@@ -129,12 +129,13 @@ public static class TeleportChoice
 
     /// <summary>
     /// Where the rescue within the zone teleports to: the aetheryte nearest the goal across, leaving out those the shipped table knows have
-    /// no way to it (<see cref="TravelTimes.TableAmong"/>; <paramref name="table"/> null: no table). Null without an aetheryte.
+    /// no way to it (<see cref="TravelTimes.TableAmong"/>; <paramref name="table"/> null: no table) and those that cost more than
+    /// <paramref name="spendable"/> gil. Null where none is left.
     /// </summary>
-    public static TeleportOption? Rescue(IReadOnlyList<TeleportOption> options, Vector3 goal, Func<TeleportOption, TravelTime?>? table)
+    public static TeleportOption? Rescue(IReadOnlyList<TeleportOption> options, Vector3 goal, Func<TeleportOption, TravelTime?>? table, long spendable)
     {
         var known = table == null ? null : TravelTimes.TableAmong(options, table);
-        return options.Where(o => known?.Invoke(o) is not { } time || float.IsFinite(time.Seconds))
+        return options.Where(o => o.Gil <= spendable && (known?.Invoke(o) is not { } time || float.IsFinite(time.Seconds)))
             .MinBy(o => o.At is { } at ? TravelTimes.Across(at, goal) : float.MaxValue);
     }
 }

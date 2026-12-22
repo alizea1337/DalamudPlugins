@@ -111,15 +111,30 @@ public class TeleportChoiceTests
         var far = Aetheryte(2, 10, 100);
         TravelTime Table(float seconds) => new(seconds, TravelSource.Table);
         // The nearer one has no way to the goal on the ground, the other has.
-        Assert.Equal(2u, TeleportChoice.Rescue([near, far], goal, o => Table(o.Id == 1 ? float.PositiveInfinity : 40))!.Id);
+        Assert.Equal(2u, TeleportChoice.Rescue([near, far], goal, o => Table(o.Id == 1 ? float.PositiveInfinity : 40), long.MaxValue)!.Id);
         // Both have a way: the nearer, however long the table says it takes.
-        Assert.Equal(1u, TeleportChoice.Rescue([near, far], goal, o => Table(o.Id == 1 ? 90 : 40))!.Id);
+        Assert.Equal(1u, TeleportChoice.Rescue([near, far], goal, o => Table(o.Id == 1 ? 90 : 40), long.MaxValue)!.Id);
         // A no-way that stands alone may be the table's mistake, and no table says nothing: the nearer.
-        Assert.Equal(1u, TeleportChoice.Rescue([near, far], goal, o => o.Id == 1 ? Table(float.PositiveInfinity) : null)!.Id);
-        Assert.Equal(1u, TeleportChoice.Rescue([near, far], goal, null)!.Id);
+        Assert.Equal(1u, TeleportChoice.Rescue([near, far], goal, o => o.Id == 1 ? Table(float.PositiveInfinity) : null, long.MaxValue)!.Id);
+        Assert.Equal(1u, TeleportChoice.Rescue([near, far], goal, null, long.MaxValue)!.Id);
         // One whose place isn't known comes last.
-        Assert.Equal(2u, TeleportChoice.Rescue([new TeleportOption(3, "C", null, 1), far], goal, null)!.Id);
-        Assert.Null(TeleportChoice.Rescue([], goal, null));
+        Assert.Equal(2u, TeleportChoice.Rescue([new TeleportOption(3, "C", null, 1), far], goal, null, long.MaxValue)!.Id);
+        Assert.Null(TeleportChoice.Rescue([], goal, null, long.MaxValue));
+    }
+
+    [Fact]
+    public void TheRescueTakesNoAetheryteThatCostsMoreThanMayBeSpent()
+    {
+        var goal = new Vector3(100, 0, 0);
+        var near = Aetheryte(1, 90, 300);
+        var far = Aetheryte(2, 10, 200);
+        TravelTime Table(float seconds) => new(seconds, TravelSource.Table);
+        Assert.Equal(1u, TeleportChoice.Rescue([near, far], goal, null, spendable: 300)!.Id);
+        // 200 gil to spend: the nearest costs more, so the next one that doesn't.
+        Assert.Equal(2u, TeleportChoice.Rescue([near, far], goal, null, spendable: 200)!.Id);
+        Assert.Null(TeleportChoice.Rescue([near, far], goal, null, spendable: 199));
+        // One that is cheap enough but known to have no way to the goal isn't paid for because the one that has a way is too dear.
+        Assert.Null(TeleportChoice.Rescue([near, far], goal, o => Table(o.Id == 2 ? float.PositiveInfinity : 40), spendable: 200));
     }
 
     [Fact]

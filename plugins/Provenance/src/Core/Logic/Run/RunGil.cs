@@ -3,8 +3,8 @@ using System;
 namespace Provenance.Core.Logic.Run;
 
 /// <summary>
-/// What the run going now may still spend under the Security tab's gil limit, for the travel code, which knows no run (a teleport within
-/// the zone the teleport choice weighs is held to it): the limit less what the bags have lost since the run started, as the runs reckon
+/// What the run going now may still spend under the Security tab's gil limit, for the travel code, which knows no run (every teleport within
+/// the zone is held to it, the choice's and the rescue of a trip that is stuck): the limit less what the bags have lost since the run started, as the runs reckon
 /// their own spending. No run, or the limit off: no limit. Watched every frame by the plugin; the bags are read only when a run starts.
 /// </summary>
 public sealed class RunGil

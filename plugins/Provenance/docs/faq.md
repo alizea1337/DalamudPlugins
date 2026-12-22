@@ -164,6 +164,10 @@ Receiving gil does not undo a purchase. If the shop confirms only part of a purc
 stays reserved. In regular orders, Grand Company expeditions and Custom Deliveries, teleport fees can
 also leave less gil for shopping.
 
+Teleports inside the zone you are in are held to the limit as well. A run takes the quicker way by aetheryte, or
+starts over from the aetheryte when it is stuck, only when the gil left under the limit and the gil you carry cover
+the fee. A stuck run that can't pay for it stops and says so. A teleport to another zone is made all the same.
+
 A queue shares one limit. A lower limit applies straight away. To spend more than the limit you started
 with, start a new run. If you started without a limit, the run follows the current setting.
 
