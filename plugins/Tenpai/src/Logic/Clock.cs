@@ -94,7 +94,7 @@ internal static class Clock
     /// second, both inputs of a discard with the gate's settling before each, and the timer's whole-second rounding still
     /// fit, and the move lands before the turn would be handed over (<see cref="TurnClock.Late"/>).
     /// </summary>
-    /// <param name="calls">The own turn has a call list: a riichi takes two more inputs, which need two seconds more.</param>
+    /// <param name="calls">The own turn has a call list: a riichi is one more input, which may have to be given twice, and needs two seconds more.</param>
     public static long Budget(int? secondsLeft, int thinkSeconds, bool calls = false)
     {
         long most = Math.Clamp(thinkSeconds, 0, 10) * 1000L, more = calls ? 2000 : 0;

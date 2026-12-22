@@ -379,14 +379,14 @@ public class LookaheadTests
     [InlineData(11)]
     [InlineData(15)]
     [InlineData(20)]
-    public void ARiichiLeavesTimeForItsFourInputs(int? seconds)
+    public void ARiichiLeavesTimeForItsThreeInputs(int? seconds)
     {
-        // Riichi, the tile picked, its highlight and its commit, each after the gate settled; the call list closing and the hand
-        // solved again in between; a highlight the game never acknowledges.
-        const long Settle = 400, Again = 500;
+        // The riichi, given twice a second apart, the tile's highlight and its commit, each after the gate settled; the call list
+        // closing and the hand solved again in between; a highlight the game never acknowledges.
+        const long Settle = 400, Repeat = 1000, Again = 500;
         var clock = new TurnClock();
         clock.Open(8, seconds, 10, 0, 0, calls: true);
-        long committed = clock.Deadline + TurnClock.Grace + Settle + Again + Settle + Settle + DiscardSteps.Acknowledge + Settle;
+        long committed = clock.Deadline + TurnClock.Grace + Settle + Repeat + Again + Settle + DiscardSteps.Acknowledge + Settle;
         Assert.False(clock.Late(8, committed), $"committed at {committed} ms");
     }
 
@@ -402,12 +402,12 @@ public class LookaheadTests
     public void ACallListThatComesLateLeavesTheRiichiItsTimeToo(int? seconds, long at)
     {
         // The inputs of the test above, on a turn whose clock opened before the list was up.
-        const long Settle = 400, Again = 500;
+        const long Settle = 400, Repeat = 1000, Again = 500;
         var clock = Opened(seconds);
         clock.Calls(at);
         Assert.True(clock.Deadline >= at);
         long deadline = clock.Deadline;
-        long committed = deadline + TurnClock.Grace + Settle + Again + Settle + Settle + DiscardSteps.Acknowledge + Settle;
+        long committed = deadline + TurnClock.Grace + Settle + Repeat + Again + Settle + DiscardSteps.Acknowledge + Settle;
         Assert.False(clock.Late(8, committed), $"committed at {committed} ms");
         // Only the list's coming counts, not every reading it is up on.
         clock.Calls(at + 1000);

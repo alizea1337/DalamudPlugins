@@ -18,7 +18,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     private readonly DiscardCheck landing = new();
     private int landingKind = -1;
     private long? disabledSince;
-    private long handedLogged = -1, playedPrompt = -1, pickedPrompt = -1;
+    private long handedLogged = -1, playedPrompt = -1;
     // The answer last given to a call list.
     private (long Prompt, Call Action, int Option) answered = (-1, default, -1);
     // The prompt whose self-drawn win was passed.
@@ -240,8 +240,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         Tell(addon, table, now);
         Land(table, now);
         sets = Math.Max(sets, PromptCycle.Sets(table.Melds[0]));
-        // Gate stages per prompt: +0 a call, a pass or Next; +1 the chi sequence or the riichi tile; +2 the discard's
-        // highlight; +3 its commit.
+        // Gate stages per prompt: +0 a call, a pass or Next; +1 the chi sequence; +2 the discard's highlight; +3 its commit, or
+        // the win that comes on offer only after the highlight.
         long prompt = cycle.Observe(state, sets, table.Rivers.Skip(1).Sum(r => r.Length)) * 4;
         table = table with { WinPassed = prompt == passedWin };
         bool mine = BeginTurn(prompt);
@@ -414,18 +414,6 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         }
         disabledSince = null;
         if (Held(slot, prompt)) return prompt;
-        // After Tenpai's own Riichi the game first takes the tile to declare with ([12, slot], 13 for the drawn tile, as
-        // another plugin sends it), then the discard. If the pick already discarded, the state moves on and no discard follows.
-        if (snapshot.DeclaredSlot >= 0 && pickedPrompt != prompt)
-        {
-            if (MayAct(prompt + 1, now, true, key))
-            {
-                raise.Own(slot, snapshot.Slots);
-                if (Fire(addon, [12, slot.Number]) == null) Stop(Reason.Refused);
-                else pickedPrompt = prompt;
-            }
-            return prompt;
-        }
         // While an earlier discard has not landed, a flickering state that starts a new prompt must not send it twice.
         if (landing.Pending) { Wait(prompt, "the last discard has not landed yet"); return prompt; }
         // A discard decided early, or taken over from the player, must not go out past a riichi or a quad about to be offered.
