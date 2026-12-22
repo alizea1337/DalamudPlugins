@@ -2234,6 +2234,34 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void WorkingOutANewWayHasItsOwnLimitNotTheTrips()
+    {
+        // Eight yalms, stuck half way: the trip's own limit (35 s) runs out before the 38 s a new way may take.
+        var goal = new Vector3(0, 0, 8);
+        var sim = new Sim { WallAtZ = 4 };
+        var trip = Started(sim, Request(goal), Walk(Vector3.Zero, goal));
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+        sim.Run(trip, 37);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        sim.WallAtZ = null;
+        trip.Planned(Walk(sim.At, goal), sim.T);
+        sim.Run(trip, 10);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+    }
+
+    [Fact]
+    public void ANewWayThatNeverComesEndsTheTrip()
+    {
+        var goal = new Vector3(0, 0, 8);
+        var sim = new Sim { WallAtZ = 4 };
+        var trip = Started(sim, Request(goal), Walk(Vector3.Zero, goal));
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+        sim.Run(trip, 39);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Equal("Working out a new way took too long.", trip.Failure);
+    }
+
+    [Fact]
     public void AWholeTripIsBounded()
     {
         // Crawling: a yalm every three seconds is headway (never "stuck"), but 30 yalms take far longer than a trip may.

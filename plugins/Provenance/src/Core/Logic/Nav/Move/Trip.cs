@@ -1044,8 +1044,8 @@ public sealed partial class Trip
             groundObservableSince = s.Time;
             if (Phase == TripPhase.StepAside) observedRecovery = null;
         }
-        // A link's time (a talk, a ride, a loading screen) is bounded on its own, not by the trip's time limit.
-        if (Phase == TripPhase.Link && !double.IsNaN(lastSeen) && s.Time > lastSeen) deadline += s.Time - lastSeen;
+        // A link's time (a talk, a ride, a loading screen) is bounded on its own, not by the trip's time limit; so is working out a new way.
+        if (Phase is TripPhase.Link or TripPhase.Replanning && !double.IsNaN(lastSeen) && s.Time > lastSeen) deadline += s.Time - lastSeen;
         groundSpeed = hasPrevious && !double.IsNaN(lastSeen) && s.Time > lastSeen ? Across(s.Position, previous) / (float)(s.Time - lastSeen) : 0f;
         lastSeen = s.Time;
         var before = hasPrevious ? previous : s.Position;
@@ -1612,8 +1612,6 @@ public sealed partial class Trip
     private TripOrder PlanFromLaunch(TripSense s, bool reached)
     {
         GroundAfterLaunch = !reached;
-        // The six-yalm walk's deadline must not cut short the new map query.
-        deadline = s.Time + PlanLimit.TotalSeconds;
         Enter(TripPhase.Replanning, s.Time);
         return Replanning(s);
     }
