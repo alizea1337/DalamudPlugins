@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.Config;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
@@ -520,10 +521,21 @@ internal static unsafe class Teleporter
     // Addon 102686 asks to spend a ticket. Addon 3217 is the ordinary destination and fee confirmation.
     internal const uint TicketRow = 102686;
     private static readonly Lazy<IReadOnlyList<QuestionShape>> ticketTexts = new(() => Questions.Addon(TicketRow));
-    private static readonly Lazy<string?> ticketName = new(() => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(7569)?.Name.ExtractText());
+    private const uint AetheryteTicket = 7569;
+    private static readonly Lazy<string?> ticketName = new(() => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(AetheryteTicket)?.Name.ExtractText());
 
     /// <summary>The player's choice for the ticket question (Navigation settings); null or Ask leaves it to the player.</summary>
     public static Func<TicketUse>? TicketChoice { get; set; }
+
+    /// <summary>How a teleport asked for now would be paid: the tickets in the bags, the game's Teleport Settings and the player's choice above.</summary>
+    public static TeleportPayment Payment => new(GameState.BagCount(AetheryteTicket), GameSetting(UiConfigOption.TelepoTicketUseType),
+        GameSetting(UiConfigOption.TelepoTicketGilSetting) ?? uint.MaxValue, TicketChoice?.Invoke() ?? TicketUse.Ask);
+
+    private static uint? GameSetting(UiConfigOption option)
+    {
+        try { return Services.GameConfig.TryGet(option, out uint value) ? value : null; }
+        catch (AggregateException) { return null; } // Dalamud's reader of these settings failed to start.
+    }
 
     // Let the teleport observe its own window while it loads. WaitForTicket checks the fresh
     // invoker, the game text and the player's choice before sending any reply.

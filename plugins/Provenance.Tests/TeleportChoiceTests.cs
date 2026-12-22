@@ -138,6 +138,22 @@ public class TeleportChoiceTests
     }
 
     [Fact]
+    public void ATeleportATicketPaysForIsHeldBackByNoGil()
+    {
+        var goal = new Vector3(100, 0, 0);
+        var near = Aetheryte(1, 90, 300) with { ByTicket = true };
+        var far = Aetheryte(2, 10, 200);
+        // The rescue: nothing left to spend, and the ticket pays the nearest.
+        Assert.Equal(1u, TeleportChoice.Rescue([near, far], goal, null, spendable: 0)!.Id);
+        // Within the zone, with nothing left under the limit; the log says what paid.
+        var inZone = TeleportChoice.Choose([near, far], Times((1, 10), (2, 12)), Teleport, new TravelTime(90, TravelSource.Map), gilLeft: 0);
+        Assert.Equal(1u, inZone.Chosen!.Id);
+        Assert.Contains("300 gil by ticket", inZone.Line);
+        // To another zone, with gil for the other one only: the quicker one isn't left out for its price.
+        Assert.Equal(1u, TeleportChoice.Choose([near, far], Times((1, 10), (2, 30)), Teleport, gilInBags: 200).Chosen!.Id);
+    }
+
+    [Fact]
     public void WithoutAnyTravelTimeAnotherZoneTakesTheCheapestAndTheCurrentZoneNone()
     {
         var options = new[] { new TeleportOption(1, "A", null, 300), new TeleportOption(2, "B", null, 120) };

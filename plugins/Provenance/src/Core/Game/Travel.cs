@@ -140,6 +140,10 @@ internal sealed unsafe partial class Travel
 
     /// <summary>What a teleport within the zone may cost: held to the gil limit and to what the bags hold, so one the game would refuse for want of gil isn't chosen.</summary>
     private static long Spendable => RunGil.Spendable(GilLeft?.Invoke(), GameState.BagCount(1));
+
+    /// <summary>The most gil a teleport the trip can't do without may take: nothing where only an Aetheryte Ticket can pay it (<see cref="TeleportPayment.NoGil"/>).</summary>
+    private static long Fee(Teleporter.Destination d) => Teleporter.Payment.NoGil(d.GilCost, GameState.BagCount(1)) ? 0 : d.GilCost;
+
     private readonly TeleportClock teleportClock = new();
     private TeleportTicket? ticket;
     private static double Seconds => Environment.TickCount64 / 1000.0;
@@ -424,9 +428,9 @@ internal sealed unsafe partial class Travel
         var goal = new Vector3(approx.X, 0, approx.Y);
         var unlocked = Aetherytes(territory);
         // A zone only an estate leads to (no public aetheryte unlocked).
-        if (unlocked.Count == 0) return Teleporter.NearestTo(territory, goal) is { } home && home.GilCost <= Spendable ? home : null;
+        if (unlocked.Count == 0) return Teleporter.NearestTo(territory, goal) is { } home && Fee(home) <= Spendable ? home : null;
         var table = rescueTimes is { IsCompletedSuccessfully: true, Result: { } shipped } ? shipped : null;
-        return TeleportChoice.Rescue(Options(unlocked), goal, table, Spendable) is { } pick ? unlocked.First(d => d.AetheryteId == pick.Id) : null;
+        return TeleportChoice.Rescue(Options(unlocked, needed: true), goal, table, Spendable) is { } pick ? unlocked.First(d => d.AetheryteId == pick.Id) : null;
     }
 
     /// <summary>The aetheryte this trip last teleported to (into the zone, or within it); null before any.</summary>
@@ -950,7 +954,7 @@ internal sealed unsafe partial class Travel
                     return;
                 }
                 // One within the zone was chosen within the limit.
-                if (HoldTeleportsToGil && !forceTeleport && RunGil.OverLimit(GilLeft?.Invoke(), dest.GilCost))
+                if (HoldTeleportsToGil && !forceTeleport && RunGil.OverLimit(GilLeft?.Invoke(), Fee(dest)))
                 {
                     Fail(L($"The teleport to {dest.Name} costs {dest.GilCost:N0} gil, more than your gil limit still allows."));
                     return;
@@ -2169,9 +2173,18 @@ internal sealed unsafe partial class Travel
     private static List<Teleporter.Destination> Aetherytes(uint zone)
         => Teleporter.Unlocked().Where(d => d.TerritoryId == zone && d.Estate == null).ToList();
 
-    /// <summary>The aetherytes as the teleport choice takes them: id, name, where it stands (from the game's data) and the price now.</summary>
-    internal static List<TeleportOption> Options(IEnumerable<Teleporter.Destination> aetherytes)
-        => aetherytes.Select(d => new TeleportOption(d.AetheryteId, d.Name, Teleporter.Position(d.AetheryteId), d.GilCost)).ToList();
+    /// <summary>The aetherytes as the teleport choice takes them: id, name, where it stands (from the game's data), the price now and whether a ticket pays it.</summary>
+    /// <param name="needed">
+    /// The trip can't do without the teleport: one the game would ask the player about counts as paid by ticket too where the bags don't hold
+    /// its price (<see cref="Fee"/>). The choice's own teleports aren't worth a question that leaves only the ticket.
+    /// </param>
+    internal static List<TeleportOption> Options(IEnumerable<Teleporter.Destination> aetherytes, bool needed = false)
+    {
+        var payment = Teleporter.Payment;
+        var bags = GameState.BagCount(1);
+        return aetherytes.Select(d => new TeleportOption(d.AetheryteId, d.Name, Teleporter.Position(d.AetheryteId), d.GilCost,
+            needed ? payment.NoGil(d.GilCost, bags) : payment.ByTicket(d.GilCost))).ToList();
+    }
 
     /// <summary>The shipped table's times for the teleport choice (<see cref="Nav.ShippedTravelTimes"/>).</summary>
     private System.Threading.Tasks.Task<Func<TeleportOption, TravelTime?>?>? ShippedTimes(Vector3 goal, bool mayFly)

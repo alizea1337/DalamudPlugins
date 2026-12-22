@@ -21,7 +21,12 @@ public enum TravelSource
 public readonly record struct TravelTime(float Seconds, TravelSource Source);
 
 /// <summary>An aetheryte a teleport may go to: the game's id, its name (for the log), where it stands (null: not known) and its price now.</summary>
-public sealed record TeleportOption(uint Id, string Name, Vector3? At, long Gil);
+/// <param name="ByTicket">An Aetheryte Ticket pays that price, not gil (<see cref="TeleportPayment"/>).</param>
+public sealed record TeleportOption(uint Id, string Name, Vector3? At, long Gil, bool ByTicket = false)
+{
+    /// <summary>The gil that goes: what a gil limit and the bags are held against.</summary>
+    public long Fee => ByTicket ? 0 : Gil;
+}
 
 /// <summary>
 /// One aetheryte as the choice saw it: the time from it to the goal (null: none known), the whole way by it (the teleport and that time)
@@ -45,12 +50,14 @@ public sealed record TeleportPick(TeleportOption? Chosen, IReadOnlyList<Teleport
                 ? FormattableString.Invariant($"teleport choice in this zone (without a teleport {w.Seconds:0} s, {Name(w.Source)}; a teleport {TeleportSeconds:0.#} s{(GilLeft is { } g ? $"; {g} gil left" : "")}): ")
                 : FormattableString.Invariant($"teleport choice for another zone (a teleport {TeleportSeconds:0.#} s): "));
             line.Append(string.Join("; ", Considered.Select(c => c.Seconds is { } s && c.Time is { } t
-                ? FormattableString.Invariant($"{c.Option.Name} {s:0} s ({Name(t.Source)}, {c.Option.Gil} gil){(c.LeftOut != null ? ", " + c.LeftOut : "")}")
-                : FormattableString.Invariant($"{c.Option.Name} ({c.Option.Gil} gil, {c.LeftOut})"))));
+                ? FormattableString.Invariant($"{c.Option.Name} {s:0} s ({Name(t.Source)}, {Price(c.Option)}){(c.LeftOut != null ? ", " + c.LeftOut : "")}")
+                : FormattableString.Invariant($"{c.Option.Name} ({Price(c.Option)}, {c.LeftOut})"))));
             line.Append(Chosen != null ? $" -> {Chosen.Name}" : Without != null ? " -> none, the trip goes on without a teleport" : " -> none");
             return line.ToString();
         }
     }
+
+    private static string Price(TeleportOption option) => FormattableString.Invariant($"{option.Gil} gil{(option.ByTicket ? " by ticket" : "")}");
 
     /// <summary>A source's name in the log.</summary>
     public static string Name(TravelSource source) => source switch
@@ -106,14 +113,14 @@ public static class TeleportChoice
             string? leftOut = null;
             if (without is { } w)
             {
-                if (gilLeft is { } left && option.Gil > left) leftOut = FormattableString.Invariant($"costs more than the {left} gil left");
+                if (gilLeft is { } left && option.Fee > left) leftOut = FormattableString.Invariant($"costs more than the {left} gil left");
                 else if (seconds > w.Seconds - InZoneSaving) leftOut = FormattableString.Invariant($"saves {w.Seconds - seconds:0} s, under {InZoneSaving:0}");
             }
             considered.Add(new TeleportConsidered(option, time, seconds, leftOut));
         }
-        if (without == null && gilInBags is { } bags && considered.Any(c => c.Seconds != null && c.Option.Gil <= bags))
+        if (without == null && gilInBags is { } bags && considered.Any(c => c.Seconds != null && c.Option.Fee <= bags))
             for (var i = 0; i < considered.Count; i++)
-                if (considered[i] is { Seconds: not null } c && c.Option.Gil > bags)
+                if (considered[i] is { Seconds: not null } c && c.Option.Fee > bags)
                     considered[i] = c with { LeftOut = FormattableString.Invariant($"costs more than the {bags} gil in the bags") };
         var open = considered.Where(c => c.Seconds != null && c.LeftOut == null).ToList();
         TeleportOption? chosen = null;
@@ -135,7 +142,7 @@ public static class TeleportChoice
     public static TeleportOption? Rescue(IReadOnlyList<TeleportOption> options, Vector3 goal, Func<TeleportOption, TravelTime?>? table, long spendable)
     {
         var known = table == null ? null : TravelTimes.TableAmong(options, table);
-        return options.Where(o => o.Gil <= spendable && (known?.Invoke(o) is not { } time || float.IsFinite(time.Seconds)))
+        return options.Where(o => o.Fee <= spendable && (known?.Invoke(o) is not { } time || float.IsFinite(time.Seconds)))
             .MinBy(o => o.At is { } at ? TravelTimes.Across(at, goal) : float.MaxValue);
     }
 }
