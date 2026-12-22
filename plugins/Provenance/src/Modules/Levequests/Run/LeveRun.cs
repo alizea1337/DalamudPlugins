@@ -297,6 +297,8 @@ internal sealed unsafe class LeveRun : IActivity
     {
         var state = Mine!;
         if (LeveGame.InJournal(previousLeve) && now < nextLeveBy) { Status = L("Waiting for the journal to drop the finished leve"); return; }
+        // A bag reading missed right after a hand-in isn't "not ready": wait for it (the phase's deadline bounds the wait).
+        if (!LeveGame.BagsLoaded) { Status = L("Waiting for your bags to load"); return; }
         if (state.Band == 0) { NextTakenAlong(state); return; }
         var pick = NextOfBand(state);
         if (pick.Leve is { } next)
@@ -319,8 +321,6 @@ internal sealed unsafe class LeveRun : IActivity
     /// </summary>
     private void NextTakenAlong(LeveRunState state)
     {
-        // A bag reading missed right after a hand-in isn't "not ready": wait for it (the phase's deadline bounds the wait).
-        if (!LeveGame.BagsLoaded) { Status = L("Waiting for your bags to load"); return; }
         var catalogue = module.Catalogue;
         var next = LeveBatch.NextAccepted(state.BatchAccepted, LeveGame.InJournal,
             id => catalogue?.Leve(id) is { } leve && Ready(leve.Info, leve.Info.Sets));
