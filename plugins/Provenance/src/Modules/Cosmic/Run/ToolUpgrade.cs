@@ -201,6 +201,7 @@ internal sealed unsafe class ToolUpgrade
     public void Cancel()
     {
         travel.Cancel();
+        if (step == Step.Talk) Interact.StopApproach();
         var atCounter = step is Step.Talk or Step.Report or Step.Class or Step.Confirm or Step.Wait or Step.Leave;
         foreach (var w in CounterWindows.ToClose(atCounter, ownQuestion: Questions.Prompt() is { } asked && OwnQuestion(asked) >= 0))
             if (Interact.IsOpen(w)) Interact.Close(w);
@@ -611,6 +612,7 @@ internal sealed unsafe class ToolUpgrade
     {
         DebugLog.Write("tools", "[!] " + why);
         travel.Cancel();
+        if (step == Step.Talk) Interact.StopApproach();
         Failure = why;
         Leave(() => step = Step.Failed);
     }

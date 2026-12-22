@@ -327,6 +327,7 @@ internal sealed unsafe class Homecoming
     {
         var busy = !Finished && step != Step.Idle;
         StopYardWalk();
+        if (step is Step.Talk or Step.Door) Interact.StopApproach();
         var loading = Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51];
         travel.Cancel();
         if (busy && !loading) Teleporter.CancelCast();

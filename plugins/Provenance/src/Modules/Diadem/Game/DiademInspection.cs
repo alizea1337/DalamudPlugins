@@ -353,6 +353,7 @@ internal sealed unsafe class DiademInspection(Func<int> freeApproved)
     public void Stop()
     {
         if (step == Step.Travel) travel.Cancel();
+        if (step == Step.Talk) Interact.StopApproach();
         if (windowId != 0 && DiademWindows.Ready && !Scene.Busy && !DiademWindows.AnyDialogue &&
             !Interact.IsOpen("InputNumeric") && !Interact.IsOpen("ContextMenu") && Interact.Ready(Window) is var window && window != null && window->Id == windowId)
             Interact.Close(Window);

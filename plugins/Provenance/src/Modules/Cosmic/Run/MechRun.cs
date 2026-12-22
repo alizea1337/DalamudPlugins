@@ -400,6 +400,7 @@ internal sealed class MechRun(CoreContext core)
     {
         if (Done) return;
         CancelTravel();
+        if (step == Step.Counter) Interact.StopApproach();
         Services.Chat.LogMessage -= OnLog;
         step = Step.Idle;
     }

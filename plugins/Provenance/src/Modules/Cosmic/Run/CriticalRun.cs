@@ -365,6 +365,7 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
     private void ReleaseWorkers()
     {
         if (step == Step.ToPoint) travel.Cancel();
+        if (step == Step.HandIn) Interact.StopApproach();
         if (step == Step.Gather) gatherer.Cancel();
         if (step == Step.Craft) crafter.Release("the critical mission stopped");
     }

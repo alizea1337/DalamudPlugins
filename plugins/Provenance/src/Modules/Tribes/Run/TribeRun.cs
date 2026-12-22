@@ -506,6 +506,7 @@ internal sealed unsafe partial class TribeRun : IActivity
     {
         play?.Clock.Pause(DateTime.UtcNow);
         travel.Cancel();
+        Interact.StopApproach();
         if (gathering || step == Step.Gather) gatherer.Pause();
         defender.Reset();
         Paused = true;

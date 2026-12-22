@@ -301,6 +301,7 @@ internal sealed class ArtifactRun
     {
         if (step == Step.Buy) buyer.Cancel();
         if (step is Step.Field or Step.Trader) travel.Cancel();
+        if (step is Step.Examine or Step.Talk) Interact.StopApproach();
         if (holding) { Services.Chat.LogMessage -= OnLog; holding = false; }
         step = Step.Idle;
     }

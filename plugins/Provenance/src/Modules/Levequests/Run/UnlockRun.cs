@@ -193,6 +193,7 @@ internal sealed unsafe class UnlockRun
     {
         stepper.Stop();
         travel.Cancel();
+        if (phase == Phase.Accept) Interact.StopApproach();
         accept = null;
         phase = Phase.Idle;
         Result = text;

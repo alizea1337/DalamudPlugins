@@ -119,6 +119,7 @@ internal sealed unsafe class RetainerRun
             step is Step.Talk or Step.PickRetainer && Interact.IsOpen("RetainerList"));
         if (step == Step.Withdraw && current is { } open) Data.RetainerCache.Capture(core.Config, open.Retainer);
         if (step == Step.Home) home.Cancel();
+        if (step == Step.Talk) Interact.StopApproach();
         travel.Cancel();
         Interact.Close("InventoryRetainerLarge");
         Interact.Close("InventoryRetainer");

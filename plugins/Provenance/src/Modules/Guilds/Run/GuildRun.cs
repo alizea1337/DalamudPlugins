@@ -165,6 +165,7 @@ internal sealed unsafe class GuildRun : IActivity
     {
         stepper.Stop();
         travel.Cancel();
+        Interact.StopApproach();
         accept = null;
         anchor = null;
         while (todo.Count > 0)

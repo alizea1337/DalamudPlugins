@@ -192,6 +192,7 @@ internal sealed class QuestTravel
 
     public void Cancel()
     {
+        if (Current == State.AtPortal) Interact.StopApproach();
         travel.Cancel();
         if (Current is not (State.Idle or State.Arrived or State.Failed)) Note($"{what}: cancelled while {Current}");
         Current = State.Idle;

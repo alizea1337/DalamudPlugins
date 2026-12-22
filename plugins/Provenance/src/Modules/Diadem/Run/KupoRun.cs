@@ -364,6 +364,7 @@ internal sealed class KupoRun(CoreContext core)
     private void Finish(string status)
     {
         if (step == Step.Travel) travel.Cancel();
+        if (step == Step.Talk) Interact.StopApproach();
         if (held) { OtherPlugins.HoldForHandIn(false); Services.Chat.LogMessage -= OnLog; held = false; }
         Status = status; step = Step.Idle;
     }

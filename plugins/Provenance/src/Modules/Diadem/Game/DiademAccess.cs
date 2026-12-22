@@ -304,6 +304,7 @@ internal sealed unsafe class DiademAccess
     public string? Stop()
     {
         if (step == Step.Travel) travel.Cancel();
+        if (step == Step.Talk) Interact.StopApproach();
         string? status = null;
         // A handed-off offer already told the player it's theirs (as Ocean's).
         if (Entering && registration?.HandedOff != true)
