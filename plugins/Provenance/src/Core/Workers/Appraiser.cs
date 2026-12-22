@@ -26,7 +26,7 @@ namespace Provenance.Core.Workers;
 internal sealed unsafe class Appraiser
 {
     private readonly FailureWindow failureWindow = new(Window);
-    private enum Step { Idle, CheckBags, Travel, Talk, Menu, Window, Closing, FailureCleanup, Done, Failed }
+    private enum Step { Idle, CheckBags, Travel, Talk, Menu, Window, Closing, Leaving, FailureCleanup, Done, Failed }
     private const string Window = "CollectablesShop";
 
     private readonly CoreContext core;
@@ -60,6 +60,8 @@ internal sealed unsafe class Appraiser
     private uint selectingItem;
     private ExchangeReceipt? receipt;
     private bool closingSent;
+    /// <summary>The appraiser's window is gone: the talk or menu may come back until the game lets the character go.</summary>
+    private readonly WindowLeaving leaving = new();
     /// <summary>0: pick the tab, 1: pick the row, 2: submit.</summary>
     private int phase;
     private Func<uint, bool>? covered;
@@ -243,6 +245,7 @@ internal sealed unsafe class Appraiser
         if (!Finished && step != Step.Idle) Interact.StopApproach();
         travel.Cancel();
         if (step is Step.Talk or Step.Menu or Step.Window or Step.Closing or Step.FailureCleanup) Interact.Close(Window);
+        if (step == Step.Leaving) CounterVisit.Close(CounterVisit.Vendor);
         if (!Finished) step = Step.Idle;
         IsPaused = pauseRequested = false;
     }
@@ -269,7 +272,8 @@ internal sealed unsafe class Appraiser
             step = Step.Done;
             return;
         }
-        if (step != Step.Travel)
+        // Leaving has a time limit of its own, and with everything turned in running out of it is no failure.
+        if (step is not (Step.Travel or Step.Leaving))
         {
             if (DateTime.UtcNow >= deadline)
             { Fail(L("The appraiser did not finish the exchange."), leaveWindow: step == Step.Window && receipt == null); return; }
@@ -304,6 +308,11 @@ internal sealed unsafe class Appraiser
                     Wait(0.5);
                     return;
                 }
+                leaving.Begin(DateTime.UtcNow, WindowLeaving.Within);
+                step = Step.Leaving;
+                return;
+            case Step.Leaving:
+                if (CounterVisit.Leave(leaving, CounterVisit.Vendor) is LeavingStep.Close or LeavingStep.Wait) { Wait(0.3); return; }
                 step = Step.Done;
                 Status = turnedIn > 0 ? L($"Turned in {turnedIn} collectables") : L("Nothing to turn in");
                 return;
