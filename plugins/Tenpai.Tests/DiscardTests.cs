@@ -402,6 +402,16 @@ public sealed class DiscardTests
     [InlineData("0 6 13; 900 30 6,13 p15=6; 1500 30 6,13 L", "4", 4000, "held 6")]
     [InlineData("0 6 13; 1500 30 13 L; 2500 30 6,13 L p15=6", "win", 2600, "held 6")]
     [InlineData("0 6 13; 1500 30 13 L; 2500 30 13 o11; 3000 30 6,13 p15=6", "4", 3100, "held 6")]
+    // Nor for one taken faster after its list than anybody answers one, whether the tile was up already or not.
+    [InlineData("0 6 7,13; 270 6 7,13 L; 360 30 7,13 L p15=7", "win", 1300, "wait")]
+    [InlineData("0 6 7,13; 270 6 7,13 L; 360 30 7,13 L p15=7", "win", 6000, "go")]
+    [InlineData("0 6 13; 270 6 13 L; 360 30 7,13 L p15=7", "win", 6000, "go")]
+    [InlineData("0 6 7,13; 1500 6 7,13 L; 1590 30 7,13 L p15=7", "win", 6000, "go")]
+    [InlineData("0 6 7,13; 1500 6 7,13 L; 1800 30 7,13 L p15=7", "win", 6000, "held 7")]
+    // In the turn's first second the game itself may take a tile that is up: only one that goes up then, or later, is a hand's.
+    [InlineData("0 6 7,13; 90 6 7,13 L; 900 30 7,13 L p15=7", "win", 6000, "go")]
+    [InlineData("0 6 13; 90 6 13 L; 900 30 6,13 L p15=6", "win", 6000, "held 6")]
+    [InlineData("0 6 7,13; 90 6 7,13 L; 1000 30 7,13 L p15=7", "win", 6000, "held 7")]
     public void ATileThePlayersInputTakesIsAChoiceWhateverTheTableShows(string readings, string plan, long at, string answer) =>
         Assert.Equal(answer, Answer(readings, plan, at));
 

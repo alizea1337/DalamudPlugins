@@ -250,13 +250,16 @@ internal sealed class RaiseWatch
             : hand.Where(s => s.Icon == tile.Icon && up.Contains(s.Number)).FirstOrDefault(tile);
 
     /// <summary>The player has chosen a tile other than the planned one, or any tile when none is planned (a win, a quad).</summary>
-    /// <param name="win">A win on offer: only a tile taken after its list came up answers it.</param>
+    /// <param name="win">
+    /// A win on offer: only a tile taken after its list came up answers it, and nobody does that within <see cref="Hold"/>. For one
+    /// taken as the turn opened, which the game may have done by itself, what the table shows decides alone.
+    /// </param>
     public bool Blocked(Slot? tile, bool win = false)
     {
         // A twin of the planned tile is as good.
         int[] planned = tile is not { } t ? [] : picked is { } twins && twins.Slots.Contains(t.Number) ? twins.Slots : [t.Number];
-        bool Against(int slot, long since) => !planned.Contains(slot) && !(win && since <= listed);
-        return picked is { } p && Against(p.Slots[0], p.At) || Judged != -1 && moved is { } m && Against(Judged, m.Since);
+        bool Against(int slot, long since) => !planned.Contains(slot) && !(win && since - listed < Hold);
+        return picked is { } p && !(win && early == true) && Against(p.Slots[0], p.At) || Judged != -1 && moved is { } m && Against(Judged, m.Since);
     }
 
     /// <summary>The player did something only now, or a raise is not yet held long enough to tell: wait before sending.</summary>
