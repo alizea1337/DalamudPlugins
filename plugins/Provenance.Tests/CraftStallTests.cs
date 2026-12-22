@@ -51,4 +51,33 @@ public class CraftStallTests
         Assert.False(stall.NotTaken(At(80), 1));
         Assert.True(stall.NotTaken(At(90), 1));
     }
+
+    [Fact]
+    public void An_action_that_must_move_the_step_but_changed_nothing_starts_the_clock()
+    {
+        var stall = new CraftStall();
+        // Sent, waited out for 6 seconds and sent again, with the window still at step 5.
+        for (var s = 6; s < 36; s += 6) Assert.False(stall.Settled(At(s), 5, 5, movesStep: true));
+        Assert.True(stall.Settled(At(36), 5, 5, movesStep: true));
+    }
+
+    [Fact]
+    public void The_step_moving_on_after_an_action_stops_the_clock()
+    {
+        var stall = new CraftStall();
+        Assert.False(stall.Settled(At(0), 5, 5, movesStep: true));
+        Assert.False(stall.Settled(At(20), 5, 6, movesStep: true));
+        Assert.False(stall.Running);
+        Assert.False(stall.Settled(At(40), 6, 6, movesStep: true));
+        Assert.True(stall.Settled(At(70), 6, 6, movesStep: true));
+    }
+
+    [Fact]
+    public void An_action_that_takes_no_step_never_starts_the_clock()
+    {
+        var stall = new CraftStall();
+        Assert.False(stall.Settled(At(0), 5, 5, movesStep: false));
+        Assert.False(stall.Settled(At(60), 5, 5, movesStep: false));
+        Assert.False(stall.Running);
+    }
 }

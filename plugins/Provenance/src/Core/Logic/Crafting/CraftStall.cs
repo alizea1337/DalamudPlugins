@@ -3,8 +3,8 @@ using System;
 namespace Provenance.Core.Logic.Crafting;
 
 /// <summary>
-/// Bounds a craft the game takes no action for. The clock starts with the first action it doesn't take and starts again only
-/// once the step number in the synthesis window has moved on: an action that was sent but changed nothing isn't progress.
+/// Bounds a craft the game takes no action for. The clock starts with the first action it doesn't take, or takes without
+/// moving the step when it had to, and starts again only once the step number in the synthesis window has moved on.
 /// </summary>
 internal sealed class CraftStall
 {
@@ -30,5 +30,16 @@ internal sealed class CraftStall
             stuckAt = windowStep;
         }
         return now - since >= Limit;
+    }
+
+    /// <summary>
+    /// The wait after a sent action is over, with the window's step number before and now. <paramref name="movesStep"/>: that
+    /// action always moves the step, so an unmoved one means it wasn't taken. True once the craft has stood still too long.
+    /// </summary>
+    public bool Settled(DateTime now, int before, int windowStep, bool movesStep)
+    {
+        if (windowStep <= before) return movesStep && NotTaken(now, windowStep);
+        Reset();
+        return false;
     }
 }

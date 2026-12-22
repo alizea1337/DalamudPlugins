@@ -1756,6 +1756,8 @@ internal sealed unsafe class Crafter
         var stepIndex = synth->AtkValuesCount > 15 ? synth->AtkValues[15].Int : -1;
         if (actionPending)
         {
+            // Basic Synthesis always moves the step; some of a rotation's own actions don't.
+            var sentFallback = fallback;
             if (awaitingSteadyHand)
             {
                 var active = HasStatus(SteadyHandStatus);
@@ -1779,8 +1781,8 @@ internal sealed unsafe class Crafter
                     return;
                 }
             }
-            if (stepIndex > stepIndexBefore) stall.Reset();
             actionPending = false; // applied, or timed out and we move on
+            if (stall.Settled(DateTime.UtcNow, stepIndexBefore, stepIndex, sentFallback)) { FailStalled(); return; }
             deadline = default; // the next action gets its own grace for a refusal, not what is left of this one's
         }
         // Sitting down at the start of a craft, and every action's animation, lock actions for a moment; one sent then is
