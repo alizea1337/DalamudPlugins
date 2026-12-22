@@ -100,7 +100,7 @@ internal sealed unsafe partial class CompanyOfficer
         hq = highQuality;
         slot = -1;
         answeredQuality = false;
-        lastDismissed = 0;
+        dismissal.Reset();
         OtherPlugins.HoldForHandIn(true);
         holding = true;
         Enter(Step.Tab, L($"Finding {itemName} on the officer's list"));
@@ -391,7 +391,7 @@ internal sealed unsafe partial class CompanyOfficer
     private bool DismissQuestion(AtkUnitBase* question)
     {
         if (!QuestionShape.AnyFits(Questions.Prompt(), SealQuestion.Value)) return false;
-        if (!Interact.ButtonReady(((AddonSelectYesno*)question)->NoButton) || !DismissOnce(question)) return true;
+        if (!Interact.ButtonReady(((AddonSelectYesno*)question)->NoButton) || !Dismiss(question)) return true;
         return Questions.Answer(SealQuestion.Value, false) == QuestionAnswer.Answered;
     }
 }

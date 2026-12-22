@@ -43,7 +43,8 @@ internal sealed unsafe partial class CompanyOfficer
     private byte company;
     private uint npcId, territory;
     private ulong actor;
-    private ushort boardId, lastDismissed;
+    private ushort boardId;
+    private readonly CompanyDismissal dismissal = new();
     private string menuText = "";
     private bool cap, holding, closedMenu;
 
@@ -112,7 +113,7 @@ internal sealed unsafe partial class CompanyOfficer
         if (Scene.Busy) return;
         if (step == Step.Talk)
         {
-            if (OtherWindow() || Interact.IsOpen(BoardWindow)) { Fail("Another conversation opened before the officer could be contacted."); return; }
+            if (OtherWindow() || Interact.IsOpen(BoardWindow)) { Fail(L("Another conversation opened before the officer could be contacted.")); return; }
             if (FindOfficer() is not { } officer || Interact.Distance(officer) > 8f) return;
             if (Interact.Refusal(officer) is { } why) { Fail(why); return; }
             if (Interact.With(officer))
@@ -151,7 +152,7 @@ internal sealed unsafe partial class CompanyOfficer
     {
         if (step is Step.Closed or Step.Limit or Step.Leave) return;
         if (actor == 0) { Cancel(); step = Step.Closed; return; }
-        lastDismissed = 0;
+        dismissal.Reset();
         closedMenu = false;
         quietSince = default;
         Enter(Step.Leave, L("Leaving the personnel officer"));
@@ -185,7 +186,8 @@ internal sealed unsafe partial class CompanyOfficer
         if (actor != 0 && WithOfficer() && !Scene.Busy) DismissOwned();
         ReleaseHold();
         actor = 0;
-        boardId = lastDismissed = 0;
+        boardId = 0;
+        dismissal.Reset();
         request = null;
         cap = false;
         Failure = null;
@@ -204,7 +206,7 @@ internal sealed unsafe partial class CompanyOfficer
             var picker = Interact.Ready("ContextIconMenu");
             if (picker == null) return true;
             if (!RequestMatches()) return false;
-            if (DismissOnce(picker)) Interact.Close("ContextIconMenu");
+            if (Dismiss(picker)) Interact.Close("ContextIconMenu");
             return true;
         }
         if (Interact.IsOpen("Request"))
@@ -213,7 +215,7 @@ internal sealed unsafe partial class CompanyOfficer
             if (trade == null) return true;
             if (!RequestMatches()) return false;
             var cancel = ((AddonRequest*)trade)->CancelButton;
-            if (Interact.ButtonReady(cancel) && DismissOnce(trade)) cancel->ClickAddonButton(trade);
+            if (Interact.ButtonReady(cancel) && Dismiss(trade)) cancel->ClickAddonButton(trade);
             return true;
         }
         if (Interact.IsOpen(RewardWindow))
@@ -222,7 +224,7 @@ internal sealed unsafe partial class CompanyOfficer
             if (reward == null) return true;
             if (!RewardMatches(reward)) return false;
             var cancel = ((AddonGrandCompanySupplyReward*)reward)->CancelButton;
-            if (Interact.ButtonReady(cancel) && DismissOnce(reward)) cancel->ClickAddonButton(reward);
+            if (Interact.ButtonReady(cancel) && Dismiss(reward)) cancel->ClickAddonButton(reward);
             return true;
         }
         if (Interact.IsOpen("SelectString") || Interact.IsOpen("SelectIconString"))
@@ -231,7 +233,7 @@ internal sealed unsafe partial class CompanyOfficer
             if (dialog == null) dialog = Interact.Ready("SelectString");
             if (dialog == null) return true;
             if (Interact.Menu() is not { } menu || !menu.Any(e => SameMenuText(e.Text))) return false;
-            if (DismissOnce(dialog))
+            if (Dismiss(dialog))
             {
                 closedMenu = true;
                 Callback.Fire(dialog, true, -1);
@@ -244,16 +246,15 @@ internal sealed unsafe partial class CompanyOfficer
             var board = Interact.Ready(BoardWindow);
             if (board == null) return true;
             if (boardId == 0 || board->Id != boardId) return false;
-            if (DismissOnce(board)) Callback.Fire(board, true, -1);
+            if (Dismiss(board)) Callback.Fire(board, true, -1);
             return true;
         }
         return false;
     }
 
-    private bool DismissOnce(AtkUnitBase* addon)
+    private bool Dismiss(AtkUnitBase* addon)
     {
-        if (lastDismissed == addon->Id) return false;
-        lastDismissed = addon->Id;
+        if (!dismissal.Next(addon->Id, DateTime.UtcNow)) return false;
         Delay();
         return true;
     }
