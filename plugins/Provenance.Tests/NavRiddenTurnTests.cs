@@ -285,6 +285,50 @@ public class NavRiddenTurnTests
         Assert.True(trip.NoHeadway);
     }
 
+    /// <summary>A way that ends four yalms short of its goal, at (0, 0, 20): as close as the map gets.</summary>
+    private static Trip RidingToAnEndShortOfTheGoal()
+    {
+        var end = new Vector3(0, 0, 20);
+        var trip = new Trip(Riding(Vector3.Zero, end + 4 * Vector3.UnitZ), 5, openAhead: null, exact: true);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, end])], false, "", null), 0);
+        Assert.False(trip.ToEndSpot);
+        Assert.True(trip.ShortBy > 0);
+        return trip;
+    }
+
+    [Theory]
+    [InlineData(0.55f, 60, null)]
+    [InlineData(1.2f, 10, null)]
+    [InlineData(2.5f, 5, null)]
+    [InlineData(1.2f, 15, 180f)]
+    [InlineData(1.2f, 30, 360f)]
+    [InlineData(0.8f, 60, 360f)]
+    public void ARiderWhoPassedBesideTheEndOfAWayThatStopsShortReturnsWithoutCircling(float beside, int fps, float? turnDegrees)
+    {
+        var trip = RidingToAnEndShortOfTheGoal();
+        var rider = new Rider(new Vector3(beside, 0, 19.3f), 0, 12);
+        rider.Step(trip, 1d / fps);
+        (rider.At, rider.Facing, rider.TurnRate) = (new Vector3(beside, 0, 20.7f), 0, turnDegrees * Deg);
+        for (var i = 0; i < fps * 3 && !trip.Over; i++) rider.Step(trip, 1d / fps);
+
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.InRange(Vector3.Distance(rider.At, new Vector3(0, 0, 20)), 0, 0.5f);
+    }
+
+    [Fact]
+    public void ABlockedReturnToTheEndOfAWayThatStopsShortEndsWithinTwoSeconds()
+    {
+        var trip = RidingToAnEndShortOfTheGoal();
+        var rider = new Rider(new Vector3(1, 0, 19.3f), 0, 0);
+        rider.Step(trip, 0.1);
+        rider.At = new Vector3(1, 0, 20.7f);
+        for (var i = 0; i < 13 && !trip.Over; i++) rider.Step(trip, 0.1);
+
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.True(trip.FailureRetryable);
+        Assert.True(trip.NoHeadway);
+    }
+
     /// <summary>Rides a trip to its end (or to <paramref name="until"/>); <paramref name="hitchAfter"/> turning frames, one frame of <paramref name="hitch"/> s.</summary>
     private static Rider Ride(Trip trip, TripPlan plan, TripRequest r, float speed, int framesPerSecond, int hitchAfter = -1, Func<Trip, bool>? until = null,
         double hitch = 0.1, float? turnRate = null, Func<int, Vector3, double>? frameTime = null)

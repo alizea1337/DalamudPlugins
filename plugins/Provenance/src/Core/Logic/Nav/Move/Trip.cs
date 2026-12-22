@@ -182,7 +182,7 @@ public sealed partial class Trip
     /// the goal itself is out of reach (behind a counter), that end is as close as the map gets and is walked to.
     /// </summary>
     internal const float EndArrive = 0.5f;
-    /// <summary>After a close miss of a varied end, turn back at reduced input within this distance.</summary>
+    /// <summary>After a close miss of a varied end or one short of the goal, turn back at reduced input within this distance.</summary>
     private const float SpotCorrectionRange = 3f;
     /// <summary>The rise check applies within this horizontal distance of the mapped opening.</summary>
     private const float SurfaceBeside = 2.5f;
@@ -2553,11 +2553,12 @@ public sealed partial class Trip
 
     private static float Across(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z));
 
-    // A varied spot has no early stop at the goal. After riding past it, easing round at full
-    // speed can circle it. Keep the reduced input through the turn until the spot is reached.
+    // A varied spot, and the end of a way that stops short of its goal, have no early stop at the goal.
+    // After riding past it, easing round at full speed can circle it. Keep the reduced input through
+    // the turn until the spot is reached.
     private bool ReturningToSpot(PathFollower path, Vector3 at, float gap)
     {
-        if (!ToEndSpot || leg != legs.Count - 1 || walkingToLaunch || request.PreciseEnd
+        if (!(ToEndSpot || ShortBy > 0) || leg != legs.Count - 1 || walkingToLaunch || request.PreciseEnd
             || path.Next == 0 || path.Next != path.Points.Count - 1 || MathF.Abs(at.Y - path.End.Y) > PathFollower.FloorRise)
             return false;
         if (shortStepCorner == path.Next && !double.IsNaN(shortStepSince)) return true;
