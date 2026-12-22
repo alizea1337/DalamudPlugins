@@ -129,7 +129,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
         measures = navigation.Experience.Measures;
         speeds = navigation.Experience.Speeds;
         travelTimes = new ZoneTravelTimes(maps, line => DebugLog.Write("travel", line));
-        driver = new TripDriver(OpenAhead, Environment.TickCount, navigation.Experience.Trips, measures, speeds, navigation.Experience.Refusals, groundTo: GroundTo);
+        driver = new TripDriver(OpenAhead, Environment.TickCount, navigation.Experience.Trips, measures, speeds, navigation.Experience.Refusals, groundTo: GroundTo,
+            solid: (from, way, length) => BGCollisionModule.RaycastMaterialFilter(from, way, out _, length));
     }
 
     /// <summary>The player stopped a trip (moved the character, or asked): the activity it served stops too.</summary>

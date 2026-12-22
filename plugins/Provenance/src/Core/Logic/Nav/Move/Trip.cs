@@ -221,6 +221,7 @@ public sealed partial class Trip
     private readonly Random rng;
     private readonly OpenAhead? openAhead;
     private readonly GroundTo? groundTo;
+    private readonly Solid? solid;
     private readonly StuckGuard groundGuard = new(StuckLimits.OnFoot);
     private double groundObservableSince;
     /// <summary>The last step aside on the ground, and whether a way that is shut was seen before it: no headway over the whole window, not only a push.</summary>
@@ -394,9 +395,11 @@ public sealed partial class Trip
     /// <param name="refusedBefore">A landing the game refused an earlier trip to the same place (null: none): no plan comes down near it.</param>
     /// <param name="refusedKnown">Landings near the goal the game refused on earlier days, and the last trip's second one (null: none): no plan comes down near them.</param>
     /// <param name="groundTo">Null: never asked, a step aside is taken blind.</param>
+    /// <param name="solid">Null: never asked, where the map's ground ends there is an edge.</param>
     public Trip(TripRequest request, int seed, OpenAhead? openAhead, bool exact = false, int asidesBefore = 0,
-        Vector3? refusedBefore = null, IReadOnlyList<Vector3>? refusedKnown = null, GroundTo? groundTo = null)
+        Vector3? refusedBefore = null, IReadOnlyList<Vector3>? refusedKnown = null, GroundTo? groundTo = null, Solid? solid = null)
     {
+        this.solid = solid;
         this.refusedKnown = refusedKnown;
         this.groundTo = groundTo;
         asides = this.asidesBefore = asidesBefore;
@@ -1987,9 +1990,8 @@ public sealed partial class Trip
 
     /// <summary>
     /// Something the map doesn't know (a crate, a cart) stands on the way and pushes the character along its side, and another stride like the
-    /// last would push it off the map's ground: over the edge of a cliff path or a pier. That ground ends the same way at a wall, so squeezed
-    /// along one counts too. A push slows the walk down; a turn that comes a frame or two late, and a walk close along the edge, go on at
-    /// full pace.
+    /// last would push it off the map's ground and over the edge of a cliff path or a pier (<see cref="FallsAway"/>). A push slows the walk
+    /// down; a turn that comes a frame or two late, and a walk close along the edge, go on at full pace.
     /// </summary>
     private bool PushedOffTheMap(TripSense s, Vector3 stride, PathFollower f)
     {
@@ -1998,8 +2000,11 @@ public sealed partial class Trip
         var push = aside && groundSpeed <= OwnPace(s) * PushedPace && s.Time - last.Since >= PushedAfter && last.Frames >= PushedAfterFrames;
         if (push) pushedAside = true;
         else if (!aside && BesideTheWay(f, s.Position) <= CreepCorridor) pushedAside = false;
-        return push && !groundTo(s.Position, s.Position + stride);
+        return push && !groundTo(s.Position, s.Position + stride) && FallsAway(s.Position, Heading.Of(stride));
     }
+
+    /// <summary>Whether the ground falls away just ahead, by the game's collision; without one to ask (a test), where the map's ground ends it does.</summary>
+    private bool FallsAway(Vector3 at, float heading) => solid == null || OpenDrop.Ahead(solid, at, heading);
 
     /// <summary>The map is asked this far ahead (yalms) whether the way comes back onto it: its border runs ragged.</summary>
     private const float WayAhead = 1.5f;
@@ -2011,7 +2016,8 @@ public sealed partial class Trip
     /// </summary>
     private bool WayLeavesTheMap(TripSense s, Vector3 stride)
         => pushedAside && pushedWays < MostPushedWays && groundTo != null && s.MoveState == 0 && sent is { } last && !groundTo(s.Position, s.Position + stride)
-           && !groundTo(s.Position, s.Position + Heading.Direction(last.Heading) * WayAhead);
+           && !groundTo(s.Position, s.Position + Heading.Direction(last.Heading) * WayAhead)
+           && FallsAway(s.Position, last.Heading);
 
     /// <summary>How far a stride went off the way the character was sent along (radians); NaN where it stood or wasn't sent at full push.</summary>
     private float OffTheOrder(Vector3 stride)

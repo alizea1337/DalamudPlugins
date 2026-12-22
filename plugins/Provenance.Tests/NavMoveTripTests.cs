@@ -2471,6 +2471,25 @@ public class NavMoveTripTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BetweenTwoWallsNothingIsAPushTowardsAnEdge(bool mounted)
+    {
+        // The map's ground ends 0.4 yalms from the way either side, at a wall: something slanted slides the walk along towards it and past.
+        // The ground goes on behind the map's border, and the game's collision has the wall there.
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var goal = new Vector3(0, 0, 60);
+            var sim = BesideAnEdge(1, mounted, 10, 12);
+            var trip = new Trip(Request(goal, mounted: mounted), seed, (_, _) => true, groundTo: (_, to) => MathF.Abs(to.X) <= 0.4f,
+                solid: (from, way, length) => way.Y < 0 || MathF.Abs(from.X + way.X * length) >= 0.9f);
+            trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+            sim.Run(trip, 40);
+            Assert.True(trip.Phase == TripPhase.Done && trip.Asides == 0, $"seed {seed}: {trip.Phase} at {sim.At}, asides {trip.Asides}: {trip.Failure}");
+        }
+    }
+
     /// <summary>What Travel does once this trip has ended without arriving.</summary>
     private static NavEndStep AfterStop(Trip trip)
         => NavEndRule.After(new NavFailure(trip.Failure!, trip.FailureRetryable, SteppedAside: trip.SteppedAside, NoHeadway: trip.NoHeadway) { AtAnEdge = trip.AtAnEdge },

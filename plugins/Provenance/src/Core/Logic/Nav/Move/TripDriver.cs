@@ -139,6 +139,7 @@ public sealed class TripDriver
 
     private readonly OpenAhead? openAhead;
     private readonly GroundTo? groundTo;
+    private readonly Solid? solid;
     private readonly TripLearning? learning;
     private readonly MoveMeasures? measures;
     private readonly SpeedBook? speeds;
@@ -202,9 +203,10 @@ public sealed class TripDriver
     /// <param name="refusals">The landings the game refused, kept between sessions: each trip is told those near its goal, and adds those it was refused.</param>
     /// <param name="unixSeconds">The clock the refusals are dated by (Unix seconds).</param>
     public TripDriver(OpenAhead? openAhead = null, int seed = 0, TripLearning? learning = null, MoveMeasures? measures = null,
-        SpeedBook? speeds = null, RefusedLandings? refusals = null, Func<long>? unixSeconds = null, GroundTo? groundTo = null)
+        SpeedBook? speeds = null, RefusedLandings? refusals = null, Func<long>? unixSeconds = null, GroundTo? groundTo = null, Solid? solid = null)
     {
         this.groundTo = groundTo;
+        this.solid = solid;
         this.refusals = refusals;
         this.unixSeconds = unixSeconds ?? (() => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         this.openAhead = openAhead;
@@ -429,7 +431,7 @@ public sealed class TripDriver
         // The second landing refused on one trip is kept away from the next time too, without waiting for the store's own count. It was
         // tried for the same goal as the first, however far off it lay.
         if (recent?.Again is { } again && (refusedBefore != null || NearGoal(again))) known = [.. known, again];
-        trip = new Trip(r, seeds.Next(), openAhead, Exact, asides, refusedBefore, known.Length > 0 ? known : null, groundTo)
+        trip = new Trip(r, seeds.Next(), openAhead, Exact, asides, refusedBefore, known.Length > 0 ? known : null, groundTo, solid)
         {
             ZoneSnagAt = BlockedAt(character, zone, now),
         };
