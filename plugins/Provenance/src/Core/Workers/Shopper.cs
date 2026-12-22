@@ -55,6 +55,7 @@ internal sealed unsafe class Shopper
     private readonly Func<uint, IReadOnlySet<uint>, VendorOffer?>? otherVendor;
     /// <summary>NPCs that turned this shopper away (couldn't be reached, found or talked to), for as long as it lives.</summary>
     private readonly HashSet<uint> turnedAway = new();
+    private readonly SecondTries again = new();
 
     /// <param name="gilBudget">Gil this shopper may still spend under its owner's limit (null: no limit).</param>
     /// <param name="otherVendor">
@@ -136,6 +137,7 @@ internal sealed unsafe class Shopper
         equipTickedAt = null;
         Failure = null;
         FailedItems = [];
+        again.Reset();
         IsPaused = false;
         pauseRequested = pauseBeforeNext = false;
         startCounts = stops.SelectMany(g => g).Select(p => p.ItemId).Distinct().ToDictionary(id => id, GameState.BagCount);
@@ -209,7 +211,7 @@ internal sealed unsafe class Shopper
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { FailAtStop(travel.Failure!, travel.SpotOutOfReach && !travel.StoppedByPlayer ? VendorStopFailure.OutOfReach : VendorStopFailure.Other); return; }
+                if (travel.Current == Travel.State.Failed) { TripFailed(); return; }
                 if (travel.Current == Travel.State.Arrived) { talkBudget.Start(DateTime.UtcNow); arrival.Begin(DateTime.UtcNow); step = Step.Talk; }
                 return;
 
@@ -256,11 +258,32 @@ internal sealed unsafe class Shopper
             if (question) AnswerOrder(yes: false);
             CounterVisit.Close(CounterVisit.Vendor);
         }
-        if (!Left(next, open)) return;
-        // A pause asked for during the visit holds here; resuming starts the current stop's trip: the next vendor, or this one again.
+        if (Left(next, open)) SetOff();
+    }
+
+    /// <summary>The current stop's trip: to the next vendor, or to this one again. A pause asked for meanwhile holds here until the resume.</summary>
+    private void SetOff()
+    {
         if (pauseRequested) { LeaveBehind(); IsPaused = true; pauseRequested = false; Status = L("Paused"); return; }
         StartStop();
         Wait(0.5);
+    }
+
+    /// <summary>
+    /// The way refused for a passing reason is asked for once more before the vendor counts as one that can't be reached; not after
+    /// a ticket question, as the trip could ask for a payment again.
+    /// </summary>
+    private void TripFailed()
+    {
+        var npc = Stop.First().Offer.NpcId;
+        var outOfReach = travel.SpotOutOfReach && !travel.StoppedByPlayer;
+        if (outOfReach && travel.TicketFailure == null && again.Take(npc, travel.PassingRefusal))
+        {
+            DebugLog.Write("shop", $"asking for the way to vendor {npc} once more ({travel.Failure})");
+            SetOff();
+            return;
+        }
+        FailAtStop(travel.Failure!, outOfReach ? VendorStopFailure.OutOfReach : VendorStopFailure.Other);
     }
 
     /// <summary>

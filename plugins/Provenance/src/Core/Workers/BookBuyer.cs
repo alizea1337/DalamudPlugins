@@ -53,6 +53,7 @@ internal sealed unsafe class BookBuyer
     private readonly HashSet<uint> turnedAway = new();
     /// <summary>How many of them this shopping list found out.</summary>
     private int refusals;
+    private readonly SecondTries again = new();
     /// <summary>The current order's exchange window opened: from here on it is bought there or not at all.</summary>
     private bool windowOpened;
     /// <summary>The exchange window hands over at most this many in one go.</summary>
@@ -93,6 +94,7 @@ internal sealed unsafe class BookBuyer
         orders.Clear();
         foreach (var b in InBuyingOrder(list.Select(b => elsewhere.TryGetValue(b.ItemId, out var offer) ? b with { Offer = offer } : b))) orders.Enqueue(b);
         refusals = 0;
+        again.Reset();
         Failure = null;
         NeedsReview = false;
         IsPaused = pauseRequested = false;
@@ -211,7 +213,7 @@ internal sealed unsafe class BookBuyer
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { FailAtExchange(travel.Failure!, travel.SpotOutOfReach && !travel.StoppedByPlayer ? VendorStopFailure.OutOfReach : VendorStopFailure.Other); return; }
+                if (travel.Current == Travel.State.Failed) { TripFailed(); return; }
                 if (travel.Current == Travel.State.Arrived) { arrival.Begin(DateTime.UtcNow); step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(60); }
                 return;
             case Step.Talk: Talk(); return;
@@ -227,6 +229,23 @@ internal sealed unsafe class BookBuyer
                 Wait(0.5);
                 return;
         }
+    }
+
+    /// <summary>
+    /// As the <see cref="Shopper"/>'s: the way refused for a passing reason is asked for once more, not after a ticket question. A
+    /// pause asked for meanwhile still waits for what this exchange sells.
+    /// </summary>
+    private void TripFailed()
+    {
+        var npc = Current.Offer.NpcId;
+        var outOfReach = travel.SpotOutOfReach && !travel.StoppedByPlayer;
+        if (outOfReach && travel.TicketFailure == null && again.Take(npc, travel.PassingRefusal))
+        {
+            Trace($"asking for the way to exchange vendor {npc} once more ({travel.Failure})");
+            Approach();
+            return;
+        }
+        FailAtExchange(travel.Failure!, outOfReach ? VendorStopFailure.OutOfReach : VendorStopFailure.Other);
     }
 
     private bool WindowOpen => Windows.Any(w => Interact.Ready(w) != null);
