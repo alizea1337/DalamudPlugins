@@ -7,7 +7,7 @@ namespace Provenance.Tests;
 
 public class ShopGateTests
 {
-    private const uint ReachLong = 68477, Boutique = 69139, Mastery = 1558;
+    private const uint ReachLong = 68477, Boutique = 69139, TacoTime = 70996, Mastery = 1558;
 
     private static ShopLock? Lock(ShopGate gate, uint[] done, bool? achieved = null, bool known = true)
         => gate.Lock(known, id => Array.IndexOf(done, id) >= 0, _ => achieved);
@@ -44,6 +44,19 @@ public class ShopGateTests
         Assert.Equal(new ShopLock(Quest: ReachLong), Lock(gate, [], achieved: false));
         Assert.Equal(new ShopLock(Achievement: Mastery), Lock(gate, [ReachLong], achieved: false));
         Assert.Null(Lock(gate, [ReachLong], achieved: true));
+    }
+
+    [Fact]
+    public void Of_two_quests_named_together_either_one_opens_it()
+    {
+        var gate = ShopGate.None.And(ReachLong).AndAny([Boutique, TacoTime]);
+        Assert.Equal(new ShopLock(Quest: Boutique), Lock(gate, [ReachLong]));
+        Assert.Null(Lock(gate, [ReachLong, Boutique]));
+        Assert.Null(Lock(gate, [ReachLong, TacoTime]));
+        Assert.Equal(new ShopLock(Quest: ReachLong), Lock(gate, [TacoTime]));
+        Assert.Null(Lock(gate, [], known: false));
+        // What comes after on the way keeps them.
+        Assert.Equal(new ShopLock(Quest: Boutique), Lock(gate.And(0, Mastery), [ReachLong], achieved: true));
     }
 
     [Fact]

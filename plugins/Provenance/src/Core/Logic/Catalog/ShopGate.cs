@@ -15,10 +15,16 @@ public sealed record ShopGate(IReadOnlyList<uint> Quests, uint Achievement = 0)
 {
     public static readonly ShopGate None = new(Array.Empty<uint>());
 
+    /// <summary>Quests named together, of which one done is enough (none: nothing asked for).</summary>
+    public IReadOnlyList<uint> AnyOf { get; private init; } = Array.Empty<uint>();
+
     /// <summary>This gate with what the next step on the way asks for (0: nothing).</summary>
     public ShopGate And(uint quest, uint achievement = 0)
         => quest == 0 && achievement == 0 ? this
-            : new(quest == 0 ? Quests : Quests.Append(quest).ToList(), achievement == 0 ? Achievement : achievement);
+            : this with { Quests = quest == 0 ? Quests : Quests.Append(quest).ToList(), Achievement = achievement == 0 ? Achievement : achievement };
+
+    /// <summary>This gate, closed besides while none of <paramref name="quests"/> is done.</summary>
+    public ShopGate AndAny(IReadOnlyList<uint> quests) => this with { AnyOf = quests };
 
     /// <summary>
     /// What still closes the shop, the first quest missing before the achievement; null when it is open. What can't be known
@@ -29,6 +35,7 @@ public sealed record ShopGate(IReadOnlyList<uint> Quests, uint Achievement = 0)
         if (!known) return null;
         foreach (var quest in Quests)
             if (!questDone(quest)) return new ShopLock(Quest: quest);
+        if (AnyOf.Count > 0 && !AnyOf.Any(questDone)) return new ShopLock(Quest: AnyOf[0]);
         return Achievement != 0 && achieved(Achievement) == false ? new ShopLock(Achievement: Achievement) : null;
     }
 }
