@@ -80,16 +80,15 @@ internal static class Board
         var options = table.State != EmjState.AfterCall && table.Popup ? table.Options : [];
         if (table.Popup && options.Length == 0) return Fail(Reason.NoOptions, out reason);
         // A win named in the values while its prompt is not readable yet: wait rather than discard past it. A Ron can only be one
-        // passed before: the player's own turn has no discard to win on. So can a Tsumo beside a hand that reads as not complete.
-        if (options.Length == 0 && table.State != EmjState.AfterCall && table.Options.Contains(Call.Tsumo) && !Incomplete(table.Slots))
-            return Fail(Reason.NoOptions, out reason);
+        // passed before: the player's own turn has no discard to win on. So can a Tsumo beside a whole hand that is not complete.
+        bool named = options.Length == 0 && table.State != EmjState.AfterCall && table.Options.Contains(Call.Tsumo);
 
         List<Meld> sets = [];
         var own = table.Melds.Length > 0 ? table.Melds[0] : [];
         for (int i = 0; i < own.Length; i++)
         {
             if (own[i].Length == 0) continue;
-            if (Meld.Classify(own[i]) is not { } meld) { detail = i; return Fail(Reason.OwnMeld, out reason); }
+            if (Meld.Classify(own[i]) is not { } meld) { detail = i; return Fail(named ? Reason.NoOptions : Reason.OwnMeld, out reason); }
             sets.Add(meld);
         }
         int expected = (table.State == EmjState.Others ? 13 : 14) - 3 * sets.Count;
@@ -100,14 +99,19 @@ internal static class Board
         if (unreadable >= 0)
         {
             var readable = slots.Where(s => s.Tile.Kind >= 0).ToArray();
-            if (readable.Length != expected) { detail = slots[unreadable].Number; return Fail(Reason.HandTile, out reason); }
+            if (readable.Length != expected)
+            {
+                detail = slots[unreadable].Number;
+                return Fail(named && readable.Length < expected ? Reason.NoOptions : Reason.HandTile, out reason);
+            }
             slots = readable;
         }
         if (slots.Length != expected)
         {
             detail = slots.Length;
-            return Fail(Reason.HandCount, out reason);
+            return Fail(named && slots.Length < expected ? Reason.NoOptions : Reason.HandCount, out reason);
         }
+        if (named && Shanten.OfTiles(slots.Select(s => s.Tile.Kind).ToArray()) < 0) return Fail(Reason.NoOptions, out reason);
 
         int[] held = new int[34];
         foreach (var slot in slots) held[slot.Tile.Kind]++;
@@ -135,14 +139,10 @@ internal static class Board
             Turn: table.Rivers.Length > 0 ? table.Rivers[0].Length : 0);
     }
 
-    // Every tile is read and they make no complete hand.
-    private static bool Incomplete(Slot[] slots) =>
-        slots.All(s => s.Tile.Kind >= 0) && Shanten.OfTiles(slots.Select(s => s.Tile.Kind).ToArray()) >= 0;
-
     /// <summary>
-    /// A self-drawn win whose call list is not up yet: the hand is complete, or the values name the win already. There is no
-    /// other move to make, so the list is worth waiting for. A named Ron on the own turn is only a label left from before,
-    /// and after a call the options are.
+    /// A self-drawn win whose call list is not up yet: the hand is complete, or the values name the win and the hand can't be
+    /// read whole yet. There is no other move to make, so the list is worth waiting for. A named Ron on the own turn is only a
+    /// label left from before, and after a call the options are.
     /// </summary>
     /// <param name="why">Why there is no move: from <see cref="Read"/>, or from <see cref="Decision.Choose"/>.</param>
     public static bool WinMayCome(Reading table, Reason why) =>

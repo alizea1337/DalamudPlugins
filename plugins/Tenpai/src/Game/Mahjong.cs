@@ -452,7 +452,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     {
         unclear = unsure = null;
         KeepTime(addon, prompt, now, calls: true);
-        if (play) Wait(prompt, "the hand is complete and its win is not on offer yet");
+        if (play) Wait(prompt, "the hand is complete or the game names a win, and none is on offer yet");
     }
 
     // The player holds another tile up, or may be about to: nothing is sent now. Putting it down gives the turn back; one still

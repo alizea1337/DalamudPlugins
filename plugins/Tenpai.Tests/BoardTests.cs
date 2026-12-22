@@ -68,6 +68,45 @@ public class BoardTests
         Assert.Equal(Reason.NoOptions, reason);
     }
 
+    // The hand beside the called 234m, its last tile in the drawn tile's slot, and slots a call left without a face.
+    private static Reading Called(string hand, int faceless = 0, int state = 6)
+    {
+        var slots = Table(hand, state).Slots;
+        slots[^1] = slots[^1] with { Number = 13 };
+        return new()
+        {
+            State = state,
+            Slots = [.. slots, .. Enumerable.Range(slots.Length - 1, faceless).Select(i => new Slot(i, 0))],
+            Melds = [[HandTests.Hand("234m")], [], [], []],
+        };
+    }
+
+    [Theory]
+    // Whole and not complete: the label is an old one, whatever slots the call left behind.
+    [InlineData("123p 678s 55p 23s 9s", 3, nameof(Reason.None))]
+    [InlineData("123p 678s 55p 23s 9s", 0, nameof(Reason.None))]
+    // Whole and complete: its list is on the way.
+    [InlineData("123p 678s 55p 23s 1s", 3, nameof(Reason.NoOptions))]
+    // The drawn tile doesn't show yet.
+    [InlineData("123p 678s 55p 23s", 0, nameof(Reason.NoOptions))]
+    [InlineData("123p 678s 55p 23s", 4, nameof(Reason.NoOptions))]
+    // More tiles than the hand has are no tile still to come.
+    [InlineData("123p 678s 55p 23s 9s 9s", 0, nameof(Reason.HandCount))]
+    [InlineData("123p 678s 55p 23s 9s 9s", 1, nameof(Reason.HandTile))]
+    public void AWinTheValuesNameIsJudgedByTheWholeHand(string hand, int faceless, string why)
+    {
+        var table = Called(hand, faceless) with { Options = [Call.Tsumo, Call.Pass] };
+        Board.Read(table, out var reason, out _);
+        Assert.Equal(why, reason.ToString());
+        Assert.Equal(why == nameof(Reason.NoOptions), Board.WinMayCome(table, reason));
+        // Without the label nothing is waited for: a hand that is not whole says so.
+        Board.Read(table with { Options = [] }, out reason, out _);
+        Assert.NotEqual(Reason.NoOptions, reason);
+        // An own set that can't be read leaves open whether the hand is complete.
+        Assert.Null(Board.Read(table with { Melds = [[HandTests.Hand("147z")], [], [], []] }, out reason, out _));
+        Assert.Equal(Reason.NoOptions, reason);
+    }
+
     [Fact]
     public void TheCallListOnScreenWinsOverLabelsLeftFromAnEarlierCall()
     {
