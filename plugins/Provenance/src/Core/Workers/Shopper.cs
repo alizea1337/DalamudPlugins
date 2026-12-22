@@ -698,7 +698,8 @@ internal sealed unsafe class Shopper
         var left = Stop.Where(p => Bought(p.ItemId) < p.Amount).ToList();
         if (why != VendorStopFailure.Other) turnedAway.Add(npc.NpcId);
         var plan = VendorSwitch.Plan(left.Select(p => p.ItemId).ToList(), item => otherVendor?.Invoke(item, turnedAway), why);
-        if (plan.Switch && !(spending?.PendingFor(this) > 0))
+        // An exact menu path's windows stay for the player to check (LeaveBehind), so nothing is bought elsewhere while one is open.
+        if (plan.Switch && !(spending?.PendingFor(this) > 0) && !(ExactMenu && CounterVisit.AnyOpen(CounterVisit.Vendor)))
         {
             travel.Cancel();
             var offers = plan.Moved.ToDictionary(m => m.Item, m => m.Offer);

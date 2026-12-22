@@ -163,10 +163,11 @@ internal sealed unsafe class LeveRun : IActivity
     /// <summary>A step or the end for the run's log, in the player's words; the same line twice in a row is kept once.</summary>
     private void Log(string text, bool problem = false) => log.Add(text, problem);
 
-    /// <summary>A run starts or goes on from the player's click: a fresh log, and the compact card comes back to it.</summary>
+    /// <summary>A run starts or goes on from the player's click: a fresh log, every vendor tried afresh, and the compact card comes back to it.</summary>
     private void Started()
     {
         log.Clear();
+        preparation.ForgetTurnedAway();
         core.Config.LastLoop = Owner;
         core.Config.Save();
     }

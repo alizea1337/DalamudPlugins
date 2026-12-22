@@ -39,6 +39,9 @@ internal sealed class LevePreparation
         Func<long?> gilLeft)
         => work.Begin(Items(shortItems), handInCopies, highQualityForNormal, gilLeft);
 
+    /// <summary>A run starts: vendors that turned the last one away get their chance again.</summary>
+    public void ForgetTurnedAway() => work.ForgetTurnedAway();
+
     public void Tick() => work.Tick();
 
     /// <summary>A craft or a catch under way ends first, and a vendor's windows are left; walking and travelling stop at once.</summary>

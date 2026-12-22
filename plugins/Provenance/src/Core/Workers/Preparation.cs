@@ -99,7 +99,7 @@ internal sealed class Preparation
             ProtectManualNodes = protectManualWork,
             FallbackCollectability = id => rated.GetValueOrDefault(id)?.Collectability ?? 0,
         };
-        shopper = new Shopper(core, Log, GilLeft, spending);
+        shopper = new Shopper(core, Log, GilLeft, spending, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         travel = new Homecoming(core, Log);
     }
 
@@ -112,6 +112,9 @@ internal sealed class Preparation
     public Shopper? ActiveShopper => step == Step.Shop ? shopper : fisher?.ActiveShopper;
     /// <summary>A second stop may end the work at once: not while an order at a vendor is open (<see cref="StopShoppingRule.EndsOnSecondStop"/>).</summary>
     public bool CanEndNow => ActiveShopper is not { } buying || StopShoppingRule.EndsOnSecondStop(buying.OnStop);
+
+    /// <summary>A new run or session: every vendor gets its chance again.</summary>
+    public void ForgetTurnedAway() => shopper.ForgetTurnedAway();
 
     public bool Finished => step == Step.Finished;
     public string? Failure { get; private set; }
@@ -375,7 +378,7 @@ internal sealed class Preparation
         var plan = production.Plan;
         keep = order.Select(o => o.ItemId).Concat(plan.Lines.Select(l => l.ItemId)).ToHashSet();
 
-        var purchases = MaterialStops.Purchases(core, plan, Log);
+        var purchases = MaterialStops.Purchases(core, plan, Log, shopper.TurnedAway);
         if (purchases.Count > 0 && Round(Step.Shop))
         {
             Set(Step.Shop, L("Buying materials"), TimeSpan.FromMinutes(45));
