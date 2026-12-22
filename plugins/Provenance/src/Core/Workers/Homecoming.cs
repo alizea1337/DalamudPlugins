@@ -709,7 +709,7 @@ internal sealed unsafe class Homecoming
             if (me != null && YardSpot.At(floor, me.Position)) { Done(L($"At {PlaceWords.Describe(place)}.")); return; }
             yardFloor = floor;
             yardRevision = core.Maps.YardRevision;
-            if (!core.Mover.Go(floor, mayFly: false, range: YardSpot.Step, mayMount: true, announce: false))
+            if (!core.Mover.Go(floor, mayFly: false, range: YardSpot.Step, mayMount: true, announce: false, rules: default))
             {
                 Fail(core.Mover.Failure?.Text ?? L("Couldn't set off for that spot."));
                 return;

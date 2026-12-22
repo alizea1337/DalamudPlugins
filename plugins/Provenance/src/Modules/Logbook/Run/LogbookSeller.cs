@@ -222,7 +222,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         if (npc == null) { TryAnother(L($"Could not find {offer.NpcName} here.")); return; }
         if (Interact.Refusal(npc) is { } why) { TryAnother(why); return; }
         actor = npc.GameObjectId;
-        spoke = Interact.TryStart(npc, useAethernet: false) == true;
+        spoke = Interact.TryStart(npc, rules: new LinkRules(NoShards: true)) == true;
         nextAction = now.AddSeconds(0.6);
     }
 

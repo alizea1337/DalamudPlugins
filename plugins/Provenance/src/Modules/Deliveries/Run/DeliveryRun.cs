@@ -637,7 +637,7 @@ internal sealed unsafe class DeliveryRun : IActivity
             routes = new DeliveryTour(stops, here, tourStart, DateTime.UtcNow,
                 zone => new DeliveryEntry(Travel.Options(unlocked.Where(d => d.TerritoryId == zone && d.Estate == null
                     && zone != Travel.Firmament)), Navigator.TimesIn(zone).TeleportSeconds),
-                (stop, from, cancel) => Navigator.TravelTimes(stop.Zone, stop.At, stop.Range, from, Travel.MayFlyIn(stop.Zone), cancel),
+                (stop, from, cancel) => Navigator.TravelTimes(stop.Zone, stop.At, stop.Range, from, Travel.MayFlyIn(stop.Zone), cancel, rules: default),
                 keepPriority: goal == DeliveryGoal.Achievements);
             Status = L("Checking routes to delivery clients");
             Go(Step.CompareRoutes);

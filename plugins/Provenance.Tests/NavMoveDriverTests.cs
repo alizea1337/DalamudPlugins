@@ -26,29 +26,29 @@ public class NavMoveDriverTests
     public void ChangingShardPermissionStartsAFreshTripToTheSameNpc(bool allowed)
     {
         var driver = new TripDriver();
-        var original = Request(Vector3.Zero, 85 * Vector3.UnitZ) with { UseAethernet = allowed };
+        var original = Request(Vector3.Zero, 85 * Vector3.UnitZ) with { Links = new LinkRules(NoShards: !allowed) };
         driver.Go(original, Zone, 0);
         Assert.Equal(GoResult.Same, driver.Go(original, Zone, Frame).Result);
-        var changed = original with { UseAethernet = !allowed };
+        var changed = original with { Links = new LinkRules(NoShards: allowed) };
         var (result, plan) = driver.Go(changed, Zone, 2 * Frame);
 
         Assert.Equal(GoResult.Started, result);
         Assert.Same(changed, plan);
-        Assert.Equal(!allowed, driver.Trip!.Request.UseAethernet);
+        Assert.Equal(allowed, driver.Trip!.Request.Links.NoShards);
     }
 
     [Fact]
     public void AShortWalkDoesNotBlockAnotherAttemptWithShardsAllowed()
     {
         var world = new World { At = new Vector3(30, -8, 100) };
-        var request = Request(world.At, new Vector3(22, -8, 100), 1f) with { UseAethernet = false };
+        var request = Request(world.At, new Vector3(22, -8, 100), 1f) with { Links = new LinkRules(NoShards: true) };
         var driver = new TripDriver(seed: 1);
         driver.Go(request, Zone, world.T);
         driver.Planned(Walk(world.At, new Vector3(26, -8, 100)), world.T);
         for (var i = 0; i < 150 && driver.Busy; i++) world.Step(driver);
         var retry = request with { From = world.At };
         Assert.Equal(GoResult.AsCloseAsItGets, driver.Go(retry, Zone, world.T).Result);
-        Assert.Equal(GoResult.Started, driver.Go(retry with { UseAethernet = true }, Zone, world.T).Result);
+        Assert.Equal(GoResult.Started, driver.Go(retry with { Links = default }, Zone, world.T).Result);
     }
 
     [Fact]
@@ -57,27 +57,27 @@ public class NavMoveDriverTests
         var driver = new TripDriver();
         var own = Request(Vector3.Zero, 85 * Vector3.UnitZ);
         driver.Go(own, Zone, 0);
-        var forPlugin = own with { NoPaidLinks = true };
+        var forPlugin = own with { Links = new LinkRules(NoPaid: true) };
         var (result, plan) = driver.Go(forPlugin, Zone, Frame);
 
         // The running plan may hold a ferry with a fare: the trip for another plugin plans afresh without it.
         Assert.Equal(GoResult.Started, result);
         Assert.Same(forPlugin, plan);
-        Assert.True(driver.Trip!.Request.NoPaidLinks);
+        Assert.True(driver.Trip!.Request.Links.NoPaid);
     }
 
     [Fact]
     public void AShortWalkWithoutPaidLinksDoesNotBlockAnotherAttemptThatMayTakeThem()
     {
         var world = new World { At = new Vector3(30, -8, 100) };
-        var request = Request(world.At, new Vector3(22, -8, 100), 1f) with { NoPaidLinks = true };
+        var request = Request(world.At, new Vector3(22, -8, 100), 1f) with { Links = new LinkRules(NoPaid: true) };
         var driver = new TripDriver(seed: 1);
         driver.Go(request, Zone, world.T);
         driver.Planned(Walk(world.At, new Vector3(26, -8, 100)), world.T);
         for (var i = 0; i < 150 && driver.Busy; i++) world.Step(driver);
         var retry = request with { From = world.At };
         Assert.Equal(GoResult.AsCloseAsItGets, driver.Go(retry, Zone, world.T).Result);
-        Assert.Equal(GoResult.Started, driver.Go(retry with { NoPaidLinks = false }, Zone, world.T).Result);
+        Assert.Equal(GoResult.Started, driver.Go(retry with { Links = default }, Zone, world.T).Result);
     }
 
     [Fact]

@@ -592,7 +592,7 @@ public sealed class Plugin : IDalamudPlugin
         var c = Services.Condition;
         var fly = c[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight] || c[Dalamud.Game.ClientState.Conditions.ConditionFlag.Diving]
                   || Core.Game.Travel.MayFlyHere();
-        if (Context.Mover.Go(to, fly, range, mayMount: true, announce: true,
+        if (Context.Mover.Go(to, fly, range, mayMount: true, announce: true, rules: default,
             floor: what == "flag" ? Core.Logic.Nav.Move.RouteFloor.Flag : Core.Logic.Nav.Move.RouteFloor.Exact))
         {
             var goal = what == "flag" ? L("the flag") : L("the target");

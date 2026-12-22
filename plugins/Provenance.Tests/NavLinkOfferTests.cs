@@ -17,7 +17,7 @@ public class NavLinkOfferTests
         => new(id, 1, kind, new LinkHolder(LinkTrigger.Npc, id), default, new Vector3(100, 0, 0), kind is LinkTableKind.Lift or LinkTableKind.Ferry ? id : 0, stop, place, 0,
             quests ?? Array.Empty<uint>(), false, grade, false, from, "");
 
-    private static uint[] Offered(LinkFacts facts, params NavLink[] links) => LinkOffer.Usable(links, facts).Select(l => l.Id).ToArray();
+    private static uint[] Offered(LinkFacts facts, params NavLink[] links) => LinkOffer.Usable(links, facts, default).Select(l => l.Id).ToArray();
 
     [Fact]
     public void ACosmicStopIsOfferedOnlyFromItsDevelopmentGradeOn()
@@ -41,8 +41,8 @@ public class NavLinkOfferTests
         var pad = Link(4, LinkTableKind.Teleporter) with { Holder = new LinkHolder(LinkTrigger.Pad, 4) };
         NavLink[] links = [kugane, ward, lift, pad];
 
-        Assert.Equal(links, LinkOffer.Usable(links, new LinkFacts()));
-        Assert.Equal(new[] { lift, pad }, LinkOffer.Usable(links, new LinkFacts(), useAethernet: false));
+        Assert.Equal(links, LinkOffer.Usable(links, new LinkFacts(), default));
+        Assert.Equal(new[] { lift, pad }, LinkOffer.Usable(links, new LinkFacts(), new LinkRules(NoShards: true)));
     }
 
     [Fact]
@@ -54,8 +54,18 @@ public class NavLinkOfferTests
         NavLink[] links = [ferry, freeFerry, lift];
 
         // Provenance's own trips take a paid ferry when it is quicker (the owner's rule: the fee is never part of the cost).
-        Assert.Equal(links, LinkOffer.Usable(links, new LinkFacts()));
-        Assert.Equal(new[] { freeFerry, lift }, LinkOffer.Usable(links, new LinkFacts(), noPaidLinks: true));
+        Assert.Equal(links, LinkOffer.Usable(links, new LinkFacts(), default));
+        Assert.Equal(new[] { freeFerry, lift }, LinkOffer.Usable(links, new LinkFacts(), new LinkRules(NoPaid: true)));
+    }
+
+    [Fact]
+    public void ATripWithoutARuleIsOfferedShardsAndPaidLinks()
+    {
+        NavLink[] links = [Link(1, LinkTableKind.Shard, from: 111, stop: 115), Link(2, LinkTableKind.HousingShard, place: 201), Link(3, LinkTableKind.Ferry) with { Gil = 40 }];
+
+        Assert.Equal(links, LinkOffer.Usable(links, new LinkFacts(), default(LinkRules)));
+        // Both rules at once: none of them.
+        Assert.Empty(LinkOffer.Usable(links, new LinkFacts(), new LinkRules(NoShards: true, NoPaid: true)));
     }
 
     [Fact]
@@ -68,7 +78,7 @@ public class NavLinkOfferTests
         var links = ZoneLinks.WithFares([free, paid, unknown, hop], warp => warp switch { 1 => 60, 2 => 0, 3 => null, _ => throw new ArgumentOutOfRangeException(nameof(warp)) });
 
         Assert.Equal([60, 0, 40, 0], links.Select(l => l.Gil));
-        Assert.Equal(new[] { 2u, 4u }, LinkOffer.Usable(links, new LinkFacts(), noPaidLinks: true).Select(l => l.Id));
+        Assert.Equal(new[] { 2u, 4u }, LinkOffer.Usable(links, new LinkFacts(), new LinkRules(NoPaid: true)).Select(l => l.Id));
         Assert.Equal(new[] { 2u, 3u, 4u }, Offered(new LinkFacts { Gil = 50 }, [.. links]));
     }
 

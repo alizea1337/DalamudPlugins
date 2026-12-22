@@ -207,10 +207,8 @@ public enum RouteFloor { Exact, Nearby, Flag }
 /// </param>
 public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool MayFly, bool MayMount, bool Mounted, bool Flying, bool Diving, bool WalkOff = true)
 {
-    /// <summary>Allow town and housing shard menus on this trip, including when its route changes.</summary>
-    public bool UseAethernet { get; init; } = true;
-    /// <summary>Never take a link that costs gil on this trip, including when its route changes (a trip another plugin asked for).</summary>
-    public bool NoPaidLinks { get; init; }
+    /// <summary>The links this trip never takes, including when its route changes.</summary>
+    public LinkRules Links { get; init; }
     /// <summary>The final on-foot approach to a measured standing position uses the caller's exact radius.</summary>
     public bool PreciseEnd { get; init; }
     /// <summary>

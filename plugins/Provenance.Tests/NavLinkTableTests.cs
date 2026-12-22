@@ -89,9 +89,9 @@ public class NavLinkTableTests
         var zones = table.Warps.Select(w => w.Territory).Concat(table.Networks.Select(n => n.Territory)).Distinct().ToList();
 
         // Upper La Noscea's ferry to Jijiroon's Trading Post costs 40 gil.
-        Assert.Contains(LinkOffer.Usable(ZoneLinks.Of(table, 139), new LinkFacts()), l => l.Id == 131113 && l.Gil == 40);
+        Assert.Contains(LinkOffer.Usable(ZoneLinks.Of(table, 139), new LinkFacts(), default), l => l.Id == 131113 && l.Gil == 40);
         foreach (var zone in zones)
-            Assert.DoesNotContain(LinkOffer.Usable(ZoneLinks.Of(table, zone), new LinkFacts(), noPaidLinks: true), l => l.Gil > 0);
+            Assert.DoesNotContain(LinkOffer.Usable(ZoneLinks.Of(table, zone), new LinkFacts(), new LinkRules(NoPaid: true)), l => l.Gil > 0);
     }
 
     [Fact]

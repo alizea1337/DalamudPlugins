@@ -378,6 +378,9 @@ internal sealed unsafe partial class Travel
     /// </summary>
     public bool NoPaidLinks { get; set; }
 
+    /// <summary><see cref="NoShards"/> and <see cref="NoPaidLinks"/>, as the navigation takes them.</summary>
+    private LinkRules Links => new(NoShards, NoPaidLinks);
+
     /// <summary>
     /// The trip is another plugin's: a teleport to another zone is held to the gil limit as well (<see cref="GilLeft"/>), and the trip fails
     /// rather than go over it.
@@ -1068,7 +1071,7 @@ internal sealed unsafe partial class Travel
                 if (crystal != null)
                 {
                     NoteCrystalReach(crystal);
-                    if (Interact.TryStart(crystal, travels: true, noPaidLinks: NoPaidLinks).HasValue) tries++;
+                    if (Interact.TryStart(crystal, travels: true, rules: new LinkRules(NoPaid: NoPaidLinks)).HasValue) tries++;
                 }
                 nextTry = DateTime.UtcNow.AddSeconds(1.5);
                 return;
@@ -1152,7 +1155,7 @@ internal sealed unsafe partial class Travel
                         return;
                     }
                     NoteCrystalReach(crystalObj);
-                    var sent = Interact.TryStart(crystalObj, travels: true, noPaidLinks: NoPaidLinks);
+                    var sent = Interact.TryStart(crystalObj, travels: true, rules: new LinkRules(NoPaid: NoPaidLinks));
                     if (sent.HasValue) tries++;
                     var talked = sent == true;
                     if (talked && double.IsNaN(hopTalkAt)) (hopTalkAt, hopZone) = (Seconds, Services.ClientState.TerritoryType);
@@ -1312,8 +1315,8 @@ internal sealed unsafe partial class Travel
         // A varied end keeps inside the caller's own reach (this.range), not the yalm less the walk is asked for.
         var accepted = within is { } range ? Navigator.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
                 exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows, rise: rise, landOnGoal: landOnGoal && fly && !openSpot,
-                continuing: continuing, targetMoved: targetMoved, redirect: redirect, useAethernet: !NoShards, noPaidLinks: NoPaidLinks)
-            : Navigator.MoveTo(destination, fly, mayMount, floor: floor, useAethernet: !NoShards, noPaidLinks: NoPaidLinks);
+                continuing: continuing, targetMoved: targetMoved, redirect: redirect, rules: Links)
+            : Navigator.MoveTo(destination, fly, mayMount, floor: floor, rules: Links);
         var planning = accepted && Navigator.Pathfinding;
         walkLeg.Issued(accepted ? Navigator.ActiveRequest : null, followTarget ? destination : null, floor, planning);
         if (planning) Status = Navigator.RouteMapStatus ?? L($"Working out the way to {what}");
@@ -1725,7 +1728,7 @@ internal sealed unsafe partial class Travel
         if (ground.HasValue) return ground;
         // The wider floor search reaches at most forty yalms to either side of the marker.
         var nearby = Math.Abs(me.X - guess.X) <= range + 40 && Math.Abs(me.Z - guess.Z) <= range + 40;
-        var covered = nearby && !Navigator.Busy ? Navigator.CoveredFloor(guess, MayFlyTrip, useAethernet: !NoShards, noPaidLinks: NoPaidLinks) : null;
+        var covered = nearby && !Navigator.Busy ? Navigator.CoveredFloor(guess, MayFlyTrip, Links) : null;
         return walkLeg.MarkerArrival(active, Navigator.Pathfinding, !Navigator.Busy && Navigator.Failure == null, guess, covered);
     }
 
@@ -2022,7 +2025,7 @@ internal sealed unsafe partial class Travel
             var mayMount = MayMount;
             var noPaid = NoPaidLinks;
             aethernetAsk = AethernetAsk.Start(stops, me, goal, times, mayRide,
-                (to, froms, model, cancel) => Navigator.TravelTimes(zone, to, within, froms, mayFly: false, cancel, mayMount, model, !NoShards, noPaid), Seconds);
+                (to, froms, model, cancel) => Navigator.TravelTimes(zone, to, within, froms, mayFly: false, cancel, new LinkRules(NoShards, noPaid), mayMount, model), Seconds);
         }
         if (aethernetAsk == null) return false;
         if (aethernetAsk.Tick(Seconds) is not { } pick)
@@ -2196,9 +2199,8 @@ internal sealed unsafe partial class Travel
         var zone = territory;
         var within = Math.Max(range, 1f);
         var mayMount = MayMount;
-        var shards = !NoShards;
-        var noPaid = NoPaidLinks;
-        return (froms, cancel) => Navigator.TravelTimes(zone, goal, within, froms, mayFly, cancel, mayMount, useAethernet: shards, noPaidLinks: noPaid);
+        var rules = Links;
+        return (froms, cancel) => Navigator.TravelTimes(zone, goal, within, froms, mayFly, cancel, rules, mayMount);
     }
 
     /// <summary>
@@ -2414,7 +2416,7 @@ internal sealed unsafe partial class Travel
             Enter(State.Walking);
             return;
         }
-        if (shard != null && Interact.TryStart(shard, travels: true, noPaidLinks: NoPaidLinks).HasValue) tries++;
+        if (shard != null && Interact.TryStart(shard, travels: true, rules: new LinkRules(NoPaid: NoPaidLinks)).HasValue) tries++;
         listSince = default;
         nextTry = DateTime.UtcNow.AddSeconds(2);
     }

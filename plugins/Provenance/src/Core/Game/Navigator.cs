@@ -58,8 +58,8 @@ internal static class Navigator
     public static string? RouteMapStatus => own?.RouteMapStatus;
     public static bool WaitingForRouteMap => RouteMapStatus != null;
     public static Vector3? ResolvedFloor => own?.ResolvedFloor;
-    public static Vector3? CoveredFloor(Vector3 guess, bool mayFly, bool useAethernet, bool noPaidLinks)
-        => own?.CoveredFloor(guess, mayFly, useAethernet, noPaidLinks);
+    public static Vector3? CoveredFloor(Vector3 guess, bool mayFly, LinkRules rules)
+        => own?.CoveredFloor(guess, mayFly, rules);
 
     /// <summary>The trip is bringing the character down: a flight that lands lies ahead or is under way (<see cref="Trip.Landing"/>).</summary>
     public static bool Landing => own?.Landing ?? false;
@@ -78,11 +78,11 @@ internal static class Navigator
     public static bool ToEndSpot => own?.ToEndSpot ?? false;
 
     /// <param name="mayMount">It may mount up on its own.</param>
-    /// <param name="noPaidLinks">Never take a link that costs gil (<see cref="TripRequest.NoPaidLinks"/>).</param>
-    public static bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact, bool useAethernet = true, bool noPaidLinks = false)
+    /// <param name="rules">The links it never takes (<see cref="TripRequest.Links"/>).</param>
+    public static bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact, LinkRules rules = default)
     {
         AskToStand();
-        return own?.MoveTo(destination, fly, mayMount, floor, useAethernet, noPaidLinks) ?? false;
+        return own?.MoveTo(destination, fly, rules, mayMount, floor) ?? false;
     }
 
     /// <summary>
@@ -111,12 +111,11 @@ internal static class Navigator
     /// <param name="redirect">The caller's goal changed for another while moving: the trip under way takes it without stopping (<see cref="CanRedirect"/>).</param>
     public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, bool useAethernet = true,
-        bool noPaidLinks = false)
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, LinkRules rules = default)
     {
         AskToStand();
-        return own?.MoveCloseTo(destination, fly, range, mayMount, preciseEnd, mapWaitSeconds, floor, variedWithin, exactLanding, rideFollows, rise,
-            landOnGoal, continuing, targetMoved, redirect, useAethernet, noPaidLinks) ?? false;
+        return own?.MoveCloseTo(destination, fly, range, rules, mayMount, preciseEnd, mapWaitSeconds, floor, variedWithin, exactLanding, rideFollows, rise,
+            landOnGoal, continuing, targetMoved, redirect) ?? false;
     }
 
     /// <summary>An open alternative with a short dry walk back to the stand.</summary>
@@ -172,8 +171,8 @@ internal static class Navigator
     /// no map to plan on.
     /// </summary>
     public static Task<IReadOnlyList<float?>?>? TravelTimes(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly,
-        CancellationToken cancel, bool mayMount = true, TripTimeModel? times = null, bool useAethernet = true, bool noPaidLinks = false)
-        => own?.TravelTimes(zone, goal, range, froms, mayFly, cancel, mayMount, times, useAethernet, noPaidLinks);
+        CancellationToken cancel, LinkRules rules, bool mayMount = true, TripTimeModel? times = null)
+        => own?.TravelTimes(zone, goal, range, froms, mayFly, cancel, rules, mayMount, times);
 
     /// <summary>False while comparing the remaining stops. A missing order preserves the caller's priorities.</summary>
     public static bool TryNodeOrder(ref NodeTourAsk? pending, Vector3 start, Vector3[] points, float range, out int[]? order)

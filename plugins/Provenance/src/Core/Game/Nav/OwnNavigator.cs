@@ -242,15 +242,14 @@ internal sealed unsafe class OwnNavigator : IDisposable
            + $"camera turning {(turnCamera ? "on" : "off")}, exact mode {(driver.Exact ? "on" : "off")}; trip: {RouteMapStatus ?? (driver.Trip is { Over: false } t ? t.Phase.ToString() : "none")}; last: {lastOutcome}"
            + (flightTrace.Pending is { } pending ? "\n" + pending : "");
 
-    public bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact, bool useAethernet = true, bool noPaidLinks = false)
-        => Go(destination, fly, MoveToRange, mayMount, announce: floor == RouteFloor.Flag, floor: floor, useAethernet: useAethernet, noPaidLinks: noPaidLinks);
+    public bool MoveTo(Vector3 destination, bool fly, LinkRules rules, bool mayMount = true, RouteFloor floor = RouteFloor.Exact)
+        => Go(destination, fly, MoveToRange, mayMount, announce: floor == RouteFloor.Flag, rules, floor: floor);
 
-    public bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
+    public bool MoveCloseTo(Vector3 destination, bool fly, float range, LinkRules rules, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, bool useAethernet = true,
-        bool noPaidLinks = false)
-        => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, preciseEnd, floor, mapWaitSeconds, variedWithin,
-            exactLanding, rideFollows, rise, landOnGoal, continuing, targetMoved, redirect, useAethernet, noPaidLinks);
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false)
+        => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, rules, preciseEnd, floor, mapWaitSeconds, variedWithin,
+            exactLanding, rideFollows, rise, landOnGoal, continuing, targetMoved, redirect);
 
     /// <summary>
     /// A trip (the one going on carries on when it goes there already, or takes the new goal when it moved a little).
@@ -268,11 +267,10 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <param name="continuing">The active request when Travel follows the same moving target.</param>
     /// <param name="targetMoved">Travel saw the target itself move: the trip is a pursuit (<see cref="TripDriver.Go"/>).</param>
     /// <param name="redirect">The caller's goal changed for another while moving: the trip under way takes it (<see cref="TripDriver.Go"/>).</param>
-    /// <param name="noPaidLinks">Never take a link that costs gil (<see cref="TripRequest.NoPaidLinks"/>).</param>
-    public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce, bool preciseEnd = false,
+    /// <param name="rules">The links it never takes (<see cref="TripRequest.Links"/>).</param>
+    public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce, LinkRules rules, bool preciseEnd = false,
         RouteFloor floor = RouteFloor.Exact, double? mapWaitSeconds = null, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, bool useAethernet = true,
-        bool noPaidLinks = false)
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false)
     {
         if (disposed) return false;
         // A trip takes over from a direct drive: a caller still steering is told on its next ask.
@@ -301,7 +299,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             MayMount: mayMount && (row?.Mount ?? false),
             Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving)
             { PreciseEnd = preciseEnd, VariedEnd = variedWithin > 0 && !preciseEnd, EndRange = preciseEnd ? 0 : variedWithin, ExactLanding = exactLanding, RideFollows = rideFollows && (row?.Mount ?? false), Floor = floor, LandOnGoal = landOnGoal, MapWaitSeconds = mapWaitSeconds,
-              UseAethernet = useAethernet, NoPaidLinks = noPaidLinks, Rise = preciseEnd ? TripPlanner.BesideRise : rise,
+              Links = rules, Rise = preciseEnd ? TripPlanner.BesideRise : rise,
               Occupied = preciseEnd ? Array.Empty<Vector3>() : PlayersNear(to, MathF.Max(variedWithin, 0f) + OccupiedReach + LandingReach) };
         // A cast refuses only a new trip: the one going on may be casting its own mount.
         var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy), waitingForMap: RouteMapStatus != null,
@@ -419,13 +417,13 @@ internal sealed unsafe class OwnNavigator : IDisposable
         return Logic.Run.Landing.LaunchPath(floor, Candidates(), Travel.RoofOver, (a, b) => maps.WalkNow(snapshot, a, b));
     }
 
-    public Vector3? CoveredFloor(Vector3 guess, bool mayFly, bool useAethernet, bool noPaidLinks)
+    public Vector3? CoveredFloor(Vector3 guess, bool mayFly, LinkRules rules)
     {
         if (Services.Objects.LocalPlayer is not { } me) return null;
         var from = me.Position;
         var zone = Services.ClientState.TerritoryType;
         if (maps.RouteCoverageFor(zone, from, guess) != RouteCoverage.Covered) return null;
-        var answer = NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, guess, mayFly, () => UsableLinks(zone, from, useAethernet, noPaidLinks));
+        var answer = NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, guess, mayFly, () => UsableLinks(zone, from, rules));
         return answer is { IsReady: true, Value: { } floor } && maps.RouteCoverageFor(zone, from, floor) == RouteCoverage.Covered ? floor : null;
     }
 
@@ -639,9 +637,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <summary>
     /// The zone's links usable now (framework thread; <see cref="LinkOffer"/> decides): not failed this session, quests
     /// done, a town's stops attuned, a district's stop not seen locked, a Cosmic stop from its grade on, the holder there
-    /// when it should be in sight; none in a fight or a duty; none that costs gil with <paramref name="noPaidLinks"/>.
+    /// when it should be in sight; none in a fight or a duty; none that the trip's <paramref name="rules"/> leave out.
     /// </summary>
-    private IReadOnlyList<NavLink> UsableLinks(uint zone, Vector3? me, bool useAethernet = true, bool noPaidLinks = false)
+    private IReadOnlyList<NavLink> UsableLinks(uint zone, Vector3? me, LinkRules rules)
     {
         var all = LinksOf(zone);
         if (all.Count == 0) return all;
@@ -661,7 +659,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             InDuty = c[ConditionFlag.BoundByDuty] || c[ConditionFlag.BoundByDuty56] || c[ConditionFlag.BoundByDuty95],
             CosmicZone = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(zone)?.TerritoryIntendedUse.RowId == CosmicUse,
         };
-        return LinkOffer.Usable(all, facts, useAethernet, noPaidLinks);
+        return LinkOffer.Usable(all, facts, rules);
     }
 
     /// <summary>
@@ -1012,7 +1010,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         if (original.Floor != RouteFloor.Exact && original.FloorHint == null)
         {
             var answer = NavTripMaps.ResolveFloor(maps, original.Floor, from, original.To, request.MayFly,
-                () => UsableLinks(saidZone, from, request.UseAethernet, request.NoPaidLinks));
+                () => UsableLinks(saidZone, from, request.Links));
             if (!answer.IsReady && !MayPlan(RouteCoverage.MissingTiles, now)) return;
             if (answer.Value is { } floor)
             {
@@ -1040,7 +1038,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         cancel = new CancellationTokenSource();
         var token = cancel.Token;
         // The links' conditions are read here, on the framework thread; the planner only gets plain data.
-        var links = UsableLinks(saidZone, from, request.UseAethernet, request.NoPaidLinks);
+        var links = UsableLinks(saidZone, from, request.Links);
         // Every plan of the trip gets the trip's seed and exact mode, so its choices hold through re-plans.
         var variation = trip.Variation;
         var times = TimeModel();
@@ -1089,12 +1087,12 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <see cref="TimesIn"/>, no Sprint). None while the own maps are off.
     /// </summary>
     public Task<IReadOnlyList<float?>?>? TravelTimes(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly, CancellationToken cancel,
-        bool mayMount = true, TripTimeModel? times = null, bool useAethernet = true, bool noPaidLinks = false)
+        LinkRules rules, bool mayMount = true, TripTimeModel? times = null)
     {
         if (!maps.Enabled) return null;
         // Availability (quests, bad links and live holders) is read on the framework thread.
         var links = UsableLinks(zone, zone == Services.ClientState.TerritoryType
-            ? Services.Objects.LocalPlayer?.Position : null, useAethernet, noPaidLinks);
+            ? Services.Objects.LocalPlayer?.Position : null, rules);
         return travelTimes.Estimate(zone, goal, range, froms, mayFly, times ?? TimesIn(zone), cancel,
             mayMount: mayMount && MayRideIn(zone), links: links);
     }
@@ -1104,7 +1102,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
     {
         var zone = Services.ClientState.TerritoryType;
         if (!maps.Enabled || maps.Territory != zone || !Ready) return null;
-        var links = UsableLinks(zone, start);
+        var links = UsableLinks(zone, start, default);
         var times = TimesIn(zone);
         var ride = MayRideIn(zone);
         var fly = ride && Travel.MayFlyHere();

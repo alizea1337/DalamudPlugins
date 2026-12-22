@@ -52,17 +52,17 @@ public static class LinkOffer
     /// read); a town's aethernet only between attuned stops (a gate or landing is only arrived at, nothing to attune);
     /// a district's stop not when its list showed it locked; and not when the holder should be in sight and isn't.
     /// One whose fare is more than the bags hold isn't offered either.
-    /// Direct trips exclude both kinds of shard even when all stops are attuned. With <paramref name="noPaidLinks"/> (a trip
-    /// another plugin asked for) no link that costs gil is offered.
+    /// What the trip's own <paramref name="rules"/> leave out isn't offered: both kinds of shard on a direct trip, even when all
+    /// stops are attuned, and links that cost gil on a trip another plugin asked for.
     /// </summary>
-    public static IReadOnlyList<NavLink> Usable(IReadOnlyList<NavLink> all, LinkFacts f, bool useAethernet = true, bool noPaidLinks = false)
+    public static IReadOnlyList<NavLink> Usable(IReadOnlyList<NavLink> all, LinkFacts f, LinkRules rules)
     {
         if (f.Fighting || f.InDuty && !f.CosmicZone || all.Count == 0) return Array.Empty<NavLink>();
         var usable = new List<NavLink>(all.Count);
         foreach (var l in all)
         {
-            if (!useAethernet && l.Kind is LinkTableKind.Shard or LinkTableKind.HousingShard) continue;
-            if (noPaidLinks && l.Paid) continue;
+            if (rules.NoShards && l.Kind is LinkTableKind.Shard or LinkTableKind.HousingShard) continue;
+            if (rules.NoPaid && l.Paid) continue;
             if (f.Gil is { } gil && l.Gil > gil) continue;
             if (f.InDuty && l.Kind is not (LinkTableKind.Cosmoliner or LinkTableKind.Elevator)) continue;
             if (f.Bad.Contains(l.Id)) continue;

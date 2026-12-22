@@ -16,7 +16,7 @@ public class NavLinkTakeTests
     public void SolutionNinePadsWorkWithoutHoldersOrDialoguesAndWaitForTheLanding()
     {
         var table = new LinkTable([], []);
-        var pads = LinkOffer.Usable(ZoneLinks.Of(table, 1186), new LinkFacts { HolderMissing = _ => true });
+        var pads = LinkOffer.Usable(ZoneLinks.Of(table, 1186), new LinkFacts { HolderMissing = _ => true }, default);
         Assert.Equal(4, pads.Count);
         Assert.Empty(ZoneLinks.Of(table, 1185));
         var east = Assert.Single(pads, p => p.From == new Vector3(146.6f, .55f, 5));

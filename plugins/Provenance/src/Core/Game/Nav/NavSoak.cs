@@ -121,7 +121,7 @@ internal sealed class NavSoak
         clock.Restart();
         var c = Services.Condition;
         var fly = c[ConditionFlag.InFlight] || c[ConditionFlag.Diving] || Travel.MayFlyHere();
-        if (m.Go(target, fly, Range, mayMount: true, announce: false)) return;
+        if (m.Go(target, fly, Range, mayMount: true, announce: false, rules: default)) return;
         var why = m.Failure?.Text ?? "the trip couldn't start";
         if (run == 0) { Finish("stopped: couldn't start the walk to the first point (" + why + ")"); return; }
         var at = Services.Objects.LocalPlayer?.Position ?? target;
