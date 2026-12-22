@@ -64,6 +64,29 @@ public class YesHoldTests
     }
 
     [Fact]
+    public void A_question_after_one_answered_on_an_enabled_yes_gets_its_own_two_seconds_under_the_same_id()
+    {
+        // The game gives a new window the lowest free id, which is the one just closed: nobody looked while none was up.
+        var hold = new YesHold();
+        Assert.False(hold.Held(At(0), 7, enabled: true));
+        Assert.True(hold.Held(At(2.5), 7, enabled: false));
+        Assert.True(hold.Held(At(4.4), 7, enabled: false));
+        Assert.False(hold.Held(At(4.5), 7, enabled: false));
+    }
+
+    [Fact]
+    public void A_question_after_a_greyed_yes_was_clicked_gets_its_own_two_seconds_under_the_same_id()
+    {
+        var hold = new YesHold();
+        Assert.True(hold.Held(At(0), 7, enabled: false));
+        Assert.False(hold.Held(At(2), 7, enabled: false));
+        hold.Clicked();
+        Assert.True(hold.Held(At(3), 7, enabled: false));
+        Assert.True(hold.Held(At(4.9), 7, enabled: false));
+        Assert.False(hold.Held(At(5), 7, enabled: false));
+    }
+
+    [Fact]
     public void A_look_after_a_long_gap_starts_afresh()
     {
         // A pause, or a later window that got the same id.

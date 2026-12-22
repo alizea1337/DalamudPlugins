@@ -405,6 +405,7 @@ internal static unsafe class Interact
     {
         if (window == null || !Present("SelectYesno", "Yes button", ((AddonSelectYesno*)window)->YesButton)) return false;
         new AddonMaster.SelectYesno((nint)window) { RespectDisabledButtons = respectDisabled }.Yes();
+        Questions.YesClicked();
         return true;
     }
 

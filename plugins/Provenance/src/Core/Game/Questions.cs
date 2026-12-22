@@ -111,6 +111,9 @@ internal static unsafe class Questions
         return yesHold.Held(DateTime.UtcNow, yesno == null ? 0u : yesno->Id, enabled: button == null || button->IsEnabled);
     }
 
+    /// <summary>From <see cref="Interact"/>: a Yes was clicked (<see cref="YesHold.Clicked"/>).</summary>
+    public static void YesClicked() => yesHold.Clicked();
+
     /// <summary>
     /// Answers the Yes/No that's up (<paramref name="yes"/> or no) only when its text fits one of <paramref name="known"/>;
     /// any other is left alone for the player. Never logs the text (it can name a player).
