@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.2
+
+**Autoplay**
+
+- When the game's call list comes up a moment late, autoplay no longer takes the raised tile for one you picked, which could cost a win, a kan or a riichi. A win that comes up after autoplay has raised its discard, but before it has let it go, is taken instead, unless it would leave you last in the final hand.
+- If the call list is still open a second after autoplay's answer and you have done nothing in between, the answer is given once more.
+- An open hand that is complete but has no yaku is played on with a discard instead of letting the turn run out: at once when the game offers a kan with it, otherwise shortly before the time is up. The turn still goes to you if you have a kan or three equal winds, or if only a few tiles are left to draw. After autoplay passed a win, or noticed that you did, the hand is played on as well.
+- When you pick a tile or answer a call yourself, autoplay is now meant to notice it at once, also in the first second of a turn, and to leave that turn or call to you. A win on offer is still taken if you picked the tile before its list came up or just as it did.
+- When the turn timer was read wrongly at the start of a turn, Tenpai now corrects it during the turn.
+
+**Settings and log**
+
+- The settings now state correctly that the look-ahead leaves about five seconds of the turn clock, or more.
+- The game log says more: what each call was worth, what keeps autoplay from playing, and the scores after a reload.
+
 ## 1.0.1
 
 **Autoplay**
