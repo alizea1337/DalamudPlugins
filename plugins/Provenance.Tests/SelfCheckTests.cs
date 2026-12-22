@@ -161,4 +161,15 @@ public class SelfCheckTests
         Assert.Equal(CheckState.Broken, item.State);
         Assert.Equal("the table lacks 1 of the game's missions (9)", item.Problem);
     }
+
+    [Fact]
+    public void AFareTheGameChangedIsNamedWithBothPrices()
+    {
+        (uint, int)[] shipped = [(7, 0), (131119, 40), (131120, 40)];
+        Assert.Equal(CheckState.Ok, TableCheck.Fares("Own navigation", "links.json", shipped, warp => warp == 7 ? 0 : 40, "off", "rebuild").State);
+        var item = TableCheck.Fares("Own navigation", "links.json", shipped, warp => warp switch { 7 => 25, 131119 => 60, _ => null }, "off", "rebuild");
+        Assert.Equal(CheckState.Broken, item.State);
+        // A warp the game no longer has is the ids' check's to name.
+        Assert.Equal("the game charges another fare for 2 of 3 warps (7: 0 gil, now 25; 131119: 40 gil, now 60)", item.Problem);
+    }
 }

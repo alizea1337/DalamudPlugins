@@ -703,13 +703,13 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <summary>Where the shipped table puts a town's aetheryte or aethernet shard (<see cref="Navigator.CrystalPlace"/>).</summary>
     public Vector3? CrystalPlace(uint aetheryteId) => Links()?.CrystalPlace(aetheryteId);
 
-    /// <summary>The zone's links from the shipped table (none when it can't be read).</summary>
+    /// <summary>The zone's links from the shipped table, with the fares the game charges now (none when it can't be read).</summary>
     private IReadOnlyList<NavLink> LinksOf(uint zone)
     {
         if (zone == linksZone) return zoneLinks;
         var table = Links();
         linksZone = zone;
-        zoneLinks = table == null ? Array.Empty<NavLink>() : ZoneLinks.Of(table, zone);
+        zoneLinks = table == null ? Array.Empty<NavLink>() : ZoneLinks.WithFares(ZoneLinks.Of(table, zone), LinkTaker.Fare);
         return zoneLinks;
     }
 

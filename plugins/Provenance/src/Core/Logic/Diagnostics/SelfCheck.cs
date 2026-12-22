@@ -194,6 +194,17 @@ public static class TableCheck
             : CheckItem.Broken(feature, CheckKind.Table, what, $"the table lacks {lacking.Count} of the game's {noun} ({List(lacking)})", effect, fix);
     }
 
+    /// <summary>Each warp costs in the game what the table says; one the game no longer has (null) is for <see cref="Ids"/>.</summary>
+    public static CheckItem Fares(string feature, string table, IReadOnlyCollection<(uint Warp, int Gil)> shipped, Func<uint, int?> game, string effect, string fix)
+    {
+        var what = $"{table} ({shipped.Count} fares)";
+        var changed = shipped.OrderBy(s => s.Warp).Select(s => (s.Warp, s.Gil, Now: game(s.Warp) ?? s.Gil)).Where(s => s.Now != s.Gil).ToList();
+        return changed.Count == 0
+            ? CheckItem.Ok(feature, CheckKind.Table, what)
+            : CheckItem.Broken(feature, CheckKind.Table, what, $"the game charges another fare for {changed.Count} of {shipped.Count} warps "
+                + $"({string.Join("; ", changed.Take(Listed).Select(s => $"{s.Warp}: {s.Gil} gil, now {s.Now}"))}{(changed.Count > Listed ? "; …" : "")})", effect, fix);
+    }
+
     private static string List(IReadOnlyList<uint> ids)
         => string.Join(", ", ids.Take(Listed)) + (ids.Count > Listed ? ", …" : "");
 }

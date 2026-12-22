@@ -59,6 +59,20 @@ public class NavLinkOfferTests
     }
 
     [Fact]
+    public void AFareTheGameChangedSinceTheTableWasBuiltCounts()
+    {
+        // A patch put 60 gil on a ferry the table has as free, and made the 40 gil one free.
+        var (free, paid, unknown) = (Link(1, LinkTableKind.Ferry), Link(2, LinkTableKind.Ferry) with { Gil = 40 }, Link(3, LinkTableKind.Ferry) with { Gil = 40 });
+        // An aethernet hop is no warp: it has no fare to ask for.
+        var hop = Link(4, LinkTableKind.Shard, from: 10, stop: 11);
+        var links = ZoneLinks.WithFares([free, paid, unknown, hop], warp => warp switch { 1 => 60, 2 => 0, 3 => null, _ => throw new ArgumentOutOfRangeException(nameof(warp)) });
+
+        Assert.Equal([60, 0, 40, 0], links.Select(l => l.Gil));
+        Assert.Equal(new[] { 2u, 4u }, LinkOffer.Usable(links, new LinkFacts(), noPaidLinks: true).Select(l => l.Id));
+        Assert.Equal(new[] { 2u, 3u, 4u }, Offered(new LinkFacts { Gil = 50 }, [.. links]));
+    }
+
+    [Fact]
     public void ALinkTheBagsCannotPayForIsNotOffered()
     {
         var ferry = Link(1, LinkTableKind.Ferry) with { Gil = 40 };

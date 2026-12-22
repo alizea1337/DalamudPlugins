@@ -20,23 +20,26 @@ internal static class ShippedTables
     public const string MobsFix = "cd tools/MobTable; dotnet run -- <sqpack> <Teamcraft drop-sources.json> <Teamcraft monsters.json> ../../plugins/Provenance/Resources/mobs.json";
     public const string GatherFix = "cd tools/GbrExport; dotnet run -p:GbrRoot=<GatherBuddyReborn clone> -- <sqpack> <GatherBuddyReborn clone> <AutoHook clone> ../../plugins/Provenance/Resources";
     public const string ReductionFix = "download Teamcraft's libs/data/src/lib/json/reduction.json and wrap it as {\"source\",\"generated\",\"reduction\"} in plugins/Provenance/Resources/reduction.json";
-    public const string LinksFix = "cd tools/NavLab; dotnet run -c Release -- linktable";
+    /// <summary>The travel times are worked out with these links, so they are rebuilt with them.</summary>
+    public const string LinksFix = "cd tools/NavLab; dotnet run -c Release -- linktable; dotnet run -c Release -- traveltable build";
     public const string BordersFix = "cd tools/NavLab; dotnet run -c Release -- borders";
 
     /// <summary>The ids a shipped table holds, read with <paramref name="read"/>; none when it is missing or unreadable.</summary>
-    public static IReadOnlyCollection<uint> Ids(string file, Func<JsonElement, IEnumerable<uint>> read)
+    public static IReadOnlyCollection<uint> Ids(string file, Func<JsonElement, IEnumerable<uint>> read) => Rows(file, read);
+
+    private static IReadOnlyCollection<T> Rows<T>(string file, Func<JsonElement, IEnumerable<T>> read)
     {
         try
         {
             using var stream = typeof(ShippedTables).Assembly.GetManifestResourceStream("Provenance.Resources." + file);
-            if (stream == null) return Array.Empty<uint>();
+            if (stream == null) return Array.Empty<T>();
             using var doc = JsonDocument.Parse(stream);
             return read(doc.RootElement).ToHashSet();
         }
         catch (Exception e)
         {
             Services.Log.Warning(e, "Self-check: couldn't read {File}", file);
-            return Array.Empty<uint>();
+            return Array.Empty<T>();
         }
     }
 
@@ -82,6 +85,9 @@ internal static class ShippedTables
             "aetherial reduction doesn't know those items", ReductionFix);
         yield return TableCheck.Ids("Own navigation", "links.json", "warps", Ids("links.json", r => Field(r, "warps", "warp")), In<Warp>(),
             "own navigation doesn't use those lifts, ferries and doors", LinksFix);
+        yield return TableCheck.Fares("Own navigation", "links.json", Rows("links.json", r => r.GetProperty("warps").EnumerateArray()
+            .Select(w => (w.GetProperty("warp").GetUInt32(), w.GetProperty("gil").GetInt32()))), Game.Nav.LinkTaker.Fare,
+            "trips go by the game's own fare, but the shipped travel times were worked out with the old one", LinksFix);
         yield return TableCheck.Ids("Own navigation", "links.json", "zones", Ids("links.json", r => Field(r, "warps", "territory").Concat(Field(r, "networks", "territory"))),
             In<TerritoryType>(), "own navigation doesn't use the links in those zones", LinksFix);
         yield return TableCheck.Ids("Travel", "borders.json", "zones", Ids("borders.json", r => Field(r, "borders", "territory").Concat(Field(r, "borders", "to"))),

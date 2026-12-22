@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Move;
@@ -67,6 +68,13 @@ public sealed record NavLink(uint Id, uint Territory, LinkTableKind Kind, LinkHo
 /// <summary>A zone's links, from the shipped table.</summary>
 public static class ZoneLinks
 {
+    /// <summary>
+    /// The links with the <paramref name="fare"/> the game charges now for each warp, by its <c>Warp</c> row: a patch can put one on a
+    /// ferry the table has as free. Where it isn't known (null) the table's stays.
+    /// </summary>
+    public static IReadOnlyList<NavLink> WithFares(IReadOnlyList<NavLink> links, Func<uint, int?> fare)
+        => links.Select(l => l.Warp != 0 && fare(l.Warp) is { } gil ? l with { Gil = gil } : l).ToList();
+
     /// <summary>
     /// Every link of <paramref name="territory"/>: each warp as it is, and from each stop of a network (an aethernet,
     /// the cosmoliners) to every other one; never from a stop that is only arrived at (a field gate).
