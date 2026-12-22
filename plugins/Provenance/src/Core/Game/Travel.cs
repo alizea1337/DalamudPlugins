@@ -1962,7 +1962,7 @@ internal sealed unsafe partial class Travel
     }
 
     /// <summary>
-    /// Escalating steps before the teleport: 1 path again, 2 jump and back off a few yalms, 3 side-step
+    /// Escalating steps before the teleport: 1 path again, 2 jump (not at an edge) and back off a few yalms, 3 side-step
     /// to a random walkable spot nearby. Later steps fall through to the teleport and then giving up.
     /// </summary>
     private bool Unstuck(Vector3 me, Vector3 target)
@@ -2008,7 +2008,7 @@ internal sealed unsafe partial class Travel
                 }
                 if (step >= 4)
                 {
-                    FailToReach(inZoneTeleports > 0 ? L($"Got stuck on the way to {what}, even after jumping, backing off, side-stepping and teleporting{Reason()}. Move a bit and start again.") : L($"Got stuck on the way to {what}, even after jumping, backing off and side-stepping{Reason()}. Move a bit and start again.") + RescueTooDear(), rescueHeld: RescueHeld);
+                    FailToReach(inZoneTeleports > 0 ? L($"Got stuck on the way to {what}, even after backing off, side-stepping and teleporting{Reason()}. Move a bit and start again.") : L($"Got stuck on the way to {what}, even after backing off and side-stepping{Reason()}. Move a bit and start again.") + RescueTooDear(), rescueHeld: RescueHeld);
                     return true;
                 }
                 return false;
