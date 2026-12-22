@@ -74,7 +74,7 @@ internal sealed partial class CompanyPreparation
             return;
         }
 
-        var purchases = sourceRetries.Select(MaterialStops.Purchases(core, plan, Log), p => p.ItemId);
+        var purchases = sourceRetries.Select(MaterialStops.Purchases(core, plan, Log, shopper.TurnedAway), p => p.ItemId);
         if (purchases.Count > 0)
         {
             foreach (var p in purchases) targetCounts[p.ItemId] = Usable(p.ItemId) + p.Amount;

@@ -70,7 +70,7 @@ internal sealed partial class CompanyPreparation
         crafter = new Crafter(core, Log) { AvailableIngredient = SpareIngredient };
         // The player can edit their saved order in the field. Check protection before each reduction.
         gatherer = new Gatherer(core, Log, automaticReduction: false);
-        shopper = new Shopper(core, Log, GilLeft, spending);
+        shopper = new Shopper(core, Log, GilLeft, spending, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         hunter = new Hunter(core, Log, Usable);
         exchange = new BookBuyer(core, Log) { OtherExchange = core.Plans.OtherExchange };
         travel = new Homecoming(core, Log);
@@ -90,6 +90,7 @@ internal sealed partial class CompanyPreparation
     public void StartExpedition()
     {
         spending.Reset(core.Config.Security.MaxGilPerRun);
+        shopper.ForgetTurnedAway();
         exchange.ForgetTurnedAway();
     }
 
