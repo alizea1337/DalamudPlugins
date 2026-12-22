@@ -189,6 +189,11 @@ internal sealed unsafe class QuestStepper
     private bool answered;
     /// <summary>What the character rides and carries when the step was done (neither is in the quest's progress): a change is the talk's doing.</summary>
     private string holdsAtAct = "";
+    /// <summary>
+    /// The lines the step was done on (<see cref="StepRules.LineKey"/>) and where the character stood: a portal's scene ends with it
+    /// somewhere else, and just after a change of zone the open lines can't be read.
+    /// </summary>
+    private (string Lines, uint Zone, Vector3 At) actedOn = ("", 0, default);
     private int tradeSlot;
     private int tradeOpenSlot;
     private int tradeOpened;
@@ -943,6 +948,7 @@ internal sealed unsafe class QuestStepper
         sawEvent = false;
         answered = false;
         holdsAtAct = Holds(snap);
+        actedOn = (StepRules.LineKey(script!, snap), snap.Territory, snap.Player);
         spawnWaited = false;
         if (p.Kind == StepKind.Go)
         {
@@ -1213,9 +1219,12 @@ internal sealed unsafe class QuestStepper
         }
         else if (p.Kind == StepKind.Talk && p.Target is { Kind: StepObjectKind.Object } decoy && sawEvent)
         {
-            // An object whose scene played without moving the quest: "not this one". Not tried again on these lines.
-            memory.Decoy(StepRules.LineKey(script!, snap), decoy.Key);
-            Note($"{decoy.Name} ({decoy.BaseId}) played its scene without anything changing: a decoy on these lines");
+            // An object whose scene played without moving the quest: "not this one". Not tried again on these lines, a portal
+            // only from where it led.
+            var moved = StepRules.AwayFrom(actedOn.At, actedOn.Zone, snap.Player, snap.Territory);
+            memory.Decoy(actedOn.Lines, decoy.Key, moved ? (actedOn.Zone, decoy.Position) : null);
+            Note($"{decoy.Name} ({decoy.BaseId}) played its scene without anything changing: "
+                 + (moved ? "it moved the character, so it's left alone away from it" : "a decoy on these lines"));
         }
         else if (p.Kind == StepKind.MountAction && !firedSent)
         {

@@ -279,7 +279,8 @@ public sealed class StepMemory
     public bool DefeatsCount { get; set; }
 
     private string decoyLines = "";
-    private readonly HashSet<ulong> decoys = new();
+    /// <summary>By object: how often it was marked on these lines, and for one that moved the character the zone and place it stands at.</summary>
+    private readonly Dictionary<ulong, (int Marks, (uint Zone, Vector3 At)? Portal)> decoys = new();
     private (uint Level, int Count) siteMisses;
     private int shoreMisses;
 
@@ -372,17 +373,25 @@ public sealed class StepMemory
     /// An object that played its scene on these lines (<see cref="StepRules.LineKey"/>) without anything changing: a
     /// decoy ("not this one"). It isn't tried again while the same lines are open, even after progress elsewhere on them.
     /// </summary>
-    public void Decoy(string lines, ulong key)
+    /// <param name="portal">
+    /// It moved the character: where it stands. Beside it again (knocked out, walked back) it may be the way across once more, so
+    /// it's a decoy only from elsewhere; after <see cref="StepRules.InteractTries"/> marks on these lines it's one from everywhere.
+    /// </param>
+    public void Decoy(string lines, ulong key, (uint Zone, Vector3 At)? portal = null)
     {
         if (lines != decoyLines)
         {
             decoys.Clear();
             decoyLines = lines;
         }
-        decoys.Add(key);
+        var marks = decoys.GetValueOrDefault(key).Marks + 1;
+        decoys[key] = (marks, marks < StepRules.InteractTries ? portal : null);
     }
 
-    public bool IsDecoy(string lines, ulong key) => lines == decoyLines && decoys.Contains(key);
+    /// <param name="from">Where the character stands (null: anywhere).</param>
+    public bool IsDecoy(string lines, ulong key, StepSnapshot? from = null)
+        => lines == decoyLines && decoys.TryGetValue(key, out var decoy)
+           && !(from != null && decoy.Portal is { } portal && !StepRules.AwayFrom(portal.At, portal.Zone, from.Player, from.Territory));
 }
 
 /// <summary>
@@ -562,6 +571,10 @@ public static class StepRules
     public static readonly TimeSpan PublicRetryAfter = TimeSpan.FromSeconds(15);
     /// <summary>Interactions with the same object, without anything changing, before it counts as tried.</summary>
     public const int InteractTries = 3;
+
+    /// <summary>The character isn't beside the place any more: in another zone, or further off than a talk or a use needs.</summary>
+    public static bool AwayFrom(Vector3 place, uint zone, Vector3 player, uint territory)
+        => territory != zone || Vector3.Distance(player, place) > 15f;
 
     /// <summary>
     /// A target is done with after <see cref="InteractTries"/> tries. A talk also once the game refused it from every spot the
@@ -1412,7 +1425,7 @@ public static class StepRules
         var to = line.Spots[0];
         var lines = LineKey(q, s);
         var npc = s.Objects
-            .Where(o => o.BaseId == to.Object && o.Kind != StepObjectKind.Other && o.Targetable && !m.Tried.Contains(o.Key) && !m.IsDecoy(lines, o.Key))
+            .Where(o => o.BaseId == to.Object && o.Kind != StepObjectKind.Other && o.Targetable && !m.Tried.Contains(o.Key) && !m.IsDecoy(lines, o.Key, s))
             .OrderBy(o => o.Icon != 0 ? 0 : 1)
             .ThenBy(o => Vector3.DistanceSquared(o.Position, s.Player))
             .FirstOrDefault();
@@ -1438,7 +1451,7 @@ public static class StepRules
         var lines = LineKey(q, s);
         var npc = s.Objects
             .Where(o => o.BaseId == from.Object && o.Kind != StepObjectKind.Other && o.Targetable && (o.Active || o.Icon != 0)
-                        && !m.Tried.Contains(o.Key) && !m.IsDecoy(lines, o.Key))
+                        && !m.Tried.Contains(o.Key) && !m.IsDecoy(lines, o.Key, s))
             .OrderBy(o => o.Icon != 0 ? 0 : 1)
             .ThenBy(o => Vector3.DistanceSquared(o.Position, s.Player))
             .FirstOrDefault();
@@ -1477,7 +1490,7 @@ public static class StepRules
         var turnIn = TurnIn(q);
         var lines = LineKey(q, s);
         var npc = s.Objects
-            .Where(o => o.BaseId == turnIn && o.Kind != StepObjectKind.Other && o.Targetable && !m.Tried.Contains(o.Key) && !m.IsDecoy(lines, o.Key))
+            .Where(o => o.BaseId == turnIn && o.Kind != StepObjectKind.Other && o.Targetable && !m.Tried.Contains(o.Key) && !m.IsDecoy(lines, o.Key, s))
             .OrderBy(o => o.Icon != 0 ? 0 : 1)
             .ThenBy(o => Vector3.DistanceSquared(o.Position, s.Player))
             .FirstOrDefault();
@@ -1540,7 +1553,7 @@ public static class StepRules
     {
         var lines = LineKey(q, s);
         return s.Objects.Where(o => o.Kind != StepObjectKind.Other && o.Targetable && (o.Active || o.Icon != 0)
-                                    && !m.Tried.Contains(o.Key) && !m.IsDecoy(lines, o.Key)
+                                    && !m.Tried.Contains(o.Key) && !m.IsDecoy(lines, o.Key, s)
                                     && (o.Kind != StepObjectKind.Npc || o.Icon != 0));
     }
 

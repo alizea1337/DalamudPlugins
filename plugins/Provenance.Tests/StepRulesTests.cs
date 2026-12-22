@@ -28,11 +28,11 @@ public class StepRulesTests
 
     private static StepSnapshot Snap(byte seq, IEnumerable<StepObject>? objects = null, IEnumerable<TodoProgress>? todos = null,
         Dictionary<uint, int>? items = null, uint job = Crp, uint accept = Crp, IEnumerable<StepMarker>? markers = null,
-        HashSet<uint>? statuses = null, bool mounted = false, uint mount = 0, bool accepted = true, bool completed = false, bool busy = false, Vector3? player = null)
+        HashSet<uint>? statuses = null, bool mounted = false, uint mount = 0, bool accepted = true, bool completed = false, bool busy = false, Vector3? player = null, uint zone = Zone)
         => new()
         {
             Quest = 65536 + 3902, Accepted = accepted, Completed = completed, Sequence = seq, AcceptJob = accept, Job = job,
-            Territory = Zone, Player = player ?? Vector3.Zero, Objects = objects?.ToList() ?? new List<StepObject>(),
+            Territory = zone, Player = player ?? Vector3.Zero, Objects = objects?.ToList() ?? new List<StepObject>(),
             Todos = todos?.ToList() ?? new List<TodoProgress>(), Items = items ?? new Dictionary<uint, int>(),
             Markers = markers?.ToList() ?? new List<StepMarker>(), Statuses = statuses ?? new HashSet<uint>(),
             Mounted = mounted, Mount = mount, Busy = busy,
@@ -1421,6 +1421,67 @@ public class StepRulesTests
         Assert.Equal(2u, StepRules.Decide(q, after, m, T0.AddSeconds(5)).Target!.Id);
         // On other lines it's forgotten.
         Assert.False(m.IsDecoy(StepRules.LineKey(q, Snap(2, objects)), objects[0].Key));
+    }
+
+    /// <summary>Two portals, 10 and 310 yalms along: the first one moved the character to the second.</summary>
+    private static (QuestScript Quest, StepObject[] Portals, StepMemory Memory) Portals()
+    {
+        var q = Quest(new ScriptTodo(0, 1, 3, new[] { Area(1, 50) }, "Head to the research site."));
+        var portals = new[] { Obj(1, 2007249, 10, icon: 0, kind: StepObjectKind.Object), Obj(2, 2007250, 310, icon: 0, kind: StepObjectKind.Object) };
+        var m = new StepMemory();
+        m.Observe(Snap(1, portals).Signature(), T0);
+        return (q, portals, m);
+    }
+
+    [Fact]
+    public void APortalThatMovedTheCharacterIsOfferedAgainOnlyBesideIt()
+    {
+        var (q, portals, m) = Portals();
+        StepSnapshot At(float x) => Snap(1, portals, player: new Vector3(x, 0, 0));
+        m.Decoy(StepRules.LineKey(q, At(0)), portals[0].Key, portal: (Zone, portals[0].Position));
+        Assert.Equal([2ul], StepRules.Live(q, At(300), m).Select(o => o.Id));
+        Assert.Equal([2ul], StepRules.Live(q, At(26), m).Select(o => o.Id));
+        // Back on its side, on the same lines: it's the way across again.
+        Assert.Equal([1ul, 2ul], StepRules.Live(q, At(25), m).Select(o => o.Id));
+        Assert.Equal(1u, StepRules.Decide(q, At(0), m, T0).Target!.Id);
+        // The same place in another zone isn't beside it.
+        Assert.Equal([2ul], StepRules.Live(q, Snap(1, portals, zone: Zone + 1), m).Select(o => o.Id));
+    }
+
+    [Fact]
+    public void APlainDecoyStaysOutBesideItToo()
+    {
+        var (q, portals, m) = Portals();
+        m.Decoy(StepRules.LineKey(q, Snap(1, portals)), portals[0].Key);
+        Assert.Equal([2ul], StepRules.Live(q, Snap(1, portals), m).Select(o => o.Id));
+        Assert.Equal([2ul], StepRules.Live(q, Snap(1, portals, player: new Vector3(300, 0, 0)), m).Select(o => o.Id));
+    }
+
+    [Fact]
+    public void APortalThatMovedTheCharacterThreeTimesIsAPlainDecoy()
+    {
+        var (q, portals, m) = Portals();
+        var beside = Snap(1, portals);
+        var lines = StepRules.LineKey(q, beside);
+        foreach (var offered in new[] { true, true, false })
+        {
+            m.Decoy(lines, portals[0].Key, portal: (Zone, portals[0].Position));
+            Assert.Equal(offered, StepRules.Live(q, beside, m).Any(o => o.Id == 1));
+        }
+    }
+
+    [Fact]
+    public void OnOtherLinesPortalsAndDecoysAreForgotten()
+    {
+        var (q, portals, m) = Portals();
+        var far = Snap(1, portals, player: new Vector3(150, 0, 0));
+        var lines = StepRules.LineKey(q, far);
+        for (var i = 0; i < 3; i++) m.Decoy(lines, portals[0].Key, portal: (Zone, portals[0].Position));
+        m.Decoy("other lines", portals[1].Key);
+        Assert.Equal([1ul, 2ul], StepRules.Live(q, far, m).Select(o => o.Id));
+        // The count of its uses starts afresh too.
+        m.Decoy(lines, portals[0].Key, portal: (Zone, portals[0].Position));
+        Assert.Equal([1ul, 2ul], StepRules.Live(q, Snap(1, portals), m).Select(o => o.Id));
     }
 
     [Fact]
