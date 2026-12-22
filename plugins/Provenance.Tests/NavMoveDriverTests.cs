@@ -1663,12 +1663,12 @@ public class NavMoveDriverTests
     }
 
     /// <summary>One trip to <paramref name="first"/> on which the game refuses the landing there and the one tried next at <paramref name="second"/>.</summary>
-    private static double RefusedAtBoth(TripDriver driver, Vector3 first, Vector3 second)
+    private static double RefusedAtBoth(TripDriver driver, Vector3 first, Vector3 second, Vector3? goal = null)
     {
         var over = new Vector3(0, TripPlanner.Hover, 0);
         TripPlan DownAt(Vector3 spot) => new([new TripLeg(LegKind.Fly, [spot + over, spot + over], AirMode.Fly, Land: true)], false, "", null);
         var at = first + over;
-        driver.Go(new TripRequest(at, first, 1, true, true, true, true, false), Zone, 0);
+        driver.Go(new TripRequest(at, goal ?? first, 1, true, true, true, true, false), Zone, 0);
         driver.Planned(DownAt(first), 0);
         var t = 0.0;
         for (; t < 60 && driver.Busy; t += Frame)
@@ -1718,6 +1718,28 @@ public class NavMoveDriverTests
         driver.Go(new TripRequest(first, first, 1, true, true, true, true, false), Zone, t);
         Assert.Equal(first, driver.Trip!.Variation.RefusedBefore);
         Assert.Equal([second], driver.Trip.Variation.RefusedKnown);
+    }
+
+    [Theory]
+    [InlineData(12, 18)]
+    [InlineData(20, 26)]
+    [InlineData(15, 9)]
+    [InlineData(60, 70)]
+    public void LandingsRefusedFarFromTheGoalAreKeptAwayFromOnTheNextTripThere(float firstAway, float secondAway)
+    {
+        // A goal inside a building: the landings tried for it lie outside, further off than a spot asked for again by itself.
+        var goal = new Vector3(0, 0, 50);
+        var (first, second) = (goal + new Vector3(firstAway, 0, 0), goal + new Vector3(secondAway, 0, 0));
+        var driver = new TripDriver();
+        var t = RefusedAtBoth(driver, first, second, goal);
+        driver.Go(new TripRequest(first, goal, 1, true, true, true, true, false), Zone, t);
+        Assert.Equal(first, driver.Trip!.Variation.RefusedBefore);
+        Assert.Equal([second], driver.Trip.Variation.RefusedKnown);
+        driver.Stop(now: t);
+        // Another place, far from both, isn't told.
+        driver.Go(new TripRequest(first, goal - new Vector3(40, 0, 0), 1, true, true, true, true, false), Zone, t);
+        Assert.Null(driver.Trip!.Variation.RefusedBefore);
+        Assert.Null(driver.Trip.Variation.RefusedKnown);
     }
 
     [Fact]

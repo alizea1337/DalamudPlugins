@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Move;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -114,6 +115,42 @@ public class NavGroundTests
             var d = b - a;
             var t = d.LengthSquared() < 1e-6f ? 0 : Math.Clamp(Vector2.Dot(p - a, d) / d.LengthSquared(), 0, 1);
             return Vector2.Distance(a + t * d, p) <= radius ? cost : 0;
+        }
+    }
+
+    /// <summary>A deck whose edge runs through <paramref name="edge"/> square to <paramref name="outwards"/>, with a second floor that far below beyond it (0: none).</summary>
+    internal static GroundMap Deck(Vector3 edge, Vector3 outwards, float below)
+    {
+        var along = new Vector3(-outwards.Z, 0, outwards.X) * 40;
+        var builder = new ZoneScene.Builder();
+        // Corners in this order face up.
+        void Plane(Vector3 far, Vector3 near)
+            => builder.Place(builder.Mesh(new[] { far - along, far + along, near + along, near - along }, new[] { 0, 2, 1, 0, 3, 2 }), Matrix4x4.Identity);
+        Plane(edge, edge - outwards * 40);
+        if (below > 0) Plane(edge + outwards * 40 - Vector3.UnitY * below, edge - outwards * 10 - Vector3.UnitY * below);
+        return BuildAll(builder.Build(), GroundSettings.Game);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1.5f)]
+    public void AWayToASpotItselfNeverReachesPastTheEdge(float below)
+    {
+        // The plain question takes the ground nearest the end, up to 1.41 yalms from it and square to the edge: past a slanted edge that is
+        // the deck again. A floor under the end doesn't make it part of the deck either.
+        var edge = new Vector3(100, 5, 100);
+        for (var turn = 0; turn < 360; turn += 45)
+        {
+            var outwards = Heading.Direction(turn * MathF.PI / 180);
+            using var map = Deck(edge, outwards, below);
+            for (var slant = -75; slant <= 75; slant += 15)
+            {
+                var way = Heading.Direction((turn + slant) * MathF.PI / 180);
+                var from = edge - outwards * 1.5f;
+                var share = Vector3.Dot(way, outwards);
+                Assert.False(map.WalkableTo(from, from + way * (1.5f / share)), $"edge {turn}, slant {slant}: past the edge");
+                Assert.True(map.WalkableTo(from, from + way * (0.8f / share)), $"edge {turn}, slant {slant}: on the deck");
+            }
         }
     }
 

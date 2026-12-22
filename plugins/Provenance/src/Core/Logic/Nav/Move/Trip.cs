@@ -203,7 +203,7 @@ public sealed partial class Trip
 
     private TripRequest request;
     private readonly Random rng;
-    private readonly Func<Vector3, Vector3, bool>? openAhead;
+    private readonly Func<Vector3, Vector3, bool>? openAhead, groundTo;
     private readonly StuckGuard groundGuard = new(StuckLimits.OnFoot);
     private double groundObservableSince;
     private (Vector3 Position, float Heading)? observedRecovery;
@@ -266,6 +266,8 @@ public sealed partial class Trip
     /// <summary>Where the step aside began, and how far it may go: as far as the map has ground for it (no limit but its time in the air, or with no map to ask).</summary>
     private Vector3 asideFrom;
     private float asideLength;
+    /// <summary>The character has stood on the map's ground during this step aside.</summary>
+    private bool asideOnGround;
     /// <summary>Since when a walk leg has been followed in the air or under water (NaN: it isn't).</summary>
     private double walkInAirSince = double.NaN;
     private int walkInAirReplans;
@@ -347,7 +349,7 @@ public sealed partial class Trip
     /// The trip's seed: for the small variations of the movement (the wander, pauses, where it stops) and, as
     /// <see cref="Variation"/>, for every plan of the trip.
     /// </param>
-    /// <param name="openAhead">Whether the map says one walks straight from a to b (for naming a closed gate, and which way to step aside); null: never said.</param>
+    /// <param name="openAhead">Whether the map says one walks straight from a to b (for naming a closed gate); null: never said.</param>
     /// <param name="exact">Exact mode was on when the trip was asked for (it keeps it to the end).</param>
     /// <param name="asidesBefore">
     /// The steps aside earlier trips took (a retry after one got stuck): exact mode goes on taking them left and right by
@@ -355,10 +357,14 @@ public sealed partial class Trip
     /// </param>
     /// <param name="refusedBefore">A landing the game refused an earlier trip to the same place (null: none): no plan comes down near it.</param>
     /// <param name="refusedKnown">Landings near the goal the game refused on earlier days, and the last trip's second one (null: none): no plan comes down near them.</param>
+    /// <param name="groundTo">
+    /// Whether the ground goes straight on from a to b itself (which way to step aside, and how far); null: never asked, the step is taken blind.
+    /// </param>
     public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead, bool exact = false, int asidesBefore = 0,
-        Vector3? refusedBefore = null, IReadOnlyList<Vector3>? refusedKnown = null)
+        Vector3? refusedBefore = null, IReadOnlyList<Vector3>? refusedKnown = null, Func<Vector3, Vector3, bool>? groundTo = null)
     {
         this.refusedKnown = refusedKnown;
+        this.groundTo = groundTo;
         asides = this.asidesBefore = asidesBefore;
         this.refusedBefore = refusedBefore;
         this.request = request;
@@ -1842,12 +1848,12 @@ public sealed partial class Trip
                 return TripOrder.Still();
             case StuckVerdict.StepAside:
                 if (!f.Flying) observedRecovery = observed ? (s.Position, wanted) : null;
-                asideIssued = false;
+                asideIssued = asideOnGround = false;
                 var left = variation.Exact ? asides % 2 == 0 : rng.Next(2) == 0;
                 asides++;
                 asideHeading = Heading.Wrap(wanted + (left ? 1 : -1) * MathF.PI / 2);
                 (asideFrom, asideLength) = (s.Position, float.MaxValue);
-                if (!f.Flying && openAhead != null) KeepAsideOnTheMap(s, openAhead);
+                if (!f.Flying && groundTo != null) KeepAsideOnTheMap(s, groundTo);
                 stuckReplan = true;
                 asideForShortcut = snag;
                 if (snag) BlockShortcut(s);
@@ -2274,7 +2280,7 @@ public sealed partial class Trip
     /// street) a shorter one is made, the side drawn first again; with no room for <see cref="AsideLeast"/> on either the step has no
     /// length and the way is worked out again at once.
     /// </summary>
-    private void KeepAsideOnTheMap(TripSense s, Func<Vector3, Vector3, bool> open)
+    private void KeepAsideOnTheMap(TripSense s, Func<Vector3, Vector3, bool> ground)
     {
         var (drawn, other) = (asideHeading, Heading.Wrap(asideHeading + MathF.PI));
         var whole = (s.Mounted ? TripTimeModel.StartingRideSpeed : TripTimeModel.StartingRunSpeed) * (float)StepAsideFor;
@@ -2285,12 +2291,9 @@ public sealed partial class Trip
         bool Room(float heading, float most, float least)
         {
             var towards = Heading.Direction(heading);
-            // The map first puts both ends on the ground within a yalm along X and along Z each: its yes reaches past the edge by as much
-            // as such a square does this way (a yalm along an axis, 1.41 on the diagonal), so it is asked about that much more.
-            var past = 1f / MathF.Max(MathF.Abs(towards.X), MathF.Abs(towards.Z));
             for (var length = most; length >= least; length *= AsideShorter)
             {
-                if (!open(s.Position, s.Position + towards * (length + past))) continue;
+                if (!ground(s.Position, s.Position + towards * length)) continue;
                 (asideHeading, asideLength) = (heading, length);
                 return true;
             }
@@ -2298,12 +2301,23 @@ public sealed partial class Trip
         }
     }
 
+    /// <summary>
+    /// Another stride like the last would carry the step aside off the map's ground: turning into it, the character (a mount most of all)
+    /// first slides on the way it was going. Asked once it has stood on that ground; pressed against a wall it may begin beside it.
+    /// </summary>
+    private bool AsideLeavesGround(TripSense s, Vector3 before)
+    {
+        if (groundTo == null || s.Flying || s.Diving) return false;
+        asideOnGround |= groundTo(s.Position, s.Position);
+        return asideOnGround && !groundTo(s.Position, s.Position + (s.Position - before));
+    }
+
     private TripOrder SteppingAside(TripSense s, Vector3 before)
     {
         // The game reports last frame's input. The first step is still to be issued.
         if (asideIssued && (!s.MayLearn || s.Occupied || s.Flying || s.Diving)) observedRecovery = null;
         // Over when its time is up, or when another stride like the last would carry it further than the map has ground for it.
-        if (s.Time - phaseSince >= StepAsideFor || Across(s.Position, asideFrom) + Across(s.Position, before) >= asideLength)
+        if (s.Time - phaseSince >= StepAsideFor || Across(s.Position, asideFrom) + Across(s.Position, before) >= asideLength || AsideLeavesGround(s, before))
         {
             if (!asideIssued) observedRecovery = null;
             Enter(TripPhase.Replanning, s.Time);

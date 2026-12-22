@@ -641,6 +641,13 @@ public sealed class NavMaps : INavMaps, IDisposable
         return new(NavStatus.Ready, s!.Ground.Walkable(a, b));
     }
 
+    public NavAnswer<bool> WalkableTo(Vector3 a, Vector3 b)
+    {
+        if (Unanswerable(out var s) is { } why) return new(why, false);
+        if (!Built(s!, Area.Spanning(a, b, 1))) return new(NavStatus.NotReady, false);
+        return new(NavStatus.Ready, s!.Ground.WalkableTo(a, b));
+    }
+
     public Task<NavAnswer<GroundPath?>> FindPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel = default)
         => QueryGroundPath(from, to, wait, cancel, GroundLinkUse.All);
 

@@ -75,6 +75,9 @@ public interface INavMaps
     /// <summary>Whether one can walk straight from a to b on the ground map.</summary>
     NavAnswer<bool> Walkable(Vector3 a, Vector3 b);
 
+    /// <summary>Whether the ground goes straight on from a to b itself, not only to ground near it.</summary>
+    NavAnswer<bool> WalkableTo(Vector3 a, Vector3 b);
+
     /// <summary>A path on the ground. Waits up to <paramref name="wait"/> (at most a minute) for the tiles it needs.</summary>
     Task<NavAnswer<GroundPath?>> FindPath(Vector3 from, Vector3 to, TimeSpan wait, CancellationToken cancel = default);
 

@@ -335,6 +335,13 @@ public sealed class GroundMap : IDisposable
     public bool Walkable(Vector3 a, Vector3 b)
         => Read((a, b), static (map, s, q) => map.Straight(s, q.a, q.b));
 
+    /// <summary>
+    /// Whether one can walk in a straight line from <paramref name="a"/> to <paramref name="b"/> itself: the ground map goes on right to b,
+    /// not only to somewhere within a yalm of it (<see cref="Walkable"/>). For a step that ends there without another look at the ground.
+    /// </summary>
+    public bool WalkableTo(Vector3 a, Vector3 b)
+        => Read((a, b), static (map, s, q) => map.Straight(s, q.a, q.b, endReach: 0.05f));
+
     /// <summary>A turn the character can walk at the supplied X/Z coordinates and floor heights, without snapping either end.</summary>
     public bool GroundTurnClear(Vector3 from, Vector3 to)
         => Read((from, to), static (map, s, q) => map.TurnClear(s, q.from, q.to));
@@ -568,11 +575,12 @@ public sealed class GroundMap : IDisposable
         return t == float.MaxValue ? reach : Math.Clamp(t, 0f, 1f) * reach;
     }
 
-    private bool Straight(Searcher s, Vector3 a, Vector3 b, bool walkOnly = false)
+    /// <param name="endReach">The end is put on ground at most this far from it across; the start may lie a yalm off the map.</param>
+    private bool Straight(Searcher s, Vector3 a, Vector3 b, bool walkOnly = false, float endReach = 1f)
     {
         var reach = walkOnly ? 0.05f : 1f;
         if (!Locate(s, a, reach, Settings.AgentHeight, out var from, out var start, walkOnly)) return false;
-        if (!Locate(s, b, reach, Settings.AgentHeight, out var to, out var end, walkOnly)) return false;
+        if (!Locate(s, b, MathF.Min(reach, endReach), Settings.AgentHeight, out var to, out var end, walkOnly)) return false;
         if (walkOnly && (MathF.Abs(start.Y - a.Y) > Settings.AgentClimb || MathF.Abs(end.Y - b.Y) > Settings.AgentClimb)) return false;
         var status = s.Query.Raycast(from, Rc(start), Rc(end), walkOnly ? walkFilter : filter, out var t, out _, s.Ray, out var count, MaxRayPolygons);
         if (status.Failed() || t != float.MaxValue || count == 0) return false;

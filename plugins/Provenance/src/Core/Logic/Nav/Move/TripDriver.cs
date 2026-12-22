@@ -120,8 +120,9 @@ public sealed class TripDriver
     /// <summary>The character moved at least this since the last frame.</summary>
     private const float Moved = 0.02f;
     /// <summary>
-    /// A landing the game refused is handed to the next trip in the same zone whose goal lies this near it (yalms), within
-    /// <see cref="RefusedHold"/> seconds: the crafter's own way down to the nearest ground asks for the same spot again.
+    /// A landing the game refused is handed to the next trip in the same zone whose goal lies this near it, or near the goal it was
+    /// refused for (yalms; a goal in a building has its landings further off), within <see cref="RefusedHold"/> seconds: the crafter's
+    /// own way down to the nearest ground asks for the same spot again.
     /// </summary>
     private const float RefusedNear = 10f;
     private const double RefusedHold = 300;
@@ -132,7 +133,7 @@ public sealed class TripDriver
     private const float ShortStay = 1f;
     private const double ShortHold = 1.0;
 
-    private readonly Func<Vector3, Vector3, bool>? openAhead;
+    private readonly Func<Vector3, Vector3, bool>? openAhead, groundTo;
     private readonly TripLearning? learning;
     private readonly MoveMeasures? measures;
     private readonly SpeedBook? speeds;
@@ -177,8 +178,8 @@ public sealed class TripDriver
         return null;
     }
 
-    /// <summary>The last landing the game refused one of this driver's trips, the other one it refused that trip (null: none), their zone and when (null: none).</summary>
-    private (Vector3 Spot, Vector3? Again, uint Zone, double At)? refused;
+    /// <summary>The last landing the game refused one of this driver's trips, the other one it refused that trip (null: none), where that trip was going, the zone and when (null: none).</summary>
+    private (Vector3 Spot, Vector3? Again, Vector3 Goal, uint Zone, double At)? refused;
     private double lastNow = double.NaN;
     private Trip? trip;
     private ulong requestNumber;
@@ -191,14 +192,16 @@ public sealed class TripDriver
     private string? endedTimes;
     private string? endedMeasures;
 
-    /// <param name="openAhead">Whether the map says one walks straight from a to b (naming a closed gate, and which way to step aside).</param>
+    /// <param name="openAhead">Whether the map says one walks straight from a to b (naming a closed gate).</param>
     /// <param name="measures">The movement values measured on this PC: each trip's samples go into it when it ends.</param>
     /// <param name="speeds">The riding and flying speeds per character and zone: each trip's steady stretches go into it when it ends.</param>
     /// <param name="refusals">The landings the game refused, kept between sessions: each trip is told those near its goal, and adds those it was refused.</param>
     /// <param name="unixSeconds">The clock the refusals are dated by (Unix seconds).</param>
+    /// <param name="groundTo">Whether the ground goes straight on from a to b itself (which way to step aside, and how far).</param>
     public TripDriver(Func<Vector3, Vector3, bool>? openAhead = null, int seed = 0, TripLearning? learning = null, MoveMeasures? measures = null,
-        SpeedBook? speeds = null, RefusedLandings? refusals = null, Func<long>? unixSeconds = null)
+        SpeedBook? speeds = null, RefusedLandings? refusals = null, Func<long>? unixSeconds = null, Func<Vector3, Vector3, bool>? groundTo = null)
     {
+        this.groundTo = groundTo;
         this.refusals = refusals;
         this.unixSeconds = unixSeconds ?? (() => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         this.openAhead = openAhead;
@@ -416,14 +419,14 @@ public sealed class TripDriver
         asidesGoal = r.To;
         var recent = refused is { } no && no.Zone == zone && now - no.At <= RefusedHold ? refused : null;
         bool NearGoal(Vector3 spot) => Vector3.Distance(spot, r.To) <= RefusedNear;
-        Vector3? refusedBefore = recent is { } one && NearGoal(one.Spot) ? one.Spot : null;
+        Vector3? refusedBefore = recent is { } one && (NearGoal(one.Goal) || NearGoal(one.Spot)) ? one.Spot : null;
         lastNow = now;
         targetMoved = pursuit;
         var known = refusals?.Near(zone, r.To, RefusalsNear, unixSeconds()) ?? [];
         // The second landing refused on one trip is kept away from the next time too, without waiting for the store's own count. It was
         // tried for the same goal as the first, however far off it lay.
         if (recent?.Again is { } again && (refusedBefore != null || NearGoal(again))) known = [.. known, again];
-        trip = new Trip(r, seeds.Next(), openAhead, Exact, asides, refusedBefore, known.Length > 0 ? known : null)
+        trip = new Trip(r, seeds.Next(), openAhead, Exact, asides, refusedBefore, known.Length > 0 ? known : null, groundTo)
         {
             ZoneSnagAt = BlockedAt(character, zone, now),
         };
@@ -653,7 +656,7 @@ public sealed class TripDriver
         asides = t.Asides;
         if (t.RefusedLanding is { } spot)
         {
-            refused = (spot, t.RefusedAgain, territory, double.IsNaN(lastNow) ? 0 : lastNow);
+            refused = (spot, t.RefusedAgain, t.Request.To, territory, double.IsNaN(lastNow) ? 0 : lastNow);
             refusals?.Add(territory, spot, unixSeconds());
             if (t.RefusedAgain is { } again) refusals?.Add(territory, again, unixSeconds());
         }

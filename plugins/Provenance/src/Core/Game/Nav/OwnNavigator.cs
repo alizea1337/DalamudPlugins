@@ -129,7 +129,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         measures = navigation.Experience.Measures;
         speeds = navigation.Experience.Speeds;
         travelTimes = new ZoneTravelTimes(maps, line => DebugLog.Write("travel", line));
-        driver = new TripDriver(OpenAhead, Environment.TickCount, navigation.Experience.Trips, measures, speeds, navigation.Experience.Refusals);
+        driver = new TripDriver(OpenAhead, Environment.TickCount, navigation.Experience.Trips, measures, speeds, navigation.Experience.Refusals, groundTo: GroundTo);
     }
 
     /// <summary>The player stopped a trip (moved the character, or asked): the activity it served stops too.</summary>
@@ -1173,6 +1173,13 @@ internal sealed unsafe class OwnNavigator : IDisposable
     private bool OpenAhead(Vector3 a, Vector3 b)
     {
         var answer = maps.Walkable(a, b);
+        return answer.IsReady && answer.Value;
+    }
+
+    /// <summary>Whether the map has ground all the way from a to b itself (how far a step aside may go).</summary>
+    private bool GroundTo(Vector3 a, Vector3 b)
+    {
+        var answer = maps.WalkableTo(a, b);
         return answer.IsReady && answer.Value;
     }
 

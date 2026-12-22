@@ -1978,8 +1978,9 @@ public class NavMoveTripTests
     {
         var sim = new Sim { WallAtZ = 10, Mounted = mounted, Speed = mounted ? 16f : 6f };
         var goal = new Vector3(0, 0, 100);
-        // The map puts both ends of the line on the ground within a yalm first, so it says yes up to a yalm past the edge.
-        var trip = new Trip(Request(goal, mounted: mounted), seed, (_, to) => to.X >= least - 1 && to.X <= most + 1, exact);
+        // For naming a gate the map puts both ends of the line on the ground within a yalm first, so there it says yes up to a yalm past the edge.
+        var trip = new Trip(Request(goal, mounted: mounted), seed, (_, to) => to.X >= least - 1 && to.X <= most + 1, exact,
+            groundTo: (_, to) => to.X >= least && to.X <= most);
         trip.Planned(Walk(Vector3.Zero, goal), sim.T);
         sim.Run(trip, 20, t => t.Phase == TripPhase.StepAside);
         Assert.Equal(TripPhase.StepAside, trip.Phase);
@@ -2042,7 +2043,6 @@ public class NavMoveTripTests
     [Fact]
     public void AStepAsideOnADiagonalBridgeStaysOnIt()
     {
-        // The map puts a point on the ground within a yalm along X and along Z each, so across a diagonal way its yes reaches 1.41 past the edge.
         var way = Vector3.Normalize(new Vector3(1, 0, 1));
         var across = new Vector3(way.Z, 0, -way.X);
         for (var half = 1.5f; half <= 4; half += 0.5f)
@@ -2050,7 +2050,8 @@ public class NavMoveTripTests
             {
                 var sim = new Sim();
                 var goal = way * 100;
-                var trip = new Trip(Request(goal), seed, (_, to) => MathF.Abs(Vector3.Dot(to, across)) <= half + MathF.Sqrt(2));
+                var trip = new Trip(Request(goal), seed, (_, to) => MathF.Abs(Vector3.Dot(to, across)) <= half + MathF.Sqrt(2),
+                    groundTo: (_, to) => MathF.Abs(Vector3.Dot(to, across)) <= half);
                 trip.Planned(Walk(Vector3.Zero, goal), sim.T);
                 // Held where it stands until the step aside begins.
                 for (var end = sim.T + 20; sim.T < end && trip.Phase != TripPhase.StepAside; sim.At = Vector3.Zero) sim.Step(trip);
@@ -2063,6 +2064,45 @@ public class NavMoveTripTests
                 });
                 Assert.True(furthest > 0.4f && furthest <= half, $"half {half}, seed {seed}: {furthest} yalms off the way");
             }
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, 1.5f)]
+    [InlineData(true, 1.5f)]
+    public void AStepAsideNeverGoesOverAnEdgeThatRunsAtASlant(bool mounted, float below)
+    {
+        // The way runs towards a quay's edge at 15 to 60 degrees off square, so the step to one side meets that edge at a slant.
+        var edge = new Vector3(100, 5, 100);
+        var steps = 0;
+        for (var turn = 0; turn < 360; turn += 45)
+        {
+            var outwards = Heading.Direction(turn * MathF.PI / 180);
+            using var map = NavGroundTests.Deck(edge, outwards, below);
+            foreach (var off in new[] { -60, -45, -30, -15, 15, 30, 45, 60 })
+                for (var seed = 0; seed < 6; seed++)
+                {
+                    var way = Heading.Direction((turn + off) * MathF.PI / 180);
+                    var from = edge - outwards * (0.6f + 0.8f * seed);
+                    var sim = new Sim { At = from, Mounted = mounted, Speed = mounted ? 12f : 6f, Facing = Heading.Of(way) };
+                    var goal = from + way * 60;
+                    var trip = new Trip(Request(goal, mounted: mounted) with { From = from }, seed, map.Walkable, groundTo: map.WalkableTo);
+                    trip.Planned(Walk(from, goal), sim.T);
+                    // Held where it stands until the step aside begins.
+                    for (var end = sim.T + 20; sim.T < end && trip.Phase != TripPhase.StepAside; sim.At = from) sim.Step(trip);
+                    Assert.Equal(TripPhase.StepAside, trip.Phase);
+                    var over = float.NegativeInfinity;
+                    sim.Run(trip, 5, t =>
+                    {
+                        over = MathF.Max(over, Vector3.Dot(sim.At - edge, outwards));
+                        return t.Phase == TripPhase.Replanning;
+                    });
+                    Assert.True(over <= 0, $"edge {turn}, way {off}, seed {seed}: {over} yalms past the edge");
+                    if (Vector3.Distance(sim.At, from) > 0.4f) steps++;
+                }
+        }
+        Assert.True(steps > 300, $"only {steps} of 384 stepped aside at all");
     }
 
     [Fact]
