@@ -21,10 +21,13 @@ internal sealed class HeldTeleport(double since)
     private const double LookUpWithin = 1;
     private const double AnswerWithin = 60;
     /// <summary>Longer than the cast takes to come up (<see cref="CastToCancel"/>): a teleport asked for before that would let it through.</summary>
-    private const double SettleFor = 3;
+    private static readonly double SettleFor = CastToCancel.AfterAnswer.TotalSeconds + 0.5;
 
     private bool clearing;
     private double? answered;
+
+    /// <summary>The trip stood still for this long (seconds) while the game showed a scene.</summary>
+    public void Shift(double by) => since += by;
 
     /// <param name="asking">The game still asks.</param>
     /// <param name="ready">The table has been read (or there is none).</param>

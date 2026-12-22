@@ -32,8 +32,8 @@ public class HeldTeleportTests
         Assert.Equal(HeldTeleportStep.Answer, Step(held, 40));
         // Answered: the cast that follows is cancelled first, or the next teleport asked for would let it through.
         Assert.Equal(HeldTeleportStep.Settle, Step(held, 41, asking: false));
-        Assert.Equal(HeldTeleportStep.Settle, Step(held, 43.9, asking: false));
-        Assert.Equal(HeldTeleportStep.Choose, Step(held, 44, asking: false));
+        Assert.Equal(HeldTeleportStep.Settle, Step(held, 44, asking: false));
+        Assert.Equal(HeldTeleportStep.Choose, Step(held, 44.5, asking: false));
     }
 
     [Fact]
@@ -42,7 +42,7 @@ public class HeldTeleportTests
         var held = new HeldTeleport(10);
         Assert.Equal(HeldTeleportStep.LookUp, Step(held, 10, ready: false));
         Assert.Equal(HeldTeleportStep.Settle, Step(held, 10.1, asking: false));
-        Assert.Equal(HeldTeleportStep.Choose, Step(held, 13.1, asking: false));
+        Assert.Equal(HeldTeleportStep.Choose, Step(held, 13.6, asking: false));
     }
 
     [Fact]
@@ -55,5 +55,15 @@ public class HeldTeleportTests
         Assert.Equal(HeldTeleportStep.Answer, Step(held, 50.1));
         Assert.Equal(HeldTeleportStep.Answer, Step(held, 69.9));
         Assert.Equal(HeldTeleportStep.GiveUp, Step(held, 70));
+    }
+
+    [Fact]
+    public void ASceneThatHeldTheTripIsNoTimeToAnswer()
+    {
+        var held = new HeldTeleport(10);
+        Assert.Equal(HeldTeleportStep.Answer, Step(held, 20));
+        held.Shift(100);
+        Assert.Equal(HeldTeleportStep.Answer, Step(held, 169));
+        Assert.Equal(HeldTeleportStep.GiveUp, Step(held, 170));
     }
 }

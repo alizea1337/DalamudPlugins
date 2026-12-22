@@ -180,6 +180,20 @@ public class CastToCancelTests
     }
 
     [Fact]
+    public void TheCastAfterAnAnswerHasThreeSecondsToComeUp()
+    {
+        foreach (var (at, cancelled) in new[] { (32.9, true), (33.5, false) })
+        {
+            var cast = new CastToCancel();
+            cast.Asked(held: true);
+            cast.Stop(At(1));
+            Assert.False(cast.Tick(At(30), asking: true, casting: false, loading: false));
+            Assert.False(cast.Tick(At(30.1), asking: false, casting: false, loading: false));
+            Assert.Equal(cancelled, cast.Tick(At(at), asking: false, casting: true, loading: false));
+        }
+    }
+
+    [Fact]
     public void AHeldTeleportIsUnwantedOnlyOnceItsTripIsStopped()
     {
         var cast = new CastToCancel();

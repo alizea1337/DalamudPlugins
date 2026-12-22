@@ -594,6 +594,7 @@ internal sealed unsafe partial class Travel
         heldTeleport = null;
         heldTo = null;
         heldTimes = null;
+        noWayFrom = null;
         inZoneAsked = false;
         inZoneBusySince = null;
         inZoneChoice = false;
@@ -834,6 +835,7 @@ internal sealed unsafe partial class Travel
         (deadline, walkDeadline) = TravelLeg.ResumeDeadlines(deadline, walkDeadline, Current == State.Arriving, start, now);
         walkLeg.ResetIdle();
         standstill.Reset();
+        heldTeleport?.Shift((now - start).TotalSeconds);
         crystalTrip?.ResumeAfterScene(start, now);
     }
 
@@ -2032,6 +2034,8 @@ internal sealed unsafe partial class Travel
     private HeldTeleport? heldTeleport;
     private Teleporter.Destination? heldTo;
     private System.Threading.Tasks.Task<Func<TeleportOption, TravelTime?>?>? heldTimes;
+    /// <summary>The aetheryte whose teleport was cancelled for having no way to the goal: not chosen after all, whatever the saved map says.</summary>
+    private uint? noWayFrom;
 
     /// <summary>
     /// True while a teleport left behind has to be got out of the way first, as the shipped table knows no way to the goal from there
@@ -2064,7 +2068,7 @@ internal sealed unsafe partial class Travel
                     Note($"{what}: the game still asks about a teleport to {heldTo.Name}, but the shipped travel times know no way from there; its answer first, then another aetheryte");
                 }
                 if (Teleporter.WaitForTicket(leftTicket) is { Failed: true } over) { HeldNotAnswered(over.Status); return true; }
-                Status = L($"The game still asks how to pay for a teleport to {heldTo.Name}, but no way leads from there to {what}. Choose either answer: Provenance then cancels it and teleports to another aetheryte.");
+                Status = L($"The game still asks how to pay for a teleport to {heldTo.Name}, but Provenance knows no way from there to {what}. Choose either answer: Provenance then cancels it and teleports to another aetheryte.");
                 return true;
             case HeldTeleportStep.Settle:
                 Status = L("Waiting for the cast to finish");
@@ -2073,7 +2077,8 @@ internal sealed unsafe partial class Travel
                 HeldNotAnswered(L("The ticket decision or the teleport took too long. Check the game window before trying again."));
                 return true;
             default:
-                heldTo = null;
+                if (HeldLeadsNowhere()) noWayFrom = heldTo.AetheryteId;
+                (heldTo, leftTicket) = (null, null);
                 Enter(State.Teleporting);
                 return false;
         }
@@ -2106,6 +2111,7 @@ internal sealed unsafe partial class Travel
         var before = new Vector3(approx.X, 0, approx.Y);
         if (forceTeleport) return Rescue();
         var unlocked = Aetherytes(territory);
+        unlocked.RemoveAll(d => d.AetheryteId == noWayFrom);
         if (unlocked.Count == 0) return Teleporter.NearestTo(territory, before);
         var guess = new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y);
         if (teleportAsk == null)

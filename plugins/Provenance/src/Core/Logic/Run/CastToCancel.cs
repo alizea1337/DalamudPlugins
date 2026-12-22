@@ -13,6 +13,9 @@ internal sealed class CastToCancel
     /// <summary>The game answers a teleport it took with the cast well inside this.</summary>
     private static readonly TimeSpan Within = TimeSpan.FromSeconds(2);
 
+    /// <summary>The same after the ticket question's answer: a little longer, as letting that cast through would be paid for.</summary>
+    public static readonly TimeSpan AfterAnswer = TimeSpan.FromSeconds(3);
+
     /// <summary>A teleport was taken and its cast hasn't come up.</summary>
     private bool asked;
     /// <summary>The game still asks whether a ticket pays for that teleport.</summary>
@@ -69,7 +72,7 @@ internal sealed class CastToCancel
         held &= asking && !casting;
         if (held)
         {
-            if (until != null) until = now + Within;
+            if (until != null) until = now + AfterAnswer;
             return false;
         }
         if (!casting && !loading) return false;
