@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -271,15 +272,21 @@ public class NavQuestGateRefreshTests
     }
 
     /// <summary>Wide ground at 0, and beyond its edge at x 64 two platforms at 30 joined to nothing: at z 26 to 38, and at z 46 to 58.</summary>
-    private static NavMaps GroundWithPlatformsBeside(Vector3 from)
+    private static NavMaps GroundWithPlatformsBeside(Vector3 from) => GroundWithPlatforms(from, (26, 38, 30), (46, 58, 30));
+
+    /// <summary>Wide ground at 0, and beyond its edge at x 64 platforms joined to nothing, x 74 to 90.</summary>
+    private static NavMaps GroundWithPlatforms(Vector3 from, params (float ZFrom, float ZTo, float Y)[] platforms)
     {
         var mesh = NavTestFiles.Pcb(0x7004,
+        [
             (new(0, 0, 0), new(64, 0, 64), new(64, 0, 0)),
             (new(0, 0, 0), new(0, 0, 64), new(64, 0, 64)),
-            (new(74, 30, 26), new(90, 30, 38), new(90, 30, 26)),
-            (new(74, 30, 26), new(74, 30, 38), new(90, 30, 38)),
-            (new(74, 30, 46), new(90, 30, 58), new(90, 30, 46)),
-            (new(74, 30, 46), new(74, 30, 58), new(90, 30, 58)));
+            .. platforms.SelectMany(p => new (Vector3, Vector3, Vector3)[]
+            {
+                (new(74, p.Y, p.ZFrom), new(90, p.Y, p.ZTo), new(90, p.Y, p.ZFrom)),
+                (new(74, p.Y, p.ZFrom), new(74, p.Y, p.ZTo), new(90, p.Y, p.ZTo)),
+            }),
+        ]);
         var maps = new NavMaps(new MapEnvironment { Files = _ => mesh, Plan = new WorkerPlan(1, ThreadPriority.Normal, false) }) { Enabled = true };
         maps.Enter(new ZoneLayout
         {
@@ -289,8 +296,10 @@ public class NavQuestGateRefreshTests
         return maps;
     }
 
-    private static NavLink TransporterTo(Vector3 landing)
-        => new(131483, 128, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Object, 2013072), new Vector3(60, 0, 60), landing, 131483, 0, 0, 0, [], false, 0, false, 0, "");
+    private static NavLink TransporterTo(Vector3 landing) => Transporter(new(60, 0, 60), landing);
+
+    private static NavLink Transporter(Vector3 entrance, Vector3 landing)
+        => new(131483, 128, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Object, 2013072), entrance, landing, 131483, 0, 0, 0, [], false, 0, false, 0, "");
 
     [Theory]
     [InlineData(false)]
@@ -322,6 +331,37 @@ public class NavQuestGateRefreshTests
 
         Assert.InRange(floor.Y, -0.3f, 0.5f);
         Assert.InRange(floor.X, 60, 64.5f);
+    }
+
+    [Fact]
+    public void ATransporterWhoseEntranceCantBeReachedLeavesTheAimOnTheGroundTheCharacterCanWalkTo()
+    {
+        // It leaves from the other platform, which nothing leads to.
+        var from = new Vector3(4, 0, 4);
+        using var maps = GroundWithPlatformsBeside(from);
+        var goal = new Vector3(82, 30, 32);
+        var across = Transporter(new(82, 30, 52), new(87, 30, 29));
+
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, goal, mayFly: false, () => [across]).Value);
+
+        Assert.InRange(floor.Y, -0.3f, 0.5f);
+        Assert.InRange(floor.X, 60, 64.5f);
+        // A flight gets to the goal's own ground without it.
+        Assert.InRange(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, goal, mayFly: true, () => [across]).Value!.Value.Y, 29.7f, 30.5f);
+    }
+
+    [Fact]
+    public void AGoalTwoTransportersAwayIsAimedAtWhereTheSecondLands()
+    {
+        // The Last Dregs in Ultima Thule: the transporter onto its ground leaves from A-4 Research, which another one leads to.
+        var from = new Vector3(4, 0, 4);
+        using var maps = GroundWithPlatformsBeside(from);
+        var across = Transporter(new(82, 30, 52), new(87, 30, 29));
+
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, new Vector3(82, 30, 32), mayFly: false,
+            () => [across, TransporterTo(new(76, 30, 48))]).Value);
+
+        Assert.InRange(floor.Y, 29.7f, 30.5f);
     }
 
     /// <summary>

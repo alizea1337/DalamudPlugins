@@ -52,7 +52,8 @@ public sealed class NavTripMaps : ITripMaps
     /// roof only reached by air); on foot the ground below stays, as a way up the map doesn't join may still lead there. A goal a little
     /// under the ground whose nearest floor is a sheet below it, joined to nothing, takes the character's ground over it (from the air, the
     /// ground the flight lands on). A goal with none of the character's ground near it takes the ground there that one of the
-    /// <paramref name="links"/> that can be taken now sets the character down on, and only without one the nearest ground further off.
+    /// <paramref name="links"/> that can be taken now sets the character down on (on foot, one it can walk to), and only without one the
+    /// nearest ground further off.
     /// </summary>
     internal static NavAnswer<Vector3?> ResolveFloor(NavMaps maps, RouteFloor floor, Vector3 from, Vector3 goal, bool mayFly,
         Func<IReadOnlyList<NavLink>>? links = null)
@@ -70,14 +71,39 @@ public sealed class NavTripMaps : ITripMaps
             if (own.Value != null) return own;
         }
         if (near.Value != null) return near;
-        foreach (var landing in (links?.Invoke() ?? []).Select(l => l.To).Distinct())
+        var usable = links?.Invoke() ?? [];
+        foreach (var landing in usable.Select(l => l.To).Distinct())
         {
             // Only inside the box searched below: a landing further off asks for no tiles of its own.
             if (MathF.Abs(landing.X - goal.X) > FarAcross || MathF.Abs(landing.Z - goal.Z) > FarAcross) continue;
             var there = maps.NearestJoined(goal, 5f, 200f, landing, noPockets: true);
-            if (!there.IsReady || there.Value != null) return there;
+            if (!there.IsReady || there.Value != null && (mayFly || LeadsThere(maps, usable, from, landing))) return there;
         }
         return maps.NearestJoined(goal, FarAcross, 300f, from);
+    }
+
+    /// <summary>
+    /// Whether the character can walk to a link that sets it down at <paramref name="landing"/>, from where it stands or from where another
+    /// such link sets it down. Only the whole map can say no: on a part-built one open ground can look like a pocket.
+    /// </summary>
+    private static bool LeadsThere(NavMaps maps, IReadOnlyList<NavLink> links, Vector3 from, Vector3 landing)
+    {
+        if (maps.Progress.Phase != MapPhase.Ready) return true;
+        var landings = new List<Vector3> { landing };
+        for (var i = 0; i < landings.Count; i++)
+            foreach (var link in links.Where(l => l.To == landings[i]).DistinctBy(l => l.From))
+            {
+                if (WalksTo(link, from)) return true;
+                foreach (var before in links.Select(l => l.To).Distinct())
+                    if (!landings.Contains(before) && WalksTo(link, before)) landings.Add(before);
+            }
+        return false;
+
+        bool WalksTo(NavLink link, Vector3 start)
+        {
+            var reach = link.Holder.Type == LinkTrigger.Aetheryte ? LinkPlanner.CrystalReach : LinkPlanner.HolderReach;
+            return maps.NearestJoined(link.From, reach, reach, start, noPockets: true) is not { IsReady: true, Value: null };
+        }
     }
 
     /// <summary>With no ground near a goal, ground this far to either side of it is looked for.</summary>
