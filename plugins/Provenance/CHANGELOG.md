@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.57.0
+
+**Stop and pause**
+
+- In levequest and Grand Company runs, Stop at a vendor (also while buying bait) now answers a purchase question that is still open with No, buys nothing more, closes the vendor's windows and ends the run within a minute.
+- A pause now also holds the throwing away of extras and the trip to another appraiser. A paused crafting order stays paused when everything is already gathered, during a duty, after a knock-out and with full bags.
+- Only what the run itself gathered beyond the order's amount is thrown away. Items you bought, picked yourself or took from a retainer in the meantime stay in your bags.
+- `/prov flag` and `/prov nav go` no longer take the character away from a run; they say what is running instead.
+
+**Walking and travel**
+
+- When something is in the way, the character now looks at the ground before stepping aside: the step is shorter in narrow streets and no longer goes off the edge of a pier or cliff. It can also step aside up to three times on one trip instead of once.
+- When the aethernet to another part of a city doesn't work, the character now walks there through the area exits, if a way leads there.
+- If you keep breaking off a teleport by moving, the trip ends after three tries and no longer looks for another way that would cast one more.
+- Quest trips no longer go back and forth between two zones, and pay for at most one teleport within a zone.
+- When several aetherytes lead to a place, one you have the gil for comes before one you don't, and a trip no longer plans on a ferry whose fare you can't pay.
+- Entering a big zone for the first time is smoother while its map is built, and when one of the game's files for a zone can't be read, the rest of the zone is still mapped.
+
+**Vendors and planning**
+
+- A vendor or exchange that a quest or an achievement still closes to you is left out, and the Plan page names what it needs.
+- A vendor in the same city now comes before one that needs a teleport.
+- When an appraiser can't be reached, your collectables go to another one instead.
+- While something is running, a favourite you load or a list you import with "Replace the order" goes to the order queue instead of replacing the order. Clear order is switched off while an order runs.
+- If the game keeps refusing a crafting action for 30 seconds, the run stops and leaves that craft for you to finish.
+
+**Hunting**
+
+- Before it starts a fight, the hunt waits a short while for your health to come back to 70% and for the weakness after a knock-out to wear off. When farming monster drops, it leaves monsters more than two levels above you alone.
+- A long monster-drop order goes on while its areas still give the item.
+- When another plugin moves your character, the hunt stops and says so.
+
+**Logbook**
+
+- If Logbook can't get to a merchant or talk to them, it now tries up to two others before it pauses for you.
+
+**Ocean Fishing**
+
+- Before boarding, the run now also tops up a bait you have fewer than 20 of. If that fails, it sails with what is in your bags, as long as you have at least one of each bait it needs.
+- If you walk away from Dryskthota while the run waits for registration, it now walks back to her when registration opens. If you have left the area by then, the run ends and says so.
+
+**Cosmic Exploration**
+
+- A Yes/No question that comes up at Researchingway's or Orbitingway's counter and isn't theirs is left for you to answer; at Researchingway's the run stops there.
+- Stop during a craft now also ends the run when you had asked for a pause before it, or when the craft fails.
+
+**Custom Deliveries and allied societies**
+
+- Both now keep to the time limit set under Security. A deliveries run also ends when you log out, change character or the weekly reset comes.
+
+**For other plugins**
+
+- Trips for other plugins never take a lift or ferry that charges gil. New calls: `Nav.StopMine` ends only the caller's own trip, and `Nav.AvoidsPaidLinks` tells whether a build keeps to that. See [docs/ipc.md](docs/ipc.md).
+
 ## 0.56.0
 
 **Ocean Fishing**
