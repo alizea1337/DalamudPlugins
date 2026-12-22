@@ -109,7 +109,7 @@
     "InternalName": "Tenpai",
     "Punchline": "Live Doman Mahjong tile advice and optional autoplay.",
     "Description": "Live Doman Mahjong tile advice, optional autoplay and statistics. Open /tenpai to get started. Autoplay is off by default.",
-    "Changelog": "**Autoplay**\n\n- Autoplay no longer gives your turn back because of the tile you have just drawn. The game shows that tile raised, and Tenpai took it for you choosing a tile, so it handed the turn to you whenever it wanted to discard any other one.\n- If you pick up a different tile from the one it chose and hold it, autoplay waits, and it goes on when you put the tile down.\n- It now answers each call you are offered, also when a second one comes up before your next turn.\n- Before it discards, it gives the game's list of calls a moment to come up, so that it doesn't discard past a riichi or a kan. When the tile you have just drawn completes your hand, it waits for the win to be offered.\n- A ron that you or Tenpai passed on no longer makes it hand your next turn over to you.\n- If it can't finish a turn, it hands it to you when about two and a half seconds are left at the latest.\n\n**Look-ahead**\n\n- The look-ahead now gets its time to think, so the Table page can show its win and deal-in percentages. Tenpai read the turn clock wrongly (15 seconds as 1), so in 1.0.0 it never had any.\n- Autoplay takes longer over a move now, because it waits for the look-ahead: up to about half of the turn clock, or less if you set a shorter time in the settings.\n\n**Bug reports**\n\n- The log that goes into a bug report now follows the game: each hand from the deal to the result, the discards and calls Tenpai could read, and how it chose each move it played or suggested. Players appear as Player 1 to 4, never by name.\r\n",
+    "Changelog": "**Autoplay**\n\n- When the game's call list comes up a moment late, autoplay no longer takes the raised tile for one you picked, which could cost a win, a kan or a riichi. A win that comes up after autoplay has raised its discard, but before it has let it go, is taken instead, unless it would leave you last in the final hand.\n- If the call list is still open a second after autoplay's answer and you have done nothing in between, the answer is given once more.\n- An open hand that is complete but has no yaku is played on with a discard instead of letting the turn run out: at once when the game offers a kan with it, otherwise shortly before the time is up. The turn still goes to you if you have a kan or three equal winds, or if only a few tiles are left to draw. After autoplay passed a win, or noticed that you did, the hand is played on as well.\n- When you pick a tile or answer a call yourself, autoplay is now meant to notice it at once, also in the first second of a turn, and to leave that turn or call to you. A win on offer is still taken if you picked the tile before its list came up or just as it did.\n- When the turn timer was read wrongly at the start of a turn, Tenpai now corrects it during the turn.\n\n**Settings and log**\n\n- The settings now state correctly that the look-ahead leaves about five seconds of the turn clock, or more.\n- The game log says more: what each call was worth, what keeps autoplay from playing, and the scores after a reload.\r\n",
     "Tags": [
       "gold saucer",
       "mahjong"
@@ -128,12 +128,12 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "1.0.1.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Tenpai-v1.0.1/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Tenpai-v1.0.1/latest.zip",
+    "AssemblyVersion": "1.0.2.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Tenpai-v1.0.2/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Tenpai-v1.0.2/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1797920701
+    "LastUpdate": 1797982644
   }
 ]
