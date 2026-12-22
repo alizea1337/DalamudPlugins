@@ -146,6 +146,10 @@ internal sealed unsafe partial class Travel
 
     private readonly TeleportClock teleportClock = new();
     private TeleportTicket? ticket;
+    /// <summary>The ticket question of a teleport the trip went on without: its window may still be open.</summary>
+    private TeleportTicket? leftTicket;
+    /// <summary>The trip failed on a teleport the game refused because it still asks its ticket question.</summary>
+    private bool heldByTicket;
     private static double Seconds => Environment.TickCount64 / 1000.0;
     private const uint Jump = 2;
     /// <summary>Beyond this a ride may follow a walk outside, or the mount may be needed to confirm flight.</summary>
@@ -332,14 +336,14 @@ internal sealed unsafe partial class Travel
     /// <summary>The trip yielded its movement to another controller; do not retry until deliberately resumed.</summary>
     public bool SteeringConflict { get; private set; }
     // A worker trying another spot must not ask for another payment after the player saw a ticket choice, nor teleport while the game holds one back for it.
-    public string? TicketFailure => Current == State.Failed && (ticket?.LeftToPlayer == true || crystalTrip?.TicketFailure != null)
+    public string? TicketFailure => Current == State.Failed && (ticket?.LeftToPlayer == true || heldByTicket || crystalTrip?.TicketFailure != null)
         ? Failure : null;
     /// <summary>A pending teleport has its own payment window. Only WaitForTicket may handle it.</summary>
     public bool HasTicketWindow => Current switch
     {
         State.Arriving => ticket != null && !GameState.AreaLoads.FinishedSince(arrivalLoad) && Teleporter.TicketWindowOpen(ticket),
         State.ToCrystal or State.ToFirmament or State.ToBorder => crystalTrip?.HasTicketWindow == true,
-        _ => false,
+        _ => leftTicket != null && Teleporter.TicketWindowOpen(leftTicket),
     };
     public bool Done => Current is State.Arrived or State.Failed;
 
@@ -414,7 +418,7 @@ internal sealed unsafe partial class Travel
     /// A map answer can use the usual rescue, unless the trip just came from the same aetheryte or the character stands at it: the map
     /// would only be asked the same again.
     /// </summary>
-    private bool MapAnswerTeleport => MayRescue && Rescue() is { } to && teleportedTo != to.AetheryteId
+    private bool MapAnswerTeleport => MayRescue && !Teleporter.Asking && Rescue() is { } to && teleportedTo != to.AetheryteId
         && !(Interact.Crystal(to.AetheryteId) is { } crystal && Interact.InReach(crystal) == true);
 
     /// <summary>The shipped table's times to the goal for <see cref="Rescue"/>, asked as the walk begins (null: none to go by).</summary>
@@ -453,7 +457,8 @@ internal sealed unsafe partial class Travel
     /// <summary>This trip may start over from the zone's aetheryte (once), whatever that costs.</summary>
     private bool MayRescue => AllowRecoveryTeleport && AllowInZoneTeleport && !OnFoot && !KeepMount && !FailFast && !aethernetOnly && inZoneTeleports == 0;
 
-    private bool CanRecoverByTeleport => MayRescue && Rescue() != null;
+    /// <summary>Not while the game asks its ticket question: it would refuse the teleport, and the character stand there for it.</summary>
+    private bool CanRecoverByTeleport => MayRescue && !Teleporter.Asking && Rescue() != null;
 
     /// <summary>
     /// The rules for buildings and raised floors (Travel.Indoors.cs): out of a building on foot first, a target under a
@@ -527,7 +532,8 @@ internal sealed unsafe partial class Travel
         congestion.Reset();
         Failure = null;
         RouteRefusal = null;
-        ticket = null;
+        ticket = leftTicket = null;
+        heldByTicket = false;
         StoppedByPlayer = false;
         SpotOutOfReach = PassingRefusal = SteeringConflict = false;
         walkingTo = null;
@@ -985,6 +991,7 @@ internal sealed unsafe partial class Travel
                             return;
                         case TeleportRefusal.Fail:
                             castBrokenOff = noLoadRetries > 0;
+                            heldByTicket = Teleporter.Asking;
                             Fail(L($"Couldn't teleport to {dest.Name}: {why}."));
                             return;
                     }
@@ -1164,8 +1171,15 @@ internal sealed unsafe partial class Travel
                 if (!loaded && Teleporter.WaitForTicket(ticket, congested) is { } wait)
                 {
                     teleportClock.CutShort(); // A player's decision is not time spent casting.
-                    if (wait.Failed) Fail(wait.Status);
-                    else Status = wait.Status;
+                    if (!wait.Failed) Status = wait.Status;
+                    else if (TeleportRefusals.After(inZoneChoice, pastDeadline: true) == TeleportRefusal.Walk)
+                    {
+                        // The question stays the player's, but the teleport isn't wanted any more once the character is on its way.
+                        leftTicket = ticket;
+                        Teleporter.CancelHeld();
+                        WalkInstead("its ticket question wasn't answered in time, or its cast was lost");
+                    }
+                    else Fail(wait.Status);
                     return;
                 }
                 if (loaded && Services.ClientState.TerritoryType == territory && player != null)
@@ -2134,7 +2148,7 @@ internal sealed unsafe partial class Travel
             }
             inZoneBusySince = null;
             inZoneAsked = true;
-            if (!mayTeleport || Teleporter.Blocked() != null || !teleportClock.Quiet(Seconds)) return false;
+            if (!mayTeleport || Teleporter.Asking || Teleporter.Blocked() != null || !teleportClock.Quiet(Seconds)) return false;
             inZoneOptions = Aetherytes(territory);
             if (inZoneOptions.Count == 0) return false;
             var goal = new Vector3(approx.X, approxHeight.Value ?? me.Y, approx.Y);

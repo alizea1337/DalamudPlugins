@@ -512,16 +512,17 @@ internal static unsafe class Teleporter
     }
 
     /// <summary>
-    /// The trip is stopped while the game's ticket question holds its teleport back: the window stays the player's, and the cast that
-    /// follows the answer is cancelled. Nothing says neither to the game (its program, 2026.11.25 client): a No and a closed window
-    /// both pay gil and teleport, and a window taken away without an answer leaves the request open, so that no teleport is taken any more.
+    /// The trip is stopped, or goes on without its teleport, while the game's ticket question holds that one back: the window stays the
+    /// player's, and the cast that follows the answer is cancelled. Nothing says neither to the game (its program, 2026.11.25 client): a
+    /// No and a closed window both pay gil and teleport, and a window taken away without an answer leaves the request open, so that no
+    /// teleport is taken any more.
     /// </summary>
     public static void CancelHeld()
     {
         if (!toCancel.Held) return;
         toCancel.Stop(DateTime.UtcNow);
-        Services.Chat.Print("[Provenance] " + L("The game still asks how to pay for the stopped trip's teleport. Choose either answer: Provenance then cancels the teleport."));
-        DebugLog.Write("travel", "trip stopped with the ticket question open: the teleport is cancelled once the player has answered");
+        Services.Chat.Print("[Provenance] " + L("The game still asks how to pay for a teleport that is no longer needed. Choose either answer: Provenance then cancels the teleport."));
+        DebugLog.Write("travel", "the ticket question is still open for a teleport no longer needed: it is cancelled once the player has answered");
     }
 
     /// <summary>The plugin unloads: nobody is left to cancel a cast.</summary>
@@ -531,10 +532,9 @@ internal static unsafe class Teleporter
     public static void WatchCast()
     {
         var casting = Services.Objects.LocalPlayer is { IsCasting: true } me && me.CastActionType == (byte)ActionType.Action && me.CastActionId == TeleportAction;
-        var telepo = Telepo.Addresses.Instance.Value == 0 ? null : Telepo.Instance();
-        if (!toCancel.Tick(DateTime.UtcNow, telepo != null && AsksForTicket(telepo), casting, GameState.AreaLoads.Loading)) return;
+        if (!toCancel.Tick(DateTime.UtcNow, Asking, casting, GameState.AreaLoads.Loading)) return;
         StopCasting();
-        DebugLog.Write("travel", "the stopped trip's teleport began its cast after the stop; cancelled");
+        DebugLog.Write("travel", "a teleport no longer needed (its trip was stopped, or went on without it) began its cast; cancelled");
     }
 
     private static void StopCasting()
@@ -569,6 +569,16 @@ internal static unsafe class Teleporter
     /// other teleport. <c>ActiveTeleportRequest</c> is something else: a teleport another player offers.
     /// </summary>
     private static bool AsksForTicket(Telepo* telepo) => ((byte*)&telepo->UseTicketInvoker.AddonId)[5] == 1;
+
+    /// <summary>The game holds a teleport back with its ticket question now, whoever asked for it: it takes no other one.</summary>
+    public static bool Asking
+    {
+        get
+        {
+            var telepo = Telepo.Addresses.Instance.Value == 0 ? null : Telepo.Instance();
+            return telepo != null && AsksForTicket(telepo);
+        }
+    }
 
     /// <summary>For <c>/prov selfcheck</c>: whether that flag agrees with the ticket window's id; null while the game asks nothing.</summary>
     public static bool? TicketFlagCheck()

@@ -4133,7 +4133,7 @@
  "The teleport was interrupted. Check the game window before trying again.": "Der Teleport wurde unterbrochen. Prüfe das Spielfenster vor einem neuen Versuch.",
  "Waiting for the teleport to finish": "Warte auf den Abschluss des Teleports",
  "The ticket decision or the teleport took too long. Check the game window before trying again.": "Die Ticketauswahl oder der Teleport hat zu lange gedauert. Prüfe das Spielfenster vor einem neuen Versuch.",
- "The game still asks how to pay for the stopped trip's teleport. Choose either answer: Provenance then cancels the teleport.": "Das Spiel fragt noch, wie du den Teleport der gestoppten Reise bezahlen möchtest. Wähle eine der beiden Antworten: Provenance bricht den Teleport danach ab.",
+ "The game still asks how to pay for a teleport that is no longer needed. Choose either answer: Provenance then cancels the teleport.": "Das Spiel fragt noch, wie du einen Teleport bezahlen möchtest, der nicht mehr gebraucht wird. Wähle eine der beiden Antworten: Provenance bricht den Teleport danach ab.",
  "The game still has a pending teleport request. Check the game window before trying again.": "Im Spiel ist noch ein Teleport offen. Prüfe das Spielfenster vor einem neuen Versuch.",
  "the game refused the teleport": "das Spiel hat den Teleport abgelehnt",
  "the game stayed busy at the giver": "das Spiel blieb beim Questgeber beschäftigt",

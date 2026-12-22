@@ -140,7 +140,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   *Go here when a run ends* in Settings. If you're already at one, you stay there.
   If the game asks whether to use a teleport ticket during a trip or on the way home, choose in the game window, or set
   *Aetheryte Tickets* (Settings, Navigation) to answer it for you. Both answers teleport. If you stop the trip while the
-  question is open, choose either one: Provenance then cancels the teleport.
+  question is open, choose either one: Provenance then cancels the teleport. A teleport within the zone that would only
+  save time is given up after a minute without an answer, and the trip goes on without it.
   Close any open Yes/No question and let a pending teleport finish before starting another teleport.
 - **Security**: advanced unstuck, refusing trade requests, staying active (not marked Away) while a run
   works, and limits for a run (gil, time, knock-outs, free inventory slots). Pending vendor orders count against

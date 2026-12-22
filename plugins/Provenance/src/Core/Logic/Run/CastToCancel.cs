@@ -28,7 +28,7 @@ internal sealed class CastToCancel
 
     public void Forget() => (asked, until) = (false, null);
 
-    /// <summary>The trip waiting for a teleport was stopped while no cast was up.</summary>
+    /// <summary>The trip waiting for a teleport was stopped, or goes on without it, while no cast was up.</summary>
     public void Stop(DateTime now)
     {
         if (asked) (asked, until) = (false, now + Within);

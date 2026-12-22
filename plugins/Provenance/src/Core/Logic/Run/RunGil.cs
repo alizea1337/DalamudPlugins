@@ -31,7 +31,7 @@ public sealed class RunGil
     public static bool OverLimit(long? limitLeft, long price) => price > limitLeft;
 }
 
-/// <summary>What the travel code does after the game refused a teleport, or its cast was cut short (<see cref="TeleportRefusals"/>).</summary>
+/// <summary>What the travel code does after the game refused a teleport, its cast was cut short or its ticket question came to nothing (<see cref="TeleportRefusals"/>).</summary>
 public enum TeleportRefusal { TryAgain, Walk, Fail }
 
 /// <summary>A refused teleport: the teleport choice's within the zone is only a saving, so the trip walks on at once; any other is tried again until its deadline.</summary>
