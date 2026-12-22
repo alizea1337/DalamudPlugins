@@ -327,7 +327,7 @@ public sealed class DiscardTests
         ? new(15, Twins.Where(s => s.Icon == Twins.First(t => $"15={t.Number}" == input).Icon).Select(s => s.Number).ToArray())
         : new(int.Parse(input), []);
 
-    private static string Answer(string readings, string plan, long at, bool taught = false)
+    private static string Answer(string readings, string plan, long at, bool taught = false, bool deaf = false)
     {
         var watch = new RaiseWatch();
         // A turn before it that nobody touched, with the tile in slot 7 taken as it opened: a cursor rests there.
@@ -345,7 +345,7 @@ public sealed class DiscardTests
             foreach (var input in steps[i].Where(p => p[0] == 'o'))
                 if (input == "o11") watch.Restart(); else watch.Own(Twins.First(s => $"o15={s.Number}" == input), Twins);
             watch.Hear(8, steps[i].Where(p => p[0] == 'p').Select(p => Input(p[1..])), from);
-            for (long now = from; now < to; now += 90) watch.Observe(8, state, raised, now, list: steps[i].Contains("L"));
+            for (long now = from; now < to; now += 90) watch.Observe(8, state, raised, now, list: steps[i].Contains("L"), deaf: deaf);
         }
         Slot? tile = plan switch { "win" => Twins[^1], "quad" => null, _ => Twins.First(s => $"{s.Number}" == plan) };
         return watch.Blocked(tile, win: plan == "win") ? $"held {watch.Choice}" : watch.Unsettled ? "wait" : "go";
@@ -448,10 +448,25 @@ public sealed class DiscardTests
     [InlineData("0 6 7,13; 1500 30 6,13 L p15=6", "held 6", "held 6")]
     // Taken before the list it was not the list's doing.
     [InlineData("0 6 7,13; 1400 30 7,13 p15=7; 1500 30 7,13 L", "held 7", "held 7")]
+    // Tenpai's own highlight takes the game on to selecting too.
+    [InlineData("0 6 7,13; 2000 6 7,13 o15=4; 2090 30 4,7,13 p15=7", "go", "held 7")]
+    [InlineData("0 6 7,13; 2000 6 7,13 o15=4; 2090 30 4,7,13; 2400 30 4,7,13 p15=7", "held 7", "held 7")]
+    [InlineData("0 6 7,13; 2000 6 7,13 o15=4; 2090 30 4,6,13 p15=6", "held 6", "held 6")]
     public void WhatTheGameTakesByItselfAfterTheListOrTenpaisAnswerIsNoChoice(string readings, string resting, string unknown)
     {
         Assert.Equal(resting, Answer(readings, "4", 9000, taught: true));
         Assert.Equal(unknown, Answer(readings, "4", 9000));
+    }
+
+    [Theory]
+    // The drawn tile taken with the call list up shows only as the game goes on to selecting. The window's inputs would name it; where
+    // they can't be heard, that alone counts, except right after the list, which can take the game on by itself.
+    [InlineData("0 6 13; 450 6 13 L; 3000 30 13 L", "go", "held 13")]
+    [InlineData("0 6 13; 1500 6 13 L; 1700 30 13 L", "go", "go")]
+    public void WhereTheInputsCannotBeHeardWhatTheTableShowsDecides(string readings, string heard, string deaf)
+    {
+        Assert.Equal(heard, Answer(readings, "4", 9000));
+        Assert.Equal(deaf, Answer(readings, "4", 9000, deaf: true));
     }
 
     [Theory]

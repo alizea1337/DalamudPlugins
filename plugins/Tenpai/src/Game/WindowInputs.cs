@@ -22,6 +22,9 @@ internal sealed unsafe class WindowInputs(IGameInteropProvider interop, Journal 
     /// <summary>Tenpai's own tick is running: what goes through the window now is Tenpai's doing and is not kept.</summary>
     public bool Own { get; set; }
 
+    /// <summary>The window's inputs are being heard.</summary>
+    public bool Hears => hook is { IsEnabled: true };
+
     /// <summary>The window to listen to from now on, by its address in this tick; 0 for none.</summary>
     public void Watch(nint address)
     {

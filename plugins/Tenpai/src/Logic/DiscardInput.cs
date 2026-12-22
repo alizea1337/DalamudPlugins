@@ -101,7 +101,7 @@ internal sealed class RaiseWatch
     private (long Prompt, long At) began = (long.MinValue, 0);
     private int[] first = [];
     private int firstState;
-    private long? selecting, moving, released, listed, answered;
+    private long? selecting, moving, released, listed, answered, highlighted;
     private bool restarted;
     // lifts: the highlight Tenpai gave after a call (called) took the game on to selecting. The player's, the same input, does
     // so too, and a tile raised before that is only hovered.
@@ -131,7 +131,8 @@ internal sealed class RaiseWatch
 
     /// <summary>One reading of the slots the game shows raised in game state <paramref name="state"/> during <paramref name="prompt"/>.</summary>
     /// <param name="list">The call list is on screen.</param>
-    public void Observe(long prompt, int state, int[] raised, long now, bool list = false)
+    /// <param name="deaf">The window's inputs can't be heard: what the table shows is all there is.</param>
+    public void Observe(long prompt, int state, int[] raised, long now, bool list = false, bool deaf = false)
     {
         Turn(prompt, now);
         if (EmjState.Own(state)) stood ??= false;
@@ -139,7 +140,7 @@ internal sealed class RaiseWatch
         up = raised;
         afterCall = state == EmjState.AfterCall;
         bool anew = prompt != this.prompt || restarted;
-        if (prompt != this.prompt) (listed, answered, called) = (null, null, false);
+        if (prompt != this.prompt) (listed, answered, highlighted, called) = (null, null, null, false);
         // Once in a prompt: a list that can't be read for a moment is no new one.
         bool comes = list && listed == null;
         if (comes) listed = now;
@@ -147,7 +148,7 @@ internal sealed class RaiseWatch
         // A tile taken before the list stays taken. The turn's own tile gone on to selecting only now is the list's doing.
         if (anew || comes && (moved == null || Judged == -1 && raised.All(first.Contains)))
         {
-            (this.prompt, opened, first, firstState) = (prompt, now, raised, restarted || comes ? EmjState.Selecting : state);
+            (this.prompt, opened, first, firstState) = (prompt, now, raised, restarted || comes && !deaf ? EmjState.Selecting : state);
             restarted = false;
             selecting = moving = null;
             moved = null;
@@ -221,9 +222,11 @@ internal sealed class RaiseWatch
         released = now;
     }
 
-    // With the call list, and after Tenpai's answer to it, the game can go on to selecting by itself too, and take a tile that was up
-    // already. Nobody answers within Hold; a cursor known to rest there gets as long after Tenpai's answer as when a turn opens.
-    private bool Itself(long at) => at - answered < (resting ? Opening : Hold) || resting && at - listed is >= 0 and < Hold;
+    // With the call list, after Tenpai's answer to it and with Tenpai's own highlight, the game can go on to selecting by itself too,
+    // and take a tile that was up already. Nobody answers within Hold; a cursor known to rest there gets as long after Tenpai's answer
+    // as when a turn opens, and only for one does a take with the list or the highlight say nothing.
+    private bool Itself(long at) => at - answered < (resting ? Opening : Hold)
+        || resting && (at - listed is >= 0 and < Hold || at - highlighted is >= 0 and < Hold);
 
     // The raised slot that is the player's doing: -1 none, -2 more than one.
     private int Taken(int state, int[] raised)
@@ -248,6 +251,7 @@ internal sealed class RaiseWatch
     public void Own(Slot tile, IEnumerable<Slot> hand)
     {
         called |= afterCall;
+        highlighted = last;
         own = hand.Where(s => s.Icon == tile.Icon).Select(s => s.Number).Append(tile.Number).ToArray();
         moved = null;
         moving = null;

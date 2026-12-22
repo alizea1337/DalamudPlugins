@@ -325,7 +325,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         // The clock runs since the win was first waited for (AwaitWin).
         if (mine && EmjState.Own(state) && Placement.NoWin(snapshot, table, clock.Closing(prompt, now))) snapshot = snapshot with { NoWin = true };
         turn = snapshot;
-        raise.Observe(prompt, state, table.Raised, now, table.Popup);
+        raise.Observe(prompt, state, table.Raised, now, table.Popup, deaf: !inputs.Hears);
         // What the game shows raised on the own turn: it tells a hover, the drawn tile's own place and a real highlight apart.
         // The calls on offer and the timer tell how late the call list comes and whether a riichi starts the timer anew.
         if (mine && EmjState.Own(state) && (raises.First(prompt, (state, table.Raise, snapshot.Options.Length)) | (state == EmjState.Selecting && selects.First(prompt, true))))
