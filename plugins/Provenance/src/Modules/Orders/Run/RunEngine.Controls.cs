@@ -169,8 +169,8 @@ internal sealed partial class RunEngine
         placeTried = false;
         buyingBooks = false;
         bookStop = false;
-        timedOrderGathering?.ForgetSlot();
-        timedOrderGathering = null;
+        gatheringTally?.ForgetSlot();
+        gatheringTally = null;
         Gather.ObserveGatheringSlot = null;
         scripCutShort = false;
         turnInFirst = false;
@@ -263,7 +263,7 @@ internal sealed partial class RunEngine
         Gather.Stop();
         StopFisher();
         var skipped = Crafter.History.Where(h => h.Skipped != null).ToList();
-        if (skipped.Count == 0 && timedOrderGathering?.Complete() == true)
+        if (skipped.Count == 0 && gatheringTally?.Complete() == true)
         {
             core.Config.Save();
             plans.Invalidate();

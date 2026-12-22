@@ -54,6 +54,12 @@ public static class Interleave
     /// </summary>
     internal static bool MayFinishGathering(bool targetsMet, bool running) => targetsMet && running;
 
+    /// <summary>
+    /// The clean-up under way may throw the next extra away. A pause holds it with its list as it is: worked out again after the
+    /// pause, the same surplus would be taken off a second time, and items that aren't the run's would go.
+    /// </summary>
+    internal static bool MayCleanUp(bool cleaning, bool running) => cleaning && running;
+
     public static GatherDecision Decide(IEnumerable<ScheduledTarget> targets, DateTimeOffset now, TimeSpan lead, bool canCraft,
         bool makeRoom = false)
     {

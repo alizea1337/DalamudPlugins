@@ -34,10 +34,10 @@ internal sealed partial class RunEngine
         var bothQualities = plans.LogStock != null || !hosted && !scripPhase && ActivePlan.CraftSteps.Count > 0;
         gathered = new GatherStock(BagNq, bothQualities ? id => GameState.BagCount(id, true) : null);
         var targets = GatherTargets.Build(ActivePlan, gathered.AtDispatch);
-        timedOrderGathering = !hosted && !scripPhase && Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != 0
+        gatheringTally = !hosted && !scripPhase && Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != 0
             ? new(plans.Order, Services.PlayerState.ContentId, plans.CountFinishedTargets ? Array.Empty<GatherTarget>() : targets)
             : null;
-        Gather.ObserveGatheringSlot = timedOrderGathering != null ? ObserveSlot : null;
+        Gather.ObserveGatheringSlot = gatheringTally != null ? ObserveSlot : null;
         Targets = targets;
         BeginScripGathering();
         if (NoRoomForScripRound())
@@ -143,7 +143,8 @@ internal sealed partial class RunEngine
         UpdateFishWaits();
         CountActiveTime();
 
-        if (cleaning)
+        // Held by a pause: what is left to throw away waits for Resume, and the trip to the crafting place with it.
+        if (Interleave.MayCleanUp(cleaning, Phase == RunPhase.Running))
         {
             cleanup.Tick();
             Headline = L("Throwing away extras");

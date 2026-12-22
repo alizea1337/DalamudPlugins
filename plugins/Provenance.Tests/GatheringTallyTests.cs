@@ -18,7 +18,7 @@ using static Provenance.Tests.FakeCatalog;
 
 namespace Provenance.Tests;
 
-public class TimedOrderGatheringTests
+public class GatheringTallyTests
 {
     private static (Plan Plan, List<GatherTarget> Targets) PlanOrder(Order order, int bags, ulong character = 1, bool countOwned = false, uint item = TimedLog)
     {
@@ -30,9 +30,9 @@ public class TimedOrderGatheringTests
     private static GatherTarget Start(Order order, int bags, ulong character = 1, bool countOwned = false, uint item = TimedLog)
         => PlanOrder(order, bags, character, countOwned, item).Targets.Single(t => t.ItemId == item);
 
-    private static TimedOrderGathering Gather(Order order, int start, int end, ulong character = 1)
+    private static GatheringTally Gather(Order order, int start, int end, ulong character = 1)
     {
-        var run = new TimedOrderGathering(order, character, PlanOrder(order, start, character).Targets);
+        var run = new GatheringTally(order, character, PlanOrder(order, start, character).Targets);
         run.ObserveSlot(TimedLog, _ => start);
         run.ObserveSlot(0, _ => end);
         return run;
@@ -130,24 +130,24 @@ public class TimedOrderGatheringTests
     }
 
     /// <summary>An ordinary node's item: <paramref name="owned"/> in the bags at the start, 20 still needed.</summary>
-    private static (TimedOrderGathering Run, GatherStock Stock, GatherTarget Target, Dictionary<uint, int> Bags) Ordinary(int owned, Supply supply = Supply.Gather)
+    private static (GatheringTally Run, GatherStock Stock, GatherTarget Target, Dictionary<uint, int> Bags) Ordinary(int owned, Supply supply = Supply.Gather)
     {
         var bags = new Dictionary<uint, int> { [Log] = owned };
         var stock = new GatherStock(id => bags.GetValueOrDefault(id));
         var target = new GatherTarget(Log, supply, 20, (uint)(stock.AtDispatch(Log) + 20));
         var order = new Order();
         order.Add(Log, 20);
-        return (new TimedOrderGathering(order, 1, [target]), stock, target, bags);
+        return (new GatheringTally(order, 1, [target]), stock, target, bags);
     }
 
-    private static void Swing(TimedOrderGathering run, Dictionary<uint, int> bags, int amount)
+    private static void Swing(GatheringTally run, Dictionary<uint, int> bags, int amount)
     {
         run.ObserveSlot(Log, id => bags.GetValueOrDefault(id));
         bags[Log] += amount;
         run.ObserveSlot(0, id => bags.GetValueOrDefault(id));
     }
 
-    private static int Discarded(TimedOrderGathering run, GatherStock stock, GatherTarget target, Dictionary<uint, int> bags, int caught = 0)
+    private static int Discarded(GatheringTally run, GatherStock stock, GatherTarget target, Dictionary<uint, int> bags, int caught = 0)
         => Math.Max(0, bags[Log] - run.Keep(target, stock, bags[Log], caught));
 
     [Fact]
@@ -221,7 +221,7 @@ public class TimedOrderGatheringTests
         order.Add(TimedLog, 1);
         order.Add(Log, 1);
         var targets = new[] { new GatherTarget(TimedLog, Supply.GatherTimed, 1, 1), new GatherTarget(Log, Supply.GatherTimed, 1, 1) };
-        var run = new TimedOrderGathering(order, 1, targets);
+        var run = new GatheringTally(order, 1, targets);
         var bags = new Dictionary<uint, int>();
         int Count(uint id) => bags.GetValueOrDefault(id);
         run.ObserveSlot(TimedLog, Count);
@@ -426,7 +426,7 @@ public class TimedOrderGatheringTests
         var material = PlanOrder(order, 47).Plan[TimedLog]!;
         Assert.Equal(4, material.Remaining);
         Assert.Equal(5, material.FromStock);
-        var run = new TimedOrderGathering(order, 1, new[] { Start(order, 47) });
+        var run = new GatheringTally(order, 1, new[] { Start(order, 47) });
         Assert.Equal(9, run.Left(Start(order, 47), _ => 0));
         Assert.Equal(9, PlanOrder(order, 0).Plan[TimedLog]!.Remaining);
         var materialOnly = new Order();

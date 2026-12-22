@@ -33,7 +33,7 @@ internal sealed partial class RunEngine
             ? Core.Logic.Scrips.ScripPool.Left(pool, t.ItemId, ScripBags, ScripFreeSlots, core.Config.Security.MinFreeSlots,
                 id => Gather.Unreachable.Contains(id) || Fish.Unreachable.Contains(id),
                 o => Core.Logic.Scrips.ScripHold.CanGather(o, plans.CurrentSettings, plans.ProtectedFromAppraisal(o.ItemId)))
-            : timedOrderGathering?.Left(t, CountedAsGathered) ?? GatherTargets.Left(t, CountedAsGathered);
+            : gatheringTally?.Left(t, CountedAsGathered) ?? GatherTargets.Left(t, CountedAsGathered);
 
     private int CountedAsGathered(uint itemId) => gathered.Counted(itemId);
 
@@ -44,16 +44,16 @@ internal sealed partial class RunEngine
     /// </summary>
     private void ObserveSlot(uint? item)
     {
-        if (timedOrderGathering == null) return;
+        if (gatheringTally == null) return;
         if (!Services.Framework.IsInFrameworkUpdateThread || !Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded
-            || Services.PlayerState.ContentId != timedOrderGathering.Character || GameState.AreaLoads.Loading
+            || Services.PlayerState.ContentId != gatheringTally.Character || GameState.AreaLoads.Loading
             || Services.Objects.LocalPlayer is not { IsDead: false } || !Core.Data.Stock.BagsReady())
         {
-            timedOrderGathering.ForgetSlot();
+            gatheringTally.ForgetSlot();
             return;
         }
-        if (!timedOrderGathering.ObserveSlot(item, BagNq)) return;
-        if (checkpointOwner == timedOrderGathering.Character && Checkpoint is { } saved)
+        if (!gatheringTally.ObserveSlot(item, BagNq)) return;
+        if (checkpointOwner == gatheringTally.Character && Checkpoint is { } saved)
             saved.Timed = CurrentTimed(checkpointOwner);
         core.Config.Save();
         plans.Invalidate();
@@ -105,9 +105,19 @@ internal sealed partial class RunEngine
     /// <summary>Collectables to reduce now: those gathered for reduction targets that still lack items.</summary>
     private IReadOnlySet<uint> ReduceNow() => reduceFor.Where(kv => Left(kv.Value) > 0).Select(kv => kv.Key).ToHashSet();
 
+    /// <summary>
+    /// The gathered targets whose extras the clean-up throws away (Settings), each with how many to keep.
+    /// Counts are plain normal-quality items in the main bags (<see cref="GameState.BagCount(uint, bool)"/>;
+    /// high-quality items and collectables are never touched). Keep what the order still needs there: the
+    /// target (what the bags held when gathering started plus what the order still needed) less what crafting
+    /// meanwhile already used up. The crafter takes normal-quality materials before high-quality ones, so this
+    /// never drops below what the bags held before gathering, less what crafting took of it: only what this
+    /// gathering stage brought in over the order's amount goes, by its own tally (<see cref="GatheringTally.Keep"/>),
+    /// so items bought or taken out of a retainer meanwhile stay too. Crystals always stay.
+    /// </summary>
     private List<(uint ItemId, int Keep)> TargetExtras()
         // No tally of what this stage brought in: nothing is known to be the run's own, so nothing goes.
-        => timedOrderGathering is not { } tally ? []
+        => gatheringTally is not { } tally ? []
             // Reduction results stay: how many a reduction gives is up to chance, and they're worth keeping.
             : Targets.Where(t => !Items.IsCrystal(t.ItemId) && t.Supply != Supply.Reduce && (Settings.DiscardTimedExtras || !Windowed(t)))
                 .Select(t => (t.ItemId, tally.Keep(t, gathered, BagNq(t.ItemId), Fish.TargetCatches.GetValueOrDefault(t.ItemId)))).ToList();

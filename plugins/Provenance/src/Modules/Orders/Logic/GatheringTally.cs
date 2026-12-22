@@ -11,7 +11,7 @@ namespace Provenance.Modules.Orders.Logic;
 /// Progress belongs to this character's saved order. Only gains at its gathering slots earn credit. The same slots give the
 /// tally of what this gathering stage brought in of every item, timed or not: only that may be thrown away as extras.
 /// </summary>
-internal sealed class TimedOrderGathering
+internal sealed class GatheringTally
 {
     private sealed class Entry(GatherTarget target, OrderLine[] lines, ulong character)
     {
@@ -30,7 +30,7 @@ internal sealed class TimedOrderGathering
     private int before;
     public ulong Character { get; }
 
-    public TimedOrderGathering(Order order, ulong character, IEnumerable<GatherTarget> targets)
+    public GatheringTally(Order order, ulong character, IEnumerable<GatherTarget> targets)
     {
         Character = character;
         batch = order.Lines.Select(l => (l, l.Quantity)).ToArray();

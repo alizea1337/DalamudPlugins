@@ -134,7 +134,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// <summary>Trip to the next timed node's spawn area while it's still closed.</summary>
     private readonly Travel nodeTrip = new();
     private TimedSpot? tripSpot;
-    private TimedOrderGathering? timedOrderGathering;
+    private GatheringTally? gatheringTally;
     private uint tripItem;
     private DateTime nextTripCheck;
     private readonly HashSet<TimedSpot> tripFailed = new();
@@ -360,7 +360,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         // Questionable as it is this moment: StartBlocker goes by the last look (the pages ask it every frame).
         OtherPlugins.Look();
         if ((recovery == null ? StartBlocker() : startChecks.StartBlocker(Active)) is { } why) return why;
-        timedOrderGathering = null;
+        gatheringTally = null;
         Gather.ObserveGatheringSlot = null;
         TakeAmounts();
         if (!hosted)
@@ -656,22 +656,11 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private List<GatherTarget> workTargets = new();
 
     /// <summary>
-    /// The gathered targets whose extras the clean-up throws away (Settings), each with how many to keep.
-    /// Counts are plain normal-quality items in the main bags (<see cref="GameState.BagCount(uint, bool)"/>;
-    /// high-quality items and collectables are never touched). Keep what the order still needs there: the
-    /// target (what the bags held when gathering started plus what the order still needed) less what crafting
-    /// meanwhile already used up. The crafter takes normal-quality materials before high-quality ones, so this
-    /// never drops below what the bags held before gathering, less what crafting took of it: only what this
-    /// gathering stage brought in over the order's amount goes, by its own tally (<see cref="TimedOrderGathering.Keep"/>),
-    /// so items bought or taken out of a retainer meanwhile stay too. Crystals always stay.
-    /// </summary>
-    /// <summary>
     /// For the gatherer, a reduction target is the collectables it comes from (source item → the target). A
     /// collectable the order needs as itself is never gathered for reduction, and two targets don't share one.
     /// </summary>
     private readonly Dictionary<uint, GatherTarget> reduceFor = new();
 
-    /// <summary>Plugin unload: stops a run under way, and always lets the fisher go of the angler (the plugin removes the fishing hooks after).</summary>
     // A run notes it in the stock it shares with its checkpoint; between runs an interrupted order's checkpoint notes it itself.
     private void ObserveRetainer(ulong retainer, IReadOnlyDictionary<uint, int> items)
     {
@@ -679,6 +668,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         else if (Services.PlayerState.ContentId == core.Recovery.Owner) Checkpoint?.Observe(retainer, items);
     }
 
+    /// <summary>Plugin unload: stops a run under way, and always lets the fisher go of the angler (the plugin removes the fishing hooks after).</summary>
     public void Dispose()
     {
         if (!hosted) RetainerCache.Captured -= ObserveRetainer;

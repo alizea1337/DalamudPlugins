@@ -25,6 +25,14 @@ public class TimingTests
     }
 
     [Fact]
+    public void A_pause_holds_the_clean_up_that_is_under_way()
+    {
+        Assert.False(Interleave.MayCleanUp(cleaning: true, running: false));
+        Assert.True(Interleave.MayCleanUp(cleaning: true, running: true));
+        Assert.False(Interleave.MayCleanUp(cleaning: false, running: true));
+    }
+
+    [Fact]
     public void Eorzea_hour_runs_175_seconds()
     {
         Assert.Equal(9.0, Eorzea.Hour(AtEorzeaHour(9)), 3);
