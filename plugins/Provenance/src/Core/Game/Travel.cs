@@ -442,8 +442,10 @@ internal sealed unsafe partial class Travel
         return TeleportChoice.Rescue(Options(unlocked, needed: true), goal, table, Spendable) is { } pick ? unlocked.First(d => d.AetheryteId == pick.Id) : null;
     }
 
-    /// <summary>The aetheryte this trip last teleported to (into the zone, or within it); null before any.</summary>
+    /// <summary>The aetheryte this trip last came out at after a teleport (into the zone, or within it); null before any.</summary>
     private uint? teleportedTo;
+    /// <summary>The aetheryte of the last teleport asked for: <see cref="teleportedTo"/> once the character has arrived there.</summary>
+    private uint? teleportingTo;
 
     public bool AllowRecoveryTeleport { get; init; } = true;
 
@@ -572,7 +574,7 @@ internal sealed unsafe partial class Travel
         pathFailNoted = false;
         forceTeleport = false;
         inZoneTeleports = 0;
-        teleportedTo = null;
+        teleportedTo = teleportingTo = null;
         teleportAsk?.Cancel();
         teleportAsk = null;
         inZoneAsked = false;
@@ -944,6 +946,8 @@ internal sealed unsafe partial class Travel
                 // which is wanted for itself.
                 if (!forceTeleport && Services.ClientState.TerritoryType == territory && !Services.Condition[ConditionFlag.Casting])
                 {
+                    // Or this trip's own teleport, come after it was given up and asked for again.
+                    teleportedTo = teleportingTo;
                     Enter(State.WaitingForMap, 90);
                     return;
                 }
@@ -983,7 +987,7 @@ internal sealed unsafe partial class Travel
                     return;
                 }
                 Status = L($"Teleporting to {dest.Name}");
-                teleportedTo = dest.AetheryteId;
+                teleportingTo = dest.AetheryteId;
                 if (Teleporter.Teleport(dest, out ticket) is { } why)
                 {
                     switch (TeleportRefusals.After(inZoneChoice, DateTime.UtcNow > deadline))
@@ -1193,6 +1197,7 @@ internal sealed unsafe partial class Travel
                     if (inZoneChoice) inZoneTeleports++;
                     inZoneChoice = false;
                     if (teleportClock.Arrived(Seconds) is { } took) Measured?.Invoke(took);
+                    if (!Hopping) teleportedTo = teleportingTo;
                     if (hopTo != 0 && !firmamentHop) HopArrived();
                     Enter(State.WaitingForMap, 90);
                     return;
