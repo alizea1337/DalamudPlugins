@@ -285,6 +285,8 @@ internal sealed unsafe class RetainerRun
 
     private void StartCity()
     {
+        // The talk can run out in the middle of a step nearer: the teleport's cast would break on the walk.
+        if (step == Step.Talk) Interact.StopApproach();
         if (chosenHome is { } inaccessible) core.PlaceWatch.DeferBell(inaccessible);
         chosenHome = null;
         arrival.Reset();
