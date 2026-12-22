@@ -2115,6 +2115,139 @@ public class NavMoveTripTests
         Assert.Equal(1, trip.Asides);
     }
 
+    /// <summary>A cliff path whose edge is 0.4 yalms beside the way (on the side of <paramref name="edge"/>), and a slanted block on it that turns every stride 45 degrees towards the edge, at a third of the pace.</summary>
+    private static Sim BesideAnEdge(int edge, bool mounted, float from = 10, float to = 14) => new()
+    {
+        Mounted = mounted, Speed = mounted ? 12f : 6f,
+        Obstacle = (at, step) => at.Z >= from && at.Z < to && MathF.Abs(at.X) < 1 && step.Z > 0
+            ? Heading.Direction(Heading.Of(step) + edge * MathF.PI / 4) * (step.Length() / 3) : step,
+    };
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(false, -1)]
+    [InlineData(true, 1)]
+    [InlineData(true, -1)]
+    public void SomethingThatPushesTheWalkOverAnEdgeIsSteppedAwayFrom(bool mounted, int edge)
+    {
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var goal = new Vector3(0, 0, 60);
+            var sim = BesideAnEdge(edge, mounted);
+            var trip = new Trip(Request(goal, mounted: mounted), seed, (_, _) => true, groundTo: (_, to) => to.X * edge <= 0.4f);
+            trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+            sim.Run(trip, 20, t =>
+            {
+                Assert.True(sim.At.X * edge <= 0.4f, $"seed {seed}: over the edge at {sim.At}, {t.Phase}");
+                return t.Phase == TripPhase.Replanning;
+            });
+            Assert.Equal(TripPhase.Replanning, trip.Phase);
+            Assert.Equal(1, trip.Asides);
+            Assert.True(sim.At.X * edge < -1.5f, $"seed {seed}: stepped to {sim.At}");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWayThatLeadsBackToThePushNeverGoesOverTheEdgeEither(bool mounted)
+    {
+        // The first new way leads back to the same place, any other straight on from where the character is.
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var goal = new Vector3(0, 0, 60);
+            var sim = BesideAnEdge(1, mounted);
+            var trip = new Trip(Request(goal, mounted: mounted), seed, (_, _) => true, groundTo: (_, to) => to.X <= 0.4f);
+            var ways = 0;
+            trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+            sim.Run(trip, 60, t =>
+            {
+                Assert.True(sim.At.X <= 0.4f, $"seed {seed}: over the edge at {sim.At}, {t.Phase}, asides {t.Asides}");
+                if (t.Phase == TripPhase.Replanning) t.Planned(ways++ == 0 ? Walk(sim.At, new Vector3(0, 0, 9), goal) : Walk(sim.At, goal), sim.T);
+                return false;
+            });
+            Assert.Equal(TripPhase.Failed, trip.Phase);
+            Assert.True(trip.NoHeadway);
+            Assert.Contains("where the map has it open", trip.Failure);
+            Assert.NotNull(trip.GroundFailure);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGateThatPushesTowardsTheEdgeBetweenTwoStopsIsStillLearned(bool mounted)
+    {
+        // A gate across a bridge three yalms wide: held at it, then slowly pushed along it towards the edge stepped to, then held again.
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var goal = new Vector3(0, 0, 60);
+            var ways = 0;
+            var sim = new Sim
+            {
+                Mounted = mounted, Speed = mounted ? 12f : 6f,
+                Obstacle = (at, step) => at.Z < 20 || step.Z <= 0 ? step
+                    : ways == 1 && step.Z > MathF.Abs(step.X) ? new Vector3(MathF.Sign(at.X) * step.Length() / 10, 0, 0) : step with { Z = 0 },
+            };
+            var trip = new Trip(Request(goal, mounted: mounted), seed, (_, _) => true, groundTo: (_, to) => MathF.Abs(to.X) <= 1.5f);
+            trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+            sim.Run(trip, 60, t =>
+            {
+                Assert.InRange(sim.At.X, -1.5f, 1.5f);
+                if (t.Phase == TripPhase.Replanning)
+                {
+                    if (ways++ == 0) sim.At.X = MathF.Sign(sim.At.X) * 1.3f;
+                    t.Planned(Walk(sim.At, goal), sim.T);
+                }
+                return false;
+            });
+            Assert.Equal(TripPhase.Failed, trip.Phase);
+            Assert.Equal((2, 2), (trip.Asides, ways));
+            Assert.Equal(StuckCause.BlockedWhereOpen, trip.GroundFailure?.Cause);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, 1, 12)]
+    [InlineData(false, 2, 12)]
+    [InlineData(true, 1, 12)]
+    [InlineData(true, 2, 12)]
+    [InlineData(false, 2, 22)]
+    [InlineData(false, 3, 22)]
+    [InlineData(true, 2, 22)]
+    [InlineData(true, 3, 22)]
+    [InlineData(true, 2, 12, true)]
+    [InlineData(true, 2, 22, true)]
+    public void ATurnThatComesAFewFramesLateAtAnEdgeIsNoPush(bool mounted, int late, float back, bool hitches = false)
+    {
+        // Corners (sharp ones turned after a pause or a creep, others on the move) on a path with 0.4 yalms of ground beside it, and a
+        // character that follows each order some frames later; with hitches every eighth frame is a long one, after which the order jumps, and the character turns slower.
+        Vector3[] way = [Vector3.Zero, new(0, 0, 20), new(15, 0, back), new(15, 0, back + 20), new(0, 0, back + 28)];
+        float Beside(Vector3 at) => Enumerable.Range(1, way.Length - 1).Min(i =>
+        {
+            var along = way[i] - way[i - 1];
+            return Vector3.Distance(at, way[i - 1] + along * Math.Clamp(Vector3.Dot(at - way[i - 1], along) / along.LengthSquared(), 0, 1));
+        });
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var trip = new Trip(Request(way[^1], mounted: mounted), seed, (_, _) => true, groundTo: (_, to) => Beside(to) <= 0.4f);
+            trip.Planned(Walk(way), 0);
+            var orders = new Queue<TripOrder>();
+            var (at, facing, t, frame, frames) = (Vector3.Zero, 0f, 0.0, Frame, seed);
+            for (; t < 60 && !trip.Over; t += frame)
+            {
+                if (hitches) frame = Frame * (++frames % 8 == 0 ? 4 : 1);
+                orders.Enqueue(trip.Tick(new TripSense(t, at, facing, mounted, false, false, false)));
+                Assert.NotEqual(TripPhase.StepAside, trip.Phase);
+                if (orders.Count <= late || orders.Dequeue() is not { Move: true } order) continue;
+                var turning = hitches && MathF.Abs(Heading.Wrap(order.Heading - facing)) > 0.01f ? 0.6f : 1;
+                at += Heading.Direction(order.Heading) * ((mounted ? 12f : 6f) * turning * (order.Creep ? Trip.CreepInput : 1) * (float)frame);
+                facing = order.Heading;
+            }
+            Assert.True(trip.Phase == TripPhase.Done, $"seed {seed}: {trip.Phase} {trip.Failure} at {at}");
+        }
+    }
+
     [Fact]
     public void AStepAsideOnADiagonalBridgeStaysOnIt()
     {

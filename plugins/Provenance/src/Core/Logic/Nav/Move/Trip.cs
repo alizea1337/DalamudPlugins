@@ -275,6 +275,13 @@ public sealed partial class Trip
     /// or the trip got past that place).
     /// </summary>
     private (Vector3 From, float Heading, float Side)? otherSide;
+    /// <summary>
+    /// The way the character was sent along at full push in the last frame, and since when and for how many frames without a break or a jump
+    /// in the heading (null: it wasn't: a pause, a creep).
+    /// </summary>
+    private (float Heading, double Since, int Frames)? sent;
+    /// <summary>Something pushed the character aside, and it isn't back on the way yet (<see cref="PushedOffTheMap"/>).</summary>
+    private bool pushedAside;
     /// <summary>Since when a walk leg has been followed in the air or under water (NaN: it isn't).</summary>
     private double walkInAirSince = double.NaN;
     private int walkInAirReplans;
@@ -1108,6 +1115,9 @@ public sealed partial class Trip
         };
         WatchSpeed(s, order, phase);
         crept = order.Creep;
+        sent = !order.Move || order.Creep ? null
+            : sent is { } last && MathF.Abs(Heading.Wrap(order.Heading - last.Heading)) < PushedAside / 2 ? (order.Heading, last.Since, last.Frames + 1)
+            : (order.Heading, s.Time, 1);
         return order;
     }
 
@@ -1831,14 +1841,17 @@ public sealed partial class Trip
             guard.Hold(s.Time);
             return order;
         }
-        var observed = !f.Flying && s.Time - groundObservableSince >= StuckLimits.OnFoot.Window.TotalSeconds;
+        var pushed = PushedOffTheMap(s, before, f);
+        // No headway shows only over the guard's whole window, a push within a few frames.
+        var observed = !f.Flying && s.Time - groundObservableSince >= (pushed ? PushedAfter : StuckLimits.OnFoot.Window.TotalSeconds);
         var open = !f.Flying && openAhead != null && openAhead(s.Position, s.Position + Heading.Direction(wanted) * OpenAheadDistance);
-        var verdict = guard.Check(s.Time, f.Remaining(s.Position), s.Position, order.Move ? order.Heading : null, open);
+        var verdict = pushed ? guard.Blocked(s.Time, open) : guard.Check(s.Time, f.Remaining(s.Position), s.Position, order.Move ? order.Heading : null, open);
         // Turning in advances the follower past both corners while the mount is still on the curve.
         var snag = verdict != StuckVerdict.Fine
             && (s.Mounted && (f.AtShortcutBend || curve != null && f.LeavingShortcutBend)
                 || f.OnShortcut(s.Position, legs[leg].ShortcutLines));
         var noHeadway = guard.Cause is StuckCause.NoHeadway or StuckCause.BlockedWhereOpen;
+        var onceMore = noHeadway && !f.Flying && !PreciseFinalCorner(f) && otherSide != null;
         switch (verdict)
         {
             case StuckVerdict.StepAside when walkingToLaunch:
@@ -1856,15 +1869,18 @@ public sealed partial class Trip
                     KeepAsideOnTheMap(s, groundTo);
                     if (asideLength > 0) otherSide = (s.Position, wanted, Heading.Wrap(asideHeading + MathF.PI));
                 }
-                return StepAside(s, f, wanted, observed, snag);
+                return StepAside(s, f, wanted, observed, snag, pushed);
             case StuckVerdict.Fail when snag && !HasOwnSnag && noHeadway:
                 // A plain stretch may already have used the step aside before this shortcut was planned.
                 return RetryWithoutShortcut(s);
             // The map can't tell a side that is shut from the open one: the other is tried before giving up.
-            case StuckVerdict.Fail when noHeadway && !f.Flying && !PreciseFinalCorner(f) && otherSide is { } untried:
+            case StuckVerdict.Fail when onceMore && ToTheOtherSide(s):
                 otherSide = null;
-                if (ToTheOtherSide(s, untried.From, untried.Side)) return StepAside(s, f, wanted, observed, snag);
-                // No room there: a new way from where the character has slid to by now may still lead past.
+                return StepAside(s, f, wanted, observed, snag, pushed);
+            // No room there: a new way from where the character has slid to by now may still lead past. Not at an edge: it would only be
+            // pushed on over it.
+            case StuckVerdict.Fail when onceMore && !pushed:
+                otherSide = null;
                 stuckReplan = true;
                 Enter(TripPhase.Replanning, s.Time);
                 return Replanning(s);
@@ -1884,7 +1900,7 @@ public sealed partial class Trip
     }
 
     /// <summary>A step aside as drawn or chosen (<see cref="asideHeading"/>, <see cref="asideLength"/>, <see cref="asideFor"/>), and then a new way.</summary>
-    private TripOrder StepAside(TripSense s, PathFollower f, float wanted, bool observed, bool snag)
+    private TripOrder StepAside(TripSense s, PathFollower f, float wanted, bool observed, bool snag, bool pushed)
     {
         if (!f.Flying) observedRecovery = observed ? (s.Position, wanted) : null;
         asideIssued = asideOnGround = false;
@@ -1900,7 +1916,31 @@ public sealed partial class Trip
         // says nothing about where a flight comes down.
         if (landing != null && flightReached) (blockedLanding, landing) = (landing, null);
         Enter(TripPhase.StepAside, s.Time);
+        // At an edge it sets off along its own way at once: easing round from the old one would push on over the edge first.
+        if (pushed) Steer(s, false).Reset(asideHeading);
         return TripOrder.Still();
+    }
+
+    /// <summary>A stride this far off the way it was sent along (radians), at this share of its pace, is a push; the map has that way open this far (yalms).</summary>
+    private const float PushedAside = 30f * MathF.PI / 180f, PushedPace = 0.9f, PushedOpen = 0.4f;
+    /// <summary>So soon after a pause, a creep or a jump in the heading (seconds, and frames: one can be long) a slow stride another way may still be that one's.</summary>
+    private const double PushedAfter = 0.1;
+    private const int PushedAfterFrames = 3;
+
+    /// <summary>
+    /// Something the map doesn't know (a crate, a cart) stands on the way and pushes the character along its side, and another stride like the
+    /// last would push it off the map's ground: over the edge of a cliff path or a pier. At a wall the map knows the way isn't open and the
+    /// character only slides on; a turn that comes a frame or two late goes on at full pace.
+    /// </summary>
+    private bool PushedOffTheMap(TripSense s, Vector3 before, PathFollower f)
+    {
+        if (f.Flying || groundTo == null || s.MoveState != 0 || sent is not { } last) return false;
+        var stride = Flat(s.Position - before);
+        var aside = stride.Length() >= 1e-4f && MathF.Abs(Heading.Wrap(Heading.Of(stride) - last.Heading)) >= PushedAside;
+        if (aside && s.Time - last.Since >= PushedAfter && last.Frames >= PushedAfterFrames && groundSpeed <= Pace() * PushedPace
+            && groundTo(before, before + Heading.Direction(last.Heading) * PushedOpen)) pushedAside = true;
+        else if (!aside && BesideTheWay(f, s.Position) <= CreepCorridor) pushedAside = false;
+        return pushedAside && !groundTo(s.Position, s.Position + stride);
     }
 
     /// <summary>The trip has got past the place it stuck at, headed <paramref name="heading"/>: well beyond it, on another floor or far away.</summary>
@@ -2332,11 +2372,12 @@ public sealed partial class Trip
     }
 
     /// <summary>
-    /// The step to the side the last one didn't take: back past where that one began (<paramref name="from"/>) and on beyond it, so it gets
-    /// the time for the way back as well. False where the map has no ground that far.
+    /// The step to the side the last one didn't take: back past where that one began and on beyond it, so it gets the time for the way back
+    /// as well. False where the map has no ground that far.
     /// </summary>
-    private bool ToTheOtherSide(TripSense s, Vector3 from, float side)
+    private bool ToTheOtherSide(TripSense s)
     {
+        var (from, _, side) = otherSide!.Value;
         var back = MathF.Max(0, Vector3.Dot(from - s.Position, Heading.Direction(side)));
         asideFor = StepAsideFor + back / AsideSpeed(s);
         return AsideRoom(s, groundTo!, side, AsideSpeed(s) * (float)asideFor, back + AsideLeast);
@@ -2499,6 +2540,7 @@ public sealed partial class Trip
         flightHeld = false;
         liftFor = -1;
         curve = null;
+        pushedAside = false;
         Enter(phase, s?.Time ?? now);
     }
 
@@ -2617,6 +2659,7 @@ public sealed partial class Trip
     private void Hold(double now)
     {
         groundObservableSince = now;
+        sent = null;
         groundGuard.Hold(now);
         airGuard.Hold(now);
     }

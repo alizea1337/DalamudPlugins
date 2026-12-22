@@ -48,6 +48,21 @@ public class NavMoveStuckGuardTests
         Assert.Equal(StuckCause.NoHeadway, g.Cause);
     }
 
+    [Fact]
+    public void ABlockSeenAtOnceUsesTheSameRecoveriesWithoutTheWait()
+    {
+        var g = new StuckGuard(StuckLimits.OnFoot);
+        double t = 0;
+        Assert.Equal(StuckVerdict.Fine, WalkOn(g, ref t, 400, 5));
+        Assert.Equal(StuckVerdict.StepAside, g.Blocked(t, openAhead: false));
+        g.Recovered(t);
+        // Fifteen yalms on: not enough for another one.
+        Assert.Equal(StuckVerdict.Fine, WalkOn(g, ref t, 395, 15));
+        Assert.Equal(StuckVerdict.Fail, g.Blocked(t, openAhead: false));
+        Assert.Equal(StuckCause.NoHeadway, g.Cause);
+        Assert.Equal(1, g.Recoveries);
+    }
+
     /// <summary>Walks on at 6 yalms a second from <paramref name="left"/> yalms to go, for <paramref name="yalms"/> of them.</summary>
     private static StuckVerdict WalkOn(StuckGuard g, ref double t, float left, float yalms)
     {

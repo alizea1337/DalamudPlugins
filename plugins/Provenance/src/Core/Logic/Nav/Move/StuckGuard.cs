@@ -105,7 +105,12 @@ public sealed class StuckGuard
             headwaySince = now;
             return StuckVerdict.Fine;
         }
-        if (now - headwaySince < limits.Window.TotalSeconds) return StuckVerdict.Fine;
+        return now - headwaySince < limits.Window.TotalSeconds ? StuckVerdict.Fine : Blocked(now, openAhead);
+    }
+
+    /// <summary>No way on from here, known without waiting for the window to run out: a recovery while one is left, else giving up.</summary>
+    public StuckVerdict Blocked(double now, bool openAhead)
+    {
         if (Recoveries == 0 || Recoveries < MostRecoveries && gained >= HeadwayForAnother)
         {
             Recoveries++;
