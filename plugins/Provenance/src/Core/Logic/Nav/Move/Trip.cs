@@ -77,6 +77,12 @@ public readonly record struct TripOrder(bool Move, float Heading, float Pitch, T
     public static TripOrder Still(TripPress press = TripPress.None) => new(false, 0, 0, press, false);
 }
 
+/// <summary>Whether the map says one walks straight to within a yalm of the point, for naming a closed gate.</summary>
+public delegate bool OpenAhead(Vector3 from, Vector3 to);
+
+/// <summary>Whether the ground goes straight on to the point itself: which way to step aside, and how far.</summary>
+public delegate bool GroundTo(Vector3 from, Vector3 to);
+
 /// <summary>
 /// One trip, as a bounded sequence: mount (when the plan says so), take off, cruise, land, walk, leg by leg. Every step
 /// has a time limit and is tried once more before the trip fails with a plain reason, except mounting for a leg on the
@@ -203,7 +209,8 @@ public sealed partial class Trip
 
     private TripRequest request;
     private readonly Random rng;
-    private readonly Func<Vector3, Vector3, bool>? openAhead, groundTo;
+    private readonly OpenAhead? openAhead;
+    private readonly GroundTo? groundTo;
     private readonly StuckGuard groundGuard = new(StuckLimits.OnFoot);
     private double groundObservableSince;
     private (Vector3 Position, float Heading)? observedRecovery;
@@ -363,7 +370,7 @@ public sealed partial class Trip
     /// The trip's seed: for the small variations of the movement (the wander, pauses, where it stops) and, as
     /// <see cref="Variation"/>, for every plan of the trip.
     /// </param>
-    /// <param name="openAhead">Whether the map says one walks straight from a to b (for naming a closed gate); null: never said.</param>
+    /// <param name="openAhead">Null: never said.</param>
     /// <param name="exact">Exact mode was on when the trip was asked for (it keeps it to the end).</param>
     /// <param name="asidesBefore">
     /// The steps aside earlier trips took (a retry after one got stuck): exact mode goes on taking them left and right by
@@ -371,11 +378,9 @@ public sealed partial class Trip
     /// </param>
     /// <param name="refusedBefore">A landing the game refused an earlier trip to the same place (null: none): no plan comes down near it.</param>
     /// <param name="refusedKnown">Landings near the goal the game refused on earlier days, and the last trip's second one (null: none): no plan comes down near them.</param>
-    /// <param name="groundTo">
-    /// Whether the ground goes straight on from a to b itself (which way to step aside, and how far); null: never asked, the step is taken blind.
-    /// </param>
-    public Trip(TripRequest request, int seed, Func<Vector3, Vector3, bool>? openAhead, bool exact = false, int asidesBefore = 0,
-        Vector3? refusedBefore = null, IReadOnlyList<Vector3>? refusedKnown = null, Func<Vector3, Vector3, bool>? groundTo = null)
+    /// <param name="groundTo">Null: never asked, a step aside is taken blind.</param>
+    public Trip(TripRequest request, int seed, OpenAhead? openAhead, bool exact = false, int asidesBefore = 0,
+        Vector3? refusedBefore = null, IReadOnlyList<Vector3>? refusedKnown = null, GroundTo? groundTo = null)
     {
         this.refusedKnown = refusedKnown;
         this.groundTo = groundTo;
@@ -2347,7 +2352,7 @@ public sealed partial class Trip
     /// street) a shorter one is made, the side drawn first again; with no room for <see cref="AsideLeast"/> on either the step has no
     /// length and the way is worked out again at once.
     /// </summary>
-    private void KeepAsideOnTheMap(TripSense s, Func<Vector3, Vector3, bool> ground)
+    private void KeepAsideOnTheMap(TripSense s, GroundTo ground)
     {
         var (drawn, other) = (asideHeading, Heading.Wrap(asideHeading + MathF.PI));
         var whole = AsideSpeed(s) * (float)StepAsideFor;
@@ -2359,7 +2364,7 @@ public sealed partial class Trip
     private static float AsideSpeed(TripSense s) => s.Mounted ? TripTimeModel.StartingRideSpeed : TripTimeModel.StartingRunSpeed;
 
     /// <summary>The longest step from <paramref name="most"/> down to <paramref name="least"/> yalms the map has ground for on this side becomes the step aside.</summary>
-    private bool AsideRoom(TripSense s, Func<Vector3, Vector3, bool> ground, float heading, float most, float least)
+    private bool AsideRoom(TripSense s, GroundTo ground, float heading, float most, float least)
     {
         var towards = Heading.Direction(heading);
         for (var length = most; length >= least; length *= AsideShorter)

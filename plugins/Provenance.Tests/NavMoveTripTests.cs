@@ -124,7 +124,7 @@ public class NavMoveTripTests
 
     private static TripPlan Walk(params Vector3[] points) => new(new[] { new TripLeg(LegKind.Walk, points) }, false, "", null);
 
-    private static Trip Started(Sim sim, TripRequest r, TripPlan plan, Func<Vector3, Vector3, bool>? open = null)
+    private static Trip Started(Sim sim, TripRequest r, TripPlan plan, OpenAhead? open = null)
     {
         var trip = new Trip(r, seed: 3, openAhead: open);
         trip.Planned(plan, sim.T);

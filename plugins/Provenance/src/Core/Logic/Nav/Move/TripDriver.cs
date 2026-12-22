@@ -133,7 +133,8 @@ public sealed class TripDriver
     private const float ShortStay = 1f;
     private const double ShortHold = 1.0;
 
-    private readonly Func<Vector3, Vector3, bool>? openAhead, groundTo;
+    private readonly OpenAhead? openAhead;
+    private readonly GroundTo? groundTo;
     private readonly TripLearning? learning;
     private readonly MoveMeasures? measures;
     private readonly SpeedBook? speeds;
@@ -192,14 +193,12 @@ public sealed class TripDriver
     private string? endedTimes;
     private string? endedMeasures;
 
-    /// <param name="openAhead">Whether the map says one walks straight from a to b (naming a closed gate).</param>
     /// <param name="measures">The movement values measured on this PC: each trip's samples go into it when it ends.</param>
     /// <param name="speeds">The riding and flying speeds per character and zone: each trip's steady stretches go into it when it ends.</param>
     /// <param name="refusals">The landings the game refused, kept between sessions: each trip is told those near its goal, and adds those it was refused.</param>
     /// <param name="unixSeconds">The clock the refusals are dated by (Unix seconds).</param>
-    /// <param name="groundTo">Whether the ground goes straight on from a to b itself (which way to step aside, and how far).</param>
-    public TripDriver(Func<Vector3, Vector3, bool>? openAhead = null, int seed = 0, TripLearning? learning = null, MoveMeasures? measures = null,
-        SpeedBook? speeds = null, RefusedLandings? refusals = null, Func<long>? unixSeconds = null, Func<Vector3, Vector3, bool>? groundTo = null)
+    public TripDriver(OpenAhead? openAhead = null, int seed = 0, TripLearning? learning = null, MoveMeasures? measures = null,
+        SpeedBook? speeds = null, RefusedLandings? refusals = null, Func<long>? unixSeconds = null, GroundTo? groundTo = null)
     {
         this.groundTo = groundTo;
         this.refusals = refusals;
