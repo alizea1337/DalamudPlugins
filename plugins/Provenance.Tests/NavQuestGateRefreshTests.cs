@@ -406,6 +406,48 @@ public class NavQuestGateRefreshTests
         Assert.InRange(floor.Y, 29.7f, 30.5f);
     }
 
+    [Fact]
+    public void OnAPartBuiltMapNoEntranceIsRuledOutAsOutOfReach()
+    {
+        // One ground from the start to the transporter's entrance, with the tile between them (x 32 to 64) still to be built: the entrance's
+        // part looks like a closed patch.
+        var wait = TimeSpan.FromSeconds(10);
+        var mesh = NavTestFiles.Pcb(0x7004,
+            (new(0, 0, 0), new(96, 0, 30), new(96, 0, 0)),
+            (new(0, 0, 0), new(0, 0, 30), new(96, 0, 30)),
+            (new(106, 30, 2), new(122, 30, 28), new(122, 30, 2)),
+            (new(106, 30, 2), new(106, 30, 28), new(122, 30, 28)));
+        using var building = new ManualResetEventSlim();
+        using var build = new ManualResetEventSlim();
+        using var maps = new NavMaps(new MapEnvironment
+        {
+            Files = _ => mesh,
+            BeforeTile = tile => { if (tile.X == 1) { building.Set(); build.Wait(wait); } },
+            Plan = new WorkerPlan(2, ThreadPriority.Normal, false),
+        }) { Enabled = true };
+        var from = new Vector3(8, 0, 8);
+        var entrance = new Vector3(80, 0, 15);
+        var landing = new Vector3(118, 30, 15);
+        maps.Enter(new ZoneLayout
+        {
+            Territory = 128, Pieces = [new(PieceShape.Mesh, "platform.pcb", Matrix4x4.Identity, 0, 0, ColliderOrigin.Terrain, 1)],
+        }, from);
+        try
+        {
+            Assert.True(building.Wait(wait));
+            // Built and joined to nothing yet: exactly what a whole map would call out of reach.
+            Assert.True(SpinWait.SpinUntil(() => maps.NearestJoined(entrance, 3, 3, from).IsReady && maps.NearestJoined(landing, 5, 5, from).IsReady, wait));
+            Assert.Equal(new NavAnswer<Vector3?>(NavStatus.Ready, null), maps.NearestJoined(entrance, 3, 3, from));
+            Assert.NotEqual(MapPhase.Ready, maps.Progress.Phase);
+
+            var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, new Vector3(112, 30, 15), mayFly: false,
+                () => [Transporter(entrance, landing)]).Value);
+
+            Assert.InRange(floor.Y, 29.7f, 30.5f);
+        }
+        finally { build.Set(); }
+    }
+
     /// <summary>
     /// Wide ground at <paramref name="ground"/> over the whole square, and a small walkable sheet of its own at 0 under it, from (40, 40)
     /// to (56, 56): the invisible sheet under the ground at the Kobold dailies' marker in Outer La Noscea.
