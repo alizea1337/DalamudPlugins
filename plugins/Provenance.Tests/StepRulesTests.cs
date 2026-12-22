@@ -1436,6 +1436,11 @@ public class StepRulesTests
         m.Decoy(m.Lines, objects[0].Key);
         Assert.Equal(2u, Decide(q, read, m).Target!.Id);
 
+        // The quest moved on meanwhile: the last step's lines are no use, all of the new one's count as open until they're read.
+        var ahead = Quest(q.Todos.Append(Line(0, 3, "Return to the lake.", Area(3, 70))).ToArray());
+        m.ReadLines(ahead, new StepSnapshot { Quest = q.Quest, Accepted = true, Sequence = 3, ScriptRead = false });
+        Assert.Equal("3:0", m.Lines);
+
         // A sequence without lines has none to wait for.
         m.ReadLines(q, Snap(2));
         Assert.Equal("2:", m.Lines);
