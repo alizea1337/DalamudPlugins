@@ -569,7 +569,7 @@ internal sealed partial class CharacterPage : Page
     private string BookTip(uint id, string name, bool on, bool inBags)
     {
         var lines = new List<string> { name };
-        if (Plans.Catalog?.Exchanges.For(id).OrderBy(o => o.Cost).FirstOrDefault() is { } o)
+        if ((Plans.BookOffer(id) ?? Plans.Catalog?.Exchanges.For(id).OrderBy(o => o.Cost).FirstOrDefault()) is { } o)
             lines.Add(L($"Sold for {o.Cost:N0} {o.CurrencyName} by {o.Who} in {o.PlaceName}."));
         if (on) lines.Add(L("On the order."));
         else

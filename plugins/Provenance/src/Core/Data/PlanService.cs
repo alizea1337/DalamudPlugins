@@ -788,7 +788,8 @@ internal sealed class PlanService : IDisposable
         if (!baitExchanges.IsCompletedSuccessfully) return null;
         var offers = baitExchanges.Result.For(bait);
         if (offers.Count == 0) return null;
-        var offer = offers.Where(o => CanReach(o.TerritoryId)).OrderBy(o => o.Cost).FirstOrDefault() ?? offers.OrderBy(o => o.Cost).First();
+        var byCost = offers.OrderBy(o => o.Cost).ToList();
+        var offer = byCost.FirstOrDefault(o => ShopAccess.Lock(o.Gate) == null && CanReach(o.TerritoryId)) ?? byCost.FirstOrDefault(o => CanReach(o.TerritoryId)) ?? byCost[0];
         return L($"Sold for {offer.Cost:N0} {offer.CurrencyName} by {offer.Who} in {offer.PlaceName}, not for gil");
     }
 

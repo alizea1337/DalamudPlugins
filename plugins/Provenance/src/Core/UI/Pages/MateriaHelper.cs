@@ -51,7 +51,8 @@ internal sealed class MateriaHelper
     private MeldPlan? sharedPlan;
     private readonly List<string> sharedWarnings = new();
     private IReadOnlyList<MateriaNeed> shopping = Array.Empty<MateriaNeed>();
-    private HashSet<uint> soldForScrips = new();
+    /// <summary>The materia on the list some exchange sells, and whether one open to the character does.</summary>
+    private Dictionary<uint, bool> soldForScrips = new();
     private readonly Dictionary<int, IReadOnlyList<MeldStep>> pieceSteps = new();
     private readonly Dictionary<int, string> pieceCounts = new();
     private string totalCounts = "";
@@ -218,7 +219,8 @@ internal sealed class MateriaHelper
     {
         sharedPlan = plan;
         shopping = MeldSteps.Shopping(plan.Items, choices);
-        soldForScrips = shopping.Where(n => catalog.Exchanges.For(n.ItemId).Count > 0).Select(n => n.ItemId).ToHashSet();
+        soldForScrips = shopping.Where(n => catalog.Exchanges.For(n.ItemId).Count > 0)
+            .ToDictionary(n => n.ItemId, n => catalog.Exchanges.For(n.ItemId).Any(o => ShopAccess.Lock(o.Gate) == null));
         totalCounts = CountText(MeldSteps.Count(plan.Items));
         pieceSteps.Clear();
         pieceCounts.Clear();
@@ -501,8 +503,9 @@ internal sealed class MateriaHelper
             if (Ui.Button(L("Check again"), Ui.Kind.Secondary, FontAwesomeIcon.UserCheck, id: "##meldcheck")) plans.CheckCharacter();
             return;
         }
-        var missing = shopping.Where(n => soldForScrips.Contains(n.ItemId) && n.ToGet(owned.GetValueOrDefault(n.ItemId)) > 0).ToArray();
-        if (missing.Length > 0)
+        // Those only a closed exchange sells don't offer the button; when others do, they go along to be named with what they need.
+        var missing = shopping.Where(n => soldForScrips.ContainsKey(n.ItemId) && n.ToGet(owned.GetValueOrDefault(n.ItemId)) > 0).ToArray();
+        if (missing.Any(n => soldForScrips[n.ItemId]))
         {
             var after = ImGui.GetCursorScreenPos();
             var label = L("Add missing materia to the order");
