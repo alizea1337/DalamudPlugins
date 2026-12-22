@@ -72,6 +72,18 @@ table[1003632] = new[] { 129f, -257f, 38f };
 // Not among Teamcraft's positions: Bol Javaw, from the zone's layout file. He stands there after a quest (the plugin's NpcGates).
 table[1058168] = new[] { 1185f, 70.8f, 62f };
 
+// The heights are NavLab's (see above). A vendor that still stands where the table had it keeps the one it had, for NavLab to fall back on
+// where a zone's map doesn't finish.
+if (File.Exists(args[2]))
+{
+    using var old = JsonDocument.Parse(File.ReadAllBytes(args[2]));
+    foreach (var vendor in old.RootElement.GetProperty("vendors").EnumerateObject())
+    {
+        var row = vendor.Value.EnumerateArray().Select(v => v.GetSingle()).ToArray();
+        if (row.Length > 3 && table.TryGetValue(uint.Parse(vendor.Name), out var now) && now.SequenceEqual(row.Take(3))) table[uint.Parse(vendor.Name)] = row;
+    }
+}
+
 // Map coordinates (1..42 at scale 100) back to world units.
 static float World(float mapCoord, ushort sizeFactor, short offset)
 {
@@ -83,7 +95,7 @@ var output = new
 {
     source = "Teamcraft npcs.json (MIT, https://github.com/ffxiv-teamcraft/ffxiv-teamcraft), converted to world X/Z",
     generated = DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-    // npc id -> [territory id, world X, world Z]
+    // npc id -> [territory id, world X, world Z, and the height where a trip needs it]
     vendors = table.ToDictionary(kv => kv.Key.ToString(CultureInfo.InvariantCulture), kv => kv.Value),
 };
 File.WriteAllText(args[2], JsonSerializer.Serialize(output));

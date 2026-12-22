@@ -23,13 +23,21 @@ public sealed class NpcPlacesTests
         Assert.Equal(new NpcPlace(820, new Vector2(12.5f, -3f), 82.1f), places[1027541]);
     }
 
-    [Fact]
-    public void The_shipped_table_says_which_of_Eulmores_floors_a_vendor_is_on()
+    /// <summary>One vendor in each of several zones whose floors lie over each other, with the height its zone's layout file has it at.</summary>
+    [Theory]
+    [InlineData(1027541, 820, 82.0)] // Eulmore
+    [InlineData(1031501, 819, 20.0)] // the Crystarium
+    [InlineData(1011193, 418, 15.1)] // Foundation
+    [InlineData(1019450, 635, 0.6)] // Rhalgr's Reach
+    [InlineData(1019194, 613, -198.1)] // the Ruby Sea, far below its surface
+    [InlineData(1000230, 154, -3.8)] // the North Shroud
+    public void The_shipped_table_says_which_floor_a_vendor_is_on(uint vendor, uint zone, double height)
     {
         var places = new Dictionary<uint, NpcPlace>();
         using (var shipped = File.OpenRead(Shipped())) NpcPlaces.Read(shipped, places);
-        // Eulmore lies in floors over each other: this one is 82 up.
-        Assert.InRange(places[1027541].Height ?? 0, 81.5f, 82.5f);
+        Assert.Equal(zone, places[vendor].Territory);
+        Assert.NotNull(places[vendor].Height);
+        Assert.InRange(places[vendor].Height!.Value, height - 0.5, height + 0.5);
     }
 
     private static string Shipped([CallerFilePath] string here = "")

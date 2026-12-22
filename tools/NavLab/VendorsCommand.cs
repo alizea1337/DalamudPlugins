@@ -24,7 +24,9 @@ public sealed class VendorsCommand : ICommand
         + "value of the vendors a trip would aim at another floor for without it: every zone's ground map is built (about half an hour), and the\n"
         + "plugin's own floor search is asked from the zone's aetherytes, shards, gathering spots, NPCs, objects and the spots\n"
         + "warps land on, with the height and without.\n"
-        + "A height is written only where it puts the trip on the vendor's floor from one of them and further off it from none.";
+        + "A height is written only where it puts the trip on the vendor's floor from one of them and further off it from none.\n"
+        + "A zone that gives no answer (its layout can't be read, or its map doesn't finish) keeps the heights the table had: it is\n"
+        + "named at the end and the exit code is 1.";
 
     /// <summary>A floor further above or below the vendor than this isn't the one it stands on.</summary>
     private const float OtherFloor = 5;
@@ -43,20 +45,32 @@ public sealed class VendorsCommand : ICommand
         if (args.Length < 1) throw new BenchException(Help);
         using var doc = JsonDocument.Parse(File.ReadAllText(args[0]));
         var table = doc.RootElement.GetProperty("vendors").EnumerateObject()
-            .Select(p => (Id: uint.Parse(p.Name), Zone: (uint)p.Value[0].GetSingle(), Xz: new Vector2(p.Value[1].GetSingle(), p.Value[2].GetSingle())))
+            .Select(p => (Id: uint.Parse(p.Name), Zone: (uint)p.Value[0].GetSingle(), Xz: new Vector2(p.Value[1].GetSingle(), p.Value[2].GetSingle()),
+                Height: p.Value.GetArrayLength() > 3 ? p.Value[3].GetSingle() : (float?)null))
             .ToList();
         var prefabs = new Dictionary<string, List<LayoutLayer>?>(StringComparer.Ordinal);
         var missing = new List<string>();
         var festivalOnly = new HashSet<uint>();
         var standing = new Dictionary<uint, Vector3>();
         var places = new Dictionary<uint, List<Vector3>>();
+        var unanswered = new SortedSet<uint>();
         var far = 0;
         foreach (var zone in table.GroupBy(v => v.Zone).OrderBy(g => g.Key))
         {
             List<PlacedMarker> all;
             try { all = ZoneMarkers.Load(bench.Game, zone.Key, prefabs, festivals: true).All; }
-            catch (Exception e) { Console.WriteLine($"zone {zone.Key}: layout not read ({e.GetType().Name})"); continue; }
+            catch (Exception e)
+            {
+                Console.WriteLine($"zone {zone.Key}: layout not read ({e.GetType().Name})");
+                unanswered.Add(zone.Key);
+                continue;
+            }
             var markers = all.Where(m => m.Type == LayoutReader.EventNpc).ToList();
+            if (markers.Count == 0)
+            {
+                Console.WriteLine($"zone {zone.Key}: no NPC found in its layout");
+                unanswered.Add(zone.Key);
+            }
             places[zone.Key] = all.Where(m => m.Shown && m.Festival == 0 && m.Type is (LayoutReader.EventNpc or LayoutReader.EventObject or LayoutReader.PopRange)).Select(m => m.At).ToList();
             foreach (var v in zone)
             {
@@ -87,23 +101,31 @@ public sealed class VendorsCommand : ICommand
         var links = LinkTable.Read(linkFile);
         var heights = new Dictionary<uint, float>();
         foreach (var zone in table.Where(v => standing.ContainsKey(v.Id)).GroupBy(v => v.Zone).OrderBy(g => g.Key))
-            Heights(bench, maps, zone.Key, zone.Select(v => (v.Id, v.Xz, standing[v.Id])).ToList(), places[zone.Key], ZoneLinks.Of(links, zone.Key).Where(TravelTimeGrid.ForEveryone).ToList(), args, heights);
+            if (!Heights(bench, maps, zone.Key, zone.Select(v => (v.Id, v.Xz, standing[v.Id])).ToList(), places[zone.Key], ZoneLinks.Of(links, zone.Key).Where(TravelTimeGrid.ForEveryone).ToList(), args, heights))
+                unanswered.Add(zone.Key);
+        foreach (var v in table)
+            if (unanswered.Contains(v.Zone) && v.Height is { } had) heights[v.Id] = had;
         Write(doc.RootElement, festivalOnly, heights, args[2]);
-        return 0;
+        if (unanswered.Count == 0) return 0;
+        Console.WriteLine($"no answer for zone {string.Join(", ", unanswered)}: the vendors there keep the heights the table had; run the command again");
+        return 1;
     }
 
-    /// <summary>Which of a zone's vendors need their height: asked from the plugin's own floor search on the map the plugin would build.</summary>
-    private static void Heights(Bench bench, NavMaps maps, uint territory, List<(uint Id, Vector2 Xz, Vector3 At)> vendors, List<Vector3> places,
+    /// <summary>
+    /// Which of a zone's vendors need their height: asked from the plugin's own floor search on the map the plugin would build. False: no
+    /// map to ask.
+    /// </summary>
+    private static bool Heights(Bench bench, NavMaps maps, uint territory, List<(uint Id, Vector2 Xz, Vector3 At)> vendors, List<Vector3> places,
         IReadOnlyList<NavLink> links, string[] args, Dictionary<uint, float> heights)
     {
-        if (bench.Zone(territory) is not { } zone) { Console.WriteLine($"zone {territory}: no scene, no heights"); return; }
+        if (bench.Zone(territory) is not { } zone) { Console.WriteLine($"zone {territory}: no scene, no heights"); return false; }
         var offline = GroundBench.LoadZone(bench, zone, args);
         var layout = MapSessionCommand.Layout(bench, offline);
         maps.Enter(layout with { Flight = false }, vendors[0].At); // the floor search needs the ground only
         if (!maps.WaitSettled(TimeSpan.FromMinutes(20)) || maps.Ground is not { } ground)
         {
             Console.WriteLine($"zone {territory}: its map did not finish ({maps.Progress.Words}), no heights");
-            return;
+            return false;
         }
         var starts = GroundBench.Targets(bench, territory).Where(t => t.Kind is "aetheryte" or "shard" or "node" or "fishing").Select(t => GroundBench.Ground(ground, offline.Scene, t))
             .Concat(places.Select(at => ground.Nearest(at, 3, 2))).OfType<Vector3>().DistinctBy(at => Vector3.Round(at / StartsApart)).ToList();
@@ -124,6 +146,7 @@ public sealed class VendorsCommand : ICommand
             if (wrong) Console.WriteLine($"{id} zone {territory}: y {at.Y:0.0}, another floor from {off.Count(o => o.Without > OtherFloor)} of {off.Count} starts, with its height from {off.Count(o => o.With > OtherFloor)}{(heights.ContainsKey(id) ? "" : " [no height written]")}");
         }
         Console.WriteLine($"zone {territory} {zone.Name}: {vendors.Count} vendors, {starts.Count} starts; aimed at another floor from some start: {before} without heights, {after} with those written");
+        return true;
     }
 
     private static void Write(JsonElement root, HashSet<uint> festivalOnly, Dictionary<uint, float> heights, string path)
@@ -133,7 +156,7 @@ public sealed class VendorsCommand : ICommand
         {
             var id = uint.Parse(p.Name);
             if (festivalOnly.Contains(id)) continue;
-            // Zone, x and z as they are; a height from an earlier run goes.
+            // Zone, x and z as they are; the height is this run's (or the one kept for want of an answer).
             kept[p.Name] = p.Value.EnumerateArray().Take(3).ToList();
             if (heights.TryGetValue(id, out var height)) kept[p.Name].Add(JsonSerializer.SerializeToElement(height));
         }
