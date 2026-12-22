@@ -254,31 +254,26 @@ internal sealed unsafe class Shopper
     /// </summary>
     private void Leave()
     {
-        var talk = Interact.IsOpen("Talk");
         var question = Interact.IsOpen("SelectYesno");
-        var menus = Interact.Menu() != null || Interact.IsOpen("Shop");
-        // The vendor's menu can come back a moment after its shop closed, so the visit is over only once the game lets the character go.
-        // Held for something else past the time for leaving, the character is no reason to fail: no window is open.
-        if (!Scene.Busy && !talk && !question && !menus && (!GameState.Occupied || leaving.Late(DateTime.UtcNow)))
+        var open = question || CounterVisit.AnyOpen(CounterVisit.Vendor);
+        switch (leaving.Next(DateTime.UtcNow, open, GameState.Occupied, Scene.Busy))
         {
-            // A pause asked for during the visit holds here; resuming starts the current stop's trip: the next vendor, or this one again.
-            if (pauseRequested) { IsPaused = true; pauseRequested = false; Status = L("Paused"); return; }
-            StartStop();
-            Wait(0.5);
-            return;
+            case LeavingStep.TimedOut when open || Scene.Busy:
+                FailedItems = [];
+                Fail(L("A window of the last vendor stayed open; check it before resuming."));
+                return;
+            // Held for something else past the time for leaving, the character is no reason to fail: no window is open.
+            case LeavingStep.Done or LeavingStep.TimedOut:
+                // A pause asked for during the visit holds here; resuming starts the current stop's trip: the next vendor, or this one again.
+                if (pauseRequested) { IsPaused = true; pauseRequested = false; Status = L("Paused"); return; }
+                StartStop();
+                Wait(0.5);
+                return;
+            case LeavingStep.Close:
+                if (question) AnswerOrder(yes: false);
+                CounterVisit.Close(CounterVisit.Vendor);
+                break;
         }
-        if (leaving.Late(DateTime.UtcNow))
-        {
-            FailedItems = [];
-            Fail(L("A window of the last vendor stayed open; check it before resuming."));
-            return;
-        }
-        if (Scene.Busy) { Wait(0.3); return; }
-        if (talk) Interact.SkipTalk();
-        if (question) AnswerOrder(yes: false);
-        Interact.Close("Shop");
-        Interact.Close("SelectIconString");
-        Interact.Close("SelectString");
         Wait(0.3);
     }
 
