@@ -441,18 +441,19 @@ internal sealed unsafe class Shopper
     }
 
     /// <summary>
-    /// No to the order's question, after a stop that came before its Yes: nothing is paid. The can't-equip warning is declined as
-    /// well, as its Yes could send the purchase without another question. Whatever doesn't take the No now is asked again until
-    /// the purchase's own time limit ends it, with its price still counted.
+    /// No to the order's question before its Yes: nothing is paid. The can't-equip warning is declined as well, as its Yes could
+    /// send the purchase without another question. False when neither took the No now.
+    /// </summary>
+    private bool SayNo() => !Scene.Busy && (AnswerOrder(yes: false) == QuestionAnswer.Answered
+        || BindPurchase == null && !warningAccepted && Questions.Answer(CannotEquipQuestion.Value, yes: false) == QuestionAnswer.Answered);
+
+    /// <summary>
+    /// Declines the order after a stop. Whatever doesn't take the No now is asked again until the purchase's own time limit ends
+    /// it, with its price still counted.
     /// </summary>
     private void DeclineOrder()
     {
-        if (Scene.Busy || AnswerOrder(yes: false) != QuestionAnswer.Answered
-            && (BindPurchase != null || warningAccepted || Questions.Answer(CannotEquipQuestion.Value, yes: false) != QuestionAnswer.Answered))
-        {
-            Wait(0.3);
-            return;
-        }
+        if (!SayNo()) { Wait(0.3); return; }
         spending!.Cancel(declined: true, this);
         Settle(refunded: true);
         receiptLine = null;
@@ -660,8 +661,7 @@ internal sealed unsafe class Shopper
         var mayClose = !ExactMenu || Services.ClientState.IsLoggedIn && !Scene.Busy && WithVendor;
         if (spending?.PendingFor(this) > 0)
         {
-            var declined = mayClose && spending.CanDecline(this) && Services.ClientState.IsLoggedIn && !Scene.Busy
-                && AnswerOrder(yes: false) == QuestionAnswer.Answered;
+            var declined = mayClose && spending.CanDecline(this) && Services.ClientState.IsLoggedIn && SayNo();
             spending.Cancel(declined, this);
             if (declined) Settle(refunded: true);
         }
