@@ -95,12 +95,15 @@ public sealed class VendorSwitchTests
     {
         const uint purpleScrips = 33913, orangeScrips = 41784;
         var price = new ExchangePrice(purpleScrips, Cost: 25, Units: 1);
+        bool Switches(ExchangePrice elsewhere)
+            => VendorSwitch.Exchange([Mistletoe], _ => elsewhere == price ? new Offer("Another exchange") : null,
+                VendorStopFailure.Refused, turnedAway: 1, windowOpened: false).Switch;
 
-        Assert.True(price.Same(new ExchangePrice(purpleScrips, Cost: 25, Units: 1)));
-        Assert.False(price.Same(new ExchangePrice(orangeScrips, Cost: 25, Units: 1)));
-        Assert.False(price.Same(new ExchangePrice(purpleScrips, Cost: 50, Units: 1)));
+        Assert.True(Switches(new ExchangePrice(purpleScrips, Cost: 25, Units: 1)));
+        Assert.False(Switches(new ExchangePrice(orangeScrips, Cost: 25, Units: 1)));
+        Assert.False(Switches(new ExchangePrice(purpleScrips, Cost: 50, Units: 1)));
         // Cheaper changes the plan's scrip budget just as well.
-        Assert.False(price.Same(new ExchangePrice(purpleScrips, Cost: 20, Units: 1)));
-        Assert.False(price.Same(new ExchangePrice(purpleScrips, Cost: 25, Units: 3)));
+        Assert.False(Switches(new ExchangePrice(purpleScrips, Cost: 20, Units: 1)));
+        Assert.False(Switches(new ExchangePrice(purpleScrips, Cost: 25, Units: 3)));
     }
 }

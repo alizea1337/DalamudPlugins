@@ -62,9 +62,8 @@ public static class VendorSwitch
             .SelectMany(plan => plan.Moved).ToDictionary(m => m.Item, m => m.Offer);
 }
 
-/// <summary>What one trade at an exchange costs and hands over.</summary>
-public readonly record struct ExchangePrice(uint Currency, int Cost, uint Units)
-{
-    /// <summary>Only the same currency, cost and units: the plan's scrip budget was made with them.</summary>
-    public bool Same(ExchangePrice other) => this == other;
-}
+/// <summary>
+/// What one trade at an exchange costs and hands over. Another exchange stands in only at an equal price, a cheaper one doesn't: the
+/// plan's scrip budget was made with it.
+/// </summary>
+public readonly record struct ExchangePrice(uint Currency, int Cost, uint Units);

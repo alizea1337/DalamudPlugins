@@ -871,7 +871,7 @@ internal sealed class PlanService : IDisposable
     /// expedition's. Null when there is none.
     /// </summary>
     public ExchangeOffer? OtherExchange(ExchangeOffer offer, IReadOnlySet<uint> leaveOut)
-        => BestOffer(offer.ItemId, o => !leaveOut.Contains(o.NpcId) && o.StartTrip == null && !o.ExactMenu && o.Price.Same(offer.Price));
+        => BestOffer(offer.ItemId, o => !leaveOut.Contains(o.NpcId) && o.StartTrip == null && !o.ExactMenu && o.Price == offer.Price);
 
     private ExchangeOffer? BestOffer(uint itemId, Func<ExchangeOffer, bool> fits)
     {
