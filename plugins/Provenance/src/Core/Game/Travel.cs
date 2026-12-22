@@ -2004,8 +2004,9 @@ internal sealed unsafe partial class Travel
 
     /// <summary>
     /// Where the teleport goes: the aetheryte the teleport choice picked; for the rescue within the zone, its own (<see cref="Rescue"/>);
-    /// for another zone, the choice (<see cref="TeleportAsk"/>) by the quickest way from each unlocked aetheryte to the goal (the
-    /// zone's saved map, the shipped table, the straight line), asked here and waited for a bounded time. Null while it waits, or where no aetheryte leads there.
+    /// for another zone, the one there the game still holds a teleport back to, else the choice (<see cref="TeleportAsk"/>) by the quickest
+    /// way from each unlocked aetheryte to the goal (the zone's saved map, the shipped table, the straight line), asked here and waited for
+    /// a bounded time. Null while it waits, or where no aetheryte leads there.
     /// </summary>
     private Teleporter.Destination? TeleportDestination(out bool noMappedRoute)
     {
@@ -2019,6 +2020,9 @@ internal sealed unsafe partial class Travel
         var guess = new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y);
         if (teleportAsk == null)
         {
+            // Weighing takes seconds, and an answer given meanwhile to a teleport already held back would be cancelled: on with that one.
+            // Not for another plugin's trip, whose gil limit may rule it out where a cheaper aetheryte would do.
+            if (!HoldTeleportsToGil && unlocked.FirstOrDefault(Teleporter.HoldsBack) is { } held) return teleportTo = held;
             var mayFly = !NoFly && !OnFoot && MayFlyIn(territory);
             // The shipped table's times are ridden: left out where the trip won't ride (a town), its straight lines walked there.
             var mayRide = MayMount && Nav.OwnNavigator.MayRideIn(territory);
