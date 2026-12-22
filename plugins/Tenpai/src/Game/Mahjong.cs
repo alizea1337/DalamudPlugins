@@ -37,6 +37,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     // What kept autoplay from sending on its turn, and what the game showed raised in which state.
     private readonly PromptLog<string> waits = new(6);
     private readonly PromptLog<(int State, string Raise, int Calls)> raises = new(8);
+    // The first reading with the game selecting is told even when a sliding tile has used up the lines before it.
+    private readonly PromptLog<bool> selects = new(1);
     private long? unclear, unsure;
     private long shownPrompt = -1;
     // Own called sets only ever grow within a hand, so a flickering meld strip cannot fake a new prompt.
@@ -326,7 +328,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         raise.Observe(prompt, state, table.Raised, now, table.Popup);
         // What the game shows raised on the own turn: it tells a hover, the drawn tile's own place and a real highlight apart.
         // The calls on offer and the timer tell how late the call list comes and whether a riichi starts the timer anew.
-        if (mine && EmjState.Own(state) && raises.First(prompt, (state, table.Raise, snapshot.Options.Length)))
+        if (mine && EmjState.Own(state) && (raises.First(prompt, (state, table.Raise, snapshot.Options.Length)) | (state == EmjState.Selecting && selects.First(prompt, true))))
             log.Information("Tenpai raise on the own turn: {Raise} (state {State}, read as {Raised}, {Calls} calls on offer, timer {Timer}, {Time} ms into the prompt)",
                 table.Raise, state, string.Join("+", table.Raised), snapshot.Options.Length, reader.TimeLeft(addon, now)?.ToString() ?? "unread", now - promptSince);
         // A turn autoplay has not finished goes to the player while there is time to play it. A commit just sent may still land.
