@@ -26,12 +26,17 @@ internal sealed class MountedRefusal
     /// <summary>A press takes effect, and the character stands, within this.</summary>
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(1.5);
 
+    /// <summary>Not looked at for this long, the visit was over: the next one gets its own dismount. Longer than any caller's pause between two looks.</summary>
+    private static readonly TimeSpan Gap = TimeSpan.FromSeconds(5);
+
     private DateTime? asked;
-    private DateTime pressed;
+    private DateTime pressed, looked;
 
     public AfterRefusal Next(DateTime now, bool refused, bool mounted, bool inFlight)
     {
-        if (!refused) { asked = null; return AfterRefusal.Talk; }
+        if (!refused || now - looked > Gap) asked = null;
+        looked = now;
+        if (!refused) return AfterRefusal.Talk;
         if (!mounted || inFlight || now - (asked ??= now) >= Patience) return AfterRefusal.Fail;
         if (Settling(now)) return AfterRefusal.Wait;
         pressed = now;

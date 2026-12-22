@@ -31,8 +31,8 @@ public class MountedRefusalTests
         Assert.Equal(AfterRefusal.Wait, off.Next(At(1.4), refused: true, mounted: true, inFlight: false));
         Assert.Equal(AfterRefusal.GetOff, off.Next(At(1.5), refused: true, mounted: true, inFlight: false));
         Assert.Equal(AfterRefusal.Wait, off.Next(At(2.9), refused: true, mounted: true, inFlight: false));
-        Assert.Equal(AfterRefusal.Fail, off.Next(At(3), refused: true, mounted: true, inFlight: false));
-        Assert.Equal(AfterRefusal.Fail, off.Next(At(20), refused: true, mounted: true, inFlight: false));
+        // For as long as the visit goes on looking.
+        for (var t = 3; t <= 20; t++) Assert.Equal(AfterRefusal.Fail, off.Next(At(t), refused: true, mounted: true, inFlight: false));
     }
 
     [Theory]
@@ -52,6 +52,17 @@ public class MountedRefusalTests
         off.Next(At(0), refused: true, mounted: true, inFlight: false);
         Assert.Equal(AfterRefusal.Talk, off.Next(At(1), refused: false, mounted: false, inFlight: false));
         Assert.Equal(AfterRefusal.Fail, off.Next(At(4), refused: true, mounted: false, inFlight: false));
+    }
+
+    [Fact]
+    public void A_visit_started_again_while_still_refused_on_the_mount_gets_its_own_dismount()
+    {
+        var off = new MountedRefusal();
+        // The run was stopped here: nobody looks until the visit is started again.
+        Assert.Equal(AfterRefusal.GetOff, off.Next(At(0), refused: true, mounted: true, inFlight: false));
+        Assert.Equal(AfterRefusal.GetOff, off.Next(At(6), refused: true, mounted: true, inFlight: false));
+        Assert.Equal(AfterRefusal.GetOff, off.Next(At(7.5), refused: true, mounted: true, inFlight: false));
+        Assert.Equal(AfterRefusal.Fail, off.Next(At(9), refused: true, mounted: true, inFlight: false));
     }
 
     [Fact]
