@@ -51,6 +51,8 @@ internal sealed unsafe class FortuneDrawer
     private bool AtCounter => step is Step.Talk or Step.Paying or Step.Wheel or Step.Spinning;
     /// <summary>The draw failed at the counter: Orbitingway's menu may still be open, and is closed with the visit.</summary>
     private bool failedAtCounter;
+    /// <summary>Until then a failed draw's windows are waited for to close.</summary>
+    private DateTime leaveBy;
     public int Draws { get; private set; }
 
     /// <summary>A draw can be paid for on the planet: enough of its credits, or a Big Bang ticket.</summary>
@@ -360,9 +362,25 @@ internal sealed unsafe class FortuneDrawer
         if (AtCounter)
         {
             failedAtCounter = true;
+            leaveBy = DateTime.UtcNow.AddSeconds(5);
             Interact.StopApproach();
         }
         step = Step.Failed;
+    }
+
+    /// <summary>
+    /// After a draw that failed at the counter: true while a window of the visit is still open, for five seconds at most. Closed again on
+    /// each look, since nothing closes while the game has scene tasks pending, which is why some of the draws fail.
+    /// </summary>
+    public bool StillLeaving()
+    {
+        if (step != Step.Failed || !failedAtCounter || DateTime.UtcNow > leaveBy) return false;
+        if (DateTime.UtcNow < waitUntil) return true;
+        var open = CounterWindows.ToClose(atCounter: true, ownQuestion: QuestionShape.AnyFits(Questions.Prompt(), DrawQuestions.Value))
+            .Append("WKSLottery").Where(w => Interact.IsOpen(w)).ToList();
+        foreach (var w in open) Interact.Close(w);
+        Wait(0.3);
+        return open.Count > 0;
     }
 
     private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);

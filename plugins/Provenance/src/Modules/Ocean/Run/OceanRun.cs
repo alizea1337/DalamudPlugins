@@ -305,8 +305,11 @@ internal sealed class OceanRun(CoreContext core) : IActivity
 
     private static bool CanFish(FishInfo fish, int level) => FishAccess.NeededActions(fish).All(action => FishAccess.Learned(action, level));
 
+    /// <summary>Limsa Lominsa Lower Decks: the docks, and the bait vendors beside them.</summary>
+    private const uint Harbour = 129;
+
     private VendorOffer? HarbourOffer(uint item)
-        => core.Plans.Catalog?.Vendors.For(item).Where(o => o.TerritoryId == 129 &&
+        => core.Plans.Catalog?.Vendors.For(item).Where(o => o.TerritoryId == Harbour &&
             (core.Config.Buying.VendorMaxPrice == 0 || o.Price <= core.Config.Buying.VendorMaxPrice))
             .OrderBy(o => o.Price).FirstOrDefault();
 
@@ -341,11 +344,12 @@ internal sealed class OceanRun(CoreContext core) : IActivity
         if (!tackleShop.Finished) return false;
         if (tackleShop.Failure is { } problem)
         {
-            // Only a top-up failed: the voyage sails with the bait at hand, unless the player took over, a purchase is still to be
-            // checked or a window of the visit is open.
-            if (tackleShop.SteeredAway || core.Recovery.Blocker != null || Interact.Menu() != null
-                || Interact.IsOpen("Shop") || Interact.IsOpen("Talk") || Interact.IsOpen("SelectYesno")
+            // Only a top-up failed: the voyage sails with the bait at hand, unless the player took over, the character isn't in Limsa
+            // (registering would pay for a teleport there), a purchase is still to be checked or a window of the visit stays open.
+            if (tackleShop.SteeredAway || core.Recovery.Blocker != null || Services.ClientState.TerritoryType != Harbour
                 || !OceanTargets.SailsWithoutTopUp(tackleWanted.Select(id => GameState.BagCount(id)))) { Stop(problem, true); return false; }
+            if (tackleShop.StillLeaving()) return false;
+            if (Interact.Menu() != null || Interact.IsOpen("Shop") || Interact.IsOpen("Talk") || Interact.IsOpen("SelectYesno")) { Stop(problem, true); return false; }
             Note(L("Couldn't top up the bait; sailing with what's in your bags."));
         }
         tackleShop = null;

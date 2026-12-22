@@ -2029,6 +2029,13 @@ internal sealed unsafe class CosmicRun : IActivity
         fortunes.Tick();
         Status = fortunes.Status;
         if (!fortunes.Finished) return;
+        if (fortunes.Failure != null)
+        {
+            // Without draws the credits would go over the cap again right away: don't try again this run.
+            fortunesBroken = true;
+            // His menu can still be up, and the character busy with it.
+            if (fortunes.StillLeaving()) return;
+        }
         if (fortunes.Failure == null && fortunes.Draws == 0 && Game.Cosmic.CurrentPlanet is { } p
             && GameState.CurrencyCount(p.CreditItem()) >= Planets.PlanetCreditCap - FortuneDrawer.Price)
         {
@@ -2038,9 +2045,6 @@ internal sealed unsafe class CosmicRun : IActivity
         if (fortunes.Failure is { } why)
         {
             Log(L($"Cosmic Fortunes: {why}"), true);
-            // Without draws the credits would go over the cap again right away: don't try again this run.
-            fortunesBroken = true;
-            // His menu can still be up, and the character busy with it.
             fortunes.Cancel();
         }
         if (finishAfterFortunes is { } reason) { finishAfterFortunes = null; Finish(reason, false, goHome: true); return; }
