@@ -120,7 +120,10 @@ internal sealed unsafe class BookBuyer
         IsPaused = pauseRequested = false;
     }
 
-    /// <summary>What this exchange still sells is bought first; the trip to another one waits for <see cref="Resume"/>.</summary>
+    /// <summary>
+    /// What this exchange still sells is bought first; the trip to another one waits for <see cref="Resume"/>. A character that sits on
+    /// the way is held there: it can't travel, and the failed trip would end the run.
+    /// </summary>
     public void RequestPause() => pauseRequested = true;
 
     public void Resume()
@@ -142,7 +145,13 @@ internal sealed unsafe class BookBuyer
     /// <summary>On from the exchange just left (or given up) to the next order, where no pause holds.</summary>
     private void GoOn(ExchangeOffer from)
     {
-        if (!ExchangeVisits.HoldsBefore(pauseRequested, Stop(from), Stop(Current.Offer))) { StartOrder(); return; }
+        if (ExchangeVisits.HoldsBefore(pauseRequested, Stop(from), Stop(Current.Offer))) Hold();
+        else StartOrder();
+    }
+
+    /// <summary>To the pause, with nothing of the orders left bought yet: a resume counts what came into the bags meanwhile.</summary>
+    private void Hold()
+    {
         pauseRequested = false;
         IsPaused = true;
         heldAtPause = orders.Select(b => b.ItemId).Distinct().ToDictionary(id => id, GameState.BagCount);
@@ -216,6 +225,7 @@ internal sealed unsafe class BookBuyer
         switch (step)
         {
             case Step.Travel:
+                if (pauseRequested && Seat.Current() != null) { travel.Cancel(); Hold(); return; }
                 travel.Tick();
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed) { TripFailed(); return; }

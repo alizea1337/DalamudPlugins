@@ -95,6 +95,10 @@ internal sealed unsafe class RetainerRun
         step = work.Count == 0 ? Step.Done : Step.FindBell;
     }
 
+    /// <summary>
+    /// The retainer at work is finished first. A character that sits on the way to a bell is held there: it can't travel, and the failed
+    /// trip would end the run.
+    /// </summary>
     public void RequestPause() => pauseRequested = true;
 
     public void Resume()
@@ -145,6 +149,13 @@ internal sealed unsafe class RetainerRun
             deadline += waited;
             busyWaited += waited;
             busySince = default;
+        }
+        if (pauseRequested && step is Step.Home or Step.City or Step.Travel && Seat.Current() != null)
+        {
+            if (step == Step.Home) home.Cancel();
+            else travel.Cancel();
+            Hold();
+            return;
         }
         switch (step)
         {
@@ -202,17 +213,19 @@ internal sealed unsafe class RetainerRun
                     Status = L("Took everything out");
                     return;
                 }
-                if (pauseRequested)
-                {
-                    IsPaused = true;
-                    pauseRequested = false;
-                    Status = L("Paused");
-                    return;
-                }
+                if (pauseRequested) { Hold(); return; }
                 ResetBellSearch();
                 step = Step.FindBell;
                 return;
         }
+    }
+
+    /// <summary>To the pause; a resume looks for a bell afresh.</summary>
+    private void Hold()
+    {
+        IsPaused = true;
+        pauseRequested = false;
+        Status = L("Paused");
     }
 
     private IGameObject? Bell()

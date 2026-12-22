@@ -45,7 +45,7 @@ internal sealed unsafe class Appraiser
     /// <summary>The appraiser's window opened on this visit: collectables may have gone in, so no other appraiser is tried.</summary>
     private bool windowOpened;
     private bool pauseRequested;
-    /// <summary>Why the last appraiser was left, while a pause holds the next trip.</summary>
+    /// <summary>Why the last appraiser, or the way to it, was left while a pause holds the next trip.</summary>
     private string leftFor = "";
     private Step step = Step.Idle;
     private DateTime waitUntil;
@@ -117,7 +117,10 @@ internal sealed unsafe class Appraiser
         CheckBags();
     }
 
-    /// <summary>The turn-in under way is finished first; another trip waits for <see cref="Resume"/>.</summary>
+    /// <summary>
+    /// The turn-in under way is finished first; another trip waits for <see cref="Resume"/>. A character that sits on the way is held
+    /// there: it can't travel, and the failed trip would end the run.
+    /// </summary>
     public void RequestPause() => pauseRequested = true;
 
     public void Resume()
@@ -215,16 +218,17 @@ internal sealed unsafe class Appraiser
         travel.Cancel();
         failureWindow.Reset();
         // The next trip can cost a teleport to another city: a pause holds before it.
-        if (pauseRequested)
-        {
-            pauseRequested = false;
-            IsPaused = true;
-            step = Step.Travel; // this appraiser is behind: a collectables window opened during the pause is the player's
-            leftFor = message;
-            Status = L("Paused");
-            return;
-        }
-        GoOn(message);
+        if (pauseRequested) Hold(message);
+        else GoOn(message);
+    }
+
+    private void Hold(string why)
+    {
+        pauseRequested = false;
+        IsPaused = true;
+        step = Step.Travel; // an appraiser given up is behind: a collectables window opened during the pause is the player's
+        leftFor = why;
+        Status = L("Paused");
     }
 
     /// <summary>The same appraiser once more, unless it turned this visit away: then the next one, or the visit fails with the reason.</summary>
@@ -283,6 +287,7 @@ internal sealed unsafe class Appraiser
         switch (step)
         {
             case Step.Travel:
+                if (pauseRequested && Seat.Current() != null) { travel.Cancel(); Hold("paused on the way"); return; }
                 travel.Tick();
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed)
