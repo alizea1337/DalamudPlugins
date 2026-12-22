@@ -364,7 +364,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         unsure = null;
         var prior = plan;
         (plan, bool final) = Think(addon, snapshot, plan, key, prompt, now);
-        if (final) Decided(snapshot, prior, plan, prompt, now, play);
+        if (final) Decided(addon, snapshot, prior, plan, prompt, now, play);
         else if (!decided.Told(prompt)) undecided = (snapshot, prior);
         if (final && plan.Action == Call.Pass && snapshot.Slots.Length % 3 == 2 && plan.Moves.Length > 0)
             follow = (prompt, new Candidate(Call.Discard, snapshot.Slots[plan.Moves[0].Index].Tile.Kind));
@@ -384,6 +384,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         }
         // While the look-ahead thinks, its leader is shown and outlined, but nothing is sent.
         if (!final) return prompt;
+        // What the game has in the way stops the input without another word.
+        if (Settings.Autoplay && mine && now - entered >= Settling && Blocked(addon) is { } gate) Wait(prompt, gate);
         if (plan.Action != Call.Discard)
         {
             // On the own turn a tile the player took comes before a quad or a riichi as well, and before a win when they took it
@@ -534,14 +536,13 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     }
 
     // How a decision was made, once per prompt and again when the table changes it, at most three times.
-    private void Decided(Situation snapshot, Decision prior, Decision choice, long prompt, long now, bool play)
+    private unsafe void Decided(AtkUnitBase* addon, Situation snapshot, Decision prior, Decision choice, long prompt, long now, bool play)
     {
         undecided = null;
         int lead = choice.Moves.Length > 0 ? snapshot.Slots[choice.Moves[0].Index].Tile.Kind : -1;
         if (!decided.Changed(prompt, (choice.Action, lead, choice.Low))) return;
-        Add(() => GameLog.Decision(snapshot, prior, choice, look, unlooked, now - promptSince,
-                play ? "autoplay on" : !Settings.Autoplay ? "autoplay off" : Manual ? "autoplay on, the turn is the player's"
-                    : now - entered < Settling ? "autoplay starts once the table has been open for six seconds" : "autoplay on, but paused"));
+        var input = GameLog.Input(play, Settings.Autoplay, Manual, now - entered < Settling, Blocked(addon));
+        Add(() => GameLog.Decision(snapshot, prior, choice, look, unlooked, now - promptSince, input));
     }
 
     // The turn ended (the player played it, or the game did) before the look-ahead had an answer: the engine's choice is told.
@@ -591,7 +592,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     // What stops an input from being handed to the window now, or null.
     private unsafe string? Blocked(AtkUnitBase* addon) =>
         !SceneClear() ? "a scene is running" : addon->NumBlockingAddons != 0 ? "another window blocks the table"
-        : !addon->IsVisible || !addon->IsReady ? "the table is not ready" : null;
+        : !addon->IsVisible || !addon->IsReady ? "the table is not ready" : addon->ShouldIgnoreInputs() ? "the table takes no input now" : null;
 
     // Hands one input to the window: what it answered, or null when it was not handed over at all.
     private unsafe bool? Fire(AtkUnitBase* addon, int[] input)

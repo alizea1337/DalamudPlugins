@@ -273,6 +273,16 @@ public sealed class GameLogTests
         Assert.StartsWith("Hand starts: ", next[1]);
     }
 
+    [Theory]
+    [InlineData(true, true, false, false, null, "autoplay on")]
+    [InlineData(false, false, false, false, "a scene is running", "autoplay off")]
+    [InlineData(false, true, true, false, "a scene is running", "autoplay on, the turn is the player's")]
+    [InlineData(false, true, false, true, "a scene is running", "autoplay starts once the table has been open for six seconds")]
+    [InlineData(false, true, false, false, "a scene is running", "autoplay on, but a scene is running")]
+    [InlineData(false, true, false, false, null, "autoplay on, but paused")]
+    public void ADecisionSaysWhetherAutoplayPlaysItAndWhatIsInTheWay(bool play, bool autoplay, bool manual, bool settling, string? gate, string told) =>
+        Assert.Equal(told, GameLog.Input(play, autoplay, manual, settling, gate));
+
     [Fact]
     public void ALookAheadThatOverrulesTheEngineShowsBothChoices()
     {

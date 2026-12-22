@@ -353,6 +353,11 @@ internal sealed class GameLog
         return hash.ToHashCode();
     }
 
+    /// <summary>Whether autoplay will act on a decision, and what keeps it from it: <paramref name="gate"/> is what stops an input now.</summary>
+    public static string Input(bool play, bool autoplay, bool manual, bool settling, string? gate) =>
+        play ? "autoplay on" : !autoplay ? "autoplay off" : manual ? "autoplay on, the turn is the player's"
+        : settling ? "autoplay starts once the table has been open for six seconds" : $"autoplay on, but {gate ?? "paused"}";
+
     /// <summary>
     /// How an own decision was made: the hand, the engine's best four with their distance, useful copies, value and deal-in
     /// risk, what the look-ahead's played-out hands came to, and the choice with its reason.
@@ -360,7 +365,7 @@ internal sealed class GameLog
     /// <param name="prior">The engine's own decision, whose order and choice the look-ahead may have changed in <paramref name="plan"/>.</param>
     /// <param name="engine">Why the engine's choice stands without a look-ahead; null when the look-ahead compared the moves.</param>
     /// <param name="took">Milliseconds from the prompt's first reading to the decision.</param>
-    /// <param name="input">Whether autoplay will act on it, for the reader of the log.</param>
+    /// <param name="input">Whether autoplay will act on it (<see cref="Input"/>).</param>
     public static string[] Decision(Situation turn, Decision prior, Decision plan, Look? look, string? engine, long took, string input)
     {
         List<string> lines = [];
