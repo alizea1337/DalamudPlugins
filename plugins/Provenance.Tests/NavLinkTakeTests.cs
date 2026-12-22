@@ -349,6 +349,24 @@ public class NavLinkTakeTests
     }
 
     [Fact]
+    public void A_question_closing_with_its_yes_greyed_after_the_answer_keeps_the_wait_for_the_ride()
+    {
+        var g = new Game();
+        var take = new LinkTake(Lift, g.T, g.At);
+        Assert.Equal(LinkAct.Interact, g.Step(take).Act);
+        g.Window = LinkWindow.YesNo;
+        Assert.Equal(LinkAct.Yes, g.Step(take).Act); // clicked: the ride is on its way
+        Assert.Equal(LinkAct.Yes, g.Until(take, LinkAct.Yes, 0.5).Act);
+        take.NotYet();
+        g.Window = LinkWindow.None;
+        // Longer than a talk that opened nothing is given.
+        var answered = g.T;
+        while (g.T < answered + 30) Assert.Equal(LinkStep.Wait, g.Step(take));
+        g.At = Lift.To;
+        Assert.True(g.Until(take, LinkAct.Interact, 1).Done);
+    }
+
+    [Fact]
     public void AnotherQuestionLeftUpEndsItAsInterruptedNotAsABadLink()
     {
         var g = new Game { Ours = false };

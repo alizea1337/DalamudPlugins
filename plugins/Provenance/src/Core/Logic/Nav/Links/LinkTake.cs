@@ -117,7 +117,7 @@ public sealed class LinkTake
     private double padStillSince = double.NaN;
     private double lastClick = double.NaN;
     private double lastActivity;
-    private double answeredAt = double.NaN;
+    private double answeredAt = double.NaN, answeredBefore = double.NaN;
     private LinkWindow clicked;
     private double clickedAt;
     private double foreignSince = double.NaN;
@@ -162,8 +162,11 @@ public sealed class LinkTake
     /// </summary>
     public void Refused(string why, bool bad) => end ??= new LinkStep(LinkAct.Wait, Failure: why, Bad: bad);
 
-    /// <summary>The aethernet's list wasn't filled in yet, or the game still held the Yes back: it is asked for again.</summary>
-    public void NotYet() => answeredAt = double.NaN;
+    /// <summary>
+    /// The aethernet's list wasn't filled in yet, or the game still held the Yes back: it is asked for again. An answer given before
+    /// counts on (its question can close with the Yes greyed out).
+    /// </summary>
+    public void NotYet() => answeredAt = answeredBefore;
 
     public LinkStep Tick(LinkSense s)
     {
@@ -250,7 +253,7 @@ public sealed class LinkTake
         switch (s.Window)
         {
             case LinkWindow.YesNo:
-                answeredAt = s.Time;
+                (answeredBefore, answeredAt) = (answeredAt, s.Time);
                 return Click(s, LinkAct.Yes);
             case LinkWindow.Menu:
                 if (!s.MenuHasOurs)
@@ -261,7 +264,7 @@ public sealed class LinkTake
                 return Click(s, LinkAct.Choose);
             case LinkWindow.Aethernet:
                 if (!double.IsNaN(answeredAt)) return LinkStep.Wait;
-                answeredAt = s.Time;
+                (answeredBefore, answeredAt) = (answeredAt, s.Time);
                 return new LinkStep(LinkAct.Pick);
             case LinkWindow.Talk:
                 talked = true;
