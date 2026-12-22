@@ -24,8 +24,8 @@ internal sealed partial class Mahjong
         ui.Card("think", () =>
         {
             ui.Heading(ui.L("Look-ahead", "Vorausschau"));
-            Text(ui.L("Plays each choice to the end of the hand many times and keeps the best. It always leaves three seconds of the game's turn clock.",
-                "Spielt jede Wahl viele Male bis zum Ende der Hand durch und nimmt die beste. Von der Zugzeit im Spiel bleiben immer drei Sekunden."), ui.Muted);
+            Text(ui.L("Plays each choice to the end of the hand many times and keeps the best. It always leaves about five seconds of the game's turn clock, or more.",
+                "Spielt jede Wahl viele Male bis zum Ende der Hand durch und nimmt die beste. Von der Zugzeit im Spiel bleiben immer etwa fünf Sekunden oder mehr."), ui.Muted);
             Gap(2);
             int[] seconds = [0, 2, 5, 10];
             int index = Array.IndexOf(seconds, Settings.ThinkSeconds);
