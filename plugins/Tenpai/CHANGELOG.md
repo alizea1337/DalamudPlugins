@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.1
+
+**Autoplay**
+
+- Autoplay no longer gives your turn back because of the tile you have just drawn. The game shows that tile raised, and Tenpai took it for you choosing a tile, so it handed the turn to you whenever it wanted to discard any other one.
+- If you pick up a different tile from the one it chose and hold it, autoplay waits, and it goes on when you put the tile down.
+- It now answers each call you are offered, also when a second one comes up before your next turn.
+- Before it discards, it gives the game's list of calls a moment to come up, so that it doesn't discard past a riichi or a kan. When the tile you have just drawn completes your hand, it waits for the win to be offered.
+- A ron that you or Tenpai passed on no longer makes it hand your next turn over to you.
+- If it can't finish a turn, it hands it to you when about two and a half seconds are left at the latest.
+
+**Look-ahead**
+
+- The look-ahead now gets its time to think, so the Table page can show its win and deal-in percentages. Tenpai read the turn clock wrongly (15 seconds as 1), so in 1.0.0 it never had any.
+- Autoplay takes longer over a move now, because it waits for the look-ahead: up to about half of the turn clock, or less if you set a shorter time in the settings.
+
+**Bug reports**
+
+- The log that goes into a bug report now follows the game: each hand from the deal to the result, the discards and calls Tenpai could read, and how it chose each move it played or suggested. Players appear as Player 1 to 4, never by name.
+
 ## 1.0.0
 
 First release.
