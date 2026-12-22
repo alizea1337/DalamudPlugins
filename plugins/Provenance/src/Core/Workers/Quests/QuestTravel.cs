@@ -53,6 +53,8 @@ internal sealed class QuestTravel
     private bool triedCloser;
     private PortalLeg? leg;
     private int legs;
+    /// <summary>A leg to a portal given up on has already paid for a teleport within the zone: the legs after it pay for none.</summary>
+    private bool teleported;
     private int tries;
     private DateTime nextTry;
     private DateTime deadline;
@@ -121,6 +123,7 @@ internal sealed class QuestTravel
         }
         triedCloser = false;
         legs = 0;
+        teleported = false;
         broken.Clear();
         Failure = null;
         RouteRefusal = null;
@@ -335,6 +338,7 @@ internal sealed class QuestTravel
             }
         }
         if (++legs > MaxLegs) { Fail(L($"couldn't find the way to {what} (too many legs).")); return; }
+        travel.AllowInZoneTeleport = !teleported;
 
         leg = PortalRoute.First(here, me.Value, territory, spot, Portals.List, CanTeleport, broken);
         // Reaching the portal itself can need another one first (Elysion's portal stands in A-4 Research).
@@ -435,6 +439,7 @@ internal sealed class QuestTravel
     {
         Note($"[!] {what}: the portal {p.Holder} {why}; trying another way");
         broken.Add((p.Holder, p.Warp));
+        teleported |= travel.TeleportedInZone;
         Plan();
     }
 

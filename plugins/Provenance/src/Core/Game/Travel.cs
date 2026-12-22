@@ -270,6 +270,8 @@ internal sealed unsafe partial class Travel
     private bool forceTeleport;
     /// <summary>Teleports within the zone this trip (one at most for getting unstuck: real headway after it restarts the count of times stuck).</summary>
     private int inZoneTeleports;
+    /// <summary>This trip has paid for a teleport within the zone.</summary>
+    public bool TeleportedInZone => inZoneTeleports > 0;
     /// <summary>The teleport choice under way for this trip (another zone: which aetheryte; this zone: whether to teleport at all).</summary>
     private TeleportAsk? teleportAsk;
     /// <summary>The aetheryte the teleport choice picked (null: none yet, or the rescue within the zone, which takes the nearest).</summary>
@@ -776,8 +778,7 @@ internal sealed unsafe partial class Travel
         aethernetAsk?.Cancel();
         if (Current is not (State.Idle or State.Arrived or State.Failed)) Note($"{what}: cancelled while {Current}");
         if (Current is State.Walking or State.Crossing) Navigator.Stop();
-        // The talk to the crystal may have the character stepping nearer to it.
-        else if (Current is State.Aethernet or State.FirmamentMenu) Interact.StopApproach();
+        else LeaveCrystal();
         crystalTrip?.Cancel();
         Current = State.Idle;
     }
@@ -823,7 +824,11 @@ internal sealed unsafe partial class Travel
                 {
                     StoppedByPlayer = crystalTrip.StoppedByPlayer;
                     if (crystalTrip.SteeringConflict) FailSteeringConflict(crystalTrip.Failure!);
-                    else if (crystalTrip.SpotOutOfReach) FailToReach(L($"Couldn't get to the border of {Place(line.To)}: {crystalTrip.Failure}"));
+                    else if (crystalTrip.SpotOutOfReach)
+                    {
+                        FailToReach(L($"Couldn't get to the border of {Place(line.To)}: {crystalTrip.Failure}"));
+                        PassingRefusal = crystalTrip.PassingRefusal;
+                    }
                     else Fail(crystalTrip.Failure!);
                     return;
                 }
@@ -962,7 +967,7 @@ internal sealed unsafe partial class Travel
                     else Fail(crystalTrip.Failure!);
                     return;
                 }
-                if (crystalTrip.Current == State.Arrived) { tries = 0; Enter(State.FirmamentMenu, 25); }
+                if (crystalTrip.Current == State.Arrived) { tries = 0; Enter(State.FirmamentMenu, CrystalTalkWithin); }
                 return;
 
             case State.FirmamentMenu:
@@ -994,11 +999,16 @@ internal sealed unsafe partial class Travel
                     return;
                 }
                 if (Interact.SkipTalk()) { nextTry = DateTime.UtcNow.AddSeconds(0.3); return; }
-                if (DateTime.UtcNow > deadline || ++tries > 6) { Fail(L("Foundation's aetheryte didn't open its menu.")); return; }
-                if (Interact.Crystal(FoundationAetheryte) is { } crystal)
+                var crystal = Interact.Crystal(FoundationAetheryte);
+                if (DateTime.UtcNow > deadline || tries >= CrystalClicks || crystal != null && Interact.Refusal(crystal) != null)
+                {
+                    Fail(L("Foundation's aetheryte didn't open its menu."));
+                    return;
+                }
+                if (crystal != null)
                 {
                     NoteCrystalReach(crystal);
-                    Interact.With(crystal, travels: true, noPaidLinks: NoPaidLinks);
+                    if (Interact.TryStart(crystal, travels: true, noPaidLinks: NoPaidLinks).HasValue) tries++;
                 }
                 nextTry = DateTime.UtcNow.AddSeconds(1.5);
                 return;
@@ -1064,6 +1074,7 @@ internal sealed unsafe partial class Travel
                     }
                     aethernetSaw = L($"a menu came up ({string.Join(" / ", menu.Select(e => e.Text.Trim()))}), but not the aethernet");
                     if (AethernetGivenUp()) return;
+                    tries++;
                     // Another menu than the crystal's (the player's, or one left up before the hop) is waited on, never picked from.
                     ChooseAethernet(menu);
                     nextTry = DateTime.UtcNow.AddSeconds(1);
@@ -1073,8 +1084,17 @@ internal sealed unsafe partial class Travel
                 if (Interact.Crystal(hopFrom) is { } crystalObj)
                 {
                     var away = Interact.Distance(crystalObj);
+                    if (Interact.Refusal(crystalObj) is { } refused)
+                    {
+                        Note($"{what}: the crystal ({away:0.0} yalms away) couldn't be talked to: {refused}");
+                        aethernetSaw = L($"the crystal ({away:0.0} yalms away) couldn't be talked to");
+                        AethernetGivenUp(refused: true);
+                        return;
+                    }
                     NoteCrystalReach(crystalObj);
-                    var talked = Interact.With(crystalObj, travels: true, noPaidLinks: NoPaidLinks);
+                    var sent = Interact.TryStart(crystalObj, travels: true, noPaidLinks: NoPaidLinks);
+                    if (sent.HasValue) tries++;
+                    var talked = sent == true;
                     if (talked && double.IsNaN(hopTalkAt)) (hopTalkAt, hopZone) = (Seconds, Services.ClientState.TerritoryType);
                     aethernetSaw = talked
                         ? L($"talking to the crystal ({away:0.0} yalms away) opened nothing")
@@ -1956,8 +1976,13 @@ internal sealed unsafe partial class Travel
         // The player stopped the walk to the crystal: the trip stops with it, never walks on.
         if (crystalTrip?.StoppedByPlayer == true) StoppedByPlayer = true;
         var over = StoppedByPlayer || crystalTrip?.TicketFailure != null;
-        var route = over || hopOptional || border.NoBorders ? null
-            : Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight ?? 0, approx.Y), useAethernet: false, fromHere: true).Border;
+        // Only on foot, from the crystal's own zone: from anywhere else the way to a zone line begins with a teleport, the one that just
+        // failed or that the player broke off by moving.
+        var here = Services.ClientState.TerritoryType;
+        var atCrystal = crystalTrip == null || here == crystalTrip.territory;
+        var route = over || hopOptional || border.NoBorders || !atCrystal ? null
+            : Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight ?? 0, approx.Y), useAethernet: false,
+                starts: [new BorderStart(here, Services.Objects.LocalPlayer?.Position, 0f)]).Border;
         if (over || !hopOptional && route == null)
         {
             Fail(why);
@@ -1978,10 +2003,18 @@ internal sealed unsafe partial class Travel
         Enter(State.WaitingForMap, 90);
     }
 
-    /// <summary>One more try at the crystal is counted; past six, or the step's time, the hop fails with what came up instead of the aethernet.</summary>
-    private bool AethernetGivenUp()
+    /// <summary>Clicks sent to a crystal before it counts as not answering. Looks while the talk guard steps nearer send none.</summary>
+    private const int CrystalClicks = 6;
+    /// <summary>Seconds for the talk to a crystal: up to two steps nearer (eight seconds each) and the clicks between them.</summary>
+    private const double CrystalTalkWithin = 30;
+
+    /// <summary>
+    /// After <see cref="CrystalClicks"/> tries, the step's time, or once the talk guard gave the crystal up (<paramref name="refused"/>), the
+    /// hop fails with what came up instead of the aethernet.
+    /// </summary>
+    private bool AethernetGivenUp(bool refused = false)
     {
-        if (DateTime.UtcNow <= deadline && ++tries <= 6) return false;
+        if (!refused && DateTime.UtcNow <= deadline && tries < CrystalClicks) return false;
         var failure = L($"The aethernet didn't open at {Teleporter.AethernetName(hopFrom)}: {aethernetSaw}.");
         Services.Log.Warning("Travel: {Failure}", failure);
         HopFailed(failure);
@@ -2290,7 +2323,8 @@ internal sealed unsafe partial class Travel
             return;
         }
         if (Interact.SkipTalk()) { nextTry = DateTime.UtcNow.AddSeconds(0.3); return; }
-        if (DateTime.UtcNow > deadline || ++tries > 6)
+        var shard = FirmamentShardObject(firmamentFrom);
+        if (DateTime.UtcNow > deadline || tries >= CrystalClicks || shard != null && Interact.Refusal(shard) != null)
         {
             Note($"{what}: the Firmament shard didn't open its menu; walking");
             Interact.Close("TelepotTown");
@@ -2300,7 +2334,7 @@ internal sealed unsafe partial class Travel
             Enter(State.Walking);
             return;
         }
-        if (FirmamentShardObject(firmamentFrom) is { } shard) Interact.With(shard, travels: true, noPaidLinks: NoPaidLinks);
+        if (shard != null && Interact.TryStart(shard, travels: true, noPaidLinks: NoPaidLinks).HasValue) tries++;
         listSince = default;
         nextTry = DateTime.UtcNow.AddSeconds(2);
     }
@@ -2322,7 +2356,7 @@ internal sealed unsafe partial class Travel
         tries = 0;
         listSince = default;
         aethernetSaw = L("nothing happened");
-        Enter(State.Aethernet, 20);
+        Enter(State.Aethernet, CrystalTalkWithin);
     }
 
     /// <summary>
@@ -2341,7 +2375,7 @@ internal sealed unsafe partial class Travel
     /// <summary>Asks for the move again from its first step (a cast cut short, a refusal under server load).</summary>
     private void AskAgain()
     {
-        if (viaFoundation && Services.ClientState.TerritoryType == Foundation) { tries = 0; Enter(State.FirmamentMenu, 25); }
+        if (viaFoundation && Services.ClientState.TerritoryType == Foundation) { tries = 0; Enter(State.FirmamentMenu, CrystalTalkWithin); }
         else if (hopTo != 0)
         {
             // Tried again from the first word: its time starts there again.
@@ -2360,6 +2394,7 @@ internal sealed unsafe partial class Travel
 
     private void Enter(State next, double seconds = 20)
     {
+        if (next != Current) LeaveCrystal();
         if (next != Current) Note($"{what}: {Current} -> {next}");
         if (next != State.Walking) pathFailNoted = false;
         if (next != State.Arriving) ticket = null;
@@ -2385,6 +2420,12 @@ internal sealed unsafe partial class Travel
         SpotOutOfReach = true;
     }
 
+    /// <summary>The talk to a crystal is over: a step nearer that the talk guard is still walking ends with it.</summary>
+    private void LeaveCrystal()
+    {
+        if (Current is State.Aethernet or State.FirmamentMenu) Interact.StopApproach();
+    }
+
     private void FailSteeringConflict(string message)
     {
         SteeringConflict = true;
@@ -2395,6 +2436,7 @@ internal sealed unsafe partial class Travel
     {
         WatchCongestion(false);
         teleportClock.CutShort();
+        LeaveCrystal();
         Note($"[!] {what}: {message}");
         Failure = message;
         Status = message;

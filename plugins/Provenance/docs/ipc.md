@@ -35,7 +35,7 @@ choices for a trip to another zone. The trip shows in Provenance's compact windo
 A trip for a plugin never takes a lift, ferry or other link that charges gil, in the zone or on the way to it (Provenance's own runs
 may take one when it is quicker). A spot that can only be reached that way can't be walked to: a `MoveTo` trip ends with `failed`,
 and a `TravelTo` trip may teleport within the zone instead. When no way leads to the spot from that aetheryte either, it still ends
-with `failed`, after the teleport was paid for. Check
+with `failed`, after the teleport was paid for. The same goes for a spot with no ground near it, in a zone without flying. Check
 `Provenance.Nav.AvoidsPaidLinks` before you rely on this: builds before it took paid links (in La Noscea, for example).
 
 | Call | Signature | What it does |
