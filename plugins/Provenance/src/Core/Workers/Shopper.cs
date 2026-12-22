@@ -45,8 +45,8 @@ internal sealed unsafe class Shopper
     private string? receiptLine;
     /// <summary>The can't-equip warning of the purchase under way got its Yes, which may have sent the purchase already.</summary>
     private bool warningAccepted;
-    /// <summary>Leaving a vendor (it turned the shopper away, or a pause holds before the next purchase): by when its windows must be gone, else the shopper fails.</summary>
-    private DateTime leaveBy;
+    /// <summary>Leaving a vendor (its list is bought, it turned the shopper away, or a pause holds before the next purchase): its windows must be gone in time, else the shopper fails.</summary>
+    private readonly WindowLeaving leaving = new();
     /// <summary>The failure came at the vendor, after it took a click: windows open since then can be that visit's.</summary>
     private bool failedAtVendor;
 
@@ -229,7 +229,7 @@ internal sealed unsafe class Shopper
                 Interact.Close("SelectString");
                 if (Interact.IsOpen("Shop"))
                 {
-                    if (DateTime.UtcNow > leaveBy) { Fail(L("A window of the last vendor stayed open; check it before resuming.")); return; }
+                    if (leaving.Late(DateTime.UtcNow)) { Fail(L("A window of the last vendor stayed open; check it before resuming.")); return; }
                     Wait(0.3);
                     return;
                 }
@@ -250,7 +250,7 @@ internal sealed unsafe class Shopper
     /// After a vendor turned the shopper away, before the trip to the next one, or before a pause that doesn't wait for the rest
     /// of the list: no window of that visit may stay open (a talk, a menu, the shop, the shop's own purchase question). Talk is
     /// skipped, menus and the shop are closed, the purchase question is answered no; any other Yes/No is left alone. Bounded:
-    /// windows still open at <see cref="leaveBy"/> fail the shopper.
+    /// windows still open when <see cref="leaving"/> runs out of time fail the shopper.
     /// </summary>
     private void Leave()
     {
@@ -259,7 +259,7 @@ internal sealed unsafe class Shopper
         var menus = Interact.Menu() != null || Interact.IsOpen("Shop");
         // The vendor's menu can come back a moment after its shop closed, so the visit is over only once the game lets the character go.
         // Held for something else past the time for leaving, the character is no reason to fail: no window is open.
-        if (!Scene.Busy && !talk && !question && !menus && (!GameState.Occupied || DateTime.UtcNow > leaveBy))
+        if (!Scene.Busy && !talk && !question && !menus && (!GameState.Occupied || leaving.Late(DateTime.UtcNow)))
         {
             // A pause asked for during the visit holds here; resuming starts the current stop's trip: the next vendor, or this one again.
             if (pauseRequested) { IsPaused = true; pauseRequested = false; Status = L("Paused"); return; }
@@ -267,7 +267,7 @@ internal sealed unsafe class Shopper
             Wait(0.5);
             return;
         }
-        if (DateTime.UtcNow > leaveBy)
+        if (leaving.Late(DateTime.UtcNow))
         {
             FailedItems = [];
             Fail(L("A window of the last vendor stayed open; check it before resuming."));
@@ -286,12 +286,10 @@ internal sealed unsafe class Shopper
     private void LeaveVendor()
     {
         StopTalkApproach();
-        leaveBy = DateTime.UtcNow + ClosingWithin;
+        leaving.Begin(DateTime.UtcNow, ClosingWithin);
         step = Step.Leaving;
     }
 
-    /// <summary>How long leaving a vendor's windows may take before the shopper gives up.</summary>
-    private static readonly TimeSpan LeaveWithin = TimeSpan.FromSeconds(5);
     /// <summary>How long the shop may take to close after the last item (a window closes only once the scene is calm).</summary>
     private static readonly TimeSpan ClosingWithin = TimeSpan.FromSeconds(30);
 
@@ -547,7 +545,7 @@ internal sealed unsafe class Shopper
             }
             if (Interact.IsOpen("Shop")) { Wait(0.2); return; }
             // Closed after the last item: nothing to talk about.
-            if (NextToBuy() == null) { leaveBy = DateTime.UtcNow + ClosingWithin; step = Step.Closing; return; }
+            if (NextToBuy() == null) { leaving.Begin(DateTime.UtcNow, ClosingWithin); step = Step.Closing; return; }
             // The shop closed with nothing behind it (the player's Escape, or the game): talk to the vendor again, its menu
             // from the first entry.
             if (!talkBudget.ShopClosed(DateTime.UtcNow))
@@ -561,7 +559,7 @@ internal sealed unsafe class Shopper
             return;
         }
         var next = NextToBuy();
-        if (next == null) { leaveBy = DateTime.UtcNow + ClosingWithin; step = Step.Closing; return; }
+        if (next == null) { leaving.Begin(DateTime.UtcNow, ClosingWithin); step = Step.Closing; return; }
 
         var shop = new AddonMaster.Shop((nint)shopAddon);
         var items = shop.ShopItems;
@@ -700,7 +698,7 @@ internal sealed unsafe class Shopper
             var rest = instead.Concat(stops.Skip(stopIndex + 1).SelectMany(g => g)).GroupBy(p => p.Offer.NpcId).ToList();
             stops.RemoveRange(stopIndex, stops.Count - stopIndex);
             stops.AddRange(rest);
-            leaveBy = DateTime.UtcNow + LeaveWithin;
+            leaving.Begin(DateTime.UtcNow, WindowLeaving.Within);
             step = Step.Leaving;
             return;
         }
@@ -728,27 +726,19 @@ internal sealed unsafe class Shopper
     {
         Failure = message;
         step = Step.Failed;
-        leaveBy = DateTime.UtcNow + LeaveWithin;
+        leaving.Begin(DateTime.UtcNow, WindowLeaving.Within);
     }
 
     /// <summary>
     /// After a failure at the vendor, for an owner that goes on without the purchase: true while that visit's talk, menu or shop is still
-    /// being left or the game holds the character, for <see cref="LeaveWithin"/> at most (what is open then stays open). A question is
+    /// being left or the game holds the character, for <see cref="WindowLeaving.Within"/> at most (what is open then stays open). A question is
     /// never answered here. Before the vendor took a click nothing is touched: a window open then isn't this visit's.
     /// </summary>
     public bool StillLeaving()
     {
-        if (step != Step.Failed || !failedAtVendor || DateTime.UtcNow > leaveBy) return false;
+        if (step != Step.Failed || !failedAtVendor || leaving.Late(DateTime.UtcNow)) return false;
         if (DateTime.UtcNow < waitUntil) return true;
-        var open = Interact.IsOpen("Talk") || Interact.Menu() != null || Interact.IsOpen("Shop");
-        if (!open && !GameState.Occupied) return false;
-        if (!Scene.Busy)
-        {
-            if (Interact.IsOpen("Talk")) Interact.SkipTalk();
-            Interact.Close("Shop");
-            Interact.Close("SelectIconString");
-            Interact.Close("SelectString");
-        }
+        if (CounterVisit.Leave(leaving, CounterVisit.Vendor) is LeavingStep.Done or LeavingStep.TimedOut) return false;
         Wait(0.3);
         return true;
     }
