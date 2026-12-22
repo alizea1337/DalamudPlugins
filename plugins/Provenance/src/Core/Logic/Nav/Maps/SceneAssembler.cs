@@ -16,12 +16,13 @@ public static class SceneAssembler
 {
     /// <param name="file">The bytes of a game file by its path, or null when there is none.</param>
     /// <param name="notes">What was not as expected (a missing or broken file), each file once.</param>
+    /// <param name="unread">Called for each piece <paramref name="file"/> failed on: the zone has it, but this scene doesn't.</param>
     /// <exception cref="OperationCanceledException">The zone was left while it was being read.</exception>
     /// <exception cref="InvalidDataException">
     /// <paramref name="file"/> failed on a list of ground pieces: without it the zone would look as if it had no ground. The message names
     /// the game file and the kind of error.
     /// </exception>
-    public static ZoneScene Build(ZoneLayout layout, Func<string, byte[]?> file, CancellationToken cancel, List<string> notes)
+    public static ZoneScene Build(ZoneLayout layout, Func<string, byte[]?> file, CancellationToken cancel, List<string> notes, Action? unread = null)
     {
         var builder = new ZoneScene.Builder();
         var meshes = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -42,6 +43,7 @@ public static class SceneAssembler
                 // The game's reader throws on a damaged file: that piece is left out. A later good read changes the fingerprints of the
                 // tiles it touches, so they are built again. Only the kind of error: its message can carry a folder on this PC.
                 notes.Add($"{path}: {e.GetType().Name}");
+                unread?.Invoke();
             }
             if (data != null)
             {

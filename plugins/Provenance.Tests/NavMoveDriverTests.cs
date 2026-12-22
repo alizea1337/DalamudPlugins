@@ -1706,6 +1706,20 @@ public class NavMoveDriverTests
         Assert.Null(driver.Trip!.Variation.RefusedKnown);
     }
 
+    [Theory]
+    [InlineData(6)]
+    [InlineData(11)]
+    [InlineData(25)]
+    public void TheSecondLandingRefusedIsKeptAwayFromHoweverFarFromTheGoalItWas(float away)
+    {
+        var (first, second) = (new Vector3(0, 0, 50), new Vector3(away, 0, 50));
+        var driver = new TripDriver();
+        var t = RefusedAtBoth(driver, first, second);
+        driver.Go(new TripRequest(first, first, 1, true, true, true, true, false), Zone, t);
+        Assert.Equal(first, driver.Trip!.Variation.RefusedBefore);
+        Assert.Equal([second], driver.Trip.Variation.RefusedKnown);
+    }
+
     [Fact]
     public void TheSameLandingRefusedTwiceOnOneTripCountsOnce()
     {

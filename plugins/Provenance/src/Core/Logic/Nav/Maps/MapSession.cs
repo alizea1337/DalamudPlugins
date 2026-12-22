@@ -105,6 +105,11 @@ internal sealed class MapSession
     private readonly MemoryGuard guard;
     private MapSession? inherit;
     private volatile WardGround? wardGround;
+    /// <summary>
+    /// A piece of the zone couldn't be read this time. What was read is mapped, but the saved map stays as it is: it may hold the piece
+    /// (<see cref="Save"/>).
+    /// </summary>
+    private bool incomplete;
     private Dictionary<TileCoord, GroundSettings> furnished = [];
     private readonly ConcurrentQueue<TileCoord> busyGates = new();
     private volatile bool comparedYard;
@@ -355,16 +360,18 @@ internal sealed class MapSession
             Apply(CurrentPlan);
             Log("reading (" + Layout + ")");
             var notes = new List<string>();
-            var fixedWorld = wardGround?.Scene ?? SceneAssembler.Build(Layout, env.Files, token, notes);
+            incomplete = wardGround?.Incomplete == true;
+            var fixedWorld = wardGround?.Scene ?? SceneAssembler.Build(Layout, env.Files, token, notes, unread: () => incomplete = true);
             closedQuestGates = Layout.ClosedGates(fixedWorld);
             var world = fixedWorld;
             List<TileCoord> tiles;
             if (Layout.OutdoorWard)
             {
-                wardGround ??= new WardGround(fixedWorld, GroundTileBuilder.TilesToBuild(fixedWorld, env.Ground, Fixes), env.Ground);
+                wardGround ??= new WardGround(fixedWorld, GroundTileBuilder.TilesToBuild(fixedWorld, env.Ground, Fixes), env.Ground, incomplete);
                 world = wardGround.Furnish(Layout.Yard, env, token, notes, out tiles, out furnished);
             }
             else tiles = GroundTileBuilder.TilesToBuild(fixedWorld, env.Ground, Fixes);
+            if (incomplete) Log("a collision file couldn't be read: this visit's map isn't saved");
             if (notes.Count > 0) Log($"{notes.Count} collision file(s) missing or broken, first: {string.Join("; ", notes.GetRange(0, Math.Min(3, notes.Count)))}");
             scene = world;
             // A house's inside takes in the collision the game has loaded (its furniture), which the test bench can't read: what
@@ -428,6 +435,14 @@ internal sealed class MapSession
                         kept++;
                         // Checked all the same: it counts towards today's builder stamp, as a tile this visit builds would.
                         if (saved.TryGetValue(coord, out var same) && same.Fingerprint == have.Fingerprint) fresh[coord] = same;
+                        // The file lacks it (the last visit's save failed, or came after this one read the file): packed again. Never in a
+                        // ward, whose tiles can hold the yards' furniture.
+                        else if (Layout.Saved && env.Store != null && !incomplete && wardGround == null
+                                 && MapPacking.Pack(have, env.Ground, out _) is { } again)
+                        {
+                            fresh[coord] = again;
+                            Volatile.Write(ref dirty, 1);
+                        }
                     }
                     else
                     {
@@ -853,7 +868,7 @@ internal sealed class MapSession
     /// <returns>False when writing failed: there is still something to save.</returns>
     private bool Save()
     {
-        if (!Layout.Saved || env.Store == null) return true;
+        if (!Layout.Saved || env.Store == null || incomplete) return true;
         Volatile.Write(ref dirty, 0);
         try
         {

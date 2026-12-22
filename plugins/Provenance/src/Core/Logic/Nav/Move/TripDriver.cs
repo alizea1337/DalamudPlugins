@@ -420,8 +420,9 @@ public sealed class TripDriver
         lastNow = now;
         targetMoved = pursuit;
         var known = refusals?.Near(zone, r.To, RefusalsNear, unixSeconds()) ?? [];
-        // The second landing refused on one trip is kept away from the next time too, without waiting for the store's own count.
-        if (recent?.Again is { } again && NearGoal(again)) known = [.. known, again];
+        // The second landing refused on one trip is kept away from the next time too, without waiting for the store's own count. It was
+        // tried for the same goal as the first, however far off it lay.
+        if (recent?.Again is { } again && (refusedBefore != null || NearGoal(again))) known = [.. known, again];
         trip = new Trip(r, seeds.Next(), openAhead, Exact, asides, refusedBefore, known.Length > 0 ? known : null)
         {
             ZoneSnagAt = BlockedAt(character, zone, now),

@@ -2023,6 +2023,64 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void InANarrowStreetTheStepAsideIsAShortOne()
+    {
+        // A yalm and a half to either side, with something in the middle the map doesn't know: half a yalm aside can be enough to get past,
+        // and a way worked out again from the very same spot sticks again.
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var (sim, trip, least, most) = StepAsideOn(-1.5f, 1.5f, seed);
+            Assert.True(least >= -1.5f && most <= 1.5f && most - least > 0.4f, $"seed {seed}: from {least} to {most}");
+            // A side step was tried here, so a second stop at the same wall is one to remember: a closed gate in a passage is learned.
+            trip.Planned(Walk(sim.At, new Vector3(0, 0, 100)), sim.T);
+            sim.Run(trip, 20);
+            Assert.True(trip.NoHeadway);
+            Assert.NotNull(trip.GroundFailure);
+        }
+    }
+
+    [Fact]
+    public void AStepAsideOnADiagonalBridgeStaysOnIt()
+    {
+        // The map puts a point on the ground within a yalm along X and along Z each, so across a diagonal way its yes reaches 1.41 past the edge.
+        var way = Vector3.Normalize(new Vector3(1, 0, 1));
+        var across = new Vector3(way.Z, 0, -way.X);
+        for (var half = 1.5f; half <= 4; half += 0.5f)
+            for (var seed = 0; seed < 8; seed++)
+            {
+                var sim = new Sim();
+                var goal = way * 100;
+                var trip = new Trip(Request(goal), seed, (_, to) => MathF.Abs(Vector3.Dot(to, across)) <= half + MathF.Sqrt(2));
+                trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+                // Held where it stands until the step aside begins.
+                for (var end = sim.T + 20; sim.T < end && trip.Phase != TripPhase.StepAside; sim.At = Vector3.Zero) sim.Step(trip);
+                Assert.Equal(TripPhase.StepAside, trip.Phase);
+                var furthest = 0f;
+                sim.Run(trip, 5, t =>
+                {
+                    furthest = MathF.Max(furthest, MathF.Abs(Vector3.Dot(sim.At, across)));
+                    return t.Phase == TripPhase.Replanning;
+                });
+                Assert.True(furthest > 0.4f && furthest <= half, $"half {half}, seed {seed}: {furthest} yalms off the way");
+            }
+    }
+
+    [Fact]
+    public void AStepAsideKeepsTheSideDrawnWhereThatHasRoomEnough()
+    {
+        // Three and a half yalms on one side, open ground on the other: always taking the roomier one would step into the same cart on every try.
+        var (toNarrow, toWide) = (0, 0);
+        for (var seed = 0; seed < 24; seed++)
+        {
+            var (_, _, least, most) = StepAsideOn(-3.5f, 50, seed);
+            Assert.True(least >= -3.5f, $"seed {seed}: to {least}");
+            if (most < 0.5f) toNarrow++;
+            else toWide++;
+        }
+        Assert.True(toNarrow >= 6 && toWide >= 6, $"{toNarrow} to the narrow side, {toWide} to the wide one");
+    }
+
+    [Fact]
     public void WithNoGroundToEitherSideTheWayIsWorkedOutAgainWithoutAStep()
     {
         var (sim, trip, least, most) = StepAsideOn(-0.5f, 0.5f);

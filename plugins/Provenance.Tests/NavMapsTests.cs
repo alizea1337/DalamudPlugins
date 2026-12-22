@@ -613,6 +613,114 @@ public class NavMapsTests
         Assert.DoesNotContain(setup.Log, l => l.Contains("someone"));
     }
 
+    /// <summary>The zone with a second ground piece, 64 yalms further along X.</summary>
+    private static Dictionary<string, byte[]> TwoPieces()
+    {
+        var files = Files();
+        files[Folder + "/collision/list.pcb"] = NavTestFiles.TerrainList(1, 2);
+        files[Folder + "/collision/tr0002.pcb"] = NavTestFiles.FloorPcb(64, 0, 128, 64, 0);
+        return files;
+    }
+
+    [Fact]
+    public void AVisitThatCouldntReadAPieceLeavesTheSavedMapAlone()
+    {
+        var setup = new Setup { Files = TwoPieces() };
+        var at = new Vector3(8, 0, 8);
+        using (var good = setup.Maps())
+        {
+            good.Enter(Zone(), at);
+            Assert.True(good.WaitSettled(Long));
+        }
+        var whole = setup.Store.Files[500];
+        var saves = setup.Store.Saves;
+
+        setup.Reading = path => { if (path.EndsWith("tr0002.pcb", StringComparison.Ordinal)) throw new IOException("bad block"); };
+        using (var bad = setup.Maps())
+        {
+            bad.Enter(Zone(), at);
+            Assert.True(bad.WaitSettled(Long));
+            // What could be read is mapped and answers.
+            Assert.Equal(MapPhase.Ready, bad.Progress.Phase);
+            Assert.True(bad.Progress.TilesTotal < ZoneArchive.FromBytes(whole).Tiles.Count);
+        }
+        Assert.Equal(saves, setup.Store.Saves);
+        Assert.Same(whole, setup.Store.Files[500]);
+
+        setup.Reading = null;
+        using var again = setup.Maps();
+        again.Enter(Zone(), at);
+        Assert.True(again.WaitSettled(Long));
+        Assert.Equal(ZoneArchive.FromBytes(whole).Tiles.Count, again.Progress.TilesTotal);
+        Assert.Equal(0, again.Counts.Built);
+    }
+
+    [Fact]
+    public void AWardThatCouldntBeReadWholeIsntSavedByAYardsRefreshEither()
+    {
+        // A yard's change reuses the ward's fixed collision without reading a file again: it is still the one that lacks the piece.
+        var visit = new YardVisit(500, 0, 0);
+        ZoneLayout Ward(ulong print) => Zone() with { OutdoorWard = true, Yard = new YardSnapshot(visit, print, [], new YardTable()) };
+        var setup = new Setup { Files = TwoPieces() };
+        var at = new Vector3(8, 0, 8);
+        using (var good = setup.Maps())
+        {
+            good.Enter(Ward(1), at);
+            Assert.True(good.WaitSettled(Long));
+        }
+        var whole = setup.Store.Files[500];
+
+        setup.Reading = path => { if (path.EndsWith("tr0002.pcb", StringComparison.Ordinal)) throw new IOException("bad block"); };
+        setup.Held = new TileCoord(3, 0); // It touches the piece that is missing: built again on this visit.
+        using var gate = new ManualResetEventSlim(false);
+        setup.Gate = gate;
+        setup.Arrived = 0;
+        using var bad = setup.Maps();
+        bad.Enter(Ward(1), at);
+        Assert.True(SpinWait.SpinUntil(() => setup.Log.Any(l => l.Contains("isn't saved")) && bad.Progress.Phase == MapPhase.Building, Long));
+        bad.RefreshYard(Ward(2).Yard!, at);
+        gate.Set();
+        Assert.True(bad.WaitSettled(Long));
+        Assert.Contains(setup.Log, l => l.Contains("read again"));
+        Assert.Same(whole, setup.Store.Files[500]);
+    }
+
+    [Fact]
+    public void AZoneThatAlwaysLacksAFileIsStillSaved()
+    {
+        // The game names files that don't exist: that is how the zone is, not a failed read.
+        var setup = new Setup { Files = TwoPieces() };
+        setup.Files.Remove(Folder + "/collision/tr0002.pcb");
+        using var maps = setup.Maps();
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(maps.Progress.TilesTotal, ZoneArchive.FromBytes(setup.Store.Files[500]).Tiles.Count);
+    }
+
+    [Fact]
+    public void ARefreshSavesTheTilesItKeptWhenTheFileLacksThem()
+    {
+        // Both tries of the first visit's last save fail. The zone's map stays in memory, and a refresh keeps most of it.
+        var setup = new Setup();
+        var at = new Vector3(8, 0, 8);
+        setup.Store.Saving = _ => throw new IOException("The file is in use");
+        using (var maps = setup.Maps())
+        {
+            maps.Enter(Zone(rock: new Vector3(40, 0, 40)), at);
+            Assert.True(maps.WaitSettled(Long));
+            Assert.Empty(setup.Store.Files);
+            setup.Store.Saving = null;
+            maps.Refresh(Zone(rock: new Vector3(41, 0, 40)), at);
+            Assert.True(maps.WaitSettled(Long));
+            Assert.Equal(maps.Progress.TilesTotal, ZoneArchive.FromBytes(setup.Store.Files[500]).Tiles.Count);
+        }
+        using var next = setup.Maps();
+        next.Enter(Zone(rock: new Vector3(41, 0, 40)), at);
+        Assert.True(next.WaitSettled(Long));
+        Assert.Equal(0, next.Counts.Built);
+        Assert.Equal(next.Progress.TilesTotal, next.Counts.Loaded);
+    }
+
     [Fact]
     public void ATerrainListThatCantBeReadFailsTheVisitAndTheLogSaysWhichFile()
     {

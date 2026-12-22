@@ -114,12 +114,11 @@ public sealed partial class Trip
     private const int AirbornePressLimit = 2;
     private const double StepAsideFor = 1.2;
     /// <summary>A step aside with less room than this (yalms) on the map isn't made.</summary>
-    private const float AsideLeast = 1.5f;
-    /// <summary>
-    /// The map is asked about this much more than a step aside goes: it first puts both ends on the ground within a yalm each way, so its
-    /// yes can reach past the edge by that much.
-    /// </summary>
-    private const float AsideMargin = 1.5f;
+    private const float AsideLeast = 0.6f;
+    /// <summary>With this much room the step goes to the side drawn, however much more the other one has.</summary>
+    private const float AsideEnough = 1.8f;
+    /// <summary>Each shorter step tried is this share of the one before.</summary>
+    private const float AsideShorter = 0.9f;
     /// <summary>A walk leg followed this long while the mount flies (or the character dives) is worked out again from there.</summary>
     private const double WalkInAirFor = 1.0;
     /// <summary>A trip worked out again this many times in a row for a walk leg in the air ends: the ways keep coming back on the ground.</summary>
@@ -2270,23 +2269,33 @@ public sealed partial class Trip
     }
 
     /// <summary>
-    /// A step aside on the ground goes only where the map has ground all the way (not off a pier or a cliff path): to the side drawn,
-    /// else to the other. Where neither has room for the whole step (a narrow street) a shorter one is looked for; with none for
-    /// <see cref="AsideLeast"/> the step has no length and the way is worked out again at once.
+    /// A step aside on the ground goes only where the map has ground all the way (not off a pier or a cliff path), and as far as it has it,
+    /// up to a whole step: to the side drawn where that has <see cref="AsideEnough"/>, else to the other. Where neither has (a narrow
+    /// street) a shorter one is made, the side drawn first again; with no room for <see cref="AsideLeast"/> on either the step has no
+    /// length and the way is worked out again at once.
     /// </summary>
     private void KeepAsideOnTheMap(TripSense s, Func<Vector3, Vector3, bool> open)
     {
-        var drawn = asideHeading;
+        var (drawn, other) = (asideHeading, Heading.Wrap(asideHeading + MathF.PI));
         var whole = (s.Mounted ? TripTimeModel.StartingRideSpeed : TripTimeModel.StartingRunSpeed) * (float)StepAsideFor;
-        for (asideLength = whole; asideLength >= AsideLeast; asideLength /= 2)
+        if (Room(drawn, whole, AsideEnough) || Room(other, whole, AsideEnough)
+            || Room(drawn, AsideEnough, AsideLeast) || Room(other, AsideEnough, AsideLeast)) return;
+        (asideHeading, asideLength) = (drawn, 0);
+
+        bool Room(float heading, float most, float least)
         {
-            var asked = asideLength + AsideMargin;
-            if (open(s.Position, s.Position + Heading.Direction(drawn) * asked)) return;
-            asideHeading = Heading.Wrap(drawn + MathF.PI);
-            if (open(s.Position, s.Position + Heading.Direction(asideHeading) * asked)) return;
-            asideHeading = drawn;
+            var towards = Heading.Direction(heading);
+            // The map first puts both ends on the ground within a yalm along X and along Z each: its yes reaches past the edge by as much
+            // as such a square does this way (a yalm along an axis, 1.41 on the diagonal), so it is asked about that much more.
+            var past = 1f / MathF.Max(MathF.Abs(towards.X), MathF.Abs(towards.Z));
+            for (var length = most; length >= least; length *= AsideShorter)
+            {
+                if (!open(s.Position, s.Position + towards * (length + past))) continue;
+                (asideHeading, asideLength) = (heading, length);
+                return true;
+            }
+            return false;
         }
-        asideLength = 0;
     }
 
     private TripOrder SteppingAside(TripSense s, Vector3 before)

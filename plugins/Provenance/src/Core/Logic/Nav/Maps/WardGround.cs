@@ -9,9 +9,11 @@ using Provenance.Core.Logic.Nav.Ground;
 namespace Provenance.Core.Logic.Nav.Maps;
 
 /// <summary>The fixed collision of one ward layout stays in memory while its movable objects change.</summary>
-internal sealed class WardGround(ZoneScene scene, List<TileCoord> tiles, GroundSettings ground)
+internal sealed class WardGround(ZoneScene scene, List<TileCoord> tiles, GroundSettings ground, bool incomplete)
 {
     public ZoneScene Scene { get; } = scene;
+    /// <summary>A piece of the ward couldn't be read (<see cref="MapSession"/> doesn't save such a map).</summary>
+    public bool Incomplete { get; } = incomplete;
     public HashSet<TileCoord> Tiles { get; } = new(tiles);
     private readonly ConcurrentDictionary<TileCoord, ulong> fixedPrints = new();
     private readonly GroundSettings gateGround = ForGardenGates(ground);
