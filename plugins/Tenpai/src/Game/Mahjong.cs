@@ -19,6 +19,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     private int landingKind = -1;
     private long? disabledSince;
     private long handedLogged = -1, playedPrompt = -1, pickedPrompt = -1;
+    // The answer last given to a call list.
+    private (long Prompt, Call Action, int Option) answered = (-1, default, -1);
     // The prompt whose self-drawn win was passed.
     private long passedWin = -1;
     private Situation? turn;
@@ -382,12 +384,17 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
                 Held(plan.Action == Call.Tsumo ? DiscardInput.Drawn(snapshot.Slots)
                     : plan.Action != Call.Kan && plan.Moves.Length > 0 ? snapshot.Slots[plan.Moves[0].Index] : null, prompt, win: plan.Action == Call.Tsumo)) return prompt;
             // After a highlight the gate takes no earlier stage: the win goes out in place of the commit.
-            if (MayAct(steps.Tile(prompt) == null ? prompt : prompt + 3, now, play, key))
+            long stage = steps.Tile(prompt) == null ? prompt : prompt + 3;
+            bool send = MayAct(stage, now, play, key);
+            // A list still moving in can swallow the answer: when the same line can still be chosen a second later, it is given
+            // once more.
+            if (send || play && answered == (prompt, plan.Action, plan.Option) && reader.ActionReady(addon, snapshot, plan) && MayRepeat(stage, now))
             {
                 // The window's answer tells nothing certain; a call the game did not take leaves the gate waiting, and the turn
                 // goes to the player after its bound.
                 if (!reader.ActionReady(addon, snapshot, plan)) { Stop(Reason.NotReady); return prompt; }
                 if (Fire(addon, [11, plan.Option]) == null) { Stop(Reason.Refused); return prompt; }
+                answered = (prompt, plan.Action, plan.Option);
                 if (EmjState.Own(state)) raise.Restart();
                 if (plan.Action == Call.Pass && snapshot.Options.Contains(Call.Tsumo)) passedWin = prompt;
                 if (plan.Action == Call.Riichi)

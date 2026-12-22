@@ -10,7 +10,7 @@ internal sealed class TurnGate
     private long since;
     private long? observation;
     private long stableSince;
-    private bool manual;
+    private bool manual, repeated;
     private bool attached;
     private long? missing;
 
@@ -33,7 +33,7 @@ internal sealed class TurnGate
         {
             turn = id;
             current = lastSent = null;
-            manual = false;
+            manual = repeated = false;
         }
         return !manual;
     }
@@ -66,5 +66,12 @@ internal sealed class TurnGate
         lastSent = stage;
         since = now;
         return true;
+    }
+
+    /// <summary>Whether the input of <paramref name="stage"/>, sent a second ago and more, may go out a second time: once per turn, and within its bound.</summary>
+    public bool Again(long stage, long now)
+    {
+        if (repeated || stage != current || stage != lastSent || now - since < 1000 || Stalled(now)) return false;
+        return repeated = true;
     }
 }

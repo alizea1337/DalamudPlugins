@@ -122,6 +122,30 @@ public class TurnGateTests
     }
 
     [Fact]
+    public void AnInputTheWindowSwallowedGoesOutOnceMoreAndTheBoundStillCountsFromTheFirst()
+    {
+        var gate = new TurnGate();
+        gate.Begin(2);
+        gate.Take(8, 0, true);
+        Assert.False(gate.Again(8, 100));
+        Assert.True(gate.Take(8, 400, true));
+        Assert.False(gate.Again(8, 1399));
+        Assert.False(gate.Again(9, 1400));
+        Assert.True(gate.Again(8, 1400));
+        Assert.False(gate.Again(8, 2500));
+        Assert.False(gate.Stalled(2899));
+        Assert.True(gate.Stalled(2900));
+        // Not for a turn that is the player's, nor for one whose time is over.
+        gate.Begin(3);
+        gate.Take(12, 3000, true);
+        Assert.True(gate.Take(12, 3400, true));
+        Assert.False(gate.Again(8, 4400));
+        Assert.False(gate.Again(12, 5900));
+        gate.HandOver();
+        Assert.False(gate.Again(12, 4400));
+    }
+
+    [Fact]
     public void OnlyOneActionForAStableTurnAndNeverDuringAScene()
     {
         var gate = new TurnGate();

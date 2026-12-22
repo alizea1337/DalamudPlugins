@@ -113,6 +113,9 @@ internal abstract class Table(IGameGui gui, string addonName)
         return act;
     }
 
+    /// <summary>An input the window seems not to have taken may go out once more (<see cref="TurnGate.Again"/>).</summary>
+    protected bool MayRepeat(long stage, long now) => SceneClear() && gate.Again(stage, now);
+
     /// <summary>The player keeps the input back for now: the gate's time for it starts anew afterwards.</summary>
     protected void Pause() => gate.Pause();
 
