@@ -208,6 +208,31 @@ public class NavLinkTakeTests
         else Assert.Equal(LinkAct.Yes, next.Act);
     }
 
+    [Theory]
+    [InlineData(LinkWindow.Menu, LinkAct.Choose)]
+    [InlineData(LinkWindow.YesNo, LinkAct.Yes)]
+    [InlineData(LinkWindow.Talk, LinkAct.SkipTalk)]
+    public void AWindowStillClosingIsNotClickedOnEveryFrame(LinkWindow window, LinkAct act)
+    {
+        var g = new Game();
+        var take = new LinkTake(Lift, g.T, g.At);
+        Assert.Equal(LinkAct.Interact, g.Step(take).Act);
+        g.Window = window;
+        Assert.Equal(act, g.Step(take).Act);
+        // Nor is a menu that loses its entries while it closes a menu without the link's entry.
+        g.MenuHasOurs = false;
+        for (var i = 0; i < 6; i++) Assert.Equal(LinkStep.Wait, g.Step(take));
+        // Still there half a second later: the click was lost.
+        g.MenuHasOurs = true;
+        g.T += 0.3;
+        Assert.Equal(act, g.Step(take).Act);
+        // Closed and another of the same kind opened: answered at once.
+        g.Window = LinkWindow.None;
+        g.Step(take);
+        g.Window = window;
+        Assert.Equal(act, g.Step(take).Act);
+    }
+
     [Fact]
     public void TalkMenuYesThenTheRideEndsAtTheFarEnd()
     {

@@ -107,6 +107,8 @@ public sealed class LinkTake
     private const float Jump = 3f;
     /// <summary>Put down elsewhere and not loading for this long: it went somewhere else.</summary>
     private const double Settle = 2;
+    /// <summary>A window still up this long after its click is clicked again; until then the game may be closing it.</summary>
+    private const double ClickAgain = 0.3;
     private const int MostTries = 2;
 
     private readonly NavLink link;
@@ -116,6 +118,8 @@ public sealed class LinkTake
     private double lastClick = double.NaN;
     private double lastActivity;
     private double answeredAt = double.NaN;
+    private LinkWindow clicked;
+    private double clickedAt;
     private double foreignSince = double.NaN;
     private double missingSince = double.NaN;
     private double held;
@@ -241,25 +245,27 @@ public sealed class LinkTake
         if (s.Time - start - held > Limit) return Bad(L($"Taking {link.What} at {NavText.Where(link.From)} took too long"));
 
         if (s.Window != LinkWindow.None || s.Occupied) lastActivity = s.Time;
+        if (s.Window != clicked) clicked = LinkWindow.None;
+        else if (clicked != LinkWindow.None && s.Time - clickedAt < ClickAgain) return LinkStep.Wait;
         switch (s.Window)
         {
             case LinkWindow.YesNo:
                 answeredAt = s.Time;
-                return new LinkStep(LinkAct.Yes);
+                return Click(s, LinkAct.Yes);
             case LinkWindow.Menu:
                 if (!s.MenuHasOurs)
                 {
                     end = new LinkStep(LinkAct.Wait, Failure: L($"{Capital(link.What)}'s menu entry wasn't found (a quest may be needed, the stop may not be open yet, or the game words it otherwise)."), EntryMissing: true);
                     return end.Value with { Act = LinkAct.CloseMenu };
                 }
-                return new LinkStep(LinkAct.Choose);
+                return Click(s, LinkAct.Choose);
             case LinkWindow.Aethernet:
                 if (!double.IsNaN(answeredAt)) return LinkStep.Wait;
                 answeredAt = s.Time;
                 return new LinkStep(LinkAct.Pick);
             case LinkWindow.Talk:
                 talked = true;
-                return new LinkStep(LinkAct.SkipTalk);
+                return Click(s, LinkAct.SkipTalk);
         }
         if (s.Occupied) return LinkStep.Wait;
 
@@ -302,6 +308,12 @@ public sealed class LinkTake
         lastClick = s.Time;
         lastActivity = s.Time;
         return new LinkStep(LinkAct.Interact);
+    }
+
+    private LinkStep Click(LinkSense s, LinkAct act)
+    {
+        (clicked, clickedAt) = (s.Window, s.Time);
+        return new LinkStep(act);
     }
 
     private bool HasAethernetDestination => link.Stop != 0 && (link.Kind == LinkTableKind.Shard
