@@ -487,7 +487,7 @@ internal static unsafe class Teleporter
         MoveIntent.Expect(40, "teleport to " + (d.Estate ?? d.Name));
         if (telepo->Teleport(d.AetheryteId, d.SubIndex))
         {
-            toCancel.Asked();
+            toCancel.Asked(AsksForTicket(telepo));
             ticket = TeleportTicket.For(Environment.TickCount64, AsksForTicket(telepo), before, telepo->UseTicketInvoker.AddonId);
             DebugLog.Write("travel", $"teleport to {d.Estate ?? d.Name} (aetheryte {d.AetheryteId}, zone {d.TerritoryId}, {d.GilCost} gil) from zone {Services.ClientState.TerritoryType}{(ticket != null ? "; the game asks about a ticket" : "")}");
             return null;
@@ -506,15 +506,33 @@ internal static unsafe class Teleporter
     /// </summary>
     public static void CancelCast()
     {
-        if (Services.Condition[ConditionFlag.Casting]) StopCasting();
+        if (toCancel.Held) CancelHeld();
+        else if (Services.Condition[ConditionFlag.Casting]) StopCasting();
         else toCancel.Stop(DateTime.UtcNow);
     }
+
+    /// <summary>
+    /// The trip is stopped while the game's ticket question holds its teleport back: the window stays the player's, and the cast that
+    /// follows the answer is cancelled. Nothing says neither to the game (its program, 2026.11.25 client): a No and a closed window
+    /// both pay gil and teleport, and a window taken away without an answer leaves the request open, so that no teleport is taken any more.
+    /// </summary>
+    public static void CancelHeld()
+    {
+        if (!toCancel.Held) return;
+        toCancel.Stop(DateTime.UtcNow);
+        Services.Chat.Print("[Provenance] " + L("The game still asks how to pay for the stopped trip's teleport. Choose either answer: Provenance then cancels the teleport."));
+        DebugLog.Write("travel", "trip stopped with the ticket question open: the teleport is cancelled once the player has answered");
+    }
+
+    /// <summary>The plugin unloads: nobody is left to cancel a cast.</summary>
+    public static void Forget() => toCancel.Forget();
 
     /// <summary>Every frame, after the activities: the cast of a teleport whose trip was stopped before it came up (<see cref="CastToCancel"/>).</summary>
     public static void WatchCast()
     {
         var casting = Services.Objects.LocalPlayer is { IsCasting: true } me && me.CastActionType == (byte)ActionType.Action && me.CastActionId == TeleportAction;
-        if (!toCancel.Tick(DateTime.UtcNow, casting, GameState.AreaLoads.Loading)) return;
+        var telepo = Telepo.Addresses.Instance.Value == 0 ? null : Telepo.Instance();
+        if (!toCancel.Tick(DateTime.UtcNow, telepo != null && AsksForTicket(telepo), casting, GameState.AreaLoads.Loading)) return;
         StopCasting();
         DebugLog.Write("travel", "the stopped trip's teleport began its cast after the stop; cancelled");
     }

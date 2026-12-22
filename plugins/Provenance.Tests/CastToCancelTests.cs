@@ -14,25 +14,25 @@ public class CastToCancelTests
     public void ACastThatComesUpAfterTheStopIsCancelledOnce()
     {
         var cast = new CastToCancel();
-        cast.Asked();
-        Assert.False(cast.Tick(At(0), casting: false, loading: false));
+        cast.Asked(held: false);
+        Assert.False(cast.Tick(At(0), asking: false, casting: false, loading: false));
         cast.Stop(At(0.1));
-        Assert.False(cast.Tick(At(0.2), casting: false, loading: false));
-        Assert.True(cast.Tick(At(0.4), casting: true, loading: false));
+        Assert.False(cast.Tick(At(0.2), asking: false, casting: false, loading: false));
+        Assert.True(cast.Tick(At(0.4), asking: false, casting: true, loading: false));
         // The cancel takes a moment, and the player may cast again: neither is touched.
-        Assert.False(cast.Tick(At(0.5), casting: true, loading: false));
-        Assert.False(cast.Tick(At(1), casting: false, loading: false));
-        Assert.False(cast.Tick(At(1.5), casting: true, loading: false));
+        Assert.False(cast.Tick(At(0.5), asking: false, casting: true, loading: false));
+        Assert.False(cast.Tick(At(1), asking: false, casting: false, loading: false));
+        Assert.False(cast.Tick(At(1.5), asking: false, casting: true, loading: false));
     }
 
     [Fact]
     public void ACastTwoSecondsAfterTheStopIsThePlayersOwn()
     {
         var cast = new CastToCancel();
-        cast.Asked();
+        cast.Asked(held: false);
         cast.Stop(At(0));
-        Assert.False(cast.Tick(At(1.9), casting: false, loading: false));
-        Assert.False(cast.Tick(At(2.1), casting: true, loading: false));
+        Assert.False(cast.Tick(At(1.9), asking: false, casting: false, loading: false));
+        Assert.False(cast.Tick(At(2.1), asking: false, casting: true, loading: false));
     }
 
     [Fact]
@@ -41,13 +41,54 @@ public class CastToCancelTests
         // No teleport was asked for (a walk was stopped).
         var cast = new CastToCancel();
         cast.Stop(At(0));
-        Assert.False(cast.Tick(At(0.2), casting: true, loading: false));
+        Assert.False(cast.Tick(At(0.2), asking: false, casting: true, loading: false));
         // The trip's cast had already come up, and was broken off by moving, when the trip was stopped.
-        cast.Asked();
-        Assert.False(cast.Tick(At(10), casting: true, loading: false));
-        Assert.False(cast.Tick(At(11), casting: false, loading: false));
+        cast.Asked(held: false);
+        Assert.False(cast.Tick(At(10), asking: false, casting: true, loading: false));
+        Assert.False(cast.Tick(At(11), asking: false, casting: false, loading: false));
         cast.Stop(At(11.5));
-        Assert.False(cast.Tick(At(12), casting: true, loading: false));
+        Assert.False(cast.Tick(At(12), asking: false, casting: true, loading: false));
+    }
+
+    [Fact]
+    public void ATeleportHeldBackByTheTicketQuestionIsCancelledWheneverThePlayerAnswers()
+    {
+        var cast = new CastToCancel();
+        cast.Asked(held: true);
+        Assert.False(cast.Tick(At(0), asking: true, casting: false, loading: false));
+        Assert.True(cast.Held);
+        cast.Stop(At(1));
+        Assert.False(cast.Held);
+        // The window is the player's, for as long as they like and over a loading screen.
+        for (var t = 1; t < 30; t++) Assert.False(cast.Tick(At(t), asking: true, casting: false, loading: t is 10 or 11));
+        Assert.False(cast.Tick(At(30), asking: false, casting: false, loading: false));
+        Assert.True(cast.Tick(At(30.5), asking: false, casting: true, loading: false));
+        Assert.False(cast.Tick(At(31), asking: false, casting: true, loading: false));
+    }
+
+    [Fact]
+    public void AnAnswerThatBringsNoCastLeavesThePlayersNextTeleportAlone()
+    {
+        var cast = new CastToCancel();
+        cast.Asked(held: true);
+        cast.Stop(At(0));
+        Assert.False(cast.Tick(At(9), asking: true, casting: false, loading: false));
+        Assert.False(cast.Tick(At(10), asking: false, casting: false, loading: false));
+        // The player's own teleport, asked about in its turn.
+        Assert.False(cast.Tick(At(12), asking: true, casting: false, loading: false));
+        Assert.False(cast.Tick(At(14), asking: false, casting: true, loading: false));
+    }
+
+    [Fact]
+    public void AQuestionThatIsNotTheTripsIsNotHeldAgainstIt()
+    {
+        // The server was too busy to cast the trip's teleport, and the player teleports themself: that question is theirs.
+        var cast = new CastToCancel();
+        cast.Asked(held: false);
+        Assert.False(cast.Tick(At(5), asking: true, casting: false, loading: false));
+        Assert.False(cast.Held);
+        cast.Stop(At(6));
+        Assert.False(cast.Tick(At(20), asking: false, casting: true, loading: false));
     }
 
     [Fact]
@@ -55,14 +96,14 @@ public class CastToCancelTests
     {
         // Another trip starts at once: its teleport is wanted.
         var cast = new CastToCancel();
-        cast.Asked();
+        cast.Asked(held: false);
         cast.Stop(At(0));
-        cast.Asked();
-        Assert.False(cast.Tick(At(0.3), casting: true, loading: false));
+        cast.Asked(held: false);
+        Assert.False(cast.Tick(At(0.3), asking: false, casting: true, loading: false));
         // Past the cast nothing undoes a teleport; what is cast on the other side is the player's.
-        cast.Asked();
+        cast.Asked(held: false);
         cast.Stop(At(10));
-        Assert.False(cast.Tick(At(10.5), casting: false, loading: true));
-        Assert.False(cast.Tick(At(11), casting: true, loading: false));
+        Assert.False(cast.Tick(At(10.5), asking: false, casting: false, loading: true));
+        Assert.False(cast.Tick(At(11), asking: false, casting: true, loading: false));
     }
 }

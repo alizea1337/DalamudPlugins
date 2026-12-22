@@ -823,6 +823,7 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception e) { Services.Log.Error(e, "Saving the settings on unload failed"); }
         try { windows.RemoveAllWindows(); }
         catch (Exception e) { Services.Log.Error(e, "Removing the windows on unload failed"); }
+        Teleporter.Forget();
         // A trip from the Places page ends with the plugin, before the activities let go.
         try { PlaceTest.Stop(); }
         catch (Exception e) { Services.Log.Error(e, "Stopping the trip to a place on unload failed"); }

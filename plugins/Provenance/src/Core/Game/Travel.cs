@@ -819,6 +819,7 @@ internal sealed unsafe partial class Travel
         if (Current is not (State.Idle or State.Arrived or State.Failed)) Note($"{what}: cancelled while {Current}");
         if (Current is State.Walking or State.Crossing) Navigator.Stop();
         else LeaveCrystal();
+        if (Current == State.Arriving && ticket != null) Teleporter.CancelHeld();
         crystalTrip?.Cancel();
         Current = State.Idle;
     }

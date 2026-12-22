@@ -395,6 +395,8 @@ internal sealed unsafe class QuestStepper
         if (State == StepperState.Idle) return;
         travel.Cancel();
         Interact.StopApproach();
+        // A pause leaves this question alone: resumed, the step goes on from its answer.
+        if (phase == Phase.Dismount && dropTicket != null) Teleporter.CancelHeld();
         // A fight ends at once.
         fighter.Stop();
         Note($"stopped while {State}");
