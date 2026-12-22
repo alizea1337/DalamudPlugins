@@ -6,6 +6,7 @@ using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Text;
 using Provenance.Modules.Cosmic.Data;
@@ -115,7 +116,7 @@ internal sealed unsafe class FortuneDrawer
         // "Pay 1,000 … for a cosmic fortune?" and "Trade … for a Big Bang fortune?": yes.
         if (AnswerPrice()) return;
         if (MenuBusy(L("Couldn't talk to Orbitingway."))) return;
-        if (Interact.Menu() is { } menu && menu.Any(e => e.Text.Trim().TrimEnd('.').Equals(Text(26), StringComparison.CurrentCultureIgnoreCase)))
+        if (PayEntry() != null)
         {
             DebugLog.Write("fortune", "the pay question is up straight away: paying");
             // Straight to "Pay … for a cosmic fortune?" (the game asks again after a spin): that's the payment.
@@ -175,10 +176,15 @@ internal sealed unsafe class FortuneDrawer
         if (Interact.Ready("WKSLottery") != null) { step = Step.Wheel; deadline = DateTime.UtcNow.AddSeconds(15); return; }
         if (MenuBusy(L("The fortune wheels didn't show after paying."))) return;
         // "Pay 1,000 … credits for a cosmic fortune?" comes as a menu with Yes and No (a Yes/No window on some clients).
-        if (Interact.Menu() != null && Interact.Choose(new[] { Text(26), "Yes" })) { DebugLog.Write("fortune", "answered yes to the price"); Wait(0.8); return; }
+        if (PayEntry() is { } pay) { DebugLog.Write("fortune", $"answered yes to the price (known by its text: {pay.KnownText})"); pay.Pick(); Wait(0.8); return; }
         if (AnswerPrice()) return;
         if (Interact.SkipTalk()) { Wait(0.3); return; }
-        if (DateTime.UtcNow > deadline) { Fail(L("The fortune wheels didn't show after paying.")); return; }
+        if (DateTime.UtcNow > deadline)
+        {
+            if (Interact.Menu() != null) DebugLog.Write("fortune", "the open menu isn't known as the price question: left alone");
+            Fail(L("The fortune wheels didn't show after paying."));
+            return;
+        }
         Wait(0.3);
     }
 
@@ -408,6 +414,16 @@ internal sealed unsafe class FortuneDrawer
             case QuestionAnswer.Unclickable: Fail(L($"Stopped at Orbitingway: {Questions.UnclickableReason}.")); return true;
             default: return false;
         }
+    }
+
+    /// <summary>The entry that pays in the open menu; null when none is open or it isn't the price question (<see cref="DrawMenu"/>).</summary>
+    private static (Action Pick, bool KnownText)? PayEntry()
+    {
+        if (QuestSteps.Menu() is not { } menu) return null;
+        // Not the player's target: that is Orbitingway since the click, whoever the menu is from.
+        var atOrbitingway = Services.Objects.SearchById(FailureWindow.SceneActor()) is { } npc && CosmicData.FortuneIds.Contains(npc.BaseId);
+        var entry = DrawMenu.YesEntry(menu.Prompt, menu.Entries, DrawQuestions.Value, Text(26), atOrbitingway);
+        return entry < 0 ? null : (() => menu.Select(entry), QuestionShape.AnyFits(menu.Prompt, DrawQuestions.Value));
     }
 
     /// <summary>Orbitingway's menu text (row 6 Big Bang fortune, 7 cosmic fortune, 9 nothing, 26 yes), up to its first placeholder.</summary>

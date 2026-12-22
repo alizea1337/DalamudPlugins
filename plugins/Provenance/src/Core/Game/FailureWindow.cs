@@ -28,10 +28,16 @@ internal sealed unsafe class FailureWindow(string name)
 
     internal static ulong CurrentActor(bool requireEvents = false)
     {
+        if (EventFramework.Instance() == null && requireEvents) return 0;
+        return SceneActor() is var scene and not 0 ? scene : Services.Targets.Target?.GameObjectId ?? 0;
+    }
+
+    /// <summary>Who the game's own event scene is with, whatever the player targets; 0 when nobody.</summary>
+    internal static ulong SceneActor()
+    {
         var events = EventFramework.Instance();
-        if (events == null && requireEvents) return 0;
-        var scene = events == null ? 0 : events->SceneGameObjectId.Id;
-        return scene is 0 or 0xE0000000 ? Services.Targets.Target?.GameObjectId ?? 0 : scene;
+        var actor = events == null ? 0 : events->SceneGameObjectId.Id;
+        return actor == 0xE0000000 ? 0 : actor;
     }
 
     public bool Begin() => cleanup?.Begin(DateTime.UtcNow, Interact.VisibleWindow(name), CurrentActor()) == true;

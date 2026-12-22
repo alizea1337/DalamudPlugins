@@ -6,7 +6,6 @@ using ECommons.Automation.UIInput;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
-using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -36,12 +35,7 @@ internal static unsafe class RelicWindows
     public static ulong CurrentActor() => FailureWindow.CurrentActor(requireEvents: true);
 
     // On Continue we have no prior interaction. The player's target alone cannot identify the open shop.
-    public static ulong ShopActor()
-    {
-        var events = EventFramework.Instance();
-        var actor = events == null ? 0 : events->SceneGameObjectId.Id;
-        return actor == 0xE0000000 ? 0 : actor;
-    }
+    public static ulong ShopActor() => FailureWindow.SceneActor();
 
     // Focus also catches new modal window types. Check the known prompts even underneath another window.
     public static string? Unexpected(params string[] allowed)
