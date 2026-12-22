@@ -53,8 +53,26 @@ public class NavCliffPathTests
         Assert.True(off == null, $"over the edge at {off} after {trip.Asides} steps aside");
     }
 
-    /// <summary>A trip along the path, the crate this far past the bend along the planned way (before it: negative). The trip, and where it left the path.</summary>
-    private static Trip Travel(CliffPath path, GroundMap map, float crate, int seed, bool mounted, int fps, out Vector3? off)
+    [Theory]
+    [InlineData(60)]
+    [InlineData(120)]
+    public void AMountNeverCutsATightBendOfACliffPathOverTheEdge(int fps)
+    {
+        var fell = new List<string>();
+        foreach (var turn in new[] { 10, 80, 100 })
+            foreach (var bend in new[] { -105, 105 })
+            {
+                var path = new CliffPath(2.5f, turn, bend);
+                using var map = path.Map();
+                for (var seed = 1; seed <= 3; seed++)
+                    if (Travel(path, map, null, seed, mounted: true, fps, out var off).Phase != TripPhase.Done)
+                        fell.Add($"turned {turn}, bend {bend}, seed {seed}: at {off}");
+            }
+        Assert.Empty(fell);
+    }
+
+    /// <summary>A trip along the path, the crate this far past the bend along the planned way (before it: negative; null: no crate). The trip, and where it left the path.</summary>
+    private static Trip Travel(CliffPath path, GroundMap map, float? crate, int seed, bool mounted, int fps, out Vector3? off)
     {
         var maps = new LoadedTripMaps(map, null, ZoneFixes.Empty);
         var (at, facing, t) = (path.Along(-22), 0f, 0.0);
@@ -63,10 +81,10 @@ public class NavCliffPathTests
         TripPlan Plan() => TripPlanner.Plan(maps, trip.Departing(trip.Request, at, mounted, false, false), CancellationToken.None, null, trip.Variation).GetAwaiter().GetResult();
         var plan = Plan();
         trip.Planned(plan, 0);
-        var (box, along) = On(plan.Legs[0].Points, path.Bend, crate);
+        var (box, along) = On(plan.Legs[0].Points, path.Bend, crate ?? 0);
         var across = new Vector3(-along.Z, 0, along.X);
         // A yalm across, and the character's own width round it.
-        bool Blocked(Vector3 p) => MathF.Max(MathF.Abs(Vector3.Dot(p - box, along)), MathF.Abs(Vector3.Dot(p - box, across))) < 0.8f;
+        bool Blocked(Vector3 p) => crate != null && MathF.Max(MathF.Abs(Vector3.Dot(p - box, along)), MathF.Abs(Vector3.Dot(p - box, across))) < 0.8f;
         off = null;
         for (; !trip.Over && t < 100; t += 1.0 / fps)
         {

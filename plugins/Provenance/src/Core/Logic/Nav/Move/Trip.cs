@@ -1675,6 +1675,11 @@ public sealed partial class Trip
     {
         var f = follower!;
         var cornerBefore = f.Next;
+        // The way on from beside a corner can cut across an edge: after a step aside or a push, which may end within reach of the corner it
+        // was made at, and at a sharp one on a mount. With longer strides a mount has overrun the corner before it turns, and would only turn
+        // later still.
+        f.CornerGround = !f.Flying && (SteppedAside || pushedWays > 0
+            || s.Mounted && f.TurnAt(f.Next) > RiddenTurn.SharpCorner && Across(before, s.Position) <= CreepCorridor) ? groundTo : null;
         f.Advance(before, s.Position);
         if (walkingToLaunch)
         {
@@ -2607,9 +2612,6 @@ public sealed partial class Trip
         follower = new PathFollower(current.Points, current.Kind == LegKind.Fly, arrive, preciseEnd: precise)
         {
             ShortcutBends = current.ShortcutBends,
-            // A way after a step aside begins where that ended, maybe within reach of a corner round the edge it was made at. Asked for the
-            // rest of the trip.
-            CornerGround = (SteppedAside || pushedWays > 0) && current.Kind == LegKind.Walk ? groundTo : null,
         };
         steering = null;
         turningStanding = standingPinned = afterHitch = false;

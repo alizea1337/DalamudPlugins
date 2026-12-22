@@ -58,7 +58,7 @@ public sealed class PathFollower
     /// The map's ground, asked before a corner is left behind from beside it: only where it goes on to the next corner, else no sooner than
     /// <see cref="Trip.CreepCorridor"/> from the corner (null: within reach is enough).
     /// </summary>
-    internal GroundTo? CornerGround { get; init; }
+    internal GroundTo? CornerGround { get; set; }
 
     internal IReadOnlySet<int> ShortcutBends { get; init; } = TripLeg.NoPins;
     internal bool AtShortcutBend => WalkShortcuts.AtBend(ShortcutBends, Next);
