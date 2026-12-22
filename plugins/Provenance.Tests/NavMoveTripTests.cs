@@ -2247,7 +2247,7 @@ public class NavMoveTripTests
     public void OnAStripTooNarrowToStepAsideAPushEndsTheWalkShortOfTheEdge(bool mounted, float share)
     {
         // Under 0.6 yalms of ground to either side of the way: a new way would lead straight back into what pushes.
-        // A mount pushed along at most of its pace has made a step on 0.45, and is over the edge before three strides of the new way tell.
+        // For a mount pushed along at most of its pace on 0.45 see the next test.
         foreach (var half in mounted && share > 0.5f ? new[] { 0.3f, 0.55f } : new[] { 0.3f, 0.45f, 0.55f })
             for (var seed = 0; seed < 8; seed++)
             {
@@ -2639,6 +2639,35 @@ public class NavMoveTripTests
         }
     }
 
+    [Fact]
+    public void AMountPushedAlongAtMostOfItsPaceIsStoppedJustPastANarrowStripsBorder()
+    {
+        // 0.45 yalms of the map's ground either side of the way: room for a step aside, but on the way back the slide is over the border before
+        // three strides of it tell. It ends short of the real edge, 0.4 yalms further on.
+        const float half = 0.45f;
+        var furthest = 0f;
+        for (var seed = 0; seed < 20; seed++)
+        {
+            var goal = new Vector3(0, 0, 60);
+            var sim = new Sim
+            {
+                Mounted = true, Speed = 12f, SpeedUpSeconds = 0.18,
+                Obstacle = (at, step) => at.Z >= 10 && step.Z > 0 ? Heading.Direction(Heading.Of(step) + MathF.PI / 4) * (step.Length() * 0.7f) : step,
+            };
+            var trip = new Trip(Request(goal, mounted: true), seed, (_, _) => true, groundTo: (_, to) => MathF.Abs(to.X) <= half);
+            trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+            sim.Run(trip, 60, t =>
+            {
+                furthest = MathF.Max(furthest, MathF.Abs(sim.At.X));
+                if (t.Phase == TripPhase.Replanning) t.Planned(Walk(sim.At, goal), sim.T);
+                return false;
+            });
+            Assert.Equal(TripPhase.Failed, trip.Phase);
+            Assert.True(trip.AtAnEdge, $"seed {seed}: {trip.Failure}");
+        }
+        Assert.InRange(furthest, half, half + 0.4f);
+    }
+
     /// <summary>What Travel does once this trip has ended without arriving.</summary>
     private static NavEndStep AfterStop(Trip trip)
         => NavEndRule.After(new NavFailure(trip.Failure!, trip.FailureRetryable, SteppedAside: trip.SteppedAside, NoHeadway: trip.NoHeadway) { AtAnEdge = trip.AtAnEdge },
@@ -2689,10 +2718,14 @@ public class NavMoveTripTests
     [InlineData(true, 3, 22)]
     [InlineData(true, 2, 12, true)]
     [InlineData(true, 2, 22, true)]
-    public void ATurnThatComesAFewFramesLateAtAnEdgeIsNoPush(bool mounted, int late, float back, bool hitches = false)
+    [InlineData(true, 2, 22, true, true)]
+    [InlineData(true, 1, 12, true, true)]
+    [InlineData(false, 2, 22, true, true)]
+    public void ATurnThatComesAFewFramesLateAtAnEdgeIsNoPush(bool mounted, int late, float back, bool hitches = false, bool apart = false)
     {
         // Corners (sharp ones turned after a pause or a creep, others on the move) on a path with 0.4 yalms of ground beside it, and a
         // character that follows each order some frames later; with hitches every eighth frame is a long one, after which the order jumps, and the character turns slower.
+        // The long stride may also show a frame after the long frame's time (apart).
         Vector3[] way = [Vector3.Zero, new(0, 0, 20), new(15, 0, back), new(15, 0, back + 20), new(0, 0, back + 28)];
         float Beside(Vector3 at) => Enumerable.Range(1, way.Length - 1).Min(i =>
         {
@@ -2707,12 +2740,13 @@ public class NavMoveTripTests
             var (at, facing, t, frame, frames) = (Vector3.Zero, 0f, 0.0, Frame, seed);
             for (; t < 60 && !trip.Over; t += frame)
             {
+                var shown = frame;
                 if (hitches) frame = Frame * (++frames % 8 == 0 ? 4 : 1);
                 orders.Enqueue(trip.Tick(new TripSense(t, at, facing, mounted, false, false, false)));
                 Assert.NotEqual(TripPhase.StepAside, trip.Phase);
                 if (orders.Count <= late || orders.Dequeue() is not { Move: true } order) continue;
                 var turning = hitches && MathF.Abs(Heading.Wrap(order.Heading - facing)) > 0.01f ? 0.6f : 1;
-                at += Heading.Direction(order.Heading) * ((mounted ? 12f : 6f) * turning * (order.Creep ? Trip.CreepInput : 1) * (float)frame);
+                at += Heading.Direction(order.Heading) * ((mounted ? 12f : 6f) * turning * (order.Creep ? Trip.CreepInput : 1) * (float)(apart ? shown : frame));
                 facing = order.Heading;
             }
             Assert.True(trip.Phase == TripPhase.Done, $"seed {seed}: {trip.Phase} {trip.Failure} at {at}");
