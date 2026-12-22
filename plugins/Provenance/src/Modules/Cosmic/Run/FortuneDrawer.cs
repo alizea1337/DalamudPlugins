@@ -153,7 +153,7 @@ internal sealed unsafe class FortuneDrawer
         if (arrival.Waiting(npc != null, DateTime.UtcNow)) { Wait(0.3); return; }
         if (npc == null) { Fail(L("Couldn't find Orbitingway here.")); return; }
         if (Interact.RefusalOnFoot(npc) is { } why) { Fail(L($"Couldn't talk to Orbitingway: {why}.")); return; }
-        if (DateTime.UtcNow > deadline || talkTries >= 6) { Fail(L("Couldn't talk to Orbitingway.")); return; }
+        if (DateTime.UtcNow > deadline || talkTries >= VendorTalkBudget.MaxClicks) { Fail(L("Couldn't talk to Orbitingway.")); return; }
         // Only a click that went out counts as a try: the character may still be stepping nearer after a refused one.
         if (Interact.TryStart(npc).HasValue) talkTries++;
         Status = L("Talking to Orbitingway");
