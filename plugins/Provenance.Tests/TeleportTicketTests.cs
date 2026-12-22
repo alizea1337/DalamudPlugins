@@ -10,6 +10,38 @@ public class TeleportTicketTests
     private static readonly IReadOnlyList<QuestionShape> Known = [QuestionShape.Of("Use ", null, " to travel for free?")];
     private const string Prompt = "Use a ticket to travel for free?";
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(41)]
+    public void ATeleportTheGameTookWithoutAskingIsNotWatched(uint window)
+    {
+        // The server may still be too busy to cast it, and the player teleports themself meanwhile: that ticket window is theirs.
+        Assert.Null(TeleportTicket.For(0, asking: false, before: window, after: window));
+    }
+
+    [Fact]
+    public void AQuestionTheGameHoldsIsWatchedFromTheTeleportThoughItsWindowComesFramesLater()
+    {
+        var request = TeleportTicket.For(0, asking: true, before: 0, after: 0)!;
+        Assert.Equal(TicketStep.None, request.Observe(16, true, false, false, 0, 0, null, Known));
+        Assert.Equal(TicketStep.None, request.Observe(33, true, false, false, 42, 0, null, Known)); // made, not shown yet
+        Assert.False(request.Finished);
+        Assert.Equal(TicketStep.Ask, request.Observe(50, true, false, false, 42, 42, Prompt, Known));
+        Assert.Equal(TicketStep.Choosing, request.Observe(66, true, false, false, 42, 42, Prompt, Known));
+        Assert.Equal(TicketStep.Travelling, request.Observe(500, false, false, false, 0, 0, null, Known));
+    }
+
+    [Fact]
+    public void AQuestionGoneBeforeItsWindowWasSeenLeavesTheNextOneToThePlayer()
+    {
+        // The last ticket went, or another plugin answered at once.
+        var request = TeleportTicket.For(0, asking: true, before: 0, after: 0)!;
+        Assert.Equal(TicketStep.None, request.Observe(16, false, false, false, 0, 0, null, Known));
+        Assert.True(request.Finished);
+        Assert.Equal(TicketStep.None, request.Observe(3_000, true, false, false, 42, 42, Prompt, Known));
+        Assert.False(request.OwnsTravelWindow(3_000, 42, 42));
+    }
+
     [Fact]
     public void TheMerchantTripOnlyYieldsToItsOwnUnansweredTicket()
     {

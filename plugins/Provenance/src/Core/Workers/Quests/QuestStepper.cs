@@ -10,6 +10,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Game.Nav;
 using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Quests;
 using Provenance.Core.Logic.Run;
 using static Provenance.Core.Logic.Text.Loc;
@@ -202,6 +203,9 @@ internal sealed unsafe class QuestStepper
     private DateTime getOffSince;
     private DateTime nextGetOff;
     private int getOffPresses;
+    /// <summary>The ticket question of the teleport that drops a quest mount, and the loading screens counted when it was asked for.</summary>
+    private TeleportTicket? dropTicket;
+    private uint dropLoad;
     private DateTime resultSince;
     private bool resultNoted;
     /// <summary>In the reward window: picks sent, when the next may go, the reward picked, and whether the options were logged.</summary>
@@ -554,6 +558,14 @@ internal sealed unsafe class QuestStepper
             }
         }
 
+        // The teleport that drops a quest mount: the game may ask first whether an Aetheryte Ticket pays for it.
+        if (phase == Phase.Dismount && !GameState.AreaLoads.FinishedSince(dropLoad) && Teleporter.WaitForTicket(dropTicket) is { } ticket)
+        {
+            if (ticket.Failed) AskUser(ticket.Status);
+            else Status = ticket.Status;
+            return;
+        }
+
         if (now < waitUntil) return;
         // A transport holder starts a quest event before its window opens. Navigation ticks independently and owns
         // that event until the ride finishes. Cutscenes still honour the player's choices and pause setting.
@@ -705,6 +717,7 @@ internal sealed unsafe class QuestStepper
                 return;
             case StepKind.Dismount:
                 phase = Phase.Dismount;
+                dropTicket = null;
                 return;
             default:
                 Approach(next, snap);
@@ -1360,8 +1373,9 @@ internal sealed unsafe class QuestStepper
         }
         // The game didn't let go of the quest mount: a teleport drops it (as other tools do), once per quest.
         if (tries == 4 && memory.DropTeleports < StepRules.MaxDropTeleports
-            && Teleporter.NearestTo(snap.Territory, snap.Player) is { } dest && Teleporter.Teleport(dest) == null)
+            && Teleporter.NearestTo(snap.Territory, snap.Player) is { } dest && Teleporter.Teleport(dest, out dropTicket) == null)
         {
+            dropLoad = GameState.AreaLoads.Sequence;
             memory.DropTeleports++;
             Note($"the quest mount stays; teleporting to {dest.Name} to drop it");
             MoveIntent.Expect(40, "dropping the quest mount");

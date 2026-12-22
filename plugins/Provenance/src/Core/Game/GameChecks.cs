@@ -143,6 +143,15 @@ internal static unsafe class GameChecks
             var broken => CheckItem.Broken("Master books", CheckKind.Structure, pages, broken.Value.Detail, "buying at scrip exchanges stops before choosing a page"),
         });
 
+        // So is the game's word that it asks whether a ticket pays for a teleport (see Teleporter).
+        const string ticket = "the teleport's ticket question";
+        items.Add(Teleporter.TicketFlagCheck() switch
+        {
+            null => new CheckItem("Travel", CheckKind.Structure, ticket, CheckState.WhenSeen, "run /prov selfcheck again while the game asks whether to use an Aetheryte Ticket"),
+            true => CheckItem.Ok("Travel", CheckKind.Structure, ticket),
+            false => CheckItem.Broken("Travel", CheckKind.Structure, ticket, "the game's flag and its ticket window don't agree", "the ticket question may be left to you"),
+        });
+
         if (!Services.ClientState.IsLoggedIn || Services.Objects.LocalPlayer is not { } me)
         {
             items.Add(new CheckItem("Provenance's core", CheckKind.Structure, "the character and the zone's layout", CheckState.WhenSeen, "log in and run /prov selfcheck again"));

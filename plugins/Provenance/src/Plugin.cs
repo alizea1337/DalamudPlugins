@@ -740,6 +740,7 @@ public sealed class Plugin : IDalamudPlugin
             if (!posture.HoldsActivities())
                 Activities.Tick((a, e) => Services.Log.Error(e, "{Activity} tick failed", a.Name), now, pause);
             Teleporter.WatchCast();
+            Teleporter.WatchTicket();
             runGil.Watch(Activities.AnyActive, () => GameState.BagCount(1));
             serverBar?.Update();
             TickNavigation();

@@ -452,8 +452,17 @@ internal static unsafe class Teleporter
         return null;
     }
 
-    /// <summary>For a one-off command with no automatic arrival retry.</summary>
-    public static string? Teleport(Destination d) => Teleport(d, out _);
+    /// <summary>For a one-off command with no automatic arrival retry; its ticket question is followed by <see cref="WatchTicket"/>.</summary>
+    public static string? Teleport(Destination d) => Teleport(d, out oneOffTicket);
+
+    private static TeleportTicket? oneOffTicket;
+
+    /// <summary>Every frame: the ticket question of a one-off teleport, answered as a trip's is, until the character leaves or the question's time is up.</summary>
+    public static void WatchTicket()
+    {
+        if (oneOffTicket == null) return;
+        if (GameState.AreaLoads.Loading || WaitForTicket(oneOffTicket) is { Failed: true } || oneOffTicket.Finished) oneOffTicket = null;
+    }
 
     /// <summary>Null means the game accepted the request. The cast may still need a decision from the player.</summary>
     public static string? Teleport(Destination d, out TeleportTicket? ticket)
@@ -479,10 +488,8 @@ internal static unsafe class Teleporter
         if (telepo->Teleport(d.AetheryteId, d.SubIndex))
         {
             toCancel.Asked();
-            var after = telepo->UseTicketInvoker.AddonId;
-            if (telepo->ActiveTeleportRequest || after != 0 && after != before)
-                ticket = new(Environment.TickCount64, before, after);
-            DebugLog.Write("travel", $"teleport to {d.Estate ?? d.Name} (aetheryte {d.AetheryteId}, zone {d.TerritoryId}, {d.GilCost} gil) from zone {Services.ClientState.TerritoryType}");
+            ticket = TeleportTicket.For(Environment.TickCount64, AsksForTicket(telepo), before, telepo->UseTicketInvoker.AddonId);
+            DebugLog.Write("travel", $"teleport to {d.Estate ?? d.Name} (aetheryte {d.AetheryteId}, zone {d.TerritoryId}, {d.GilCost} gil) from zone {Services.ClientState.TerritoryType}{(ticket != null ? "; the game asks about a ticket" : "")}");
             return null;
         }
         NoteRefusal(d, "the game refused the teleport");
@@ -537,6 +544,22 @@ internal static unsafe class Teleporter
         catch (AggregateException) { return null; } // Dalamud's reader of these settings failed to start.
     }
 
+    /// <summary>
+    /// The game holds a teleport back to ask whether an Aetheryte Ticket pays for it: its ticket invoker's own flag, the byte five after
+    /// ClientStructs' <c>AddonId</c> (found in the game's Telepo.Teleport, 2026.11.25 client; read next to <c>AddonId</c> so it moves with the
+    /// struct). Set by the teleport, before the window and its <c>AddonId</c> are there, and cleared by the answer; until then the game takes no
+    /// other teleport. <c>ActiveTeleportRequest</c> is something else: a teleport another player offers.
+    /// </summary>
+    private static bool AsksForTicket(Telepo* telepo) => ((byte*)&telepo->UseTicketInvoker.AddonId)[5] == 1;
+
+    /// <summary>For <c>/prov selfcheck</c>: whether that flag agrees with the ticket window's id; null while the game asks nothing.</summary>
+    public static bool? TicketFlagCheck()
+    {
+        var telepo = Telepo.Addresses.Instance.Value == 0 ? null : Telepo.Instance();
+        if (telepo == null || telepo->UseTicketInvoker.AddonId == 0 && !AsksForTicket(telepo)) return null;
+        return telepo->UseTicketInvoker.AddonId != 0 && AsksForTicket(telepo);
+    }
+
     // Let the teleport observe its own window while it loads. WaitForTicket checks the fresh
     // invoker, the game text and the player's choice before sending any reply.
     internal static bool TicketWindowOpen(TeleportTicket ticket)
@@ -554,14 +577,14 @@ internal static unsafe class Teleporter
     {
         if (ticket == null || ticket.Finished) return null;
         var telepo = Telepo.Instance();
-        var pending = telepo != null && telepo->ActiveTeleportRequest;
+        var asking = telepo != null && AsksForTicket(telepo);
         var invoker = telepo == null ? 0u : telepo->UseTicketInvoker.AddonId;
         var dialog = invoker == 0 ? 0u : Interact.VisibleWindow("SelectYesno");
         var busy = Scene.Busy;
         var prompt = !busy && !ticket.Asked && invoker != 0 && invoker == dialog ? Questions.Prompt(invoker) : null;
         // The ticket asks for an answer once: not before the game lets go of the Yes that is to be pressed.
         if (prompt != null && TicketChoice?.Invoke() == TicketUse.UseTicket && Questions.YesHeld()) prompt = null;
-        var step = ticket.Observe(Environment.TickCount64, pending, Services.Condition[ConditionFlag.Casting],
+        var step = ticket.Observe(Environment.TickCount64, asking, Services.Condition[ConditionFlag.Casting],
             busy, invoker, dialog, prompt, prompt == null ? [] : ticketTexts.Value, congested);
         switch (step)
         {

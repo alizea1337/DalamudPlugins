@@ -138,7 +138,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   place on that planet before taking a crafting mission, otherwise it crafts where the character stands.
 - **After the order**: stay, go back to where the run started, or go to the nearest place ticked
   *Go here when a run ends* in Settings. If you're already at one, you stay there.
-  If the game asks whether to use a teleport ticket during a trip or on the way home, choose in the game window.
+  If the game asks whether to use a teleport ticket during a trip or on the way home, choose in the game window, or set
+  *Aetheryte Tickets* (Settings, Navigation) to answer it for you.
   Close any open Yes/No question and let a pending teleport finish before starting another teleport.
 - **Security**: advanced unstuck, refusing trade requests, staying active (not marked Away) while a run
   works, and limits for a run (gil, time, knock-outs, free inventory slots). Pending vendor orders count against
