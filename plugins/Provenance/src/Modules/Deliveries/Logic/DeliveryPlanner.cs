@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Provenance.Core.Logic.Catalog;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Deliveries.Logic;
@@ -88,8 +89,8 @@ public static class DeliveryPlanner
     public static int ToBuy(int perCraft, int crafts, int free) => Math.Max(0, perCraft * crafts - free);
 
     /// <summary>Where to walk for the vendor of a client's components: its own spot when the shipped table has it in the client's zone, else the client's.</summary>
-    public static Vector2 VendorSpot(uint clientTerritory, Vector2 client, (uint Territory, Vector2 Position)? shipped)
-        => shipped is { } spot && spot.Territory == clientTerritory ? spot.Position : client;
+    public static NpcPlace VendorSpot(uint clientTerritory, Vector2 client, NpcPlace? shipped)
+        => shipped is { } spot && spot.Territory == clientTerritory ? spot : new(clientTerritory, client);
 
     public static bool AllowsScripLoss(DeliveryGoal goal, int rank, bool handInLosingScrips, bool whileRanking)
         => handInLosingScrips || whileRanking && goal == DeliveryGoal.RankUp && rank is > 0 and < DeliveryClient.TopLevel;

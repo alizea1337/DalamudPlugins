@@ -26,6 +26,8 @@ internal sealed record ExchangeOffer(uint ItemId, uint NpcId, string NpcName, ui
     public bool ExactMenu { get; init; }
     /// <summary>The quests and the achievement the game asks for before this NPC sells it (checked besides the way there).</summary>
     public ShopGate Gate { get; init; } = ShopGate.None;
+    /// <summary>The height the NPC stands at, where the trip there needs it (<see cref="NpcPlace.Height"/>).</summary>
+    public float? Height { get; init; }
     /// <summary>The inclusion shop page's InclusionShopCategory row: the live window is searched by it, since the
     /// game leaves empty pages out of its list and <see cref="Page"/> then points elsewhere.</summary>
     public uint CategoryId { get; init; }
@@ -72,11 +74,11 @@ internal sealed class ExchangeIndex
     }
 
     /// <summary>The offers for a set of items.</summary>
-    public static ExchangeIndex Build(IReadOnlySet<uint> wanted, IReadOnlyDictionary<uint, (uint Territory, Vector2 Position)> positions)
+    public static ExchangeIndex Build(IReadOnlySet<uint> wanted, IReadOnlyDictionary<uint, NpcPlace> positions)
         => wanted.Count == 0 ? new ExchangeIndex() : Build((item, _) => wanted.Contains(item), positions);
 
     /// <summary>The offers for every item <paramref name="want"/> takes, asked with the item and the currency it costs.</summary>
-    public static ExchangeIndex Build(Func<uint, uint, bool> want, IReadOnlyDictionary<uint, (uint Territory, Vector2 Position)> positions)
+    public static ExchangeIndex Build(Func<uint, uint, bool> want, IReadOnlyDictionary<uint, NpcPlace> positions)
     {
         var index = new ExchangeIndex();
         var items = Services.Data.GetExcelSheet<Item>();
@@ -111,7 +113,7 @@ internal sealed class ExchangeIndex
         var pre = Services.Data.GetExcelSheet<PreHandler>();
         var territories = Services.Data.GetExcelSheet<TerritoryType>();
         var specials = Services.Data.GetExcelSheet<SpecialShop>();
-        foreach (var (npcId, (territory, position)) in positions)
+        foreach (var (npcId, (territory, position, height)) in positions)
         {
             if (territories.GetRowOrDefault(territory) is not { } t || t.TerritoryIntendedUse.RowId is not (0 or 1)) continue;
             if (npcs.GetRowOrDefault(npcId) is not { } npc) continue;
@@ -146,7 +148,7 @@ internal sealed class ExchangeIndex
                     if (list.Any(o => o.NpcId == npcId && o.SpecialShopId == special)) continue;
                     var row = items.GetRowOrDefault(currency);
                     var currencyName = row is { } r ? (cost > 1 ? GameCatalog.Plural(r) : r.Name.ExtractText()) : "currency";
-                    list.Add(new ExchangeOffer(item, npcId, npcName, territory, position, currency, currencyName, cost, special, inclusion, page, sub, labels, services, units) { CategoryId = category, Gate = gate.And(quest, achievement) });
+                    list.Add(new ExchangeOffer(item, npcId, npcName, territory, position, currency, currencyName, cost, special, inclusion, page, sub, labels, services, units) { CategoryId = category, Gate = gate.And(quest, achievement), Height = height });
                 }
             }
         }

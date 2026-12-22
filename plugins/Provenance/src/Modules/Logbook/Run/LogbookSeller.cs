@@ -66,9 +66,11 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         if (npc != null && Services.ClientState.TerritoryType == vendor.TerritoryId && Interact.InReach(npc) == true)
         { Move(Step.Talk, L($"Opening the shop at {vendor.NpcName}"), 30); return; }
         travel.GoTo(vendor.NpcName, vendor.TerritoryId, vendor.Position, 3.5f,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => id == vendor.NpcId)?.Position, useAethernet: false, variedEnd: true);
-        Move(Step.Travel, L($"Visiting {vendor.NpcName} to sell Logbook items"), 360);
+            () => Interact.Nearest(ObjectKind.EventNpc, id => id == vendor.NpcId)?.Position, vendor.Height, useAethernet: false, variedEnd: true);
+        Move(Step.Travel, VisitLine, 360);
     }
+
+    private string VisitLine => L($"Visiting {vendor!.NpcName} to sell Logbook items");
 
     /// <summary>
     /// The merchant can't be reached or talked to: on to the next one, or stop with the reason when the visit has tried enough of
@@ -150,6 +152,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
             { Fail(L("A dialogue opened on the way to the merchant. Close it before resuming.")); return; }
             travel.Tick();
             Status = travel.Status;
+            if (travel.AgainWithoutHeight()) { Move(Step.Travel, VisitLine, 360); return; }
             if (travel.Current == Travel.State.Failed)
             {
                 var why = travel.Failure ?? L("Could not reach the merchant.");

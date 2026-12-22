@@ -593,6 +593,8 @@ internal sealed class GameCatalog : IGameCatalog
     {
         /// <summary>The same innkeeper under other ids: some characters see one of these at the counter instead (Old Sharlayan's has two).</summary>
         public IReadOnlyList<uint> Others { get; init; } = Array.Empty<uint>();
+        /// <summary>The height they stand at, where the trip there needs it (<see cref="NpcPlace.Height"/>).</summary>
+        public float? Height { get; init; }
         public bool Is(uint npc) => npc == NpcId || Others.Contains(npc);
     }
 
@@ -626,7 +628,7 @@ internal sealed class GameCatalog : IGameCatalog
             return 0;
         }
         var found = new List<Inn>();
-        foreach (var (npcId, (territory, position)) in VendorIndex.LoadPositions())
+        foreach (var (npcId, (territory, position, height)) in VendorIndex.LoadPositions())
         {
             if (npcs.GetRowOrDefault(npcId) is not { } npc) continue;
             var data = npc.ENpcData.FirstOrDefault(d => Room(d.RowId, 0) != 0);
@@ -639,14 +641,14 @@ internal sealed class GameCatalog : IGameCatalog
                 continue;
             }
             var city = territories.GetRowOrDefault(territory)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
-            found.Add(new Inn(npcId, names.GetRowOrDefault(npcId)?.Singular.ExtractText() ?? "innkeeper", territory, position, room, city, WarpOf(data.RowId, 0)));
+            found.Add(new Inn(npcId, names.GetRowOrDefault(npcId)?.Singular.ExtractText() ?? "innkeeper", territory, position, room, city, WarpOf(data.RowId, 0)) { Height = height });
         }
         Inns = found.OrderBy(i => i.City).ToList();
     }
 
     /// <summary>Collectable appraisers with a known position (cities and open zones).</summary>
-    public IReadOnlyList<(uint NpcId, string Name, uint TerritoryId, System.Numerics.Vector2 Position)> Appraisers { get; private set; }
-        = Array.Empty<(uint, string, uint, System.Numerics.Vector2)>();
+    public IReadOnlyList<(uint NpcId, string Name, uint TerritoryId, System.Numerics.Vector2 Position, float? Height)> Appraisers { get; private set; }
+        = Array.Empty<(uint, string, uint, System.Numerics.Vector2, float?)>();
 
     private void IndexAppraisers()
     {
@@ -666,12 +668,12 @@ internal sealed class GameCatalog : IGameCatalog
                 return c.Script.Any(s => s.ScriptArg == AppraiserShop) || c.SpecialLinks.RowId == AppraiserShop;
             return false;
         }
-        var found = new List<(uint, string, uint, System.Numerics.Vector2)>();
-        foreach (var (npcId, (territory, position)) in VendorIndex.LoadPositions())
+        var found = new List<(uint, string, uint, System.Numerics.Vector2, float?)>();
+        foreach (var (npcId, (territory, position, height)) in VendorIndex.LoadPositions())
         {
             if (territories.GetRowOrDefault(territory) is not { } t || t.TerritoryIntendedUse.RowId is not (0 or 1)) continue;
             if (npcs.GetRowOrDefault(npcId) is not { } npc || !npc.ENpcData.Any(d => Leads(d.RowId, 0))) continue;
-            found.Add((npcId, names.GetRowOrDefault(npcId)?.Singular.ExtractText() ?? "collectable appraiser", territory, position));
+            found.Add((npcId, names.GetRowOrDefault(npcId)?.Singular.ExtractText() ?? "collectable appraiser", territory, position, height));
         }
         Appraisers = found;
     }
@@ -783,11 +785,10 @@ internal sealed class GameCatalog : IGameCatalog
                 ManipulationQuest[action.ClassJob.RowId] = action.UnlockLink.RowId;
     }
 
-    private IReadOnlyDictionary<uint, (uint Territory, System.Numerics.Vector2 Position)> npcPositions =
-        new Dictionary<uint, (uint Territory, System.Numerics.Vector2 Position)>();
+    private IReadOnlyDictionary<uint, NpcPlace> npcPositions = new Dictionary<uint, NpcPlace>();
 
     /// <summary>Where the shipped table has a vendor or exchange NPC stand, in any zone; null when it isn't in it.</summary>
-    public (uint Territory, System.Numerics.Vector2 Position)? NpcSpot(uint npc) => npcPositions.TryGetValue(npc, out var spot) ? spot : null;
+    public NpcPlace? NpcSpot(uint npc) => npcPositions.TryGetValue(npc, out var spot) ? spot : null;
 
     private readonly Dictionary<uint, List<OtherSource>> otherSources = new();
 

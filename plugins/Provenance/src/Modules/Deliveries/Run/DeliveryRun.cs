@@ -529,7 +529,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         var price = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(itemId)?.PriceMid ?? 0;
         // The index leaves the Firmament out, but the shipped table has its vendors' spots.
         var spot = DeliveryPlanner.VendorSpot(client.Territory, new Vector2(client.Position.X, client.Position.Z), catalog.NpcSpot(npc));
-        return new VendorOffer(npc, name, 0, client.Territory, spot, price, Array.Empty<string>());
+        return new VendorOffer(npc, name, 0, spot.Territory, spot.Position, price, Array.Empty<string>()) { Height = spot.Height };
     }
 
     private void TickBuy()

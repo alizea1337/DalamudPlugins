@@ -36,7 +36,7 @@ internal sealed unsafe class Appraiser
     private readonly Travel travel = new() { RoofAware = true };
     private readonly List<uint> items = new();
     private readonly ScripBagWait bagWait = new();
-    private (uint NpcId, string Name, uint TerritoryId, System.Numerics.Vector2 Position) npc;
+    private (uint NpcId, string Name, uint TerritoryId, System.Numerics.Vector2 Position, float? Height) npc;
     /// <summary>Appraisers this visit couldn't reach, find or talk to: the next cheapest is tried instead.</summary>
     private readonly HashSet<uint> turnedAway = new();
     private readonly SecondTries again = new();
@@ -190,7 +190,7 @@ internal sealed unsafe class Appraiser
     {
         var place = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(npc.TerritoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
         travel.GoTo(L($"the collectable appraiser in {place}"), npc.TerritoryId, npc.Position, 3.5f,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId)?.Position, variedEnd: true);
+            () => Interact.Nearest(ObjectKind.EventNpc, id => id == npc.NpcId)?.Position, npc.Height, variedEnd: true);
         talkTries = 0;
         menuTry = 0;
         phase = 0;
@@ -279,6 +279,8 @@ internal sealed unsafe class Appraiser
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
+                // With a pause asked for, no new trip: it can cost a teleport.
+                if (!pauseRequested && travel.AgainWithoutHeight()) return;
                 if (travel.Current == Travel.State.Failed)
                 {
                     // A trip the player stopped or a teleport that failed says nothing about this appraiser.

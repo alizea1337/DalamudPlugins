@@ -9,7 +9,7 @@
 // Usage: dotnet run -- <game sqpack folder> <teamcraft npcs.json> <output vendors.json>
 // npcs.json: https://raw.githubusercontent.com/ffxiv-teamcraft/ffxiv-teamcraft/staging/libs/data/src/lib/json/npcs.json
 // Then run NavLab's `vendors <vendors.json> --write <vendors.json>`: it leaves out the vendors that stand only in festival
-// layers (Teamcraft lists them, but they are there only during their festival).
+// layers (Teamcraft lists them, but they are there only during their festival) and adds the height of those a trip can't find without it.
 using System.Globalization;
 using System.Text.Json;
 using Lumina;

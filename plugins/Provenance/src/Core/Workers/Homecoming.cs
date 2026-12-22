@@ -316,7 +316,7 @@ internal sealed unsafe class Homecoming
         var i = inn!;
         arriveIn = i.RoomTerritory;
         Walk(L($"{i.NpcName} in {i.City}"), i.TerritoryId, i.Position, 3.5f, Then.Talk,
-            () => Interact.Nearest(ObjectKind.EventNpc, i.Is)?.Position);
+            () => Interact.Nearest(ObjectKind.EventNpc, i.Is)?.Position, i.Height);
     }
 
     /// <summary>
@@ -377,6 +377,7 @@ internal sealed unsafe class Homecoming
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
+                if (then == Then.Talk && travel.AgainWithoutHeight()) return;
                 if (travel.Current == Travel.State.Failed)
                 {
                     // Inside the house, apartment or inn room already: the walk to its saved point failed, but anywhere in it is

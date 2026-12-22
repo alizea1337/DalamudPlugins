@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Provenance.Core.Logic.Catalog;
 using Provenance.Modules.Deliveries.Logic;
 using Xunit;
 
@@ -437,9 +438,10 @@ public class DeliveryPlannerTests
     public void AComponentVendorIsWalkedToWhereItStandsAndFromTheClientOnlyWhenThatIsntKnown()
     {
         var client = new Vector2(66, 60);
-        Assert.Equal(new Vector2(149.4f, 68.4f), DeliveryPlanner.VendorSpot(886, client, (886, new Vector2(149.4f, 68.4f))));
-        Assert.Equal(client, DeliveryPlanner.VendorSpot(886, client, (820, new Vector2(149.4f, 68.4f))));
-        Assert.Equal(client, DeliveryPlanner.VendorSpot(886, client, null));
+        var stand = new NpcPlace(886, new Vector2(149.4f, 68.4f), 12f);
+        Assert.Equal(stand, DeliveryPlanner.VendorSpot(886, client, stand));
+        Assert.Equal(new NpcPlace(886, client), DeliveryPlanner.VendorSpot(886, client, stand with { Territory = 820 }));
+        Assert.Equal(new NpcPlace(886, client), DeliveryPlanner.VendorSpot(886, client, null));
     }
 
     [Fact]

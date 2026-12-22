@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Text.Json;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Logic.Catalog;
 
@@ -15,6 +14,8 @@ internal sealed record VendorOffer(uint NpcId, string NpcName, uint ShopId, uint
 {
     /// <summary>The quests and the achievement the game asks for before this NPC sells it.</summary>
     public ShopGate Gate { get; init; } = ShopGate.None;
+    /// <summary>The height the NPC stands at, where the trip there needs it (<see cref="NpcPlace.Height"/>).</summary>
+    public float? Height { get; init; }
     public string PlaceName => Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(TerritoryId)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
 }
 
@@ -55,7 +56,7 @@ internal sealed class VendorIndex
         var topics = Services.Data.GetExcelSheet<TopicSelect>();
         var pre = Services.Data.GetExcelSheet<PreHandler>();
 
-        foreach (var (npcId, (territory, position)) in positions)
+        foreach (var (npcId, (territory, position, height)) in positions)
         {
             // Cities (0) and open zones (1) only; housing districts and instances are left out.
             if (territories.GetRowOrDefault(territory) is not { } t || t.TerritoryIntendedUse.RowId is not (0 or 1)) continue;
@@ -83,7 +84,7 @@ internal sealed class VendorIndex
                         if (list.Any(o => o.NpcId == npcId && o.ShopId == id)) continue;
                         // Which of the two quests a few items name counts isn't known: closed only while neither is done.
                         var quests = entry.QuestRequired.Where(q => q.RowId != 0).Select(q => ShopAccess.KnownQuest(q.RowId)).ToList();
-                        var offer = new VendorOffer(npcId, npcName, id, territory, position, price, path) { Gate = gate };
+                        var offer = new VendorOffer(npcId, npcName, id, territory, position, price, path) { Gate = gate, Height = height };
                         var own = gate.And(quests.Count == 1 ? quests[0] : 0, entry.AchievementRequired.RowId);
                         list.Add(offer with { Gate = quests.Count > 1 && !quests.Contains(0) ? own.AndAny(quests) : own });
                         // The shop itself doesn't ask for what one of its items does.
@@ -103,17 +104,17 @@ internal sealed class VendorIndex
         return index;
     }
 
-    /// <summary>NPC id → zone and world X/Z, from the shipped vendors.json (gil vendors and exchanges).</summary>
-    internal static Dictionary<uint, (uint Territory, Vector2 Position)> LoadPositions()
+    /// <summary>NPC id → where it stands, from the shipped vendors.json (gil vendors and exchanges).</summary>
+    internal static Dictionary<uint, NpcPlace> LoadPositions()
     {
-        var result = new Dictionary<uint, (uint, Vector2)>();
+        var result = new Dictionary<uint, NpcPlace>();
         // A table that can't be read (a rebuild gone wrong) turns vendor buying off, never the whole catalogue.
         try { ReadPositions(result); }
         catch (Exception e) { Services.Log.Error(e, "vendors.json couldn't be read; vendor buying knows only what it read before the error"); }
         return result;
     }
 
-    private static void ReadPositions(Dictionary<uint, (uint, Vector2)> result)
+    private static void ReadPositions(Dictionary<uint, NpcPlace> result)
     {
         using var stream = typeof(VendorIndex).Assembly.GetManifestResourceStream(Resource);
         if (stream == null)
@@ -121,12 +122,6 @@ internal sealed class VendorIndex
             Services.Log.Warning("vendors.json is missing from the plugin; vendor buying is off");
             return;
         }
-        using var doc = JsonDocument.Parse(stream);
-        foreach (var npc in doc.RootElement.GetProperty("vendors").EnumerateObject())
-        {
-            if (!uint.TryParse(npc.Name, out var id)) continue;
-            var v = npc.Value;
-            result[id] = ((uint)v[0].GetSingle(), new Vector2(v[1].GetSingle(), v[2].GetSingle()));
-        }
+        NpcPlaces.Read(stream, result);
     }
 }

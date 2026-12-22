@@ -164,6 +164,8 @@ internal sealed unsafe partial class Travel
     private Vector2 approx;
     /// <summary>The target's height when the caller knows it (a Level row, a spawn point); null: from where the player stands.</summary>
     private float? approxHeight;
+    /// <summary>The same trip without the height its caller gave (null: it gave none, or a saved landing's applies).</summary>
+    private Action? withoutHeight;
     /// <summary>Arriving at a spot whose height is known (and isn't in view yet): this far above or below it at most, or the trip's own reach when wider.</summary>
     public const float SpotRise = TravelLeg.SpotRise;
     private float range;
@@ -493,6 +495,8 @@ internal sealed unsafe partial class Travel
             exactPosition = () => spot;
             withinYalms = Math.Min(withinYalms, 1.5f);
         }
+        withoutHeight = height == null || saved != null ? null
+            : () => GoTo(description, territoryId, approximateXz, withinYalms, exactPosition, null, useAethernet, useSavedLanding, variedEnd, exactLanding, landOnGoal, walkRise);
         what = description;
         teleportClock.CutShort();
         // A cast running as the trip starts (the clock only sees frames while a trip runs): a teleport waits for it to be over.
@@ -808,6 +812,19 @@ internal sealed unsafe partial class Travel
         else LeaveCrystal();
         crystalTrip?.Cancel();
         Current = State.Idle;
+    }
+
+    /// <summary>Starts a failed trip once more without the height it was given, where that may help (<see cref="FailedTrip"/>); true when it did.</summary>
+    public bool AgainWithoutHeight()
+    {
+        if (Current != State.Failed || withoutHeight is not { } again) return false;
+        var end = new FailedTrip(HeightGiven: true, SpotOutOfReach, PassingRefusal, TargetSeen: exact?.Invoke() != null,
+            Ended: StoppedByPlayer || SteeringConflict || TicketFailure != null);
+        if (!end.AgainWithoutHeight) return false;
+        Note($"{what}: not reached at the height given ({approxHeight:0}); once more without it");
+        Cancel();
+        again();
+        return true;
     }
 
     public void Tick()
