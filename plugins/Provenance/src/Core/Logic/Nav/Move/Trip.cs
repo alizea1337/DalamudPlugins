@@ -422,6 +422,7 @@ public sealed partial class Trip
     /// <summary>The trip failed on the planner's answer from the map (<see cref="TripPlan.MapAnswer"/>).</summary>
     public bool FailureMapAnswer { get; private set; }
     internal bool FlightOnlyRefusal { get; private set; }
+    internal bool GoalOffGround { get; private set; }
 
     /// <summary>A plain word on a choice made on the way (the ground for a failed flight map, on foot for a mount that didn't come).</summary>
     public string Note { get; private set; } = "";
@@ -717,6 +718,7 @@ public sealed partial class Trip
             // usual unsticking still applies.
             NoHeadway = plan.StartBlocked;
             FlightOnlyRefusal = plan.FlightOnlyRefusal;
+            GoalOffGround = plan.GoalOffGround;
             Fail(plan.Failure, plan.Retryable, plan.MapAnswer && Ways == 0);
             return;
         }

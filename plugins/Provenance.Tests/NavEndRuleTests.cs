@@ -38,6 +38,22 @@ public sealed class NavEndRuleTests
     }
 
     [Fact]
+    public void A_bare_spot_off_the_ground_is_given_up_on_foot_without_paying_for_the_same_answer()
+    {
+        // Another plugin's trip to a spot with nothing standing there: no ground near it, and no flying to reach it by.
+        static NavEndStep Next(bool offGround, bool bareSpotOnFoot, bool unsticking = false)
+            => NavEndRule.After(new NavFailure("no ground near it", MapAnswer: true) { GoalOffGround = offGround }, false, true, unsticking, false, bareSpotOnFoot);
+        Assert.Equal(NavEndStep.GiveUp, Next(offGround: true, bareSpotOnFoot: true));
+        // Neither would the unsticking's own teleport help it.
+        Assert.Equal(NavEndStep.GiveUp, Next(offGround: true, bareSpotOnFoot: true, unsticking: true));
+        // One with ground that isn't joined to the way from here, one that may be flown to, and an NPC: the aetheryte may still help.
+        Assert.Equal(NavEndStep.TeleportAndAskAgain, Next(offGround: false, bareSpotOnFoot: true));
+        Assert.Equal(NavEndStep.TeleportAndAskAgain, Next(offGround: true, bareSpotOnFoot: false));
+        // A passing failure is still asked again.
+        Assert.Equal(NavEndStep.AskAgain, NavEndRule.After(new NavFailure("still being built", Retryable: true) { GoalOffGround = true }, false, true, false, false, true));
+    }
+
+    [Fact]
     public void A_trip_that_stopped_on_the_way_without_a_map_answer_still_gets_the_usual_unsticking()
     {
         Assert.Equal(NavEndStep.Unstick, NavEndRule.After(false, retryable: false, mapAnswer: false, giveUpOnMapAnswer: true, canTeleport: true, noHeadway: true));

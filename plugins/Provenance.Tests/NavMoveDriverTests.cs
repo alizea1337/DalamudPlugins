@@ -879,14 +879,16 @@ public class NavMoveDriverTests
         Assert.True(driver.Failure!.SteppedAside, driver.Failure.Text);
         Assert.True(driver.Failure.NoHeadway);
         Assert.False(driver.Failure.LandingRefused);
+        Assert.False(driver.Failure.GoalOffGround);
 
         // The same goal again, and the map says there is no way: no step aside of its own.
         Assert.Equal(GoResult.Started, driver.Go(Request(w.At, goal), Zone, w.T).Result);
-        driver.Planned(TripPlan.Fail("No way there: the map has no ground near it.") with { MapAnswer = true }, w.T);
+        driver.Planned(TripPlan.Fail("No way there: the map has no ground near it.") with { MapAnswer = true, GoalOffGround = true }, w.T);
         w.Step(driver);
         Assert.False(driver.Busy);
         Assert.False(driver.Failure!.SteppedAside, driver.Failure.Text);
         Assert.False(driver.Failure.NoHeadway);
+        Assert.True(driver.Failure.GoalOffGround);
 
         // And again, knocked out on the way.
         Assert.Equal(GoResult.Started, driver.Go(Request(w.At, goal), Zone, w.T).Result);

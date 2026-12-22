@@ -375,6 +375,8 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     internal bool MapAnswer { get; init; }
     /// <summary>Only the walk from a proposed landing failed. A ground route to the goal hasn't been ruled out.</summary>
     internal bool FlightOnlyRefusal { get; init; }
+    /// <summary>The map has no ground near the goal at all (<see cref="PathEnd.GoalOffMesh"/>), so on foot no start gets there.</summary>
+    internal bool GoalOffGround { get; init; }
     /// <summary>A ground start on a prop or off the map where a step aside could change the answer.</summary>
     internal bool StartBlocked { get; init; }
 
@@ -991,7 +993,7 @@ public static class TripPlanner
                     {
                         // Keep the flight's reason for recovery, but remember whether the direct walk also refused the goal.
                         var groundRefused = !onFoot && !passing && goalSide;
-                        return flown with { FlightOnlyRefusal = !groundRefused };
+                        return flown with { FlightOnlyRefusal = !groundRefused, GoalOffGround = ground.End == PathEnd.GoalOffMesh };
                     }
                     note = L("Taking the walking route because no flight to the goal was found.");
                 }
@@ -1091,7 +1093,8 @@ public static class TripPlanner
             ways.Add(RouteKind.Ground, PrimaryWalk());
             return null;
         }
-        return MapFailure(failure ?? L($"No way there: {why}."), passing, goalSide) with { StartBlocked = !passing && !goalSide };
+        return MapFailure(failure ?? L($"No way there: {why}."), passing, goalSide)
+            with { StartBlocked = !passing && !goalSide, GoalOffGround = ground.End == PathEnd.GoalOffMesh };
 
         TripPlan PrimaryWalk()
         {

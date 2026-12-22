@@ -432,7 +432,8 @@ internal sealed unsafe partial class Travel
 
     /// <summary>
     /// The goal is a bare spot another plugin named, with nothing standing there: when the way ends short of it, that is where the ground
-    /// ends, and the trip fails there instead of unsticking and paying for the rescue teleport to get the same answer.
+    /// ends, and the trip fails there instead of unsticking and paying for the rescue teleport to get the same answer. So does a trip on
+    /// foot to one with no ground near it (<see cref="NavEndRule.OutOfReach"/>).
     /// </summary>
     public bool BareSpot { get; init; }
 
@@ -1525,7 +1526,8 @@ internal sealed unsafe partial class Travel
                 lastNavFailure = ended;
                 // Unsticking has begun while the trip is stuck at least once and hasn't made real headway since (the count starts over
                 // after HeadwayAfterStuck yalms, above); until then a map answer goes on with the unsticking.
-                switch (NavEndRule.After(ended, GiveUpOnMapAnswer, MapAnswerTeleport, stuckCount > 0, triedLaunch))
+                var bareSpotOnFoot = BareSpot && !MayFlyTrip;
+                switch (NavEndRule.After(ended, GiveUpOnMapAnswer, MapAnswerTeleport, stuckCount > 0, triedLaunch, bareSpotOnFoot))
                 {
                     case NavEndStep.OtherLaunch:
                         triedLaunch = true;
@@ -1567,7 +1569,7 @@ internal sealed unsafe partial class Travel
                     case NavEndStep.GiveUp:
                         Note($"{what}: {Navigator.Name}: {ended.Text} (giving up without unsticking)");
                         RouteRefusal = walkLeg.DestinationRefusal(ended, exactLanding);
-                        FailToReach(ended.Text + (ended.MapAnswer ? RescueTooDear() : ""));
+                        FailToReach(ended.Text + (ended.MapAnswer && !NavEndRule.OutOfReach(ended, bareSpotOnFoot) ? RescueTooDear() : ""));
                         return;
                 }
                 Note($"{what}: {ended.Text} Asking again.");

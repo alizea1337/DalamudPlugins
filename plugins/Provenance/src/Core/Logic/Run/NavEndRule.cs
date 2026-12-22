@@ -16,19 +16,26 @@ internal enum NavEndStep { StoppedByPlayer, AskAgain, Unstick, UnstickPastNewWay
 /// character got stuck on the way), a subsequent map answer continues the recovery. Other terminal failures stop at once.
 /// A trip whose own guard already stepped aside and worked out a new way before it stopped skips the unsticking's first step (another way): it would only ask
 /// the same again (6 Dec 2026 log, Limsa's aethernet: the whole ladder seven times).
+/// A bare spot another plugin named, off the ground in a trip that can't fly, is given up at once: no start gets there.
 /// </summary>
 internal static class NavEndRule
 {
-    public static NavEndStep After(NavFailure failure, bool giveUpOnMapAnswer, bool canTeleport, bool unsticking, bool triedLaunch)
+    /// <param name="bareSpotOnFoot">The goal is a bare spot (<c>Travel.BareSpot</c>) and the trip can't fly.</param>
+    public static NavEndStep After(NavFailure failure, bool giveUpOnMapAnswer, bool canTeleport, bool unsticking, bool triedLaunch,
+        bool bareSpotOnFoot = false)
     {
         if (!failure.ByPlayer && !failure.Retryable)
         {
+            if (OutOfReach(failure, bareSpotOnFoot)) return NavEndStep.GiveUp;
             if (failure.TakeOffRefused) return triedLaunch ? NavEndStep.GiveUp : NavEndStep.OtherLaunch;
             if (failure.LandingRefused) return NavEndStep.LandNearby;
         }
         return After(failure.ByPlayer, failure.Retryable, failure.MapAnswer, giveUpOnMapAnswer, canTeleport,
             unsticking, failure.SteppedAside, failure.NoHeadway);
     }
+
+    /// <summary>A bare spot with no ground near it, on foot: a teleport to the zone's aetheryte would only be paid for the same answer.</summary>
+    public static bool OutOfReach(NavFailure failure, bool bareSpotOnFoot) => bareSpotOnFoot && failure.GoalOffGround;
 
     /// <param name="steppedAside">The trip stepped aside and planned again on its own before it stopped (<see cref="Nav.Move.NavFailure.SteppedAside"/>).</param>
     public static NavEndStep After(bool byPlayer, bool retryable, bool mapAnswer, bool giveUpOnMapAnswer, bool canTeleport, bool unsticking = false,

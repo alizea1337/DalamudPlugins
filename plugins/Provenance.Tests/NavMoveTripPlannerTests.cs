@@ -2398,6 +2398,24 @@ public class NavMoveTripPlannerTests
         Assert.True(short_.MapAnswer);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Only_a_goal_with_no_ground_near_it_is_said_to_be_off_the_ground(bool mayFly)
+    {
+        // The flight, where the trip may fly, finds no ground to come down on either.
+        TripPlan To(GroundPath walk) => Plan(new FakeMaps { WalkAnswer = (_, _) => Ready(walk), AirNearAnswer = _ => new Vector3(0, 2, 90) },
+            Request(new Vector3(0, 0, 100), mayFly: mayFly, mounted: mayFly));
+
+        var off = To(new GroundPath(PathEnd.GoalOffMesh));
+        Assert.True(off.MapAnswer, off.Failure);
+        Assert.True(off.GoalOffGround);
+        // Ground of its own that nothing joins to the way (an island, a ledge): a start somewhere else may still get there.
+        var island = To(new GroundPath(PathEnd.Unreachable, [Vector3.Zero, new Vector3(0, 0, 80)]));
+        Assert.True(island.MapAnswer, island.Failure);
+        Assert.False(island.GoalOffGround);
+    }
+
     [Fact]
     public void A_way_ending_right_over_a_goal_on_a_floor_under_the_ground_gets_there_with_the_callers_height_allowance()
     {
