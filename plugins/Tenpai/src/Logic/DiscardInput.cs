@@ -65,7 +65,14 @@ internal sealed class DiscardSteps
 }
 
 /// <summary>One input the window took that Tenpai did not give: its number, and the hand slots showing the face it names.</summary>
-internal readonly record struct Heard(int Op, int[] Slots);
+internal readonly record struct Heard(int Op, int[] Slots)
+{
+    /// <summary>What the window takes from the player: a tile discarded, a call answered, a call's variant, a tile taken.</summary>
+    public const int Discards = 7, Answers = 11, Variant = 12, Takes = 15;
+
+    /// <summary>The player's doing; the window sends others by itself.</summary>
+    public static bool IsPlayers(int op) => op is Discards or Answers or Variant or Takes;
+}
 
 /// <summary>
 /// Tells the player choosing a tile from the game's own raise and from Tenpai's, by two witnesses. A tile taken goes through the
@@ -89,8 +96,6 @@ internal sealed class RaiseWatch
     private const long Opening = 1000;
     // No turn's time is up before ten seconds: one that ended well before that was played, whether that was heard or not.
     private const long Whole = 8000;
-    // What the window takes from the player on their turn: a tile discarded, a call answered, a call's variant, a tile taken.
-    private const int Discards = 7, Answers = 11, Variant = 12, Takes = 15;
     // opened starts anew with the call list and Tenpai's answers; began is the turn's real start.
     private long prompt = long.MinValue, opened, last;
     private (long Prompt, long At) began = (long.MinValue, 0);
@@ -169,9 +174,9 @@ internal sealed class RaiseWatch
     {
         foreach (var heard in inputs)
         {
-            if (heard.Op is not (Discards or Answers or Variant or Takes)) continue;
+            if (!Heard.IsPlayers(heard.Op)) continue;
             input = now;
-            if (heard.Op != Takes) { early = false; continue; }
+            if (heard.Op != Heard.Takes) { early = false; continue; }
             Turn(prompt, now);
             if (heard.Slots.Length > 0) (picked, early, selected) = ((heard.Slots, now), null, false);
         }

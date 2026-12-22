@@ -19,8 +19,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     private int landingKind = -1;
     private long? disabledSince;
     private long handedLogged = -1, playedPrompt = -1;
-    // The answer last given to a call list.
-    private (long Prompt, Call Action, int Option) answered = (-1, default, -1);
+    // Who has answered the call list, Tenpai or the player.
+    private readonly CallAnswers answers = new();
     // The prompt whose self-drawn win was passed.
     private long passedWin = -1;
     private Situation? turn;
@@ -274,7 +274,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
 
         // New deals (state 2) advance on their own. Never acknowledge one twice.
         if (state == EmjState.Deal) { reader.Reset(); declared = null; }
-        if (chi is { } pick && table.Picker == true)
+        if (chi is { } pick && table.Picker == true && !answers.ByHand(prompt))
         {
             if (MayAct(prompt + 1, now, play) && !Logged(reader.PickSequence(addon, pick.Low, pick.Offered), "chi pick")) Stop(Reason.Picker);
             return prompt;
@@ -391,6 +391,12 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
         if (Settings.Autoplay && mine && now - entered >= Settling && Blocked(addon) is { } gate) Wait(prompt, gate);
         if (plan.Action != Call.Discard)
         {
+            // The player's own answer stands, whatever the list still shows. One the game did not take leaves the turn to them.
+            if (answers.ByHand(prompt))
+            {
+                if (play) Wait(prompt, "the player has answered the call list");
+                return prompt;
+            }
             // On the own turn a tile the player took comes before a quad or a riichi as well, and before a win when they took it
             // with the win on offer. A quad discards none, and the drawn tile doesn't hold back the win it makes.
             if (play && EmjState.Own(state) &&
@@ -399,15 +405,15 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
             // After a highlight the gate takes no earlier stage: the win goes out in place of the commit.
             long stage = steps.Tile(prompt) == null ? prompt : prompt + 3;
             bool send = MayAct(stage, now, play, key);
-            // A list still moving in can swallow the answer: when the same line can still be chosen a second later, it is given
-            // once more.
-            if (send || play && answered == (prompt, plan.Action, plan.Option) && reader.ActionReady(addon, snapshot, plan) && MayRepeat(stage, now))
+            // A list still moving in can swallow the answer: when the same line can still be chosen a second later, and the player
+            // has done nothing meanwhile, it is given once more.
+            if (send || play && answers.Repeats(prompt, plan.Action, plan.Option) && reader.ActionReady(addon, snapshot, plan) && MayRepeat(stage, now))
             {
                 // The window's answer tells nothing certain; a call the game did not take leaves the gate waiting, and the turn
                 // goes to the player after its bound.
                 if (!reader.ActionReady(addon, snapshot, plan)) { Stop(Reason.NotReady); return prompt; }
                 if (Fire(addon, [11, plan.Option]) == null) { Stop(Reason.Refused); return prompt; }
-                answered = (prompt, plan.Action, plan.Option);
+                answers.Give(prompt, plan.Action, plan.Option);
                 if (EmjState.Own(state)) raise.Restart();
                 if (plan.Action == Call.Pass && snapshot.Options.Contains(Call.Tsumo)) passedWin = prompt;
                 if (plan.Action == Call.Riichi)
@@ -483,6 +489,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
             // The player passed the win themselves.
             if (op == 11 && table.Options.Contains(Call.Tsumo) && table.Options.ElementAtOrDefault(value) == Call.Pass) passedWin = prompt;
         }
+        answers.Hear(prompt, given, table);
         raise.Hear(prompt, given.Select(g => new Heard(g.Op, table.Slots.Where(s => s.Tile.Kind >= 0 && s.Icon == g.Value).Select(s => s.Number).ToArray())), now);
     }
 
