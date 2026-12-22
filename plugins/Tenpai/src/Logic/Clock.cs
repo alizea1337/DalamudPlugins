@@ -107,7 +107,8 @@ internal static class Clock
 /// The time one prompt gives: until when the look-ahead may think, and when a turn autoplay has not finished goes to the
 /// player. It takes every reading of the game's timer and tells a misread from a real one: no turn is shorter than
 /// <see cref="Playable"/> seconds, so a reading that would make this one shorter, the time already gone by included, counts
-/// as unread; and after the first one, two readings a second apart must agree on when the turn ends.
+/// as unread; and after the first one, two readings a second apart must agree on when the turn ends. Those also correct a
+/// first one that was wrong, such as the last turn's value still on screen.
 /// </summary>
 internal sealed class TurnClock
 {
@@ -146,7 +147,7 @@ internal sealed class TurnClock
         Deadline = now + Budget;
     }
 
-    /// <summary>A later reading in the same prompt. It only ever shortens the search; the turn's end is taken from the first one believed.</summary>
+    /// <summary>A later reading in the same prompt. It only ever shortens the search; two that agree also correct the turn's end.</summary>
     public void Read(int? seconds, long now)
     {
         if (seconds is not { } left || now - opened + left * 1000L < Playable * 1000L) return;
@@ -155,10 +156,16 @@ internal sealed class TurnClock
         if (seen is not { } before || Math.Abs(ends - before.Ends) >= 1000) { seen = (ends, now); return; }
         if (now - before.At < 1000) return;
         Deadline = Math.Min(Deadline, now + Clock.Budget(left, think, calls));
-        if (known || left < Playable) return;
+        if (left < Playable) return;
+        // Whole seconds put the end up to a second late, so only a turn that is off by more is corrected.
+        ends = Math.Min(ends, before.Ends);
+        if (known && (Math.Abs(end - ends) < 2000 || LostTens(end - ends))) return;
         known = true;
         end = ends;
     }
+
+    // Ten or twenty seconds shorter than believed: the tens digit went missing, and the ones digit counts on by itself.
+    private static bool LostTens(long shorter) => Math.Abs(shorter - 10_000) <= 1500 || Math.Abs(shorter - 20_000) <= 1500;
 
     /// <summary>
     /// The own turn's call list has come after the clock was opened: the search gives up the time a riichi's inputs need. It

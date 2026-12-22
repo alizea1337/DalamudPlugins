@@ -309,6 +309,32 @@ public class LookaheadTests
         Assert.False(clock.Late(8, 5600));
     }
 
+    // The timer's first value, the seconds the turn really has, and when it goes to the player.
+    [Theory]
+    [InlineData(15, 15, false, 12500)]
+    [InlineData(20, 20, false, 17500)]
+    // The last turn's value still up as this one opened.
+    [InlineData(15, 10, false, 7500)]
+    [InlineData(20, 15, false, 12500)]
+    // Read too low.
+    [InlineData(10, 15, false, 12500)]
+    [InlineData(8, 15, false, 12500)]
+    // The tens digit goes missing after the first reading.
+    [InlineData(20, 20, true, 17500)]
+    [InlineData(15, 15, true, 12500)]
+    public void TwoLaterReadingsThatAgreeSettleWhenTheTurnEnds(int first, int real, bool lost, long late)
+    {
+        var clock = Opened(first);
+        long at = 0;
+        for (long now = 100; now < real * 1000 && at == 0; now += 100)
+        {
+            int left = (int)Math.Ceiling((real * 1000 - now) / 1000.0);
+            clock.Read(lost ? left % 10 : left, now);
+            if (clock.Late(8, now)) at = now;
+        }
+        Assert.InRange(at, late - 1000, late + 200);
+    }
+
     [Fact]
     public void ATurnClosesWhileADiscardStillFitsBeforeItIsHandedOver()
     {
