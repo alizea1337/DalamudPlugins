@@ -336,11 +336,13 @@ public sealed class GroundMap : IDisposable
         => Read((a, b), static (map, s, q) => map.Straight(s, q.a, q.b));
 
     /// <summary>
-    /// Whether one can walk in a straight line from <paramref name="a"/> to <paramref name="b"/> itself: the ground map goes on right to b,
-    /// not only to somewhere within a yalm of it (<see cref="Walkable"/>). For a step that ends there without another look at the ground.
+    /// Whether one can walk in a straight line from <paramref name="a"/> to <paramref name="b"/> itself: the ground map goes on to b, not
+    /// only to somewhere within a yalm of it (<see cref="Walkable"/>). For a step that ends there without another look at the ground. One
+    /// cell of slack lets a character pressed against a wall, a little off the map, step along it; even on the diagonal that is less than
+    /// the room the map keeps from a real edge (<see cref="GroundSettings.AgentRadius"/>).
     /// </summary>
     public bool WalkableTo(Vector3 a, Vector3 b)
-        => Read((a, b), static (map, s, q) => map.Straight(s, q.a, q.b, endReach: 0.05f));
+        => Read((a, b), static (map, s, q) => map.Straight(s, q.a, q.b, endReach: map.Settings.CellSize));
 
     /// <summary>A turn the character can walk at the supplied X/Z coordinates and floor heights, without snapping either end.</summary>
     public bool GroundTurnClear(Vector3 from, Vector3 to)

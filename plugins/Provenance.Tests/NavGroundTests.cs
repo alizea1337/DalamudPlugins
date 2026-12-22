@@ -155,6 +155,19 @@ public class NavGroundTests
     }
 
     [Fact]
+    public void FromAWallTheCharacterLeansOnTheWayAlongItIsOpen()
+    {
+        // Where the body stops at a wall can lie a little off the map: the map keeps its room in whole cells.
+        using var map = BuildAll(new ZoneScene.Builder().Floor(0, 0, 40, 40, 0).Block(new(0, 0, 20), new(40, 5, 21)).Build(), GroundSettings.Game);
+        for (var x = 10f; x <= 30; x += 2.5f)
+        {
+            var at = Assert.IsType<Vector3>(map.Nearest(new(x, 0, 19.7f), 1f, 1f)) + Vector3.UnitZ * 0.1f;
+            Assert.True(map.WalkableTo(at, at + Vector3.UnitX * 5), $"from {x}");
+            Assert.False(map.WalkableTo(at, at + Vector3.UnitZ * 0.5f), $"into the wall from {x}");
+        }
+    }
+
+    [Fact]
     public void ATurnMustStayOnTheFloorEvenJustPastItsErodedEdge()
     {
         using var map = BuildAll(new ZoneScene.Builder().Floor(0, 0, 24, 16, 0).Build());
