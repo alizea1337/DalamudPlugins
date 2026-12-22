@@ -26,5 +26,8 @@ public readonly record struct TeleportPayment(int Tickets, uint? Setting, uint A
     /// </summary>
     public bool NoGil(long price, long inBags) => ByTicket(price) || Asked(price) && Answer != TicketUse.PayGil && price > inBags;
 
+    /// <summary>The bags hold the price of a teleport, or a ticket can pay it.</summary>
+    public bool CanPay(long price, long inBags) => price <= inBags || NoGil(price, inBags);
+
     private bool Asked(long price) => Tickets > 0 && (Setting is 0 || Setting is 3 && price >= Allowance);
 }

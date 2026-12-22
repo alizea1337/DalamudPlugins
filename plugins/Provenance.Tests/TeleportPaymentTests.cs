@@ -57,4 +57,17 @@ public class TeleportPaymentTests
     [InlineData(1, 0u, 300, TicketUse.UseTicket, 299, true)]
     public void NoGilCanGoWhereATicketIsCertainOrTheGameAsksAndTheBagsDontHoldThePrice(int tickets, uint? setting, long price, TicketUse answer, long inBags, bool noGil)
         => Assert.Equal(noGil, new TeleportPayment(tickets, setting, Allowance: 500, answer).NoGil(price, inBags));
+
+    [Theory]
+    // The bags hold the 300 gil.
+    [InlineData(0, 2u, TicketUse.PayGil, 300, true)]
+    [InlineData(0, 2u, TicketUse.PayGil, 299, false)]
+    // They don't, but a ticket pays: the game takes one without asking, or asks and may be told so.
+    [InlineData(1, 1u, TicketUse.PayGil, 0, true)]
+    [InlineData(1, 0u, TicketUse.Ask, 0, true)]
+    [InlineData(1, 0u, TicketUse.PayGil, 299, false)]
+    [InlineData(1, 2u, TicketUse.UseTicket, 299, false)]
+    [InlineData(0, 1u, TicketUse.UseTicket, 299, false)]
+    public void ATeleportCanBePaidWithTheGilInTheBagsOrATicket(int tickets, uint setting, TicketUse answer, long inBags, bool can)
+        => Assert.Equal(can, new TeleportPayment(tickets, setting, Allowance: 500, answer).CanPay(300, inBags));
 }

@@ -117,10 +117,11 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
     // An iterator: the teleport list is read only when no merchant of this zone is left.
     private static IEnumerable<VendorOffer> ByTeleport(IEnumerable<VendorOffer> shops)
     {
-        var gil = LogbookShop.Gil;
+        if (LogbookShop.Gil is not { } gil) yield break;
+        var payment = Teleporter.Payment;
         var offers =
                 from destination in Teleporter.Unlocked()
-                where destination.GilCost <= gil && destination.Estate == null
+                where payment.CanPay(destination.GilCost, gil) && destination.Estate == null
                 let at = Teleporter.Position(destination.AetheryteId)
                 where at.HasValue
                 let position = at.GetValueOrDefault()

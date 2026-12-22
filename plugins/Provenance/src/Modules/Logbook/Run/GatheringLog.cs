@@ -93,7 +93,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         if (site.Territory != here)
         {
             var teleport = Teleporter.NearestTo(site.Territory, site.Position) ?? Teleporter.AethernetRoute(site.Territory)?.Main;
-            if (teleport != null && teleport.TerritoryId != here && teleport.GilCost > GameState.BagCount(1))
+            if (teleport != null && teleport.TerritoryId != here && !Teleporter.Payment.CanPay(teleport.GilCost, GameState.BagCount(1)))
             { pendingFailure = L($"You need {teleport.GilCost:N0} gil for this teleport."); return; }
         }
         current = entry;
