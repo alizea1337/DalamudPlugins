@@ -1487,7 +1487,8 @@ public class NavMapsTests
         var at = new Vector3(8, 0, 8);
         var last = new TileCoord(2, 2);
         using var gate = new ManualResetEventSlim();
-        using var maps = WithOneTileToAdd(new Setup(), Zone(), at, last, gate);
+        var setup = new Setup();
+        using var maps = WithOneTileToAdd(setup, Zone(), at, last, gate);
         var ground = maps.Ground!;
         var asked = 0;
         var over = false;
@@ -1508,6 +1509,10 @@ public class NavMapsTests
             Assert.True(maps.WaitSettled(TimeSpan.FromSeconds(30)));
             Assert.True(ground.Has(last));
             Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+            // How long the tile was kept out is in the log, so a hitch from here can be seen in a report.
+            var waited = System.Text.RegularExpressions.Regex.Match(setup.Log.Last(l => l.Contains("ready in ")), @"; longest wait for a search (\d+) ms");
+            Assert.True(waited.Success);
+            Assert.InRange(int.Parse(waited.Groups[1].Value), 50, 30000);
         }
         finally
         {

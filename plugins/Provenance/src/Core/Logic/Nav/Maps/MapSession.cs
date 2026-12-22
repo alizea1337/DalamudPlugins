@@ -501,7 +501,8 @@ internal sealed class MapSession
                 RetryBusyGates(world, token);
                 phase = MapPhase.Ready;
                 var c = Counts;
-                Log($"ready in {clock.Elapsed.TotalSeconds:0.0} s: {c.Built} built, {c.Loaded} from the saved map, {c.Problems} with a problem, {c.Failed} failed; flight {flight}; {BudgetStops} collection(s) asked for memory");
+                Log($"ready in {clock.Elapsed.TotalSeconds:0.0} s: {c.Built} built, {c.Loaded} from the saved map, {c.Problems} with a problem, {c.Failed} failed; flight {flight}; {BudgetStops} collection(s) asked for memory"
+                    + (longestChangeWait >= 50 ? $"; longest wait for a search {longestChangeWait} ms" : ""));
             }
         }
         catch (OperationCanceledException)
@@ -669,6 +670,9 @@ internal sealed class MapSession
     /// <summary>How often a collection was asked for (for the log).</summary>
     public int BudgetStops => guard.Collections;
 
+    /// <summary>The longest a change to the ground map had to wait for searches so far, in milliseconds (written under <see cref="publishGate"/>).</summary>
+    private long longestChangeWait;
+
     private void RemoveOldTile(TileCoord coord) => ChangeGround(wait => Ground.TryRemove(coord, wait));
 
     private void AddTile(GroundTile tile) => ChangeGround(wait => Ground.TryAdd(tile, wait));
@@ -689,7 +693,11 @@ internal sealed class MapSession
             lock (publishGate)
             {
                 stop.Token.ThrowIfCancellationRequested();
-                if (change(clock.Elapsed < TryChangeFor ? 0 : Timeout.Infinite)) return;
+                if (change(clock.Elapsed < TryChangeFor ? 0 : Timeout.Infinite))
+                {
+                    longestChangeWait = Math.Max(longestChangeWait, clock.ElapsedMilliseconds);
+                    return;
+                }
             }
             Thread.Sleep(1);
         }
