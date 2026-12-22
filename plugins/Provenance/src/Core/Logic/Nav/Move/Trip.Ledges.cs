@@ -37,7 +37,8 @@ public sealed partial class Trip
     private float plannedRide = TripTimeModel.StartingRideSpeed;
 
     /// <summary>The walk's own pace, and until that is measured the speed known for it: a trip can begin inside a push.</summary>
-    private float OwnPace(TripSense s) => walkPace > 0 ? walkPace : s.Mounted ? plannedRide : TripTimeModel.StartingRunSpeed;
+    private float OwnPace(TripSense s) => walkPace > 0 ? walkPace : s.Mounted ? plannedRide
+        : s.Sprinting ? TripTimeModel.StartingSprintSpeed : s.Jogging ? TripTimeModel.StartingJogSpeed : TripTimeModel.StartingRunSpeed;
     /// <summary>The ledge taken and not yet come out (null: none).</summary>
     private LedgeTaken? ledgeTaken;
     /// <summary>The walk leg (plan, leg) whose walk-off has been taken already.</summary>

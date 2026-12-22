@@ -26,7 +26,7 @@ public class NavMoveTripTests
         public Vector3 At;
         public float Facing;
         public float HorizontalTravel { get; private set; }
-        public bool Mounted, Flying, InCombat, Sprinting, Swimming;
+        public bool Mounted, Flying, InCombat, Sprinting, Jogging, Swimming;
         /// <summary>Swimming under water: moves in three dimensions like flying.</summary>
         public bool Diving;
         public float Speed = 6f;
@@ -61,7 +61,7 @@ public class NavMoveTripTests
         private double movingFor;
         private float lastHeading = float.NaN;
 
-        public TripSense Sense() => new(T, At, Facing, Mounted, Flying, Diving: Diving, Busy: PendingMount != null, InCombat: InCombat, ManualTakeOff: Manual, Sprinting: Sprinting, Swimming: Swimming);
+        public TripSense Sense() => new(T, At, Facing, Mounted, Flying, Diving: Diving, Busy: PendingMount != null, InCombat: InCombat, ManualTakeOff: Manual, Sprinting: Sprinting, Swimming: Swimming, Jogging: Jogging);
 
         public TripOrder Step(Trip trip)
         {
@@ -2468,6 +2468,34 @@ public class NavMoveTripTests
                 Assert.True(at.X <= 0.6f + 0.4f, $"seed {seed}: over the edge at {at}, {trip.Phase}, asides {trip.Asides}");
             }
             Assert.True(trip.Phase == TripPhase.Done, $"seed {seed}: {trip.Phase} at {at}: {trip.Failure}");
+        }
+    }
+
+    [Theory]
+    [InlineData(7.2f, 1f, 40f)]
+    [InlineData(7.8f, 1f, 45f)]
+    [InlineData(7.8f, 3f, 45f)]
+    public void APushRightAfterSettingOffIsSeenWithSprintAndJogToo(float speed, float from, float degrees)
+    {
+        // Nothing rubs, so the slide keeps the share of the pace that goes along it, and the pace hasn't been measured yet. The real edge is
+        // 0.4 yalms beyond the map's border.
+        var along = degrees * MathF.PI / 180;
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var goal = new Vector3(0, 0, 60);
+            var sim = new Sim
+            {
+                Speed = speed, Sprinting = speed > 7.5f, Jogging = speed is > 7 and < 7.5f, SpeedUpSeconds = 0.18,
+                Obstacle = (at, step) => at.Z >= from && step.Z > 0 ? Heading.Direction(along) * (step.Length() * MathF.Cos(Heading.Wrap(Heading.Of(step) - along))) : step,
+            };
+            var trip = new Trip(Request(goal), seed, (_, _) => true, groundTo: (_, to) => to.X <= 0.6f);
+            trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+            sim.Run(trip, 40, t =>
+            {
+                Assert.True(sim.At.X <= 0.6f + 0.4f, $"seed {seed}: over the edge at {sim.At}, {t.Phase}");
+                return t.Phase != TripPhase.Walk;
+            });
+            Assert.Equal(TripPhase.StepAside, trip.Phase);
         }
     }
 
