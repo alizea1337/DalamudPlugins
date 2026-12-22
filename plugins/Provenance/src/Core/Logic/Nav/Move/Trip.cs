@@ -1156,6 +1156,9 @@ public sealed partial class Trip
         sent = !order.Move || order.Creep ? null
             : sent is { } last && MathF.Abs(Heading.Wrap(order.Heading - last.Heading)) < PushedAside / 2 ? (order.Heading, last.Since, last.Frames + 1)
             : (order.Heading, s.Time, 1);
+        if (sent == null) ordered.Clear();
+        else ordered.Enqueue((s.Time, order.Heading));
+        while (ordered.Count > PushedAfterFrames + 1 && s.Time - ordered.Peek().At > PushedAfter) ordered.Dequeue();
         return order;
     }
 
@@ -2002,18 +2005,35 @@ public sealed partial class Trip
     /// <summary>
     /// Something the map doesn't know (a crate, a cart) stands on the way and pushes the character along its side, and another stride like the
     /// last would push it off the map's ground and over the edge of a cliff path or a pier (<see cref="FallsAway"/>). A push slows the walk
-    /// down; a turn that comes a frame or two late, and a walk close along the edge, go on at full pace.
+    /// down; a walk close along the edge goes on at full pace, and a turn that comes some frames late, slower or not, stays within what the way
+    /// has turned through.
     /// </summary>
     private bool PushedOffTheMap(TripSense s, Vector3 stride, PathFollower f)
     {
         if (f.Flying || groundTo == null || s.Swimming) return false;
         beenOnTheMap = beenOnTheMap || groundTo(s.Position, s.Position);
         if (!beenOnTheMap || s.MoveState != 0 || sent is not { } last) return false;
-        var aside = OffTheOrder(stride) >= PushedAside;
+        var aside = OffTheOrder(stride) >= PushedAside && !FollowsLate(stride, last.Heading);
         var push = aside && groundSpeed <= OwnPace(s) * PushedPace && s.Time - last.Since >= PushedAfter && last.Frames >= PushedAfterFrames;
         if (push) pushedAside = true;
         else if (!aside && BesideTheWay(f, s.Position) <= CreepCorridor) pushedAside = false;
         return push && !groundTo(s.Position, s.Position + stride) && FallsAway(s.Position, Heading.Of(stride));
+    }
+
+    /// <summary>The headings the character was sent along within <see cref="PushedAfter"/>, oldest first; empty after a pause or a creep.</summary>
+    private readonly Queue<(double At, float Heading)> ordered = new();
+
+    /// <summary>The stride lies within what the way has turned through of late: the character only comes round some frames behind it.</summary>
+    private bool FollowsLate(Vector3 stride, float heading)
+    {
+        var (least, most) = (0f, 0f);
+        foreach (var sentAlong in ordered)
+        {
+            var off = Heading.Wrap(sentAlong.Heading - heading);
+            (least, most) = (MathF.Min(least, off), MathF.Max(most, off));
+        }
+        var went = Heading.Wrap(Heading.Of(stride) - heading);
+        return went > least - PushedAside && went < most + PushedAside;
     }
 
     /// <summary>Whether the ground falls away just ahead, by the game's collision; without one to ask (a test), where the map's ground ends it does.</summary>

@@ -2721,10 +2721,12 @@ public class NavMoveTripTests
     [InlineData(true, 2, 22, true, true)]
     [InlineData(true, 1, 12, true, true)]
     [InlineData(false, 2, 22, true, true)]
-    public void ATurnThatComesAFewFramesLateAtAnEdgeIsNoPush(bool mounted, int late, float back, bool hitches = false, bool apart = false)
+    [InlineData(true, 3, 22, false, false, true)]
+    [InlineData(false, 3, 22, false, false, true)]
+    public void ATurnThatComesAFewFramesLateAtAnEdgeIsNoPush(bool mounted, int late, float back, bool hitches = false, bool apart = false, bool slow = false)
     {
         // Corners (sharp ones turned after a pause or a creep, others on the move) on a path with 0.4 yalms of ground beside it, and a
-        // character that follows each order some frames later; with hitches every eighth frame is a long one, after which the order jumps, and the character turns slower.
+        // character that follows each order some frames later; with hitches every eighth frame is a long one, after which the order jumps; with those, or slow, the character is slower as it turns.
         // The long stride may also show a frame after the long frame's time (apart).
         Vector3[] way = [Vector3.Zero, new(0, 0, 20), new(15, 0, back), new(15, 0, back + 20), new(0, 0, back + 28)];
         float Beside(Vector3 at) => Enumerable.Range(1, way.Length - 1).Min(i =>
@@ -2745,7 +2747,7 @@ public class NavMoveTripTests
                 orders.Enqueue(trip.Tick(new TripSense(t, at, facing, mounted, false, false, false)));
                 Assert.NotEqual(TripPhase.StepAside, trip.Phase);
                 if (orders.Count <= late || orders.Dequeue() is not { Move: true } order) continue;
-                var turning = hitches && MathF.Abs(Heading.Wrap(order.Heading - facing)) > 0.01f ? 0.6f : 1;
+                var turning = (hitches || slow) && MathF.Abs(Heading.Wrap(order.Heading - facing)) > 0.01f ? 0.6f : 1;
                 at += Heading.Direction(order.Heading) * ((mounted ? 12f : 6f) * turning * (order.Creep ? Trip.CreepInput : 1) * (float)(apart ? shown : frame));
                 facing = order.Heading;
             }
