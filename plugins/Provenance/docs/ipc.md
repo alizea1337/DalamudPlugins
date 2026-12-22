@@ -41,9 +41,9 @@ that teleport. Check `Provenance.Nav.AvoidsPaidLinks` before you rely on this: b
 Zone lines are used only for a zone no unlocked aetheryte or attuned aethernet shard leads to, or when the aethernet doesn't work; a
 free walk across them isn't weighed against the teleport. Every teleport a trip for a plugin makes is held to the gil limit the player set
 for a run: one that costs more than the limit still allows isn't made, and a trip that can't go on without it ends with `failed`.
-A teleport that an Aetheryte Ticket is sure to pay for, because the player's game uses one without asking, costs no gil and isn't held back.
-Where the game asks first, the fee counts, unless the trip can't go on without the teleport and the player doesn't carry that much gil and
-hasn't chosen "Pay gil" in Provenance: only a ticket can pay then.
+A teleport that an Aetheryte Ticket is sure to pay for, because the player's game uses one without asking or because it asks and the player
+has chosen "Use a ticket" in Provenance, costs no gil and isn't held back. With "Ask me" the fee counts, unless the trip can't go on without
+the teleport and the player doesn't carry that much gil: only a ticket can pay then.
 
 | Call | Signature | What it does |
 |---|---|---|

@@ -169,9 +169,10 @@ starts over from the aetheryte when it is stuck, only when the gil left under th
 the fee. A stuck run that can't pay for it stops and says so. A teleport to another zone is made all the same.
 
 A teleport that an Aetheryte Ticket is sure to pay for costs no gil, so the limit doesn't hold it back. That is so when
-the game's own Teleport Settings use a ticket without asking. Where the game asks first, the fee counts, as the answer
-may be No. A stuck run that needs the teleport while you don't carry the gil for it lets the game ask anyway, as only a
-ticket can pay then. With *Aetheryte Tickets* (Settings, Navigation) on *Pay gil* it stops instead.
+the game's own Teleport Settings use a ticket without asking, and when the game asks first and *Aetheryte Tickets*
+(Settings, Navigation) is on *Use a ticket*. On *Ask me* the fee counts, as your answer may be No. A stuck run that needs
+the teleport while you don't carry the gil for it lets the game ask anyway, as only a ticket can pay then. On *Pay gil* it
+stops instead.
 
 A queue shares one limit. A lower limit applies straight away. To spend more than the limit you started
 with, start a new run. If you started without a limit, the run follows the current setting.

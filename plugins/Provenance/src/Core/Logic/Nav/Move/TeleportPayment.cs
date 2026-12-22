@@ -2,7 +2,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 
 /// <summary>
 /// Whether a teleport asked for now costs gil or an Aetheryte Ticket, by the game's own rule (its Teleport Settings, "Aetheryte Ticket
-/// Usage", read as its Telepo.Teleport does). Where the game asks, gil can still go: the question may be answered with No.
+/// Usage", read as its Telepo.Teleport does). Where the game asks, gil goes only with a No.
 /// </summary>
 /// <param name="Tickets">Aetheryte Tickets in the bags.</param>
 /// <param name="Setting">
@@ -13,8 +13,12 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <param name="Answer">The player's choice in Provenance for the game's question.</param>
 public readonly record struct TeleportPayment(int Tickets, uint? Setting, uint Allowance, TicketUse Answer)
 {
-    /// <summary>A ticket pays a teleport of this price for certain.</summary>
-    public bool ByTicket(long price) => Tickets > 0 && (Setting is 1 || Setting is 4 && price >= Allowance);
+    /// <summary>
+    /// A ticket pays a teleport of this price for certain: the game takes one without asking, or it asks and "Use a ticket" is chosen
+    /// (<see cref="TeleportTicket"/>). Should Provenance's Yes ever not come, the window waits and no gil goes unless the player clicks No.
+    /// </summary>
+    public bool ByTicket(long price)
+        => Tickets > 0 && (Setting is 1 || Setting is 4 && price >= Allowance) || Asked(price) && Answer == TicketUse.UseTicket;
 
     /// <summary>
     /// No gil can go for a teleport of this price: a ticket pays it for certain, or the game asks and the bags don't hold the price, so only a

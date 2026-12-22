@@ -14,15 +14,15 @@ public class TeleportPaymentTests
     // The game always uses a ticket: it never asks, so the answer chosen in Provenance doesn't matter.
     [InlineData(1u, 100, TicketUse.Ask, true)]
     [InlineData(1u, 100, TicketUse.PayGil, true)]
-    // The game asks every time: the question can still end with No, whatever is chosen in Provenance.
-    [InlineData(0u, 100, TicketUse.UseTicket, false)]
+    // The game asks every time: with "Use a ticket" Provenance's Yes is the only answer that isn't the player's own.
+    [InlineData(0u, 100, TicketUse.UseTicket, true)]
     [InlineData(0u, 100, TicketUse.Ask, false)]
     [InlineData(0u, 100, TicketUse.PayGil, false)]
     // The game never uses one.
     [InlineData(2u, 100, TicketUse.UseTicket, false)]
     // The game asks from the allowance on (500 gil), below it it takes gil without asking.
     [InlineData(3u, 499, TicketUse.UseTicket, false)]
-    [InlineData(3u, 500, TicketUse.UseTicket, false)]
+    [InlineData(3u, 500, TicketUse.UseTicket, true)]
     [InlineData(3u, 500, TicketUse.Ask, false)]
     [InlineData(3u, 500, TicketUse.PayGil, false)]
     // The game uses one from the allowance on.
@@ -32,7 +32,7 @@ public class TeleportPaymentTests
     // The setting couldn't be read, or is one this build doesn't know: gil.
     [InlineData(null, 500, TicketUse.UseTicket, false)]
     [InlineData(5u, 500, TicketUse.UseTicket, false)]
-    public void ATicketIsCertainToPayOnlyWhereTheGameTakesOneWithoutAsking(uint? setting, long price, TicketUse answer, bool certain)
+    public void ATicketIsCertainToPayWhereTheGameTakesOneWithoutAskingOrProvenanceAnswersYes(uint? setting, long price, TicketUse answer, bool certain)
     {
         Assert.Equal(certain, new TeleportPayment(Tickets: 1, setting, Allowance: 500, answer).ByTicket(price));
         // Without a ticket it is gil, whatever is set.
@@ -51,9 +51,10 @@ public class TeleportPaymentTests
     [InlineData(0, 0u, 300, TicketUse.Ask, 299, false)]
     // A ticket pays for certain: the bags don't matter.
     [InlineData(1, 1u, 300, TicketUse.Ask, 5000, true)]
-    // "Use a ticket" counts as "Ask me" does.
-    [InlineData(1, 0u, 300, TicketUse.UseTicket, 300, false)]
+    // So does "Use a ticket" where the game asks, but not below the allowance, where it takes gil without asking.
+    [InlineData(1, 0u, 300, TicketUse.UseTicket, 300, true)]
+    [InlineData(1, 3u, 300, TicketUse.UseTicket, 299, false)]
     [InlineData(1, 0u, 300, TicketUse.UseTicket, 299, true)]
-    public void WhereTheGameAsksNoGilCanGoOnlyWhenTheBagsDontHoldThePrice(int tickets, uint? setting, long price, TicketUse answer, long inBags, bool noGil)
+    public void NoGilCanGoWhereATicketIsCertainOrTheGameAsksAndTheBagsDontHoldThePrice(int tickets, uint? setting, long price, TicketUse answer, long inBags, bool noGil)
         => Assert.Equal(noGil, new TeleportPayment(tickets, setting, Allowance: 500, answer).NoGil(price, inBags));
 }
