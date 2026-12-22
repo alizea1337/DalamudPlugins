@@ -11,13 +11,14 @@ namespace Provenance.Tests;
 /// </summary>
 public sealed class HuntingSearchTests
 {
-    private const string NotFound = "not found", TooLong = "took too long", Stalled = "kill count stopped changing";
+    private const string NotFound = "not found", TooLong = "took too long", Fought = "fought to its end", Stalled = "kill count stopped changing";
     private static readonly DateTimeOffset Start = DateTimeOffset.UnixEpoch;
 
     /// <param name="way">Seconds between two areas.</param>
     /// <param name="creditAt">When a first kill is credited, at area <paramref name="creditSpot"/>; null: no mark is ever found.</param>
     /// <param name="markAt">When a mark is met after that, in seconds since the credit; its fight takes as long as the hunter lets one run.</param>
-    private static (string End, double SinceCredit) Search(int areas, double way, double? creditAt = null, int creditSpot = 0, double? markAt = null)
+    /// <param name="backAt">When marks stand at the credited area again, in seconds since the credit; one is met once the hunt is there.</param>
+    private static (string End, double SinceCredit) Search(int areas, double way, double? creditAt = null, int creditSpot = 0, double? markAt = null, double? backAt = null)
     {
         var credit = new HuntingCredit(0, 3, further: areas - 1);
         var spots = new HuntSpots(areas, HuntingPlan.Rounds(areas));
@@ -47,9 +48,9 @@ public sealed class HuntingSearchTests
             spots.Counted(credit.Count);
             if (fight is { } begun)
             {
-                if (now - begun >= HuntEngagement.Limit) return ("fought to its end", passed);
+                if (now - begun >= HuntEngagement.Limit) return (Fought, passed);
             }
-            else if (markAt <= passed) fight = now;
+            else if (markAt <= passed || backAt <= passed && spots.Spot == creditSpot && now >= since) fight = now;
             else if ((now - since).TotalSeconds > 25 && !spots.WaitForRespawn(now.UtcDateTime))
             {
                 if (!spots.NotFound()) return (NotFound, passed);
@@ -79,14 +80,28 @@ public sealed class HuntingSearchTests
 
     [Theory]
     [InlineData(1, 100)]
-    [InlineData(2, 160)]
-    [InlineData(3, 240)]
-    [InlineData(4, 310)]
-    [InlineData(5, 390)]
+    [InlineData(2, 250)]
+    [InlineData(3, 320)]
+    [InlineData(4, 390)]
+    [InlineData(5, 460)]
     public void A_mark_met_at_the_end_of_the_search_is_fought_for_as_long_as_the_hunter_fights_one(int areas, double markAt)
     {
         foreach (var creditAt in new[] { 140.0, 580 })
-            Assert.Equal((creditAt, "fought to its end"), (creditAt, Search(areas, 45, creditAt, 0, markAt).End));
+            Assert.Equal((creditAt, Fought), (creditAt, Search(areas, 45, creditAt, 0, markAt).End));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    public void Marks_back_at_the_area_that_gave_the_last_kill_are_met_again_once_the_others_were_empty(int areas)
+    {
+        foreach (var way in new[] { 0.0, 20, 45 })
+            foreach (var creditAt in new[] { 140.0, 580 })
+                for (var spot = 0; spot < areas; spot++)
+                    Assert.Equal((areas, way, creditAt, spot, Fought), (areas, way, creditAt, spot, Search(areas, way, creditAt, spot, backAt: 60).End));
     }
 
     [Fact]

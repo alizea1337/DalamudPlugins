@@ -42,8 +42,8 @@ internal sealed class HuntSpots(int count, int rounds = HuntSpots.Rounds)
     public bool WaitForRespawn(DateTime now)
     {
         if (respawn is { } started) return index == started.Visit && now < started.Until;
-        for (var next = Spot + 1; next < count && index < end; next++)
-            if (!lost.Contains(next)) return false;
+        for (var ahead = 1; Spot + ahead < count && index + ahead < end; ahead++)
+            if (!lost.Contains(Spot + ahead)) return false;
         respawn = (index, now + RespawnSearch);
         return true;
     }
@@ -58,8 +58,8 @@ internal sealed class HuntSpots(int count, int rounds = HuntSpots.Rounds)
         if (have > most)
         {
             index %= count;
-            // Never less than one whole round from here: a single round would otherwise end with the areas after this one.
-            end = Math.Max(count * rounds, index + count);
+            // Never less than one whole round from here, ending back at this area: its monsters may stand there again by then.
+            end = Math.Max(count * rounds, index + count + 1);
             respawn = null;
         }
         most = Math.Max(have, most ?? have);

@@ -109,7 +109,10 @@ internal sealed record HuntingSlot(HuntingBook Book, int Rank, byte[] Counts)
 internal enum HuntingState { Working, Credited, Unread, Unavailable, Stalled }
 
 /// <summary>Count only progress in the selected slot. Two fights without credit or six minutes without progress end it.</summary>
-/// <param name="further">Spawn areas searched besides the first: each lengthens a search that finds nothing, so every limit is a minute longer for it.</param>
+/// <param name="further">
+/// Spawn areas searched besides the first: each lengthens a search that finds nothing, so every limit is a minute longer for it, and
+/// what a credited kill leaves the trip one more, for the way back to the area that gave it.
+/// </param>
 internal sealed class HuntingCredit(int initial, int needed, int further = 0)
 {
     public int Count { get; private set; } = initial;
@@ -118,7 +121,7 @@ internal sealed class HuntingCredit(int initial, int needed, int further = 0)
     private DateTimeOffset? changed;
 
     /// <summary>A credited kill leaves the trip at least this long for the next one.</summary>
-    private readonly TimeSpan afterCredit = TimeSpan.FromMinutes(5 + further);
+    private readonly TimeSpan afterCredit = TimeSpan.FromMinutes(further > 0 ? 6 + further : 5);
     private readonly TimeSpan withoutCredit = TimeSpan.FromMinutes(6 + further);
 
     /// <summary>When a trip that starts now has to be over.</summary>
@@ -216,7 +219,10 @@ internal static class HuntingPlan
                 Vector2.Distance(a.Position, pin.Position) > a.Radius + PinRadius)
             .OrderBy(a => Vector2.Distance(a.Position, pin.Position)).ToArray();
 
-    /// <summary>How often each area is searched: further ones once, or a search that finds nothing takes many minutes per target.</summary>
+    /// <summary>
+    /// How often each area is searched: further ones once (and after a credited kill the area that gave it once more, last), or a
+    /// search that finds nothing takes many minutes per target.
+    /// </summary>
     public static int Rounds(int areas) => areas > 1 ? 1 : HuntSpots.Rounds;
 
     /// <summary>The log entry id the run uses for a target.</summary>

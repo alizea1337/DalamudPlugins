@@ -190,7 +190,7 @@ public sealed class HuntSpotsTests
     }
 
     [Fact]
-    public void With_one_round_each_area_is_searched_once_and_once_more_after_each_drop_wherever_that_came_in()
+    public void With_one_round_each_area_is_searched_once_and_once_more_after_each_drop_ending_where_that_came_in()
     {
         var start = new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
         var spots = new HuntSpots(3, rounds: 1);
@@ -205,6 +205,38 @@ public sealed class HuntSpotsTests
         Assert.False(spots.WaitForRespawn(start.AddMinutes(2)));
         Assert.True(spots.NotFound());
         Assert.Equal(1, spots.Spot);
+        Assert.True(spots.NotFound());
+        Assert.Equal(2, spots.Spot);
+        Assert.False(spots.NotFound());
+    }
+
+    [Fact]
+    public void With_one_round_the_area_that_gave_the_drop_is_searched_again_after_the_others()
+    {
+        var spots = new HuntSpots(2, rounds: 1);
+        spots.Counted(0);
+        spots.Counted(1); // at the first area
+        Assert.True(spots.NotFound());
+        Assert.Equal(1, spots.Spot);
+        Assert.True(spots.NotFound());
+        Assert.Equal(0, spots.Spot);
+        Assert.False(spots.NotFound());
+    }
+
+    [Fact]
+    public void When_the_last_area_has_no_way_to_it_the_respawn_wait_is_taken_back_at_the_area_that_gave_the_drop()
+    {
+        var start = new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
+        var spots = new HuntSpots(3, rounds: 1);
+        spots.Counted(0);
+        spots.Counted(1); // at the first area
+        Assert.True(spots.NotFound());
+        Assert.True(spots.NotFound());
+        Assert.True(spots.TravelFailed(false));
+
+        Assert.Equal(0, spots.Spot);
+        Assert.True(spots.WaitForRespawn(start));
+        Assert.False(spots.WaitForRespawn(start + HuntSpots.RespawnSearch));
         Assert.False(spots.NotFound());
     }
 
