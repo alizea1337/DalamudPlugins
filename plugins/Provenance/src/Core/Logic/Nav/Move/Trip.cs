@@ -223,7 +223,8 @@ public sealed partial class Trip
     private readonly GroundTo? groundTo;
     private readonly StuckGuard groundGuard = new(StuckLimits.OnFoot);
     private double groundObservableSince;
-    private (Vector3 Position, float Heading)? observedRecovery;
+    /// <summary>The last step aside on the ground, and whether a way that is shut was seen before it: no headway over the whole window, not only a push.</summary>
+    private (Vector3 Position, float Heading, bool Shut)? observedRecovery;
     private bool asideIssued;
     private readonly StuckGuard airGuard = new(StuckLimits.Flying);
     private float finalArrive;
@@ -1899,6 +1900,8 @@ public sealed partial class Trip
                 {
                     KeepAsideOnTheMap(s, groundTo);
                     if (asideLength > 0) otherSide = (s.Position, wanted, Heading.Wrap(asideHeading + MathF.PI));
+                    // A new way would lead back into the push, with nothing left between it and the edge, unless it leaves out a shortcut.
+                    else if (pushed && (!snag || HasOwnSnag)) return StopAtTheEdge(s);
                 }
                 return StepAside(s, f, wanted, observed, snag, pushed);
             case StuckVerdict.Fail when snag && !HasOwnSnag && noHeadway:
@@ -1915,9 +1918,11 @@ public sealed partial class Trip
                 stuckReplan = true;
                 Enter(TripPhase.Replanning, s.Time);
                 return Replanning(s);
+            case StuckVerdict.Fail when pushed:
+                return StopAtTheEdge(s);
             case StuckVerdict.Fail:
                 NoHeadway = noHeadway;
-                if (NoHeadway && observed && observedRecovery is { } recovery && MathF.Abs(Heading.Wrap(wanted - recovery.Heading)) <= MathF.PI / 2)
+                if (NoHeadway && observed && observedRecovery is { Shut: true } recovery && MathF.Abs(Heading.Wrap(wanted - recovery.Heading)) <= MathF.PI / 2)
                     GroundFailure = (guard.Cause, wanted);
                 Fail(guard.Cause switch
                 {
@@ -1930,10 +1935,21 @@ public sealed partial class Trip
         return f.Flying ? order : WithSprint(order, s, f);
     }
 
+    /// <summary>
+    /// Pushed towards an edge with no step left. Not a stuck spot to remember: a crate beside a cliff may be gone by the next trip, or be
+    /// passed on its other side.
+    /// </summary>
+    private TripOrder StopAtTheEdge(TripSense s)
+    {
+        NoHeadway = true;
+        Fail(L($"Something in the way at {NavText.Where(s.Position)} pushes the character towards the edge of the path; stopped there."));
+        return TripOrder.Still();
+    }
+
     /// <summary>A step aside as drawn or chosen (<see cref="asideHeading"/>, <see cref="asideLength"/>, <see cref="asideFor"/>), and then a new way.</summary>
     private TripOrder StepAside(TripSense s, PathFollower f, float wanted, bool observed, bool snag, bool pushed)
     {
-        if (!f.Flying) observedRecovery = observed ? (s.Position, wanted) : null;
+        if (!f.Flying) observedRecovery = observed ? (s.Position, wanted, !pushed || observedRecovery is { Shut: true }) : null;
         asideIssued = asideOnGround = false;
         asides++;
         asideFrom = s.Position;

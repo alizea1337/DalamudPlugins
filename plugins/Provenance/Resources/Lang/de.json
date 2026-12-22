@@ -3161,6 +3161,7 @@
  "The walk ended outside the saved place.": "Der Weg endete außerhalb des gespeicherten Ortes.",
  "The walk to the rail was stopped by you.": "Der Weg zur Reling wurde von dir gestoppt.",
  "The way is blocked at {0} where the map has it open: most likely a closed gate or door.": "Der Weg ist bei {0} blockiert, obwohl die Karte ihn offen hat: wahrscheinlich ein geschlossenes Tor oder eine geschlossene Tür.",
+ "Something in the way at {0} pushes the character towards the edge of the path; stopped there.": "Bei {0} schiebt etwas im Weg den Charakter zum Rand des Weges; dort angehalten.",
  "The whole order needs {0:N0} in high quality; you have {1:N0} HQ. It goes into an HQ item, and HQ ingredients start that craft with quality, so the run makes these HQ too.": "Der ganze Auftrag braucht {0:N0} in hoher Qualität; du hast {1:N0} in HQ. Es geht in einen HQ-Gegenstand ein, und HQ-Zutaten lassen diese Herstellung mit Qualität beginnen, daher stellt der Lauf diese ebenfalls in HQ her.",
  "The whole order needs {0:N0}; you have {1:N0}.": "Der ganze Auftrag braucht {0:N0}; du hast {1:N0}.",
  "The window behind the cards.": "Das Fenster hinter den Karten.",

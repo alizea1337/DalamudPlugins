@@ -2239,6 +2239,53 @@ public class NavMoveTripTests
         }
     }
 
+    [Theory]
+    [InlineData(false, 0.33f)]
+    [InlineData(false, 0.7f)]
+    [InlineData(true, 0.33f)]
+    [InlineData(true, 0.7f)]
+    public void OnAStripTooNarrowToStepAsideAPushEndsTheWalkShortOfTheEdge(bool mounted, float share)
+    {
+        // Under 0.6 yalms of ground to either side of the way: a new way would lead straight back into what pushes.
+        // A mount pushed along at most of its pace has made a step on 0.45, and is over the edge before three strides of the new way tell.
+        foreach (var half in mounted && share > 0.5f ? new[] { 0.3f, 0.55f } : new[] { 0.3f, 0.45f, 0.55f })
+            for (var seed = 0; seed < 8; seed++)
+            {
+                var goal = new Vector3(0, 0, 60);
+                var sim = new Sim
+                {
+                    Mounted = mounted, Speed = mounted ? 12f : 6f,
+                    Obstacle = (at, step) => at.Z >= 10 && step.Z > 0 ? Heading.Direction(Heading.Of(step) + MathF.PI / 4) * (step.Length() * share) : step,
+                };
+                var trip = new Trip(Request(goal, mounted: mounted), seed, (_, _) => true, groundTo: (_, to) => MathF.Abs(to.X) <= half);
+                trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+                sim.Run(trip, 60, t =>
+                {
+                    Assert.True(MathF.Abs(sim.At.X) <= half, $"half {half}, seed {seed}: over the edge at {sim.At}, {t.Phase}, asides {t.Asides}");
+                    if (t.Phase == TripPhase.Replanning) t.Planned(Walk(sim.At, goal), sim.T);
+                    return false;
+                });
+                Assert.Equal(TripPhase.Failed, trip.Phase);
+                Assert.Contains("pushes the character towards the edge of the path", trip.Failure);
+                Assert.Null(trip.GroundFailure);
+                // On 0.3 it hasn't stepped aside yet: Travel tries another way first, then backs off, and gives up after a few tries.
+                if (half < 0.4f) Assert.Equal(NavEndStep.Unstick, AfterStop(trip));
+            }
+    }
+
+    [Fact]
+    public void PushedOnAShortcutWithNoRoomForAStepAWayWithoutTheShortcutIsAsked()
+    {
+        var goal = new Vector3(0, 0, 60);
+        var sim = BesideAnEdge(1, mounted: false);
+        var trip = new Trip(Request(goal), 1, (_, _) => true, groundTo: (_, to) => MathF.Abs(to.X) <= 0.3f);
+        var shortcut = new TripLeg(LegKind.Walk, [Vector3.Zero, goal]) { ShortcutLines = [(new(0, 0, 8), new(0, 0, 20))] };
+        trip.Planned(new TripPlan(new[] { shortcut }, false, "", null), sim.T);
+        sim.Run(trip, 20, t => t.Phase != TripPhase.Walk && t.Phase != TripPhase.StepAside);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.True(trip.HasOwnSnag);
+    }
+
     [Fact]
     public void AtItsOwnPaceAfterSprintRanOutTheWalkIsNotPushed()
     {
@@ -2305,6 +2352,40 @@ public class NavMoveTripTests
             Assert.True(trip.Phase == TripPhase.Done, $"seed {seed}: {trip.Phase} at {sim.At}: {trip.Failure}");
         }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWalkThatKeepsBeingPushedTowardsAnEdgeSaysSoAndMarksNoStuckSpot(bool mounted)
+    {
+        // Right across the path, so every way leads into it again: the next trip may find it gone.
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var goal = new Vector3(0, 0, 60);
+            var sim = new Sim
+            {
+                Mounted = mounted, Speed = mounted ? 12f : 6f,
+                Obstacle = (at, step) => at.Z >= 10 && step.Z > 0 ? Heading.Direction(Heading.Of(step) + MathF.PI / 4) * (step.Length() / 3) : step,
+            };
+            var trip = new Trip(Request(goal, mounted: mounted), seed, (_, _) => true, groundTo: (_, to) => to.X is <= 0.4f and >= -8);
+            trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+            sim.Run(trip, 60, t =>
+            {
+                Assert.True(sim.At.X <= 0.4f, $"seed {seed}: over the edge at {sim.At}, {t.Phase}, asides {t.Asides}");
+                if (t.Phase == TripPhase.Replanning) t.Planned(Walk(sim.At, goal), sim.T);
+                return false;
+            });
+            Assert.Equal(TripPhase.Failed, trip.Phase);
+            Assert.Contains("pushes the character towards the edge of the path", trip.Failure);
+            Assert.Null(trip.GroundFailure);
+            Assert.Equal(NavEndStep.UnstickPastNewWay, AfterStop(trip));
+        }
+    }
+
+    /// <summary>What Travel does once this trip has ended without arriving.</summary>
+    private static NavEndStep AfterStop(Trip trip)
+        => NavEndRule.After(new NavFailure(trip.Failure!, trip.FailureRetryable, SteppedAside: trip.SteppedAside, NoHeadway: trip.NoHeadway),
+            giveUpOnMapAnswer: false, canTeleport: false, unsticking: false, triedLaunch: false);
 
     [Theory]
     [InlineData(false)]

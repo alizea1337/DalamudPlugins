@@ -60,6 +60,7 @@ trip's path and the mapped ground into the game world, for checking the map.
 When a step aside and a new route both fail at the same place, Provenance remembers the spot and the direction
 it was walking. After three failures there within a week it looks for a way round. If the original route is the
 only one it can find, it keeps it. Walking successfully through the spot in that direction reduces its count.
+A stop where something pushed the character towards the edge of the path isn't counted.
 The observations stay on your PC. The bug report includes the current zone's observations and map correction IDs.
 
 ### Why does my mount hover briefly after take-off?
