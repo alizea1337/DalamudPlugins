@@ -589,7 +589,12 @@ internal sealed class GameCatalog : IGameCatalog
 
     /// <summary>An innkeeper: the NPC, where they stand, and the inn room zone they lead to.</summary>
     /// <param name="Warp">The Warp row into the room: its logic names the sheet of the innkeeper's own texts (the menu entry for the room).</param>
-    internal sealed record Inn(uint NpcId, string NpcName, uint TerritoryId, System.Numerics.Vector2 Position, uint RoomTerritory, string City, uint Warp = 0);
+    internal sealed record Inn(uint NpcId, string NpcName, uint TerritoryId, System.Numerics.Vector2 Position, uint RoomTerritory, string City, uint Warp = 0)
+    {
+        /// <summary>The same innkeeper under other ids: some characters see one of these at the counter instead (Old Sharlayan's has two).</summary>
+        public IReadOnlyList<uint> Others { get; init; } = Array.Empty<uint>();
+        public bool Is(uint npc) => npc == NpcId || Others.Contains(npc);
+    }
 
     public IReadOnlyList<Inn> Inns { get; private set; } = Array.Empty<Inn>();
 
@@ -626,7 +631,13 @@ internal sealed class GameCatalog : IGameCatalog
             if (npcs.GetRowOrDefault(npcId) is not { } npc) continue;
             var data = npc.ENpcData.FirstOrDefault(d => Room(d.RowId, 0) != 0);
             var room = data.RowId == 0 ? 0 : Room(data.RowId, 0);
-            if (room == 0 || found.Any(f => f.RoomTerritory == room)) continue;
+            if (room == 0) continue;
+            var known = found.FindIndex(f => f.RoomTerritory == room);
+            if (known >= 0)
+            {
+                if (found[known].TerritoryId == territory) found[known] = found[known] with { Others = [.. found[known].Others, npcId] };
+                continue;
+            }
             var city = territories.GetRowOrDefault(territory)?.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
             found.Add(new Inn(npcId, names.GetRowOrDefault(npcId)?.Singular.ExtractText() ?? "innkeeper", territory, position, room, city, WarpOf(data.RowId, 0)));
         }

@@ -316,7 +316,7 @@ internal sealed unsafe class Homecoming
         var i = inn!;
         arriveIn = i.RoomTerritory;
         Walk(L($"{i.NpcName} in {i.City}"), i.TerritoryId, i.Position, 3.5f, Then.Talk,
-            () => Interact.Nearest(ObjectKind.EventNpc, id => id == i.NpcId)?.Position);
+            () => Interact.Nearest(ObjectKind.EventNpc, i.Is)?.Position);
     }
 
     /// <summary>
@@ -542,7 +542,7 @@ internal sealed unsafe class Homecoming
         }
         foreignSince = default;
         if (Interact.SkipTalk()) { Wait(0.3); return; }
-        var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == i.NpcId);
+        var npc = Interact.Nearest(ObjectKind.EventNpc, i.Is);
         if (npc != null && Interact.Refusal(npc) is { } why) { Fail(L($"Couldn't talk to {i.NpcName}: {why}.")); return; }
         if (DateTime.UtcNow > deadline || tries >= 8) { Fail(L($"{i.NpcName} didn't let you in.")); return; }
         Click(npc);
