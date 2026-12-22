@@ -69,6 +69,8 @@ foreach (var npc in doc.RootElement.EnumerateObject())
 // the second one's is from GatherBuddy Reborn's vendor location overrides (Apache-2.0).
 table[1003076] = new[] { 133f, 146.3f, -105f };
 table[1003632] = new[] { 129f, -257f, 38f };
+// Not among Teamcraft's positions: Bol Javaw, from the zone's layout file. He stands there after a quest (the plugin's NpcGates).
+table[1058168] = new[] { 1185f, 70.8f, 62f };
 
 // Map coordinates (1..42 at scale 100) back to world units.
 static float World(float mapCoord, ushort sizeFactor, short offset)

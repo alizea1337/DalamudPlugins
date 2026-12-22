@@ -63,7 +63,7 @@ internal sealed class VendorIndex
             var npcName = names.GetRowOrDefault(npcId)?.Singular.ExtractText() ?? "";
 
             foreach (var data in npc.ENpcData)
-                Collect(data.RowId, new List<string>(), 0, ShopGate.None);
+                Collect(data.RowId, new List<string>(), 0, ShopGate.None.And(ShopAccess.KnownQuest(NpcGates.StandsAfter(npcId))));
 
             void Collect(uint id, List<string> labels, int depth, ShopGate gate)
             {

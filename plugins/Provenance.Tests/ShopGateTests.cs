@@ -60,6 +60,16 @@ public class ShopGateTests
     }
 
     [Fact]
+    public void An_npc_that_only_stands_there_after_a_quest_starts_closed()
+    {
+        const uint BolJavaw = 1058168, Soemrwyb = 1000999;
+        var gate = ShopGate.None.And(NpcGates.StandsAfter(BolJavaw));
+        Assert.Equal(new ShopLock(Quest: TacoTime), Lock(gate, []));
+        Assert.Null(Lock(gate, [TacoTime]));
+        Assert.Same(ShopGate.None, ShopGate.None.And(NpcGates.StandsAfter(Soemrwyb)));
+    }
+
+    [Fact]
     public void What_cannot_be_read_closes_nothing()
     {
         // No character loaded: nobody to ask about.
