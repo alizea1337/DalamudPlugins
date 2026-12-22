@@ -330,8 +330,10 @@ internal sealed unsafe class Homecoming
         StopYardWalk();
         if (step is Step.Talk or Step.Door) Interact.StopApproach();
         var loading = Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51];
+        var teleporting = step == Step.Arriving || travel.TeleportUnderWay;
         travel.Cancel();
-        if (busy && !loading) Teleporter.CancelCast();
+        // While it only walks, no cast is left to come: a teleport begun after the stop is the player's own.
+        if (busy && !loading && (teleporting || Services.Condition[ConditionFlag.Casting])) Teleporter.CancelCast();
         CancelNote = busy && loading ? L("The teleport was already under way.") : "";
         if (!Finished) step = Step.Idle;
     }

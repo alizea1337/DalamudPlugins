@@ -344,7 +344,9 @@ internal sealed unsafe partial class Travel
     public bool Done => Current is State.Arrived or State.Failed;
 
     /// <summary>A teleport this trip asked for is being cast, or its arrival is awaited.</summary>
-    public bool TeleportUnderWay => Current == State.Arriving || crystalTrip?.TeleportUnderWay == true;
+    public bool TeleportUnderWay => Current == State.Arriving && !Hopping || crystalTrip?.TeleportUnderWay == true;
+    /// <summary>An arrival awaited is a hop's or the Firmament's, which come without a cast of their own.</summary>
+    private bool Hopping => hopTo != 0 || firmamentHop || viaFoundation;
     public bool Moving => Current is State.Walking or State.Crossing || (Current is State.ToCrystal or State.ToFirmament or State.ToBorder && crystalTrip?.Moving == true);
 
     /// <summary>Navigation is handling a transport event on this walk or on its approach to a crystal.</summary>
@@ -1195,8 +1197,7 @@ internal sealed unsafe partial class Travel
                     Status = L($"The server is too busy to leave the area. Trying again in {CongestionRetry.Spacing:0} seconds ({answer.Try} of {CongestionRetry.Tries}).");
                     return;
                 }
-                // Not for a hop, which comes through here without a cast of its own.
-                var castStopped = !loaded && hopTo == 0 && !firmamentHop && !viaFoundation && teleportClock.CastStopped(Seconds);
+                var castStopped = !loaded && !Hopping && teleportClock.CastStopped(Seconds);
                 if (castStopped && inZoneChoice)
                 {
                     WalkInstead("its cast was cut short");
