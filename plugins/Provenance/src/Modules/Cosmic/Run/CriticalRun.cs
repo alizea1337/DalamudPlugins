@@ -35,6 +35,8 @@ internal sealed class CriticalRun(CoreContext core, Crafter crafter, CosmicGathe
     public CosmicMission? Mission { get; private set; }
     public bool Done => step == Step.Done;
     public bool Crafting => step == Step.Craft;
+    /// <summary>Why the mission failed, while the run waits for the game to clear it; null otherwise.</summary>
+    public string? Recovering => step == Step.Recover ? recoveryReason : null;
     public bool Completed { get; private set; }
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }

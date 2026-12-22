@@ -1760,7 +1760,13 @@ internal sealed unsafe class CosmicRun : IActivity
     {
         critical.Tick();
         Status = critical.Status;
-        if (stopAfterCraft && crafter.IsPaused) { Finish(L("Stopped."), false); return; }
+        if (stopAfterCraft && (crafter.IsPaused || critical.Recovering != null))
+        {
+            // The craft the stop waited for failed: waiting for the mission to clear could take its whole time limit.
+            if (critical.Recovering is { } why) Log(why, true);
+            Finish(L("Stopped."), false);
+            return;
+        }
         if (!critical.Done) return;
         if (critical.Failure is { } problem) { Finish(problem, true, closeMissionWindows: false); return; }
         if (critical.Completed) { Missions++; emptyBoards.Clear(); }
