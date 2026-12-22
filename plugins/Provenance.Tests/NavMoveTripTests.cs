@@ -2225,6 +2225,67 @@ public class NavMoveTripTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void PastWhatPushedItTheWalkRunsOnAlongTheEdge(bool mounted)
+    {
+        // Pushed aside for a yalm and past it; a little further on the map's border runs ragged across the way for half a yalm.
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var goal = new Vector3(0, 0, 60);
+            var sim = BesideAnEdge(1, mounted, 10, 10.8f);
+            var trip = new Trip(Request(goal, mounted: mounted), seed, (_, _) => true, groundTo: (_, to) => to.X <= 1.2f && to.Z is < 11.2f or > 11.7f);
+            trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+            sim.Run(trip, 40);
+            Assert.True(trip.Phase == TripPhase.Done && trip.Asides == 0, $"seed {seed}: {trip.Phase} at {sim.At}, asides {trip.Asides}: {trip.Failure}");
+        }
+    }
+
+    [Fact]
+    public void AtItsOwnPaceAfterSprintRanOutTheWalkIsNotPushed()
+    {
+        // Sprint runs out at 8 yalms. A few strides at an angle further on (a turn that comes late) are as fast as any other without it.
+        var goal = new Vector3(0, 0, 60);
+        var trip = new Trip(Request(goal), 1, (_, _) => true, groundTo: (_, to) => to.X <= 0.4f);
+        trip.Planned(Walk(Vector3.Zero, goal), 0);
+        var (at, facing) = (Vector3.Zero, 0f);
+        for (var t = 0.0; t < 30 && !trip.Over; t += Frame)
+        {
+            var sprinting = at.Z < 8;
+            var order = trip.Tick(new TripSense(t, at, facing, false, false, false, false, Sprinting: sprinting));
+            if (!order.Move) continue;
+            var late = at.Z is >= 10 and < 10.5f ? 40 * MathF.PI / 180 : 0;
+            at += Heading.Direction(order.Heading + late) * ((sprinting ? 8.4f : 6f) * (float)Frame);
+            facing = order.Heading;
+        }
+        Assert.True(trip.Phase == TripPhase.Done && trip.Asides == 0, $"{trip.Phase} at {at}, asides {trip.Asides}: {trip.Failure}");
+    }
+
+    [Fact]
+    public void ThePaceOfALiftIsNotTheWalksOwn()
+    {
+        // Carried along at 30 yalms a second, the character then walks on at its own pace: a few strides at an angle are no push.
+        var goal = new Vector3(0, 0, 60);
+        var trip = new Trip(Request(goal), 1, (_, _) => true, groundTo: (_, to) => to.X <= 0.4f);
+        trip.Planned(new TripPlan(new[] { new TripLeg(LegKind.Link, [new(0, 0, -15), Vector3.Zero], Link: Lift), new TripLeg(LegKind.Walk, [Vector3.Zero, goal]) }, false, "", null), 0);
+        var (at, facing) = (new Vector3(0, 0, -15), 0f);
+        for (var t = 0.0; t < 30 && !trip.Over; t += Frame)
+        {
+            var order = trip.Tick(new TripSense(t, at, facing, false, false, false, false));
+            if (trip.Phase == TripPhase.Link)
+            {
+                at.Z = MathF.Min(0, at.Z + 30 * (float)Frame);
+                if (at.Z == 0) trip.LinkTaken(t, at);
+            }
+            if (!order.Move) continue;
+            var late = at.Z is >= 10 and < 10.5f ? 40 * MathF.PI / 180 : 0;
+            at += Heading.Direction(order.Heading + late) * (6f * (float)Frame);
+            facing = order.Heading;
+        }
+        Assert.True(trip.Phase == TripPhase.Done && trip.Asides == 0, $"{trip.Phase} at {at}, asides {trip.Asides}: {trip.Failure}");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void AWayThatLeadsBackToThePushNeverGoesOverTheEdgeEither(bool mounted)
     {
         // The first new way leads back to the same place, any other straight on from where the character is.
@@ -2241,10 +2302,7 @@ public class NavMoveTripTests
                 if (t.Phase == TripPhase.Replanning) t.Planned(ways++ == 0 ? Walk(sim.At, new Vector3(0, 0, 9), goal) : Walk(sim.At, goal), sim.T);
                 return false;
             });
-            Assert.Equal(TripPhase.Failed, trip.Phase);
-            Assert.True(trip.NoHeadway);
-            Assert.Contains("where the map has it open", trip.Failure);
-            Assert.NotNull(trip.GroundFailure);
+            Assert.True(trip.Phase == TripPhase.Done, $"seed {seed}: {trip.Phase} at {sim.At}: {trip.Failure}");
         }
     }
 
@@ -2277,7 +2335,7 @@ public class NavMoveTripTests
                 return false;
             });
             Assert.Equal(TripPhase.Failed, trip.Phase);
-            Assert.Equal((2, 2), (trip.Asides, ways));
+            Assert.Equal((2, 3), (trip.Asides, ways));
             Assert.Equal(StuckCause.BlockedWhereOpen, trip.GroundFailure?.Cause);
         }
     }

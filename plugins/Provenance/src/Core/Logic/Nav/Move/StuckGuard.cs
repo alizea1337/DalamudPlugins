@@ -46,7 +46,7 @@ public readonly record struct StuckLimits(TimeSpan Window, float Headway, float 
 /// means one short recovery (a step aside and a new path), and no headway again means giving up, with the cause:
 /// where the map says the way straight on is open, it is named a closed gate or door (the map counts gates as open).
 /// A snag well further on (<see cref="HeadwayForAnother"/>) is another one and gets its own recovery, at most
-/// <see cref="MostRecoveries"/> in all.
+/// <see cref="MostRecoveries"/> in all. Being pushed towards an edge shows at once, and the first <see cref="MostPushes"/> are free of that count.
 /// Independently, the character moving fast in a direction well off the one it is steered along for a while means
 /// something else is steering it at the same time (another plugin): that stops the trip at once. Steps that don't move
 /// along the path (mounting, taking off, landing) are held: they have bounds of their own.
@@ -59,6 +59,11 @@ public sealed class StuckGuard
     private const float HeadwayForAnother = 30f;
     /// <summary>A trip never has more recoveries than this: each new path adds to its time limit, so long ways back to the same blocked place must end.</summary>
     private const int MostRecoveries = 3;
+    /// <summary>
+    /// So many steps away from an edge are made before they count as recoveries: a push costs a moment, not the whole window, and on a cliff
+    /// path the next thing on the way is often nearer than <see cref="HeadwayForAnother"/>.
+    /// </summary>
+    private const int MostPushes = 2;
     private readonly StuckLimits limits;
     private readonly Queue<(double At, Vector3 Pos)> recent = new();
     private double headwaySince = double.NaN;
@@ -70,6 +75,8 @@ public sealed class StuckGuard
     public StuckGuard(StuckLimits limits) => this.limits = limits;
 
     public StuckCause Cause { get; private set; }
+
+    private int pushes;
 
     /// <summary>How many recoveries this trip has had.</summary>
     public int Recoveries { get; private set; }
@@ -106,6 +113,15 @@ public sealed class StuckGuard
             return StuckVerdict.Fine;
         }
         return now - headwaySince < limits.Window.TotalSeconds ? StuckVerdict.Fine : Blocked(now, openAhead);
+    }
+
+    /// <summary>Something pushes the character towards an edge: a step away from it while one is left, else judged like a blocked way.</summary>
+    public StuckVerdict Pushed(double now, bool openAhead)
+    {
+        if (pushes >= MostPushes) return Blocked(now, openAhead);
+        pushes++;
+        Hold(now);
+        return StuckVerdict.StepAside;
     }
 
     /// <summary>No way on from here, known without waiting for the window to run out: a recovery while one is left, else giving up.</summary>

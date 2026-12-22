@@ -301,6 +301,8 @@ public sealed partial class Trip
     private (float Heading, double Since, int Frames)? sent;
     /// <summary>Something pushed the character aside, and it isn't back on the way yet (<see cref="PushedOffTheMap"/>).</summary>
     private bool pushedAside;
+    /// <summary>The new ways worked out because the old one led off the map from where a push had left the character.</summary>
+    private int pushedWays;
     /// <summary>Since when a walk leg has been followed in the air or under water (NaN: it isn't).</summary>
     private double walkInAirSince = double.NaN;
     private int walkInAirReplans;
@@ -1085,7 +1087,8 @@ public sealed partial class Trip
         var before = hasPrevious ? previous : s.Position;
         previous = s.Position;
         hasPrevious = true;
-        WatchPace(s);
+        var stride = Flat(s.Position - before);
+        WatchPace(s, stride);
         if (Phase == TripPhase.Planning)
         {
             if (double.IsNaN(planSince)) planSince = s.Time;
@@ -1861,11 +1864,19 @@ public sealed partial class Trip
             guard.Hold(s.Time);
             return order;
         }
-        var pushed = PushedOffTheMap(s, before, f);
+        var went = Flat(s.Position - before);
+        var pushed = PushedOffTheMap(s, went, f);
+        if (!pushed && !walkingToLaunch && WayLeavesTheMap(s, went))
+        {
+            pushedWays++;
+            stuckReplan = true;
+            Enter(TripPhase.Replanning, s.Time);
+            return Replanning(s);
+        }
         // No headway shows only over the guard's whole window, a push within a few frames.
         var observed = !f.Flying && s.Time - groundObservableSince >= (pushed ? PushedAfter : StuckLimits.OnFoot.Window.TotalSeconds);
         var open = !f.Flying && openAhead != null && openAhead(s.Position, s.Position + Heading.Direction(wanted) * OpenAheadDistance);
-        var verdict = pushed ? guard.Blocked(s.Time, open) : guard.Check(s.Time, f.Remaining(s.Position), s.Position, order.Move ? order.Heading : null, open);
+        var verdict = pushed ? guard.Pushed(s.Time, open) : guard.Check(s.Time, f.Remaining(s.Position), s.Position, order.Move ? order.Heading : null, open);
         // Turning in advances the follower past both corners while the mount is still on the curve.
         var snag = verdict != StuckVerdict.Fine
             && (s.Mounted && (f.AtShortcutBend || curve != null && f.LeavingShortcutBend)
@@ -1941,27 +1952,43 @@ public sealed partial class Trip
         return TripOrder.Still();
     }
 
-    /// <summary>A stride this far off the way it was sent along (radians), at this share of its pace, is a push; the map has that way open this far (yalms).</summary>
-    private const float PushedAside = 30f * MathF.PI / 180f, PushedPace = 0.9f, PushedOpen = 0.4f;
+    /// <summary>A stride this far off the way it was sent along (radians), at no more than this share of the walk's own pace, is a push.</summary>
+    private const float PushedAside = 30f * MathF.PI / 180f, PushedPace = 0.9f;
     /// <summary>So soon after a pause, a creep or a jump in the heading (seconds, and frames: one can be long) a slow stride another way may still be that one's.</summary>
     private const double PushedAfter = 0.1;
     private const int PushedAfterFrames = 3;
 
     /// <summary>
     /// Something the map doesn't know (a crate, a cart) stands on the way and pushes the character along its side, and another stride like the
-    /// last would push it off the map's ground: over the edge of a cliff path or a pier. At a wall the map knows the way isn't open and the
-    /// character only slides on; a turn that comes a frame or two late goes on at full pace.
+    /// last would push it off the map's ground: over the edge of a cliff path or a pier. That ground ends the same way at a wall, so squeezed
+    /// along one counts too. A push slows the walk down; a turn that comes a frame or two late, and a walk close along the edge, go on at
+    /// full pace.
     /// </summary>
-    private bool PushedOffTheMap(TripSense s, Vector3 before, PathFollower f)
+    private bool PushedOffTheMap(TripSense s, Vector3 stride, PathFollower f)
     {
         if (f.Flying || groundTo == null || s.MoveState != 0 || sent is not { } last) return false;
-        var stride = Flat(s.Position - before);
-        var aside = stride.Length() >= 1e-4f && MathF.Abs(Heading.Wrap(Heading.Of(stride) - last.Heading)) >= PushedAside;
-        if (aside && s.Time - last.Since >= PushedAfter && last.Frames >= PushedAfterFrames && groundSpeed <= Pace() * PushedPace
-            && groundTo(before, before + Heading.Direction(last.Heading) * PushedOpen)) pushedAside = true;
+        var aside = OffTheOrder(stride) >= PushedAside;
+        var push = aside && groundSpeed <= walkPace * PushedPace && s.Time - last.Since >= PushedAfter && last.Frames >= PushedAfterFrames;
+        if (push) pushedAside = true;
         else if (!aside && BesideTheWay(f, s.Position) <= CreepCorridor) pushedAside = false;
-        return pushedAside && !groundTo(s.Position, s.Position + stride);
+        return push && !groundTo(s.Position, s.Position + stride);
     }
+
+    /// <summary>The map is asked this far ahead (yalms) whether the way comes back onto it: its border runs ragged.</summary>
+    private const float WayAhead = 1.5f;
+    private const int MostPushedWays = 3;
+
+    /// <summary>
+    /// A push has left the character where its way now leads off the map, over the edge: a mount that had already turned for the bend slips
+    /// past the crate and cuts the corner. It isn't pushed any more, so a new way from there does, without a step aside.
+    /// </summary>
+    private bool WayLeavesTheMap(TripSense s, Vector3 stride)
+        => pushedAside && pushedWays < MostPushedWays && groundTo != null && s.MoveState == 0 && sent is { } last && !groundTo(s.Position, s.Position + stride)
+           && !groundTo(s.Position, s.Position + Heading.Direction(last.Heading) * WayAhead);
+
+    /// <summary>How far a stride went off the way the character was sent along (radians); NaN where it stood or wasn't sent at full push.</summary>
+    private float OffTheOrder(Vector3 stride)
+        => sent is { } last && stride.Length() >= 1e-4f ? MathF.Abs(Heading.Wrap(Heading.Of(stride) - last.Heading)) : float.NaN;
 
     /// <summary>The trip has got past the place it stuck at, headed <paramref name="heading"/>: well beyond it, on another floor or far away.</summary>
     private static bool GotPast(Vector3 stuck, float heading, Vector3 at)
@@ -2566,7 +2593,7 @@ public sealed partial class Trip
             ShortcutBends = current.ShortcutBends,
             // A way after a step aside begins where that ended, maybe within reach of a corner round the edge it was made at. Asked for the
             // rest of the trip.
-            CornerGround = SteppedAside && current.Kind == LegKind.Walk ? groundTo : null,
+            CornerGround = (SteppedAside || pushedWays > 0) && current.Kind == LegKind.Walk ? groundTo : null,
         };
         steering = null;
         turningStanding = standingPinned = afterHitch = false;

@@ -63,6 +63,24 @@ public class NavMoveStuckGuardTests
         Assert.Equal(1, g.Recoveries);
     }
 
+    [Fact]
+    public void TheFirstTwoPushesTowardsAnEdgeDontUseUpTheRecovery()
+    {
+        // Three crates on a cliff path, five yalms apart: a step away from each, and the fourth ends it.
+        var g = new StuckGuard(StuckLimits.OnFoot);
+        double t = 0;
+        for (var crate = 0; crate < 3; crate++)
+        {
+            Assert.Equal(StuckVerdict.Fine, WalkOn(g, ref t, 400 - 5 * crate, 5));
+            Assert.Equal(StuckVerdict.StepAside, g.Pushed(t, openAhead: false));
+            g.Recovered(t);
+        }
+        Assert.Equal(1, g.Recoveries);
+        Assert.Equal(StuckVerdict.Fine, WalkOn(g, ref t, 385, 5));
+        Assert.Equal(StuckVerdict.Fail, g.Pushed(t, openAhead: false));
+        Assert.Equal(StuckCause.NoHeadway, g.Cause);
+    }
+
     /// <summary>Walks on at 6 yalms a second from <paramref name="left"/> yalms to go, for <paramref name="yalms"/> of them.</summary>
     private static StuckVerdict WalkOn(StuckGuard g, ref double t, float left, float yalms)
     {

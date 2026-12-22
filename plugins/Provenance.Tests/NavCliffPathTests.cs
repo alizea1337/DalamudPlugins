@@ -41,6 +41,18 @@ public class NavCliffPathTests
         Assert.True(asides > 80, $"only {asides} steps aside: the crate isn't on the way");
     }
 
+    [Theory]
+    [InlineData(30)]
+    [InlineData(60)]
+    [InlineData(120)]
+    public void ASlideRightAfterTheNewWayNeverEndsOverTheEdgeEither(int fps)
+    {
+        var path = new CliffPath(3, 70, -90);
+        using var map = path.Map();
+        var trip = Travel(path, map, 0, 2, false, fps, out var off);
+        Assert.True(off == null, $"over the edge at {off} after {trip.Asides} steps aside");
+    }
+
     /// <summary>A trip along the path, the crate this far past the bend along the planned way (before it: negative). The trip, and where it left the path.</summary>
     private static Trip Travel(CliffPath path, GroundMap map, float crate, int seed, bool mounted, int fps, out Vector3? off)
     {

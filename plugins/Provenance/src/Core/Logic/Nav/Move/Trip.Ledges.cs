@@ -19,8 +19,17 @@ public sealed partial class Trip
     /// <summary>A walk-off has left its edge once this far past it across (yalms).</summary>
     private const float PastTheEdge = 0.5f;
 
+    /// <summary>The walk's own pace fades over this long (seconds) while the character goes the way it is sent, only slower.</summary>
+    private const float WalkPaceFades = 3f;
+
     private readonly Queue<(double At, Vector3 Where)> paceFrames = new();
     private (double At, Vector3 Where) paceLast;
+    private (bool Mounted, bool Sprinting, bool Jogging, bool Swimming) paceKind;
+    /// <summary>
+    /// The walk's own pace of late (yalms a second), kept through turns, pauses, steps aside and new ways, and while something pushes the
+    /// character aside; 0 until it has been measured, and again after mounting, dismounting, Sprint, Jog or a swim.
+    /// </summary>
+    private float walkPace;
     /// <summary>The ledge taken and not yet come out (null: none).</summary>
     private LedgeTaken? ledgeTaken;
     /// <summary>The walk leg (plan, leg) whose walk-off has been taken already.</summary>
@@ -30,17 +39,27 @@ public sealed partial class Trip
 
     private sealed record LedgeTaken(string What, Vector3 From, Vector3 To, bool Jog, bool Sprint, float Pace, double At, bool WalkOff);
 
-    /// <summary>Every frame on the ground: kept for the pace before a ledge.</summary>
-    private void WatchPace(TripSense s)
+    /// <summary>Every frame on the ground: kept for the pace before a ledge and the walk's own.</summary>
+    private void WatchPace(TripSense s, Vector3 stride)
     {
-        if (s.Flying || s.Diving)
+        if (paceKind != (s.Mounted, s.Sprinting, s.Jogging, s.Swimming))
+        {
+            paceKind = (s.Mounted, s.Sprinting, s.Jogging, s.Swimming);
+            paceFrames.Clear();
+            walkPace = 0;
+        }
+        // Carried along by a lift or a pad, it isn't the walk's pace either.
+        if (s.Flying || s.Diving || Phase == TripPhase.Link)
         {
             paceFrames.Clear();
             return;
         }
+        var walking = s.MoveState == 0 && sent != null;
+        if (walking && OffTheOrder(stride) < PushedAside) walkPace *= MathF.Exp(-(float)Math.Max(0, s.Time - paceLast.At) / WalkPaceFades);
         paceFrames.Enqueue((s.Time, s.Position));
         paceLast = (s.Time, s.Position);
         while (paceFrames.Count > 1 && s.Time - paceFrames.Peek().At > PaceWindow) paceFrames.Dequeue();
+        if (walking && Pace() is var pace && pace > walkPace) walkPace = pace;
     }
 
     /// <summary>The pace across the ground over the frames kept (yalms a second); NaN when they span too little time.</summary>
