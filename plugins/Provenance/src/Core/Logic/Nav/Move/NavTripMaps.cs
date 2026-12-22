@@ -85,7 +85,7 @@ public sealed class NavTripMaps : ITripMaps
             if (!knownHeight) return there;
             landed = ground;
         }
-        // None of the character's ground lies this near across.
+        // None of the character's ground lies this near across, so none of it is nearer.
         if (landed is { } beside && Vector3.Distance(beside, goal) <= NearAcross) return new(NavStatus.Ready, beside);
         var far = maps.NearestJoined(goal, FarAcross, 300f, from);
         if (!far.IsReady || landed is not { } on) return far;
@@ -94,7 +94,9 @@ public sealed class NavTripMaps : ITripMaps
 
     /// <summary>
     /// Whether the character can walk to a link that sets it down at <paramref name="landing"/>, from where it stands or from where another
-    /// such link sets it down. Only the whole map can say no: on a part-built one open ground can look like a pocket.
+    /// such link sets it down. Only a link that leaves from a closed pocket is ruled out (<see cref="GroundMap.NearestJoined"/>): two larger
+    /// grounds count as joined, as the doors, jumps and drops between them aren't looked at. Only the whole map can say no: on a part-built one
+    /// open ground can look like a pocket.
     /// </summary>
     private static bool LeadsThere(NavMaps maps, IReadOnlyList<NavLink> links, Vector3 from, Vector3 landing)
     {
