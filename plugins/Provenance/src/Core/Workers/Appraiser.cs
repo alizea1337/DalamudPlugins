@@ -314,7 +314,7 @@ internal sealed unsafe class Appraiser
                     Wait(0.5);
                     return;
                 }
-                leaving.Begin(DateTime.UtcNow, WindowLeaving.Within);
+                leaving.Begin(DateTime.UtcNow, WindowLeaving.Within, WindowLeaving.MenuBackWithin);
                 step = Step.Leaving;
                 return;
             case Step.Leaving:

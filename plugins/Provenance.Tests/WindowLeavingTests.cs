@@ -44,6 +44,23 @@ public sealed class WindowLeavingTests
         => Assert.Equal(step, Look(5.1, open, occupied, sceneBusy));
 
     [Fact]
+    public void A_menu_expected_back_is_waited_for_before_a_free_character_counts_as_gone()
+    {
+        var leaving = new WindowLeaving();
+        leaving.Begin(Start, TimeSpan.FromSeconds(5), menuBack: TimeSpan.FromSeconds(1));
+        Assert.Equal(LeavingStep.Wait, leaving.Next(Start, open: false, occupied: false, sceneBusy: false));
+        Assert.Equal(LeavingStep.Wait, leaving.Next(Start.AddSeconds(0.3), open: false, occupied: true, sceneBusy: false));
+        Assert.Equal(LeavingStep.Wait, leaving.Next(Start.AddSeconds(0.6), open: false, occupied: false, sceneBusy: false));
+        // It never came.
+        Assert.Equal(LeavingStep.Done, leaving.Next(Start.AddSeconds(1), open: false, occupied: false, sceneBusy: false));
+
+        // It came and was closed: nothing else is waited for.
+        leaving.Begin(Start, TimeSpan.FromSeconds(5), menuBack: TimeSpan.FromSeconds(1));
+        Assert.Equal(LeavingStep.Close, leaving.Next(Start.AddSeconds(0.3), open: true, occupied: true, sceneBusy: false));
+        Assert.Equal(LeavingStep.Done, leaving.Next(Start.AddSeconds(0.6), open: false, occupied: false, sceneBusy: false));
+    }
+
+    [Fact]
     public void Each_visit_gets_its_own_time()
     {
         var leaving = new WindowLeaving();

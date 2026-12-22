@@ -238,7 +238,7 @@ internal sealed unsafe class BookBuyer
                 CloseWindows();
                 if (step == Step.Failed) return;
                 if (Windows.Any(Interact.IsOpen) || Dialogs.Any(Interact.IsOpen)) { Wait(0.3); return; }
-                leaving.Begin(DateTime.UtcNow, WindowLeaving.Within);
+                leaving.Begin(DateTime.UtcNow, WindowLeaving.Within, WindowLeaving.MenuBackWithin);
                 step = Step.Leaving;
                 return;
             case Step.Leaving:

@@ -24,9 +24,13 @@ internal sealed class WindowLeaving
     /// <summary>How long leaving may take, unless a caller says otherwise.</summary>
     public static readonly TimeSpan Within = TimeSpan.FromSeconds(5);
 
-    private DateTime by;
+    /// <summary>The visit's menu may still come back this long after its window closed, to a character that is free.</summary>
+    public static readonly TimeSpan MenuBackWithin = TimeSpan.FromSeconds(1);
 
-    public void Begin(DateTime now, TimeSpan within) => by = now + within;
+    private DateTime by, menuBackBy;
+
+    /// <param name="menuBack">The visit's window is closed already: a free character counts as gone only after this, or once the menu was seen.</param>
+    public void Begin(DateTime now, TimeSpan within, TimeSpan menuBack = default) => (by, menuBackBy) = (now + within, now + menuBack);
 
     /// <summary>The time is up (always, before the first <see cref="Begin"/>).</summary>
     public bool Late(DateTime now) => now > by;
@@ -35,7 +39,10 @@ internal sealed class WindowLeaving
     /// <param name="occupied">The game still holds the character.</param>
     /// <param name="sceneBusy">Nothing may be sent now.</param>
     public LeavingStep Next(DateTime now, bool open, bool occupied, bool sceneBusy)
-        => !open && !occupied ? LeavingStep.Done
+    {
+        if (open) menuBackBy = default;
+        return !open && !occupied && now >= menuBackBy ? LeavingStep.Done
             : Late(now) ? LeavingStep.TimedOut
             : open && !sceneBusy ? LeavingStep.Close : LeavingStep.Wait;
+    }
 }

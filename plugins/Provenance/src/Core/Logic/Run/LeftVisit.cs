@@ -13,9 +13,6 @@ internal sealed class LeftVisit
     /// <summary>A close, the one the stop itself sent included, gets this long to land before the next.</summary>
     private static readonly TimeSpan CloseEvery = TimeSpan.FromMilliseconds(300);
 
-    /// <summary>The vendor's menu may still come back this long after a visit whose windows were gone, to a character that is free.</summary>
-    private static readonly TimeSpan MenuBackWithin = TimeSpan.FromSeconds(1);
-
     private readonly WindowLeaving leaving = new();
     private ulong npc;
     private DateTime answerBy, nextClose;
@@ -26,7 +23,7 @@ internal sealed class LeftVisit
     public void Begin(ulong npc, DateTime now, DateTime? answerBy = null)
     {
         this.npc = npc;
-        this.answerBy = answerBy ?? now + MenuBackWithin;
+        this.answerBy = answerBy ?? now + WindowLeaving.MenuBackWithin;
         nextClose = now + CloseEvery;
         leaving.Begin(now, WindowLeaving.Within);
     }
