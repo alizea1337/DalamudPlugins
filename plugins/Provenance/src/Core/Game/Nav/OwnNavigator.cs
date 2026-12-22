@@ -419,13 +419,13 @@ internal sealed unsafe class OwnNavigator : IDisposable
         return Logic.Run.Landing.LaunchPath(floor, Candidates(), Travel.RoofOver, (a, b) => maps.WalkNow(snapshot, a, b));
     }
 
-    public Vector3? CoveredFloor(Vector3 guess, bool mayFly)
+    public Vector3? CoveredFloor(Vector3 guess, bool mayFly, bool useAethernet, bool noPaidLinks)
     {
         if (Services.Objects.LocalPlayer is not { } me) return null;
         var from = me.Position;
         var zone = Services.ClientState.TerritoryType;
         if (maps.RouteCoverageFor(zone, from, guess) != RouteCoverage.Covered) return null;
-        var answer = NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, guess, mayFly);
+        var answer = NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, guess, mayFly, () => UsableLinks(zone, from, useAethernet, noPaidLinks));
         return answer is { IsReady: true, Value: { } floor } && maps.RouteCoverageFor(zone, from, floor) == RouteCoverage.Covered ? floor : null;
     }
 
@@ -1011,7 +1011,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
         var request = trip.Departing(original, from, state.Mounted, state.Flying, state.Diving);
         if (original.Floor != RouteFloor.Exact && original.FloorHint == null)
         {
-            var answer = NavTripMaps.ResolveFloor(maps, original.Floor, from, original.To, request.MayFly);
+            var answer = NavTripMaps.ResolveFloor(maps, original.Floor, from, original.To, request.MayFly,
+                () => UsableLinks(saidZone, from, request.UseAethernet, request.NoPaidLinks));
             if (!answer.IsReady && !MayPlan(RouteCoverage.MissingTiles, now)) return;
             if (answer.Value is { } floor)
             {

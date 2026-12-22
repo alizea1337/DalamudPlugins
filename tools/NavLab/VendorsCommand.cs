@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Text.Json;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
 
@@ -82,16 +83,18 @@ public sealed class VendorsCommand : ICommand
             Fixes = NavFixTable.Read(File.ReadAllText(Path.Combine(GroundBench.Resources(), "nav-fixes.json"))),
             Plan = new WorkerPlan(GroundBench.Threads(args), ThreadPriority.BelowNormal, false),
         }) { Enabled = true };
+        using var linkFile = File.OpenRead(Path.Combine(GroundBench.Resources(), "links.json"));
+        var links = LinkTable.Read(linkFile);
         var heights = new Dictionary<uint, float>();
         foreach (var zone in table.Where(v => standing.ContainsKey(v.Id)).GroupBy(v => v.Zone).OrderBy(g => g.Key))
-            Heights(bench, maps, zone.Key, zone.Select(v => (v.Id, v.Xz, standing[v.Id])).ToList(), places[zone.Key], args, heights);
+            Heights(bench, maps, zone.Key, zone.Select(v => (v.Id, v.Xz, standing[v.Id])).ToList(), places[zone.Key], ZoneLinks.Of(links, zone.Key).Where(TravelTimeGrid.ForEveryone).ToList(), args, heights);
         Write(doc.RootElement, festivalOnly, heights, args[2]);
         return 0;
     }
 
     /// <summary>Which of a zone's vendors need their height: asked from the plugin's own floor search on the map the plugin would build.</summary>
-    private static void Heights(Bench bench, NavMaps maps, uint territory, List<(uint Id, Vector2 Xz, Vector3 At)> vendors, List<Vector3> places, string[] args,
-        Dictionary<uint, float> heights)
+    private static void Heights(Bench bench, NavMaps maps, uint territory, List<(uint Id, Vector2 Xz, Vector3 At)> vendors, List<Vector3> places,
+        IReadOnlyList<NavLink> links, string[] args, Dictionary<uint, float> heights)
     {
         if (bench.Zone(territory) is not { } zone) { Console.WriteLine($"zone {territory}: no scene, no heights"); return; }
         var offline = GroundBench.LoadZone(bench, zone, args);
@@ -111,7 +114,7 @@ public sealed class VendorsCommand : ICommand
         foreach (var (id, xz, at) in vendors)
         {
             float Off((Vector3 From, bool Flying) way, float height)
-                => NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, way.From, new Vector3(xz.X, height, xz.Y), way.Flying).Value is { } floor ? MathF.Abs(floor.Y - at.Y) : float.MaxValue;
+                => NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, way.From, new Vector3(xz.X, height, xz.Y), way.Flying, () => links).Value is { } floor ? MathF.Abs(floor.Y - at.Y) : float.MaxValue;
             var off = ways.Select(w => (Without: Off(w, w.From.Y), With: Off(w, at.Y))).ToList();
             var wrong = off.Any(o => o.Without > OtherFloor);
             if (wrong) before++;

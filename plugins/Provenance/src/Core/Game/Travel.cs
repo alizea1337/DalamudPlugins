@@ -1721,7 +1721,7 @@ internal sealed unsafe partial class Travel
         if (ground.HasValue) return ground;
         // The wider floor search reaches at most forty yalms to either side of the marker.
         var nearby = Math.Abs(me.X - guess.X) <= range + 40 && Math.Abs(me.Z - guess.Z) <= range + 40;
-        var covered = nearby && !Navigator.Busy ? Navigator.CoveredFloor(guess, MayFlyTrip) : null;
+        var covered = nearby && !Navigator.Busy ? Navigator.CoveredFloor(guess, MayFlyTrip, useAethernet: !NoShards, noPaidLinks: NoPaidLinks) : null;
         return walkLeg.MarkerArrival(active, Navigator.Pathfinding, !Navigator.Busy && Navigator.Failure == null, guess, covered);
     }
 

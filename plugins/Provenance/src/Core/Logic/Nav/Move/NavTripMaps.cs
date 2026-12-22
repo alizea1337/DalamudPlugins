@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -50,9 +51,11 @@ public sealed class NavTripMaps : ITripMaps
     /// floor of its own high over or deep under the ground joined to the character keeps that floor when the character may fly (a
     /// roof only reached by air); on foot the ground below stays, as a way up the map doesn't join may still lead there. A goal a little
     /// under the ground whose nearest floor is a sheet below it, joined to nothing, takes the character's ground over it (from the air, the
-    /// ground the flight lands on).
+    /// ground the flight lands on). A goal with none of the character's ground near it takes the ground there that one of the
+    /// <paramref name="links"/> that can be taken now sets the character down on, and only without one the nearest ground further off.
     /// </summary>
-    internal static NavAnswer<Vector3?> ResolveFloor(NavMaps maps, RouteFloor floor, Vector3 from, Vector3 goal, bool mayFly)
+    internal static NavAnswer<Vector3?> ResolveFloor(NavMaps maps, RouteFloor floor, Vector3 from, Vector3 goal, bool mayFly,
+        Func<IReadOnlyList<NavLink>>? links = null)
     {
         if (floor == RouteFloor.Exact) return new(NavStatus.Ready, null);
         if (floor == RouteFloor.Flag) return maps.NearestJoined(goal, 3f, 400f, from);
@@ -66,8 +69,19 @@ public sealed class NavTripMaps : ITripMaps
             if (!own.IsReady) return own;
             if (own.Value != null) return own;
         }
-        return near.Value == null ? maps.NearestJoined(goal, 40f, 300f, from) : near;
+        if (near.Value != null) return near;
+        foreach (var landing in (links?.Invoke() ?? []).Select(l => l.To).Distinct())
+        {
+            // Only inside the box searched below: a landing further off asks for no tiles of its own.
+            if (MathF.Abs(landing.X - goal.X) > FarAcross || MathF.Abs(landing.Z - goal.Z) > FarAcross) continue;
+            var there = maps.NearestJoined(goal, 5f, 200f, landing, noPockets: true);
+            if (!there.IsReady || there.Value != null) return there;
+        }
+        return maps.NearestJoined(goal, FarAcross, 300f, from);
     }
+
+    /// <summary>With no ground near a goal, ground this far to either side of it is looked for.</summary>
+    private const float FarAcross = 40f;
 
     /// <summary>A goal at most this far under the ground over a sheet is taken onto that ground (the Kobold marker lies 2 under it).</summary>
     private const float SheetRise = 3f;

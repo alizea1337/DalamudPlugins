@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Quests;
@@ -267,6 +268,60 @@ public class NavQuestGateRefreshTests
         using var maps = GroundWithRoof(1.5f, from);
         var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, new Vector3(32, 1.6f, 32), mayFly: true).Value);
         Assert.InRange(floor.Y, -0.3f, 0.5f);
+    }
+
+    /// <summary>Wide ground at 0, and beyond its edge at x 64 two platforms at 30 joined to nothing: at z 26 to 38, and at z 46 to 58.</summary>
+    private static NavMaps GroundWithPlatformsBeside(Vector3 from)
+    {
+        var mesh = NavTestFiles.Pcb(0x7004,
+            (new(0, 0, 0), new(64, 0, 64), new(64, 0, 0)),
+            (new(0, 0, 0), new(0, 0, 64), new(64, 0, 64)),
+            (new(74, 30, 26), new(90, 30, 38), new(90, 30, 26)),
+            (new(74, 30, 26), new(74, 30, 38), new(90, 30, 38)),
+            (new(74, 30, 46), new(90, 30, 58), new(90, 30, 46)),
+            (new(74, 30, 46), new(74, 30, 58), new(90, 30, 58)));
+        var maps = new NavMaps(new MapEnvironment { Files = _ => mesh, Plan = new WorkerPlan(1, ThreadPriority.Normal, false) }) { Enabled = true };
+        maps.Enter(new ZoneLayout
+        {
+            Territory = 128, Pieces = [new(PieceShape.Mesh, "platforms.pcb", Matrix4x4.Identity, 0, 0, ColliderOrigin.Terrain, 1)],
+        }, from);
+        Assert.True(maps.WaitSettled(TimeSpan.FromSeconds(10)));
+        return maps;
+    }
+
+    private static NavLink TransporterTo(Vector3 landing)
+        => new(131483, 128, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Object, 2013072), new Vector3(60, 0, 60), landing, 131483, 0, 0, 0, [], false, 0, false, 0, "");
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGoalOnGroundOnlyATransporterLeadsToIsAimedAtThere(bool mayFly)
+    {
+        // A-4 Research in Ultima Thule: its vendor stands on ground nothing joins, and the zone's transporter sets the character down on it.
+        var from = new Vector3(4, 0, 4);
+        using var maps = GroundWithPlatformsBeside(from);
+        var goal = new Vector3(82, 30, 32);
+
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, goal, mayFly, () => [TransporterTo(new(87, 30, 29))]).Value);
+
+        Assert.InRange(floor.Y, 29.7f, 30.5f);
+        Assert.InRange(Vector2.Distance(new(floor.X, floor.Z), new(goal.X, goal.Z)), 0, 0.1f);
+    }
+
+    [Theory]
+    [InlineData(82, 30, 52)] // the other platform
+    [InlineData(60, 0, 32)] // the character's own ground
+    [InlineData(70, 0, 32)] // no ground there
+    public void ATransporterThatLandsElsewhereLeavesTheAimOnTheGroundTheCharacterCanWalkTo(float x, float y, float z)
+    {
+        var from = new Vector3(4, 0, 4);
+        using var maps = GroundWithPlatformsBeside(from);
+
+        var floor = Assert.IsType<Vector3>(NavTripMaps.ResolveFloor(maps, RouteFloor.Nearby, from, new Vector3(82, 30, 32), mayFly: false,
+            () => [TransporterTo(new(x, y, z))]).Value);
+
+        Assert.InRange(floor.Y, -0.3f, 0.5f);
+        Assert.InRange(floor.X, 60, 64.5f);
     }
 
     /// <summary>
