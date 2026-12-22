@@ -5,9 +5,10 @@ internal readonly record struct Slot(int Number, int Icon, bool Enabled = true)
 {
     public Tile Tile => Tile.Decode(Icon);
 }
+/// <param name="NoWin">The hand is complete and no win is coming for it (<see cref="Placement.NoWin"/>): it is discarded from.</param>
 internal sealed record Situation(Slot[] Slots, int[] Visible, int[] OwnRiver, int[][] Threats,
     int[] Bonus, Call[] Options, bool Locked = false, int Offered = -1, int DeclaredSlot = -1, int[]? Raised = null,
-    Meld[]? Melds = null, int SeatWind = 0, int RoundWind = 0, Opponent[]? Opponents = null, Standing? Standing = null, int Turn = -1)
+    Meld[]? Melds = null, int SeatWind = 0, int RoundWind = 0, Opponent[]? Opponents = null, Standing? Standing = null, int Turn = -1, bool NoWin = false)
 {
     public Meld[] Sets => Melds ?? [];
 
@@ -115,6 +116,7 @@ internal sealed record Situation(Slot[] Slots, int[] Visible, int[] OwnRiver, in
         }
         foreach (var option in Options) hash.Add(option);
         hash.Add(Turn);
+        hash.Add(NoWin);
         // Records holding arrays hash the array's reference: every value is added on its own.
         if (Standing is { } standing)
         {
@@ -166,7 +168,7 @@ internal sealed record Decision(Call Action, int Option, Discard[] Moves, Reason
         // the player's own river holds none of the waits (furiten).
         if (Index(Call.Tsumo) is var tsumo and >= 0) return new(Call.Tsumo, tsumo, []);
         if (Index(Call.Ron) is var ron and >= 0 && (hand == null || !Calls.Furiten(hand, turn.OwnRiver))) return new(Call.Ron, ron, []);
-        if (own && Shanten.OfTiles(tiles.Select(t => t.Kind).ToArray()) < 0) return Refuse(Reason.Complete);
+        if (own && !turn.NoWin && Shanten.OfTiles(tiles.Select(t => t.Kind).ToArray()) < 0) return Refuse(Reason.Complete);
         // Nine terminals: take the redeal unless thirteen orphans is within two tiles.
         if (Index(Call.Abort) is var abort and >= 0)
             return hand != null && Shanten.Orphans(hand.Counts) <= 2 && pass >= 0 ? Pass([]) : new(Call.Abort, abort, []);

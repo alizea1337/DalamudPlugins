@@ -35,6 +35,7 @@ public class DecisionTests
         Assert.Equal(turn.Key(), (turn with { Slots = turn.Slots.ToArray() }).Key());
         Assert.NotEqual(turn.Key(), (turn with { Visible = [21] }).Key());
         Assert.NotEqual(turn.Key(), (turn with { Options = [Call.Pass] }).Key());
+        Assert.NotEqual(turn.Key(), (turn with { NoWin = true }).Key());
         Assert.NotEqual(turn.Key(), (turn with { Slots = turn.Slots.Reverse().ToArray() }).Key());
     }
 

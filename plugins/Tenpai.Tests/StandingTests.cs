@@ -215,6 +215,78 @@ public class StandingTests
         Assert.Equal(Call.Manual, Placement.Choose(Turn("234567m 345p 45s 88p 6s", null)).Action);
     }
 
+    // The own hand beside its sets, the last tile drawn or, after a pon or a chi, none; the seat wind is not read.
+    private static Reading Complete(string hand, string sets, int state, bool drawn, int each = 0)
+    {
+        var kinds = HandTests.Hand(hand);
+        int[][] melds = sets.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(HandTests.Hand).ToArray();
+        int[] left = Enumerable.Repeat(4, 34).ToArray();
+        foreach (int k in kinds.Concat(melds.SelectMany(m => m))) left[k]--;
+        var gone = Enumerable.Range(0, 34).SelectMany(k => Enumerable.Repeat(new[] { k }, left[k])).ToArray();
+        return new()
+        {
+            State = state,
+            Slots = kinds.Select((k, i) => new Slot(drawn && i == kinds.Length - 1 ? 13 : i, 76041 + k)).ToArray(),
+            Melds = [melds, [], [], []],
+            Rivers = Enumerable.Range(0, 4).Select(seat => gone[(seat * each)..((seat + 1) * each)]).ToArray(),
+            SeatWind = -1,
+        };
+    }
+
+    [Theory]
+    // Open and without a yaku: played on, but only once the turn is closing, as the scorer may miss one the game knows.
+    [InlineData("567p 678s 55p 23s 1s", "234m", 6, true, 0, false, true)]
+    [InlineData("567p 678s 55p 23s 1s", "234m", 30, true, 15, false, true)]
+    // All simples; dragons; a closed hand, which wins on any own draw, a closed quad included.
+    [InlineData("567p 678s 55p 23s 4s", "234m", 6, true, 0, false, false)]
+    [InlineData("567p 678s 55p 23s 1s", "777z", 6, true, 0, false, false)]
+    [InlineData("123m 567p 678s 55p 23s 1s", "", 6, true, 0, false, false)]
+    [InlineData("567p 678s 55p 23s 1s", "99m", 6, true, 0, false, false)]
+    // Winds count for a seat or a round that may not have been read.
+    [InlineData("567p 222z 55p 23s 1s", "234m", 6, true, 0, false, false)]
+    [InlineData("567p 55p 23s 1s", "234m 444z", 6, true, 0, false, false)]
+    // The tile drawn after a quad is a yaku by itself, and so is the last tile of the wall.
+    [InlineData("567p 55p 23s 1s", "234m 99m", 6, true, 0, false, false)]
+    [InlineData("567p 55p 23s 1s", "234m 9999m", 6, true, 0, false, false)]
+    [InlineData("567p 678s 55p 23s 1s", "234m", 6, true, 16, false, false)]
+    [InlineData("567p 678s 55p 23s 1s", "234m", 6, true, 17, false, false)]
+    // After a pon or a chi nothing was drawn to win on. A drawn tile there may be a quad's.
+    [InlineData("567p 678s 55p 23s 1s", "234m", 28, false, 0, true, true)]
+    [InlineData("567p 678s 55p 23s 1s", "234m", 28, true, 0, false, false)]
+    [InlineData("567p 55p 23s 1s", "234m 9999m", 28, false, 0, false, false)]
+    public void ACompleteHandIsPlayedOnOnlyWhenNoWinCanBeLeft(string hand, string sets, int state, bool drawn, int each, bool atOnce, bool closing)
+    {
+        var table = Complete(hand, sets, state, drawn, each);
+        var turn = Board.Read(table, out _, out _)!;
+        Assert.Equal(Reason.Complete, Placement.Choose(turn).Why);
+        Assert.Equal(atOnce, Placement.NoWin(turn, table, closing: false));
+        Assert.Equal(closing, Placement.NoWin(turn, table, closing: true));
+    }
+
+    [Fact]
+    public void AHandThatIsNotCompleteHasNoWinToRuleOut()
+    {
+        // Its reading stays the same one when a highlight takes the game from 28 on to 30: the look-ahead must not start again.
+        var table = Complete("567p 678s 55p 23s 9s", "234m", 28, drawn: false);
+        Assert.False(Placement.NoWin(Board.Read(table, out _, out _)!, table, closing: true));
+    }
+
+    [Theory]
+    [InlineData(6, true)]
+    [InlineData(28, false)]
+    public void AHandWithNoWinLeftIsDiscardedFromLikeAnyOtherAndTheWinIsStillTaken(int state, bool drawn)
+    {
+        var turn = Board.Read(Complete("567p 678s 55p 23s 1s", "234m", state, drawn), out _, out _)! with { NoWin = true };
+        var plan = Placement.Choose(turn);
+        Assert.Equal(Call.Discard, plan.Action);
+        Assert.Equal("1s", $"{turn.Slots[plan.Moves[0].Index].Tile}");
+        // The look-ahead can compare its discards too.
+        var look = Lookahead.Think(turn, plan, new Limits(Rounds: 16));
+        Assert.True(look is { Rounds: 16, Tallies.Length: > 1, Choice.Action: Call.Discard });
+        // The win's list, should it come after all.
+        Assert.Equal(Call.Tsumo, Placement.Choose(turn with { Options = [Call.Tsumo, Call.Pass] }).Action);
+    }
+
     [Fact]
     public void AWinOneHanShortOfClimbingIsStillTaken()
     {

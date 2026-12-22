@@ -200,6 +200,25 @@ internal static class Placement
         return standing.PlaceOf(after) == 4;
     }
 
+    // This many tiles left by the count of the discards can be none: a quad anywhere puts the count up to four too high, a river
+    // read short a few more.
+    private const int LastTiles = 8;
+
+    /// <summary>
+    /// No win can come any more for this complete hand on the own turn, so it is discarded from like any other. After a pon or a
+    /// chi nothing was drawn to win on. An open hand without a yaku is played on only once the turn is
+    /// <paramref name="closing"/>, and never while it may hold a yaku that can't be told here: the tile drawn after a quad, the
+    /// last tile of the wall, a set of winds for a seat or a round that was not read. A closed hand wins on any own draw.
+    /// </summary>
+    public static bool NoWin(Situation turn, Reading table, bool closing)
+    {
+        if (Shanten.OfTiles(turn.Slots.Select(s => s.Tile.Kind).ToArray()) >= 0 || turn.Sets.Any(m => m.Kind == MeldKind.Kan)) return false;
+        if (table.State == EmjState.AfterCall) return DiscardInput.Drawn(turn.Slots) == null;
+        if (!closing || !turn.Sets.Any(m => m.Open) || new Known(turn).Wall <= LastTiles) return false;
+        int[] held = Kind.Counts(turn.Slots.Select(s => s.Tile.Kind).Concat(turn.Sets.SelectMany(m => m.Tiles)));
+        return !Enumerable.Range(27, 4).Any(wind => held[wind] >= 3) && Win(turn, tsumo: true) is { Valid: false };
+    }
+
     // The player's win on offer, from the hand and the winning tile; null when it cannot be scored.
     private static Win? Win(Situation turn, bool tsumo)
     {

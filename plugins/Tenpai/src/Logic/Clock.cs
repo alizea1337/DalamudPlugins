@@ -171,6 +171,9 @@ internal sealed class TurnClock
         Deadline = Math.Min(Deadline, now + Clock.Budget((int)((end - now) / 1000), think, true));
     }
 
+    /// <summary>The last moment at which a discard's two inputs still fit before the turn goes to the player (<see cref="Late"/>).</summary>
+    public bool Closing(long prompt, long now) => this.prompt == prompt && end - now <= HandOver + 2000;
+
     /// <summary>So little of this prompt's time is left that the player must have the turn now to play it themselves.</summary>
     public bool Late(long prompt, long now) => this.prompt == prompt && end - now <= HandOver;
 }

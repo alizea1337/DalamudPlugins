@@ -309,6 +309,17 @@ public class LookaheadTests
         Assert.False(clock.Late(8, 5600));
     }
 
+    [Fact]
+    public void ATurnClosesWhileADiscardStillFitsBeforeItIsHandedOver()
+    {
+        var clock = Opened(15);
+        Assert.False(clock.Closing(8, 10400));
+        Assert.True(clock.Closing(8, 10500));
+        // The hand solved once more, the gate settling, a highlight the game never acknowledges, the gate settling again.
+        Assert.False(clock.Late(8, 10500 + 500 + 400 + DiscardSteps.Acknowledge + 400));
+        Assert.False(clock.Closing(12, 10500));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(6)]

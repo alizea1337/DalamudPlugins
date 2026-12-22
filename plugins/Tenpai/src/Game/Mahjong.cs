@@ -307,6 +307,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
             if (pending.Hand != snapshot.ActionKey()) { Stop(Reason.Declared); return prompt; }
             snapshot = snapshot with { DeclaredSlot = pending.Slot };
         }
+        // The clock runs since the win was first waited for (AwaitWin).
+        if (mine && EmjState.Own(state) && Placement.NoWin(snapshot, table, clock.Closing(prompt, now))) snapshot = snapshot with { NoWin = true };
         turn = snapshot;
         raise.Observe(prompt, state, table.Raised, now, table.Popup);
         // What the game shows raised on the own turn: it tells a hover, the drawn tile's own place and a real highlight apart.
@@ -316,8 +318,9 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
                 table.Raise, state, string.Join("+", table.Raised), snapshot.Options.Length, reader.TimeLeft(addon, now)?.ToString() ?? "unread", now - promptSince);
         // A turn autoplay has not finished goes to the player while there is time to play it. A commit just sent may still land.
         if (play && clock.Late(prompt, now) && !steps.Landing(prompt, now)) { Stop(Reason.Stalled); return prompt; }
-        // A tile Tenpai highlighted is the one it commits, whatever the plan would be for the table as it reads now.
-        if (play && steps.Tile(prompt) is { } highlighted)
+        // A tile Tenpai highlighted is the one it commits, whatever the plan would be for the table as it reads now: only a win
+        // that comes on offer after all is taken instead.
+        if (play && steps.Tile(prompt) is { } highlighted && !snapshot.Options.Contains(Call.Tsumo))
         {
             if (committing.Hand == snapshot.ActionKey()) plan = committing.Plan;
             target = Target.Read(Faces.HandNode(addon, highlighted.Number));
@@ -375,7 +378,8 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
             if (play && EmjState.Own(state) &&
                 Held(plan.Action == Call.Tsumo ? DiscardInput.Drawn(snapshot.Slots)
                     : plan.Action != Call.Kan && plan.Moves.Length > 0 ? snapshot.Slots[plan.Moves[0].Index] : null, prompt, win: plan.Action == Call.Tsumo)) return prompt;
-            if (MayAct(prompt, now, play, key))
+            // After a highlight the gate takes no earlier stage: the win goes out in place of the commit.
+            if (MayAct(steps.Tile(prompt) == null ? prompt : prompt + 3, now, play, key))
             {
                 // The window's answer tells nothing certain; a call the game did not take leaves the gate waiting, and the turn
                 // goes to the player after its bound.
