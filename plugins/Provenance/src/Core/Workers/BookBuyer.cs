@@ -27,7 +27,7 @@ internal sealed record BookOrder(uint ItemId, ExchangeOffer Offer, int Amount = 
 /// </summary>
 internal sealed unsafe class BookBuyer
 {
-    private enum Step { Idle, Destination, Travel, Talk, Menu, Window, Closing, Done, Failed }
+    private enum Step { Idle, Destination, Travel, Talk, Menu, Window, Closing, Leaving, Done, Failed }
 
     private static readonly string[] Windows = { "InclusionShop", "ShopExchangeCurrency", "ShopExchangeItem" };
     private static readonly string[] Dialogs = { "ShopExchangeItemDialog", "ShopExchangeCurrencyDialog" };
@@ -43,6 +43,8 @@ internal sealed unsafe class BookBuyer
     private DateTime deadline;
     private int talkTries;
     private readonly ArrivalLook arrival = new();
+    /// <summary>The exchange window is gone: the vendor's talk or menu may come back until the game lets the character go.</summary>
+    private readonly WindowLeaving leaving = new();
     private int menuTry;
     private ExchangePurchase? purchase;
     /// <summary>Finds the page and subpage of the current order in a scrip exchange; a new one for each order and each newly opened window.</summary>
@@ -111,7 +113,7 @@ internal sealed unsafe class BookBuyer
         destination?.Cancel();
         destination = null;
         travel.Cancel();
-        if (step is Step.Talk or Step.Menu or Step.Window or Step.Closing) CloseWindows();
+        if (step is Step.Talk or Step.Menu or Step.Window or Step.Closing or Step.Leaving) CloseWindows();
         if (!Finished) step = Step.Idle;
         IsPaused = pauseRequested = false;
     }
@@ -198,7 +200,8 @@ internal sealed unsafe class BookBuyer
             else Approach();
             return;
         }
-        if (step != Step.Travel)
+        // Leaving has a time limit of its own, and with everything bought running out of it is no failure.
+        if (step is not (Step.Travel or Step.Leaving))
         {
             if (DateTime.UtcNow >= deadline)
             {
@@ -223,6 +226,11 @@ internal sealed unsafe class BookBuyer
                 CloseWindows();
                 if (step == Step.Failed) return;
                 if (Windows.Any(Interact.IsOpen) || Dialogs.Any(Interact.IsOpen)) { Wait(0.3); return; }
+                leaving.Begin(DateTime.UtcNow, WindowLeaving.Within);
+                step = Step.Leaving;
+                return;
+            case Step.Leaving:
+                if (CounterVisit.Leave(leaving, CounterVisit.Vendor) is LeavingStep.Close or LeavingStep.Wait) { Wait(0.3); return; }
                 var bought = orders.Dequeue();
                 if (orders.Count == 0) { step = Step.Done; Status = BeforeExchange == null ? L("Bought everything") : L("Exchange complete"); return; }
                 GoOn(bought.Offer);
