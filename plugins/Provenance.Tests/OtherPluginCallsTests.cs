@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using Provenance.Core.Logic.Run;
 using Xunit;
@@ -111,6 +112,42 @@ public class OtherPluginCallsTests
     public void A_reason_over_several_lines_comes_on_one_line()
     {
         Assert.Equal("failed: No path. Try again.", NavTripStatus.Text(NavTripState.Failed, "No path.\nTry again."));
+    }
+
+    // ------------------------------------------------------------------ Provenance.Nav: a refused start in the chat
+
+    [Fact]
+    public void A_refusal_repeated_within_ten_seconds_is_said_once()
+    {
+        var notice = new RefusalNotice();
+        var start = new DateTime(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+        Assert.True(notice.Say("Concord", "Log in first.", start));
+        Assert.False(notice.Say("Concord", "Log in first.", start.AddSeconds(5)));
+        // Asked again all the while: said again ten seconds after it was last said, not after it was last asked.
+        Assert.True(notice.Say("Concord", "Log in first.", start.AddSeconds(10)));
+    }
+
+    [Fact]
+    public void Another_reason_or_another_plugin_is_said_at_once()
+    {
+        var notice = new RefusalNotice();
+        var start = new DateTime(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+        Assert.True(notice.Say("Concord", "Log in first.", start));
+        Assert.True(notice.Say("Concord", "The character can't be moved.", start.AddSeconds(1)));
+        Assert.True(notice.Say("Vanguard", "Log in first.", start.AddSeconds(1)));
+        // Two plugins that ask by turns every frame are each said once.
+        Assert.False(notice.Say("Concord", "Log in first.", start.AddSeconds(2)));
+        Assert.False(notice.Say("Vanguard", "Log in first.", start.AddSeconds(2)));
+    }
+
+    [Fact]
+    public void After_a_trip_that_started_a_refusal_is_said_at_once()
+    {
+        var notice = new RefusalNotice();
+        var start = new DateTime(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+        Assert.True(notice.Say("Concord", "Log in first.", start));
+        notice.Forget();
+        Assert.True(notice.Say("Concord", "Log in first.", start.AddSeconds(1)));
     }
 
     // ------------------------------------------------------------------ Provenance.Run: pause, resume, stop

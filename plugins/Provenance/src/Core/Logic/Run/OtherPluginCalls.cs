@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
@@ -76,6 +77,28 @@ public static class NavTripStatus
 
     internal static string OneLine(string? text)
         => string.Join(" ", (text ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()));
+}
+
+/// <summary>
+/// Which refused starts are told to the player: a plugin that asks again every frame gets the same answer every time (in
+/// <c>Provenance.Nav.State</c>), but the chat and the debug log say it once in <see cref="Quiet"/>. Framework thread.
+/// </summary>
+public sealed class RefusalNotice
+{
+    private static readonly TimeSpan Quiet = TimeSpan.FromSeconds(10);
+
+    private readonly Dictionary<(string Requester, string Reason), DateTime> said = [];
+
+    /// <summary>Whether to say it now: not where the same requester was told the same reason a moment ago.</summary>
+    public bool Say(string requester, string reason, DateTime now)
+    {
+        if (said.TryGetValue((requester, reason), out var at) && now - at < Quiet) return false;
+        said[(requester, reason)] = now;
+        return true;
+    }
+
+    /// <summary>A trip started: a refusal after it is news again.</summary>
+    public void Forget() => said.Clear();
 }
 
 /// <summary>What another plugin's pause, resume or stop may know of the activity under way, as of the last frame.</summary>

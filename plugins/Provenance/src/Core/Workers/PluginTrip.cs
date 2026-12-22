@@ -52,6 +52,7 @@ internal sealed class PluginTrip : IActivity, ICompactView, IFrameObserver
     /// <summary>The zone a MoveTo trip was asked in (it never leaves it).</summary>
     private uint startZone;
     private NavTripState state;
+    private readonly RefusalNotice refusals = new();
 
     public PluginTrip(CoreContext core) => this.core = core;
 
@@ -198,6 +199,7 @@ internal sealed class PluginTrip : IActivity, ICompactView, IFrameObserver
                       ?? Navigator.CantMove
                       ?? (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.Objects.LocalPlayer == null ? L("Log in first.") : null);
         if (blocker != null) { Refuse(blocker); return; }
+        refusals.Forget();
         startZone = Services.ClientState.TerritoryType;
         var zone = ask.AnyZone ? ask.Territory : startZone;
         var security = core.Config.Security;
@@ -252,10 +254,11 @@ internal sealed class PluginTrip : IActivity, ICompactView, IFrameObserver
         Set(planning ? NavTripState.Planning : NavTripState.Moving, "");
     }
 
-    /// <summary>The trip can't start: it never became active; the caller reads why in the state.</summary>
+    /// <summary>The trip can't start: it never became active; the caller reads why in the state, the player once in the chat (<see cref="RefusalNotice"/>).</summary>
     private void Refuse(string why)
     {
-        Note($"[!] not started: {why}");
+        var say = refusals.Say(trip.Requester, why, DateTime.UtcNow);
+        if (say) Note($"[!] not started: {why}");
         Status = why;
         log.Add(why, true);
         lock (gate)
@@ -263,7 +266,7 @@ internal sealed class PluginTrip : IActivity, ICompactView, IFrameObserver
             Release();
             Set(NavTripState.Failed, why);
         }
-        Services.Chat.PrintError("[Provenance] " + why);
+        if (say) Services.Chat.PrintError("[Provenance] " + why);
     }
 
     private void End(NavTripState how, string text, bool problem, bool quiet = false, bool release = true)
