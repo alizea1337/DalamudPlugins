@@ -44,6 +44,16 @@ internal sealed class TeleportTicket(long started, uint previous, uint issued)
     /// </summary>
     public void AnsweredForThePlayer() => ours = true;
 
+    /// <summary>
+    /// Another trip, or the same one after a pause, goes on with this teleport while the game still asks: the limits start afresh. What was
+    /// asked stays asked, so the question is neither put to the player nor answered a second time.
+    /// </summary>
+    public void TakenOver(long now)
+    {
+        started = now;
+        (answered, stoppedAt, castSeen, refusedBefore, stale) = (null, null, false, false, false);
+    }
+
     private const int TravelReplyLimit = 15_000;
 
     // A caller waiting for Travel may yield to the ticket window. Only Observe can claim a

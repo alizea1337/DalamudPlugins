@@ -67,6 +67,62 @@ public class CastToCancelTests
     }
 
     [Fact]
+    public void AStoppedTeleportStillHeldBackIsTakenOverByATripThere()
+    {
+        // An order run hands its trip over to the gatherer, or the player pauses and resumes, with the ticket question open.
+        var cast = new CastToCancel();
+        cast.Asked(held: true, (8, 0));
+        cast.Stop(At(1));
+        Assert.False(cast.Tick(At(1), asking: true, casting: false, loading: false));
+        Assert.True(cast.TakeOver((8, 0)));
+        Assert.True(cast.Held);
+        Assert.False(cast.Tick(At(20), asking: true, casting: false, loading: false));
+        Assert.False(cast.Tick(At(30), asking: false, casting: false, loading: false));
+        Assert.False(cast.Tick(At(30.5), asking: false, casting: true, loading: false));
+    }
+
+    [Fact]
+    public void ATakenOverTeleportIsCancelledOnceItsNewTripIsStoppedToo()
+    {
+        var cast = new CastToCancel();
+        cast.Asked(held: true, (8, 0));
+        cast.Stop(At(1));
+        cast.TakeOver((8, 0));
+        cast.Stop(At(10));
+        Assert.False(cast.Tick(At(20), asking: true, casting: false, loading: false));
+        Assert.True(cast.Tick(At(20.5), asking: false, casting: true, loading: false));
+    }
+
+    [Theory]
+    [InlineData(9, 0)] // another aetheryte
+    [InlineData(8, 1)] // the same id, another estate
+    public void ATripToAnywhereElseLeavesTheHeldTeleportStopped(uint aetheryte, byte subIndex)
+    {
+        var cast = new CastToCancel();
+        cast.Asked(held: true, (8, 0));
+        cast.Stop(At(1));
+        Assert.False(cast.Holds((aetheryte, subIndex)));
+        Assert.False(cast.TakeOver((aetheryte, subIndex)));
+        Assert.False(cast.Tick(At(20), asking: true, casting: false, loading: false));
+        Assert.True(cast.Tick(At(20.5), asking: false, casting: true, loading: false));
+    }
+
+    [Fact]
+    public void AnsweredOrNeverHeldBackATeleportIsNotTakenOver()
+    {
+        var cast = new CastToCancel();
+        cast.Asked(held: false, (8, 0));
+        Assert.False(cast.TakeOver((8, 0)));
+        cast.Asked(held: true, (8, 0));
+        Assert.True(cast.Holds((8, 0)));
+        cast.Stop(At(1));
+        Assert.False(cast.Tick(At(5), asking: false, casting: false, loading: false));
+        Assert.False(cast.Holds((8, 0)));
+        Assert.False(cast.TakeOver((8, 0)));
+        Assert.False(cast.Tick(At(5.1), asking: false, casting: false, loading: true));
+    }
+
+    [Fact]
     public void AnAnswerThatBringsNoCastLeavesThePlayersNextTeleportAlone()
     {
         var cast = new CastToCancel();

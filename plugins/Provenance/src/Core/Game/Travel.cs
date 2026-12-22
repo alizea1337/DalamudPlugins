@@ -418,7 +418,7 @@ internal sealed unsafe partial class Travel
     /// A map answer can use the usual rescue, unless the trip just came from the same aetheryte or the character stands at it: the map
     /// would only be asked the same again.
     /// </summary>
-    private bool MapAnswerTeleport => MayRescue && !Teleporter.Asking && Rescue() is { } to && teleportedTo != to.AetheryteId
+    private bool MapAnswerTeleport => MayRescue && Rescue() is { } to && !Teleporter.Refuses(to) && teleportedTo != to.AetheryteId
         && !(Interact.Crystal(to.AetheryteId) is { } crystal && Interact.InReach(crystal) == true);
 
     /// <summary>The shipped table's times to the goal for <see cref="Rescue"/>, asked as the walk begins (null: none to go by).</summary>
@@ -457,8 +457,8 @@ internal sealed unsafe partial class Travel
     /// <summary>This trip may start over from the zone's aetheryte (once), whatever that costs.</summary>
     private bool MayRescue => AllowRecoveryTeleport && AllowInZoneTeleport && !OnFoot && !KeepMount && !FailFast && !aethernetOnly && inZoneTeleports == 0;
 
-    /// <summary>Not while the game asks its ticket question: it would refuse the teleport, and the character stand there for it.</summary>
-    private bool CanRecoverByTeleport => MayRescue && !Teleporter.Asking && Rescue() != null;
+    /// <summary>Not while the game asks its ticket question for another teleport: it would refuse this one, and the character stand there for it.</summary>
+    private bool CanRecoverByTeleport => MayRescue && Rescue() is { } to && !Teleporter.Refuses(to);
 
     /// <summary>
     /// The rules for buildings and raised floors (Travel.Indoors.cs): out of a building on foot first, a target under a
@@ -515,6 +515,9 @@ internal sealed unsafe partial class Travel
         teleportClock.CutShort();
         // A cast running as the trip starts (the clock only sees frames while a trip runs): a teleport waits for it to be over.
         teleportClock.Frame(Seconds, Services.Condition[ConditionFlag.Casting], GameState.AreaLoads.Loading);
+        // The same trip again (resumed): on with the aetheryte chosen before while the game still holds that teleport back, as an answer
+        // given while the aetherytes are weighed once more would be lost.
+        teleportTo = territory == territoryId && approx == approximateXz && teleportTo is { } before && Teleporter.HoldsBack(before) ? before : null;
         territory = territoryId;
         approx = approximateXz;
         approxHeight = new(height, heightFromTable && saved == null);
@@ -572,7 +575,6 @@ internal sealed unsafe partial class Travel
         teleportedTo = null;
         teleportAsk?.Cancel();
         teleportAsk = null;
-        teleportTo = null;
         inZoneAsked = false;
         inZoneBusySince = null;
         inZoneChoice = false;
@@ -1174,9 +1176,10 @@ internal sealed unsafe partial class Travel
                     if (!wait.Failed) Status = wait.Status;
                     else if (TeleportRefusals.After(inZoneChoice, pastDeadline: true) == TeleportRefusal.Walk)
                     {
-                        // The question stays the player's, but the teleport isn't wanted any more once the character is on its way.
+                        // The question stays the player's, but the teleport isn't wanted any more once the character is on its way, nor
+                        // by a later trip that would stand and wait for the same answer.
                         leftTicket = ticket;
-                        Teleporter.CancelHeld();
+                        Teleporter.CancelHeld(forGood: true);
                         WalkInstead("its ticket question wasn't answered in time, or its cast was lost");
                     }
                     else Fail(wait.Status);
@@ -2149,9 +2152,10 @@ internal sealed unsafe partial class Travel
             }
             inZoneBusySince = null;
             inZoneAsked = true;
-            if (!mayTeleport || Teleporter.Asking || Teleporter.Blocked() != null || !teleportClock.Quiet(Seconds)) return false;
+            if (!mayTeleport || Teleporter.Blocked() != null || !teleportClock.Quiet(Seconds)) return false;
             inZoneOptions = Aetherytes(territory);
-            if (inZoneOptions.Count == 0) return false;
+            // None unlocked, or the game holds another teleport back with its ticket question.
+            if (inZoneOptions.All(Teleporter.Refuses)) return false;
             var goal = new Vector3(approx.X, approxHeight.Value ?? me.Y, approx.Y);
             var mayFly = !NoFly && MayFlyHere();
             var mayRide = MayMount && Nav.OwnNavigator.MayRideIn(territory);
@@ -2166,7 +2170,7 @@ internal sealed unsafe partial class Travel
         }
         Note($"{what}: {teleportAsk.Line}");
         teleportAsk = null;
-        if (pick.Chosen is not { } chosen || inZoneOptions.FirstOrDefault(d => d.AetheryteId == chosen.Id) is not { } dest) return false;
+        if (pick.Chosen is not { } chosen || inZoneOptions.FirstOrDefault(d => d.AetheryteId == chosen.Id) is not { } dest || Teleporter.Refuses(dest)) return false;
         Navigator.Stop();
         walkingTo = null;
         teleportTo = dest;

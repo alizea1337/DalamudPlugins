@@ -225,6 +225,63 @@ public class TeleportTicketTests
     }
 
     [Fact]
+    public void ATripThatTakesTheTeleportOverHasAMinuteOfItsOwnForTheSameQuestion()
+    {
+        var request = TeleportTicket.For(0, asking: true, before: 0, after: 0)!;
+        Assert.Equal(TicketStep.Ask, request.Observe(1_000, true, false, false, 42, 42, Prompt, Known, false));
+        // Paused after five seconds and resumed nine minutes later.
+        request.TakenOver(545_000);
+        Assert.Equal(TicketStep.Choosing, request.Observe(545_100, true, false, false, 42, 42, Prompt, Known, false));
+        Assert.Equal(TicketStep.Choosing, request.Observe(604_999, true, false, false, 42, 42, Prompt, Known, false));
+        Assert.Equal(TicketStep.Timeout, request.Observe(605_000, true, false, false, 42, 42, Prompt, Known, false));
+        Assert.True(request.LeftToPlayer);
+    }
+
+    [Fact]
+    public void AQuestionProvenanceAnsweredIsNotAnsweredAgainByTheTripThatTakesItOver()
+    {
+        // Stopped in the very moment of the click, before the window had closed.
+        var request = AnsweredByProvenance();
+        request.TakenOver(1_050);
+        Assert.Equal(TicketStep.Choosing, request.Observe(1_100, true, false, false, 42, 42, Prompt, Known, false));
+        Assert.Equal(TicketStep.Travelling, request.Observe(1_200, false, false, false, 0, 0, null, Known, false));
+        // Still Provenance's own answer: a refusal of the busy server is the trip's to ask again after.
+        Assert.Equal(TicketStep.None, request.Observe(2_000, false, false, false, 0, 0, null, Known, true));
+        Assert.True(request.Finished);
+    }
+
+    [Fact]
+    public void AQuestionNobodyHadSeenYetIsRecognisedByTheTripThatTakesItOver()
+    {
+        var request = TeleportTicket.For(0, asking: true, before: 0, after: 0)!;
+        Assert.Equal(TicketStep.None, request.Observe(16, true, false, false, 0, 0, null, Known, false));
+        request.TakenOver(100_000);
+        Assert.True(request.OwnsTravelWindow(100_010, 42, 42));
+        Assert.Equal(TicketStep.Ask, request.Observe(100_020, true, false, false, 42, 42, Prompt, Known, false));
+        Assert.Equal(TicketStep.Choosing, request.Observe(100_040, true, false, false, 42, 42, Prompt, Known, false));
+    }
+
+    [Fact]
+    public void ATeleportStillHeldBackAfterItsTimeRanOutCanBeTakenOverAfresh()
+    {
+        // Its question was never recognised.
+        var stale = new TeleportTicket(0, 0, 0);
+        Assert.Equal(TicketStep.Stale, stale.Observe(15_000, true, false, false, 0, 0, null, Known, false));
+        stale.TakenOver(60_000);
+        Assert.False(stale.LeftToPlayer);
+        Assert.Equal(TicketStep.None, stale.Observe(74_999, true, false, false, 0, 0, null, Known, false));
+        Assert.Equal(TicketStep.Stale, stale.Observe(75_000, true, false, false, 0, 0, null, Known, false));
+
+        // Its window was away for a moment (a cutscene) and counted as answered.
+        var hidden = new TeleportTicket(0, 0, 42);
+        Assert.Equal(TicketStep.Ask, hidden.Observe(100, true, false, false, 42, 42, Prompt, Known, false));
+        Assert.Equal(TicketStep.Travelling, hidden.Observe(5_000, true, false, false, 42, 0, null, Known, false));
+        Assert.Equal(TicketStep.Timeout, hidden.Observe(50_000, true, false, false, 42, 42, Prompt, Known, false));
+        hidden.TakenOver(60_000);
+        Assert.Equal(TicketStep.Choosing, hidden.Observe(60_100, true, false, false, 42, 42, Prompt, Known, false));
+    }
+
+    [Fact]
     public void StaleGameRequestIsDiagnosedBeforeAnOrdinaryRetry()
     {
         var request = new TeleportTicket(0, 0, 0);

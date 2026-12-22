@@ -470,6 +470,14 @@ internal static unsafe class Teleporter
         ticket = null;
         // Asked to stand up first: the trip tries again once the character stands.
         if (Seat.StandFirst("a teleport")) { NoteRefusal(d, "you are sitting"); return L("you are sitting"); }
+        if (heldTicket is { Finished: false } held && toCancel.TakeOver((d.AetheryteId, d.SubIndex)))
+        {
+            ticket = held;
+            held.TakenOver(Environment.TickCount64);
+            MoveIntent.Expect(40, "teleport to " + (d.Estate ?? d.Name));
+            DebugLog.Write("travel", $"teleport to {d.Estate ?? d.Name} (aetheryte {d.AetheryteId}): the game still asks its ticket question for this one; going on with it");
+            return null;
+        }
         if (Blocked() is { } why) { NoteRefusal(d, why); return why; }
         var telepo = Telepo.Instance();
         if (telepo == null) { NoteRefusal(d, "the teleport menu isn't available"); return L("the teleport menu isn't available"); }
@@ -487,8 +495,8 @@ internal static unsafe class Teleporter
         MoveIntent.Expect(40, "teleport to " + (d.Estate ?? d.Name));
         if (telepo->Teleport(d.AetheryteId, d.SubIndex))
         {
-            toCancel.Asked(AsksForTicket(telepo));
-            ticket = TeleportTicket.For(Environment.TickCount64, AsksForTicket(telepo), before, telepo->UseTicketInvoker.AddonId);
+            toCancel.Asked(AsksForTicket(telepo), (d.AetheryteId, d.SubIndex));
+            heldTicket = ticket = TeleportTicket.For(Environment.TickCount64, AsksForTicket(telepo), before, telepo->UseTicketInvoker.AddonId);
             DebugLog.Write("travel", $"teleport to {d.Estate ?? d.Name} (aetheryte {d.AetheryteId}, zone {d.TerritoryId}, {d.GilCost} gil) from zone {Services.ClientState.TerritoryType}{(ticket != null ? "; the game asks about a ticket" : "")}");
             return null;
         }
@@ -497,6 +505,15 @@ internal static unsafe class Teleporter
     }
 
     private static readonly CastToCancel toCancel = new();
+    /// <summary>The ticket watch of the last teleport the game took, for a trip that takes it over; null when it asked nothing or the teleport is given up for good.</summary>
+    private static TeleportTicket? heldTicket;
+
+    /// <summary>The game holds back the very teleport to <paramref name="d"/> with its ticket question: a trip that asks for it goes on with that one.</summary>
+    public static bool HoldsBack(Destination d) => heldTicket is { Finished: false } && toCancel.Holds((d.AetheryteId, d.SubIndex));
+
+    /// <summary>The game would refuse a teleport to <paramref name="d"/>: it still asks its ticket question for another one, or for one given up for good.</summary>
+    public static bool Refuses(Destination d) => Asking && !HoldsBack(d);
+
     /// <summary>The action Teleport casts, to an aetheryte and to an estate (Action sheet).</summary>
     private const uint TeleportAction = 5;
 
@@ -513,16 +530,18 @@ internal static unsafe class Teleporter
 
     /// <summary>
     /// The trip is stopped, or goes on without its teleport, while the game's ticket question holds that one back: the window stays the
-    /// player's, and the cast that follows the answer is cancelled. Nothing says neither to the game (its program, 2026.11.25 client): a
-    /// No and a closed window both pay gil and teleport, and a window taken away without an answer leaves the request open, so that no
-    /// teleport is taken any more.
+    /// player's, and the cast that follows the answer is cancelled, unless a trip has taken the teleport over by then
+    /// (<see cref="HoldsBack"/>). Nothing says neither to the game (its program, 2026.11.25 client): a No and a closed window both pay gil and
+    /// teleport, and a window taken away without an answer leaves the request open, so that no teleport is taken any more.
     /// </summary>
-    public static void CancelHeld()
+    /// <param name="forGood">No later trip takes it over: its question had its time.</param>
+    public static void CancelHeld(bool forGood = false)
     {
+        if (forGood) heldTicket = null;
         if (!toCancel.Held) return;
         toCancel.Stop(DateTime.UtcNow);
-        Services.Chat.Print("[Provenance] " + L("The game still asks how to pay for a teleport that is no longer needed. Choose either answer: Provenance then cancels the teleport."));
-        DebugLog.Write("travel", "the ticket question is still open for a teleport no longer needed: it is cancelled once the player has answered");
+        Services.Chat.Print("[Provenance] " + L("The game still asks how to pay for a teleport. Choose either answer: Provenance then cancels the teleport, unless a trip still needs it."));
+        DebugLog.Write("travel", $"the ticket question is still open for a teleport no longer needed: it is cancelled once the player has answered{(forGood ? "" : ", unless a trip takes it over")}");
     }
 
     /// <summary>The plugin unloads: nobody is left to cancel a cast.</summary>

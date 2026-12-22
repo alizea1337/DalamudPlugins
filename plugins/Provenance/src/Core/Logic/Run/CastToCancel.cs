@@ -6,7 +6,7 @@ namespace Provenance.Core.Logic.Run;
 /// A teleport the game took and doesn't cast yet when its trip is stopped: the cast that comes up a moment later is cancelled, once.
 /// Without it the character would still leave, and pay. Every new teleport, and a loading screen, starts it afresh; a cast that comes
 /// later than <see cref="Within"/> after the stop is the player's own. While the game holds the teleport back with its ticket question,
-/// that time starts at the player's answer.
+/// that time starts at the player's answer, and a trip that wants the very same teleport takes it over (<see cref="TakeOver"/>).
 /// </summary>
 internal sealed class CastToCancel
 {
@@ -17,6 +17,7 @@ internal sealed class CastToCancel
     private bool asked;
     /// <summary>The game still asks whether a ticket pays for that teleport.</summary>
     private bool held;
+    private (uint Aetheryte, byte SubIndex) to;
     private DateTime? until;
 
     /// <summary>The trip's teleport waits for the player's answer to the ticket question: not stopped yet.</summary>
@@ -24,7 +25,19 @@ internal sealed class CastToCancel
 
     /// <summary>The game took a teleport.</summary>
     /// <param name="held">It asks first whether a ticket pays for it.</param>
-    public void Asked(bool held) => (asked, this.held, until) = (true, held, null);
+    /// <param name="to">Where it goes, as the game takes it.</param>
+    public void Asked(bool held, (uint Aetheryte, byte SubIndex) to = default) => (asked, this.held, this.to, until) = (true, held, to, null);
+
+    /// <summary>The game still holds the teleport to <paramref name="to"/> back, stopped or not.</summary>
+    public bool Holds((uint Aetheryte, byte SubIndex) to) => held && this.to == to;
+
+    /// <summary>A trip wants the teleport the game holds back: its cast is let through again. False when it holds back none there.</summary>
+    public bool TakeOver((uint Aetheryte, byte SubIndex) to)
+    {
+        if (!Holds(to)) return false;
+        (asked, until) = (true, null);
+        return true;
+    }
 
     public void Forget() => (asked, until) = (false, null);
 
