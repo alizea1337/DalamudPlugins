@@ -331,8 +331,8 @@ internal sealed unsafe partial class Travel
 
     /// <summary>The trip yielded its movement to another controller; do not retry until deliberately resumed.</summary>
     public bool SteeringConflict { get; private set; }
-    // A worker trying another spot must not ask for another payment after the player saw a ticket choice.
-    public string? TicketFailure => Current == State.Failed && (ticket?.Asked == true || crystalTrip?.TicketFailure != null)
+    // A worker trying another spot must not ask for another payment after the player saw a ticket choice, nor teleport while the game holds one back for it.
+    public string? TicketFailure => Current == State.Failed && (ticket?.LeftToPlayer == true || crystalTrip?.TicketFailure != null)
         ? Failure : null;
     /// <summary>A pending teleport has its own payment window. Only WaitForTicket may handle it.</summary>
     public bool HasTicketWindow => Current switch
@@ -527,6 +527,7 @@ internal sealed unsafe partial class Travel
         congestion.Reset();
         Failure = null;
         RouteRefusal = null;
+        ticket = null;
         StoppedByPlayer = false;
         SpotOutOfReach = PassingRefusal = SteeringConflict = false;
         walkingTo = null;

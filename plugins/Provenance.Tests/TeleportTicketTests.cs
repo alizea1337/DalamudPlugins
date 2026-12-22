@@ -174,6 +174,25 @@ public class TeleportTicketTests
     }
 
     [Fact]
+    public void AfterAQuestionTheGameAskedOrStillHoldsNoOtherTeleportIsTried()
+    {
+        // Its window never came, or its text wasn't known: the game refuses every other teleport while it holds this one.
+        var held = new TeleportTicket(0, 0, 0);
+        held.Observe(14_999, true, false, false, 0, 0, null, Known, congested: false);
+        Assert.False(held.LeftToPlayer);
+        held.Observe(15_000, true, false, false, 0, 0, null, Known, congested: false);
+        Assert.True(held.LeftToPlayer);
+
+        var asked = new TeleportTicket(0, 0, 42);
+        asked.Observe(100, true, false, false, 42, 42, Prompt, Known);
+        Assert.True(asked.LeftToPlayer);
+
+        var cast = new TeleportTicket(0, 0, 0);
+        cast.Observe(100, false, true, false, 0, 0, null, Known);
+        Assert.False(cast.LeftToPlayer);
+    }
+
+    [Fact]
     public void PendingAtTwelveSecondsStillAllowsTheServerCongestionRetry()
     {
         var request = new TeleportTicket(0, 0, 0);

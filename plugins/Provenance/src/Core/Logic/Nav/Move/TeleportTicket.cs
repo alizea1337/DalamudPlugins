@@ -25,6 +25,9 @@ internal sealed class TeleportTicket(long started, uint previous, uint issued)
     private uint owner = issued != previous ? issued : 0;
     public bool Finished { get; private set; }
     public bool Asked { get; private set; }
+    /// <summary>No other teleport is to be tried after this one: the player saw the question, or the game still holds the teleport back for it.</summary>
+    public bool LeftToPlayer => Asked || stale;
+    private bool stale;
     private long? answered;
     private bool castSeen;
     private long? stoppedAt;
@@ -76,7 +79,11 @@ internal sealed class TeleportTicket(long started, uint previous, uint issued)
             return TicketStep.Ask;
         }
 
-        if (asking && congested != true && now - started >= replyLimit) return TicketStep.Stale;
+        if (asking && congested != true && now - started >= replyLimit)
+        {
+            stale = true;
+            return TicketStep.Stale;
+        }
         // A late owner may arrive one frame before the question is ready, even as the game stops asking.
         if (!asking && (owner == 0 || invoker != owner || now - started >= replyLimit)) Finished = true;
         return TicketStep.None;
