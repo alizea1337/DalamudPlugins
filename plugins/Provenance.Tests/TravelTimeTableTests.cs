@@ -103,8 +103,8 @@ public class TravelTimeTableTests
         .Floor(140, -120, 240, -40, 0)
         .Build();
 
-    private static NavLink Link(Vector3 from, Vector3 to, LinkTableKind kind = LinkTableKind.Lift, bool goalInside = false, uint[]? quests = null, int grade = 0)
-        => new(1, 1, kind, new LinkHolder(LinkTrigger.Npc, 1), from, to, 1, 0, 0, 0, quests ?? Array.Empty<uint>(), goalInside, grade, false, 0, "");
+    private static NavLink Link(Vector3 from, Vector3 to, LinkTableKind kind = LinkTableKind.Lift, bool goalInside = false, uint[]? quests = null, int grade = 0, int gil = 0)
+        => new(1, 1, kind, new LinkHolder(LinkTrigger.Npc, 1), from, to, 1, 0, 0, gil, quests ?? Array.Empty<uint>(), goalInside, grade, false, 0, "");
 
     [Fact]
     public void GroundBeyondALinkGetsTheWalkToItTheLinksTimeAndTheWalkAfter()
@@ -151,6 +151,11 @@ public class TravelTimeTableTests
         Assert.Null(TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false, links: [Link(holder, landing, quests: [65000u])])!
             .Seconds(7, across, flying: false));
         Assert.Null(TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false, links: [Link(holder, landing, kind: LinkTableKind.Cosmoliner, grade: 2)])!
+            .Seconds(7, across, flying: false));
+        // A ferry with a fare: a trip for another plugin pays none (LinkOffer.Usable), so no trip's estimate counts on it.
+        Assert.Null(TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false, links: [Link(holder, landing, kind: LinkTableKind.Ferry, gil: 40)])!
+            .Seconds(7, across, flying: false));
+        Assert.NotNull(TravelTimeGrid.Build(ground, 1, [(7u, Aetheryte)], flying: false, links: [Link(holder, landing, kind: LinkTableKind.Ferry)])!
             .Seconds(7, across, flying: false));
         // A town's aethernet shard or a district's: each stop must have been attuned (the planner offers only those), which the table
         // can't know.

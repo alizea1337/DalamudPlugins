@@ -165,9 +165,6 @@ internal static class Navigator
     /// <summary>Where the shipped links put a town's aetheryte or aethernet shard; null when they don't have it. Framework thread.</summary>
     public static Vector3? CrystalPlace(uint aetheryteId) => own?.CrystalPlace(aetheryteId);
 
-    /// <summary>The shipped travel times hold for a trip in <paramref name="zone"/> (<see cref="LinkOffer.ShippedTimesHold"/>). Framework thread.</summary>
-    public static bool ShippedTimesHold(uint zone, bool noPaidLinks) => own?.ShippedTimesHold(zone, noPaidLinks) ?? true;
-
     /// <summary>
     /// For the teleport choice: the planned seconds from each of <paramref name="froms"/> to <paramref name="goal"/> in <paramref name="zone"/>,
     /// on the zone's live map or its saved one (<see cref="ZoneTravelTimes"/>), worked out on the thread pool; null for all when there is

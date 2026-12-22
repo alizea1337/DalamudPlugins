@@ -595,7 +595,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             taker = null;
             Note($"took {link.What}");
             // Said once it has happened (the fare is taken with the ride).
-            if (link.Gil > 0) Echo.Print(L($"Took {link.What} ({link.Gil} gil): the quicker way there."));
+            if (link.Paid) Echo.Print(L($"Took {link.What} ({link.Gil} gil): the quicker way there."));
             // Taken: a refusal or a missing entry before was passing, so the counts start afresh.
             holderRefusals.Forget(link.Id);
             menuMisses.Forget(link.Id);
@@ -699,9 +699,6 @@ internal sealed unsafe class OwnNavigator : IDisposable
         var network = linkTable?.Networks.FirstOrDefault(n => n.Territory == zone && n.Kind == LinkTableKind.HousingShard);
         return network == null ? null : Logic.Nav.YardSpot.OtherDivision(network.Stops, currentDivision, goal);
     }
-
-    /// <summary>The shipped travel times hold for a trip in the zone, by its links in the shipped table (<see cref="LinkOffer.ShippedTimesHold"/>).</summary>
-    public bool ShippedTimesHold(uint zone, bool noPaidLinks) => LinkOffer.ShippedTimesHold(LinksOf(zone), noPaidLinks);
 
     /// <summary>Where the shipped table puts a town's aetheryte or aethernet shard (<see cref="Navigator.CrystalPlace"/>).</summary>
     public Vector3? CrystalPlace(uint aetheryteId) => Links()?.CrystalPlace(aetheryteId);

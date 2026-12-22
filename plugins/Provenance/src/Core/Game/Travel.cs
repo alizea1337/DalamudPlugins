@@ -2156,12 +2156,9 @@ internal sealed unsafe partial class Travel
     internal static List<TeleportOption> Options(IEnumerable<Teleporter.Destination> aetherytes)
         => aetherytes.Select(d => new TeleportOption(d.AetheryteId, d.Name, Teleporter.Position(d.AetheryteId), d.GilCost)).ToList();
 
-    /// <summary>
-    /// The shipped table's times for the teleport choice (<see cref="Nav.ShippedTravelTimes"/>). The table was worked out with the zone's
-    /// ferries: none where this trip takes no paid link and the zone has one (the choice then goes by the map or straight lines).
-    /// </summary>
+    /// <summary>The shipped table's times for the teleport choice (<see cref="Nav.ShippedTravelTimes"/>).</summary>
     private System.Threading.Tasks.Task<Func<TeleportOption, TravelTime?>?>? ShippedTimes(Vector3 goal, bool mayFly)
-        => Navigator.ShippedTimesHold(territory, NoPaidLinks) ? Nav.ShippedTravelTimes.To(territory, goal, mayFly) : null;
+        => Nav.ShippedTravelTimes.To(territory, goal, mayFly);
 
     /// <summary>The map's times for the teleport choice: asked of the navigator, from each place to <paramref name="goal"/> in the trip's zone.</summary>
     private Func<IReadOnlyList<Vector3>, System.Threading.CancellationToken, System.Threading.Tasks.Task<IReadOnlyList<float?>?>?> MapTimes(Vector3 goal, bool mayFly)

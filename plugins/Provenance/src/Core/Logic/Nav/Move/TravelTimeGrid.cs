@@ -39,7 +39,7 @@ public static class TravelTimeGrid
     /// <param name="links">
     /// The zone's links (the shipped table the planner uses, <see cref="ZoneLinks"/>): ground joined to an aetheryte only by a lift, a ferry
     /// or a shard gets the walk to the holder, the link's time (<see cref="TripTimeModel.Link"/>) and the walk after it, run on foot as the
-    /// planner prices it (the trip doesn't mount again after a link). Only links every character has are taken (<see cref="ForEveryone"/>).
+    /// planner prices it (the trip doesn't mount again after a link). Only free links every character has are taken (<see cref="ForEveryone"/>).
     /// The flood weighs a link as the link search does (its time at running speed, in yalms), which may rank a link above a quicker ride;
     /// each cell takes the quicker of that flood and the ground's alone, so a link never makes a cell slower.
     /// </param>
@@ -95,12 +95,13 @@ public static class TravelTimeGrid
     private static Vector2 Flat(Vector3 v) => new(v.X, v.Z);
 
     /// <summary>
-    /// A link the table may count on for any character: none that needs a quest done or a development grade reached, and no aethernet
-    /// shard, a town's or a district's (each stop must have been attuned; the planner offers only those: <see cref="LinkOffer"/>). The
-    /// planner leaves those out for a character who lacks them; the table is the same for everyone.
+    /// A link the table may count on for any character and any trip: none that needs a quest done or a development grade reached, none with
+    /// a fare (a trip for another plugin pays none), and no aethernet shard, a town's or a district's (each stop must have been attuned;
+    /// the planner offers only those: <see cref="LinkOffer"/>). The planner leaves those out where they don't apply; the table is the same
+    /// for all. The table's check can't see a change of this rule: rebuild the zones it touches (<c>navlab traveltable build</c>).
     /// </summary>
     public static bool ForEveryone(NavLink link)
-        => link.Quests.Count == 0 && link.Grade == 0 && link.Kind is not (LinkTableKind.Shard or LinkTableKind.HousingShard);
+        => link.Quests.Count == 0 && link.Grade == 0 && !link.Paid && link.Kind is not (LinkTableKind.Shard or LinkTableKind.HousingShard);
 
     /// <summary>
     /// The seconds to <paramref name="point"/> of a polygon the flood reached: the walk there (<see cref="TravelTimes.Straight"/>: run, or

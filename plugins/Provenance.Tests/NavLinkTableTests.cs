@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Text;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Nav.Move;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -109,15 +110,22 @@ public class NavLinkTableTests
     }
 
     [Fact]
-    public void TheShippedTimesDontHoldWhereATripMayNotTakeAFerryTheyCount()
+    public void TheShippedTimesCountNoFerryWithAFare()
     {
         LinkTable table;
         using (var file = File.OpenRead(Shipped())) table = LinkTable.Read(file);
-        var ferry = ZoneLinks.Of(table, 139);
-        Assert.False(LinkOffer.ShippedTimesHold(ferry, noPaidLinks: true));
-        Assert.True(LinkOffer.ShippedTimesHold(ferry, noPaidLinks: false));
-        Assert.True(LinkOffer.ShippedTimesHold(ferry.Where(l => l.Gil == 0).ToList(), noPaidLinks: true));
-        Assert.True(LinkOffer.ShippedTimesHold([], noPaidLinks: true));
+        // Upper La Noscea's ferry between its two shores (40 gil), each way; its other links stay in the times.
+        var links = ZoneLinks.Of(table, 139);
+        Assert.Equal([131113u, 131114u], links.Where(l => l.Paid).Select(l => l.Warp).Order());
+        Assert.All(links.Where(l => l.Paid), l => Assert.False(TravelTimeGrid.ForEveryone(l)));
+        Assert.All(links.Where(l => l.Paid), l => Assert.True(TravelTimeGrid.ForEveryone(l with { Gil = 0 })));
+
+        // The table shipped was built by that rule: on foot only a 40 gil ferry joins Costa del Sol (11) and Wineport (12) in Eastern La Noscea.
+        using var times = File.OpenRead(Path.Combine(Path.GetDirectoryName(Shipped())!, TravelTimeTable.FileName));
+        var zone = TravelTimeTable.Read(times).Zone(137)!;
+        var wineport = new Vector3(-20, 71, 2);
+        Assert.Equal(float.PositiveInfinity, zone.Seconds(11, wineport, flying: false));
+        Assert.InRange(zone.Seconds(12, wineport, flying: false)!.Value, 0f, 10f);
     }
 
     private static string Shipped()
