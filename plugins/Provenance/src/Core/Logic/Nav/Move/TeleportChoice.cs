@@ -70,10 +70,11 @@ public sealed record TeleportPick(TeleportOption? Chosen, IReadOnlyList<Teleport
 
 /// <summary>
 /// Which aetheryte a teleport goes to, or none (the owner's design): the quickest way to the goal wins, the teleport's own time and the time
-/// from the aetheryte (<see cref="TravelTimes"/>); within <see cref="CheaperWithin"/> seconds of it the cheaper aetheryte. No draw: a
-/// teleport costs gil. Inside the zone the character is in (the trip's time without a teleport given), an aetheryte is taken only when its
-/// way saves at least <see cref="InZoneSaving"/> seconds and the run's gil limit allows its price. Plain logic: the travel code hands in
-/// the aetherytes, the times and the limit and acts on the answer.
+/// from the aetheryte (<see cref="TravelTimes"/>); within <see cref="CheaperWithin"/> seconds of it the cheaper aetheryte, one paid in gil
+/// before one a ticket pays (the player's own allowance in the game says from which price on a ticket is worth it). No draw: a teleport
+/// costs gil. Inside the zone the character is in (the trip's time without a teleport given), an aetheryte is taken only when its way
+/// saves at least <see cref="InZoneSaving"/> seconds and the run's gil limit allows its price. Plain logic: the travel code hands in the
+/// aetherytes, the times and the limit and acts on the answer.
 /// </summary>
 public static class TeleportChoice
 {
@@ -127,7 +128,8 @@ public static class TeleportChoice
         if (open.Count > 0)
         {
             var quickest = open.Min(c => c.Seconds!.Value);
-            chosen = open.Where(c => c.Seconds!.Value <= quickest + CheaperWithin).OrderBy(c => c.Option.Gil).ThenBy(c => c.Seconds).First().Option;
+            chosen = open.Where(c => c.Seconds!.Value <= quickest + CheaperWithin).OrderBy(c => c.Option.ByTicket).ThenBy(c => c.Option.Fee).ThenBy(c => c.Seconds)
+                .First().Option;
         }
         // Another zone with no time known for any aetheryte: the cheapest, as before there were times (the trip can't get there otherwise).
         else if (without == null && options.Count > 0 && considered.All(c => c.Time == null)) chosen = options.MinBy(o => o.Gil);

@@ -87,7 +87,7 @@ public sealed class TeleportAsk
     {
         var away = Across(here, goal);
         if (TravelTimes.Straight(away, times, mayFly, mayMount) < TeleportChoice.InZoneSaving + times.InZoneTeleportSeconds) return null;
-        if (!options.Any(o => o.At is { } at && Across(at, goal) < away && (gilLeft is not { } left || o.Gil <= left))) return null;
+        if (!options.Any(o => o.At is { } at && Across(at, goal) < away && (gilLeft is not { } left || o.Fee <= left))) return null;
         return new(options, goal, here, times, mayFly, gilLeft, estimate, table, now, mayMount);
     }
 

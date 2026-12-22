@@ -175,6 +175,18 @@ public class TeleportAskTests
     }
 
     [Fact]
+    public void InsideTheZoneATeleportATicketPaysForIsAskedAboutWithNoGilLeft()
+    {
+        var goal = new Vector3(600, 0, 0);
+        var dear = At(1, 650, 0, gil: 300);
+        TeleportAsk? Ask(TeleportOption option, long gilLeft)
+            => TeleportAsk.InThisZone([option], Vector3.Zero, goal, Times, mayFly: false, gilLeft, new Estimator(p => p.X < 1 ? 70f : 8f).Ask, null, 0);
+
+        Assert.Equal(1u, Ask(dear with { ByTicket = true }, gilLeft: 0)!.Tick(0)!.Chosen!.Id);
+        Assert.Null(Ask(dear, gilLeft: 299));
+    }
+
+    [Fact]
     public void InsideTheZoneNothingIsAskedWhereNoTeleportCouldHelp()
     {
         var options = new[] { At(1, 650, 0) };

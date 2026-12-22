@@ -154,6 +154,18 @@ public class TeleportChoiceTests
     }
 
     [Fact]
+    public void OfTwoAboutAsQuickTheOnePaidInGilGoesBeforeATicketAndOfTwoTicketsTheQuicker()
+    {
+        // A ticket pays from the player's own gil allowance on: 400 gil is less to them than the ticket the dearer one takes.
+        var gil = Aetheryte(1, 0, 400);
+        var ticket = Aetheryte(2, 50, 600) with { ByTicket = true };
+        Assert.Equal(1u, TeleportChoice.Choose([gil, ticket], Times((1, 34), (2, 30)), Teleport).Chosen!.Id);
+        Assert.Equal(2u, TeleportChoice.Choose([gil, ticket], Times((1, 36), (2, 30)), Teleport).Chosen!.Id);
+        // Either costs one ticket, whatever its price in gil.
+        Assert.Equal(2u, TeleportChoice.Choose([gil with { ByTicket = true }, ticket], Times((1, 34), (2, 30)), Teleport).Chosen!.Id);
+    }
+
+    [Fact]
     public void WithoutAnyTravelTimeAnotherZoneTakesTheCheapestAndTheCurrentZoneNone()
     {
         var options = new[] { new TeleportOption(1, "A", null, 300), new TeleportOption(2, "B", null, 120) };
