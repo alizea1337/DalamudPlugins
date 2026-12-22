@@ -82,7 +82,7 @@ internal sealed class VendorIndex
                         var price = items.GetRowOrDefault(item)?.PriceMid ?? 0;
                         if (!index.offers.TryGetValue(item, out var list)) index.offers[item] = list = new List<VendorOffer>();
                         if (list.Any(o => o.NpcId == npcId && o.ShopId == id)) continue;
-                        // Which of the two quests a few items name counts isn't known: closed only while neither is done.
+                        // Where an NPC's item names two quests, each of them gives that very item, to another class: either one opens it.
                         var quests = entry.QuestRequired.Where(q => q.RowId != 0).Select(q => ShopAccess.KnownQuest(q.RowId)).ToList();
                         var offer = new VendorOffer(npcId, npcName, id, territory, position, price, path) { Gate = gate, Height = height };
                         var own = gate.And(quests.Count == 1 ? quests[0] : 0, entry.AchievementRequired.RowId);
