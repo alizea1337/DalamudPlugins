@@ -112,7 +112,8 @@ internal sealed class RaiseWatch
     private int[] up = [];
     // The tile the player's input took: every slot with its face, as the input doesn't tell them apart. early: it came as the
     // turn opened, and nothing else of the player's since. selected: the game has been selecting with it.
-    // Up: it was up already on the reading before; the drawn tile, which is up by itself, only alone.
+    // Up: it was up already on the reading before; the drawn tile, which is up by itself, only
+    // with nothing up beside it but Tenpai's own tile.
     private (int[] Slots, long At, bool Up)? picked;
     private bool? early;
     private bool selected;
@@ -188,7 +189,7 @@ internal sealed class RaiseWatch
             if (heard.Slots.Length == 0) continue;
             // Taken again, the tile may be put down: that the game was selecting with it still counts.
             selected = selected && picked is { } p && p.Slots.SequenceEqual(heard.Slots);
-            (picked, early) = ((heard.Slots, now, heard.Slots.Any(s => up.Contains(s) && (s != DiscardInput.DrawnSlot || up.Length == 1))), null);
+            (picked, early) = ((heard.Slots, now, heard.Slots.Any(s => up.Contains(s) && (s != DiscardInput.DrawnSlot || up.All(u => u == s || own?.Contains(u) == true)))), null);
         }
         // Only now: a discard heard with the next turn already on is about the last one.
         Turn(prompt, now);
@@ -246,7 +247,7 @@ internal sealed class RaiseWatch
         // The drawn tile up alone after Tenpai's own input stays unread: the game may have lowered Tenpai's tile by itself, and
         // taking that for a pick would hold back every discard.
         // Where the inputs can't be heard, a tile taken with the list up shows here alone, and nobody takes one within Hold.
-        long byItself = deaf && opened == listed ? Hold : Opening;
+        long byItself = deaf && opened == listed && selecting - began.At >= Opening ? Hold : Opening;
         bool chosen = own == null && state == EmjState.Selecting && firstState != EmjState.Selecting && selecting - opened >= byItself;
         return !chosen ? -1 : raised.Length == 1 ? raised[0] : -2;
     }

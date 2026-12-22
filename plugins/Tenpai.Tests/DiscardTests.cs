@@ -457,6 +457,8 @@ public sealed class DiscardTests
     [InlineData("0 6 13; 90 6 7,13; 2000 6 7,13 o15=4; 2090 30 4,7,13 p15=7", "go", "held 7")]
     // The drawn tile is up by itself: with another tile up beside it, the cursor doesn't rest there.
     [InlineData("0 6 7,13; 2000 6 7,13 o15=4; 2090 30 4,7,13 p15=13", "held 13", "held 13")]
+    // Tenpai's own tile beside it says nothing about the cursor.
+    [InlineData("0 6 13; 2000 6 13 o15=4; 2090 30 4,13; 2180 30 4,13 p15=13", "go", "held 13")]
     // The player had raised the planned tile, so nothing was sent for it.
     [InlineData("0 6 7,13; 1000 30 4,7,13 p15=4; 2100 30 4,7,13 k15=4; 2190 30 7,13 p15=7", "held 7", "held 7")]
     public void WhatTheGameTakesByItselfAfterTheListOrTenpaisAnswerIsNoChoice(string readings, string resting, string unknown)
@@ -471,6 +473,9 @@ public sealed class DiscardTests
     [InlineData("0 6 13; 450 6 13 L; 3000 30 13 L", "go", "held 13")]
     [InlineData("0 6 13; 1500 6 13 L; 2200 30 13 L", "go", "held 13")]
     [InlineData("0 6 13; 1500 6 13 L; 1700 30 13 L", "go", "go")]
+    // Nor in the turn's first second.
+    [InlineData("0 6 13 L; 700 30 13 L", "go", "go")]
+    [InlineData("0 6 13; 90 6 13 L; 700 30 13 L", "go", "go")]
     public void WhereTheInputsCannotBeHeardWhatTheTableShowsDecides(string readings, string heard, string deaf)
     {
         Assert.Equal(heard, Answer(readings, "4", 9000));
