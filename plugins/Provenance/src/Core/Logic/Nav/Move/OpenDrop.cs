@@ -13,13 +13,17 @@ public static class OpenDrop
 {
     /// <summary>The looks ahead (yalms), nearest first: the map's border lies up to about a yalm inside the real edge.</summary>
     private static readonly float[] Looks = { 0.6f, 1.2f, 1.8f };
+    /// <summary>
+    /// Past the map's border, near the edge by all that is known, only right at the brink: something slanted often lets the character by there.
+    /// </summary>
+    private static readonly float[] Brink = { 0.2f };
     /// <summary>A wall or a railing is looked for at these heights.</summary>
     private static readonly float[] Rails = { 0.6f, 1.4f };
 
-    public static bool Ahead(Solid solid, Vector3 at, float heading)
+    public static bool Ahead(Solid solid, Vector3 at, float heading, bool beyondTheMap = false)
     {
         var way = Heading.Direction(heading);
-        foreach (var far in Looks)
+        foreach (var far in beyondTheMap ? Brink : Looks)
         {
             foreach (var up in Rails)
                 if (solid(at + Vector3.UnitY * up, way, far)) return false;

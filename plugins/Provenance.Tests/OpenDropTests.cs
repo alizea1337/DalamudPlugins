@@ -8,10 +8,10 @@ namespace Provenance.Tests;
 /// <summary>Whether the ground falls away ahead, told by rays: a floor whose height is given by the way along +Z (a slope up stops a level ray), and a wall across it.</summary>
 public class OpenDropTests
 {
-    private static bool Ahead(Func<float, float?> floor, float wallAt = float.MaxValue, float wallTop = 5)
+    private static bool Ahead(Func<float, float?> floor, float wallAt = float.MaxValue, float wallTop = 5, bool beyondTheMap = false)
         => OpenDrop.Ahead((from, way, length) => way.Y < 0
             ? floor(from.Z) is { } y && y <= from.Y && y >= from.Y - length
-            : from.Z + way.Z * length >= wallAt && from.Y <= wallTop || floor(from.Z + way.Z * length) >= from.Y, Vector3.Zero, 0);
+            : from.Z + way.Z * length >= wallAt && from.Y <= wallTop || floor(from.Z + way.Z * length) >= from.Y, Vector3.Zero, 0, beyondTheMap);
 
     [Theory]
     [InlineData(0.3f)]
@@ -22,6 +22,14 @@ public class OpenDropTests
         Assert.True(Ahead(z => z <= edge ? 0 : null));
         Assert.True(Ahead(z => z <= edge ? 0 : -20));
         Assert.True(Ahead(z => z <= edge ? 0 : -4));
+    }
+
+    [Fact]
+    public void BeyondTheMapOnlyTheBrinkItselfIsADrop()
+    {
+        Assert.True(Ahead(z => z <= 0.1f ? 0 : null, beyondTheMap: true));
+        Assert.False(Ahead(z => z <= 0.3f ? 0 : null, beyondTheMap: true));
+        Assert.False(Ahead(z => z <= 0.1f ? 0 : null, wallAt: 0.15f, beyondTheMap: true));
     }
 
     [Fact]

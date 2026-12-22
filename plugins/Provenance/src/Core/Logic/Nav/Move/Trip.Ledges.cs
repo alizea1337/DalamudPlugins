@@ -61,7 +61,7 @@ public sealed partial class Trip
         {
             paceFrames.Clear();
             walkPace = 0;
-            beenOnTheMap = false;
+            beenOnTheMap = fromAnEdge = false;
             return;
         }
         var walking = s.MoveState == 0 && OffTheOrder(stride) < PushedAside;

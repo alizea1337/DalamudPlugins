@@ -306,6 +306,12 @@ public sealed partial class Trip
     /// nothing can push it off that ground.
     /// </summary>
     private bool beenOnTheMap;
+    /// <summary>
+    /// The trip before stopped at an edge here (<see cref="AtAnEdge"/>), perhaps already off the map's ground: a push over the brink counts
+    /// from the start.
+    /// </summary>
+    internal bool FromAnEdge { init => fromAnEdge = value; }
+    private bool fromAnEdge;
     /// <summary>Something pushed the character aside, and it isn't back on the way yet (<see cref="PushedOffTheMap"/>).</summary>
     private bool pushedAside;
     /// <summary>The new ways worked out because the old one led off the map from where a push had left the character.</summary>
@@ -1971,7 +1977,7 @@ public sealed partial class Trip
     }
 
     /// <summary>A push this near (yalms, a gate's width) to where a way that is shut was seen is at the same thing.</summary>
-    private const float SamePlace = 3f;
+    internal const float SamePlace = 3f;
 
     /// <summary>A step aside as drawn or chosen (<see cref="asideHeading"/>, <see cref="asideLength"/>, <see cref="asideFor"/>), and then a new way.</summary>
     private TripOrder StepAside(TripSense s, PathFollower f, float wanted, bool observed, bool snag, bool pushed)
@@ -2012,7 +2018,7 @@ public sealed partial class Trip
     {
         if (f.Flying || groundTo == null || s.Swimming) return false;
         beenOnTheMap = beenOnTheMap || groundTo(s.Position, s.Position);
-        if (!beenOnTheMap || s.MoveState != 0 || sent is not { } last) return false;
+        if (!beenOnTheMap && !fromAnEdge || s.MoveState != 0 || sent is not { } last) return false;
         var aside = OffTheOrder(stride) >= PushedAside && !FollowsLate(stride, last.Heading);
         var push = aside && groundSpeed <= OwnPace(s) * PushedPace && s.Time - last.Since >= PushedAfter && last.Frames >= PushedAfterFrames;
         if (push) pushedAside = true;
@@ -2037,7 +2043,7 @@ public sealed partial class Trip
     }
 
     /// <summary>Whether the ground falls away just ahead, by the game's collision; without one to ask (a test), where the map's ground ends it does.</summary>
-    private bool FallsAway(Vector3 at, float heading) => solid == null || OpenDrop.Ahead(solid, at, heading);
+    private bool FallsAway(Vector3 at, float heading) => solid == null || OpenDrop.Ahead(solid, at, heading, beyondTheMap: !beenOnTheMap);
 
     /// <summary>The map is asked this far ahead (yalms) whether the way comes back onto it: its border runs ragged.</summary>
     private const float WayAhead = 1.5f;

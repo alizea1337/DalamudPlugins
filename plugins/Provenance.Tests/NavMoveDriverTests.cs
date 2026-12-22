@@ -162,6 +162,8 @@ public class NavMoveDriverTests
         public Vector3 At;
         public float Facing;
         public bool Injected;
+        /// <summary>From this Z on something slanted slides the character along to the right, at a third of its speed.</summary>
+        public float Slide = float.PositiveInfinity;
         public readonly List<DriverOrder> Orders = new();
 
         public NavWorld See(bool talking = false, bool casting = false, InputSeen input = InputSeen.None, bool cutscene = false, uint zone = Zone,
@@ -177,7 +179,8 @@ public class NavMoveDriverTests
             Injected = o.Hooks && o.Move;
             if (Injected && moves)
             {
-                At += Heading.Direction(o.Heading) * (6f * (float)Frame);
+                var step = Heading.Direction(o.Heading) * (6f * (float)Frame);
+                At += At.Z >= Slide && step.Z > 0 ? Heading.Direction(Heading.Of(step) + MathF.PI / 4) * (step.Length() / 3) : step;
                 Facing = o.Heading;
             }
             T += Frame;
@@ -189,6 +192,54 @@ public class NavMoveDriverTests
         => new(from, to, range, MayFly: false, MayMount: false, Mounted: false, Flying: false, Diving: false);
 
     private static TripPlan Walk(Vector3 a, Vector3 b) => new(new[] { new TripLeg(LegKind.Walk, new[] { a, b }) }, false, "", null);
+
+    [Fact]
+    public void ATripFromWhereTheLastOneStoppedAtAnEdgeSeesThePushOffTheMapToo()
+    {
+        // The map's ground is 0.9 yalms wide, the ledge 2.5, and from 10 yalms on something slanted slides the character along to the right.
+        const float edge = 1.25f;
+        for (var seed = 1; seed <= 8; seed++)
+        {
+            var world = new World { Slide = 10 };
+            var driver = new TripDriver(seed: seed, groundTo: (_, to) => MathF.Abs(to.X) <= 0.45f, solid: (from, way, _) => way.Y < 0 && MathF.Abs(from.X) <= edge);
+            var goal = 60 * Vector3.UnitZ;
+            for (var trips = 0; trips < 2; trips++)
+            {
+                driver.Go(Request(world.At, goal), Zone, world.T);
+                driver.Planned(Walk(world.At, goal), world.T);
+                while (driver.Busy)
+                {
+                    if (world.Step(driver).Plan != null) driver.Planned(Walk(world.At, goal), world.T);
+                    Assert.True(world.At.X <= edge, $"seed {seed}, trip {trips}: over the edge at {world.At}");
+                }
+                Assert.True(driver.TakeEnd()?.Failure?.AtAnEdge, $"seed {seed}, trip {trips}: not stopped at the edge, at {world.At}");
+                // It slid on a little beyond the map's border.
+                world.At.X = 0.7f;
+            }
+        }
+    }
+
+    [Fact]
+    public void AnEdgeStopCountsForTheNextTripOnly()
+    {
+        // Set off from off the map's ground a trip isn't stopped for a push off it, unless the trip before stopped at an edge right there.
+        var world = new World { Slide = 10 };
+        var driver = new TripDriver(seed: 1, groundTo: (_, to) => MathF.Abs(to.X) <= 0.45f);
+        bool? Run(Vector3 goal)
+        {
+            driver.Go(Request(world.At, goal), Zone, world.T);
+            driver.Planned(Walk(world.At, goal), world.T);
+            while (driver.Busy)
+                if (world.Step(driver).Plan != null) driver.Planned(Walk(world.At, goal), world.T);
+            return driver.TakeEnd()?.Failure?.AtAnEdge;
+        }
+        Assert.True(Run(60 * Vector3.UnitZ));
+        var stopped = world.At;
+        world.Slide = float.PositiveInfinity;
+        Assert.Null(Run(Vector3.Zero));
+        (world.At, world.Slide) = (stopped with { X = 0.7f }, 10);
+        Assert.NotEqual(true, Run(60 * Vector3.UnitZ));
+    }
 
     [Fact]
     public void FailedLaunchWalkKeepsTheOriginalRequestWhileAskingForGroundOnly()
