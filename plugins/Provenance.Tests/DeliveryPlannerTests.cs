@@ -434,6 +434,15 @@ public class DeliveryPlannerTests
     }
 
     [Fact]
+    public void AComponentVendorIsWalkedToWhereItStandsAndFromTheClientOnlyWhenThatIsntKnown()
+    {
+        var client = new Vector2(66, 60);
+        Assert.Equal(new Vector2(149.4f, 68.4f), DeliveryPlanner.VendorSpot(886, client, (886, new Vector2(149.4f, 68.4f))));
+        Assert.Equal(client, DeliveryPlanner.VendorSpot(886, client, (820, new Vector2(149.4f, 68.4f))));
+        Assert.Equal(client, DeliveryPlanner.VendorSpot(886, client, null));
+    }
+
+    [Fact]
     public void TheVisitUsesTheJobWhoseScripRewardWasBudgeted()
     {
         var plan = DeliveryPlanner.Plan([Week(1, 5)], _ => null, (_, _) => Can, 1, Options(DeliveryGoal.Gil), NoScrips);

@@ -775,6 +775,9 @@ internal sealed class GameCatalog : IGameCatalog
     private IReadOnlyDictionary<uint, (uint Territory, System.Numerics.Vector2 Position)> npcPositions =
         new Dictionary<uint, (uint Territory, System.Numerics.Vector2 Position)>();
 
+    /// <summary>Where the shipped table has a vendor or exchange NPC stand, in any zone; null when it isn't in it.</summary>
+    public (uint Territory, System.Numerics.Vector2 Position)? NpcSpot(uint npc) => npcPositions.TryGetValue(npc, out var spot) ? spot : null;
+
     private readonly Dictionary<uint, List<OtherSource>> otherSources = new();
 
     public IReadOnlyList<OtherSource> OtherSources(uint itemId)

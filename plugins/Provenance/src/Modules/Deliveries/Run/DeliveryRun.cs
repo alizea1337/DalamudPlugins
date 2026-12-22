@@ -519,7 +519,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         else NextAfterBuying();
     }
 
-    /// <summary>The vendor of a component next to the client: from the vendor index when it knows one in the client's zone, else the known vendor.</summary>
+    /// <summary>The vendor of a component near the client: from the vendor index when it knows one in the client's zone, else the known vendor.</summary>
     private static VendorOffer? Offer(GameCatalog catalog, DeliveryClient client, uint itemId)
     {
         var known = catalog.Vendors.For(itemId);
@@ -527,8 +527,9 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (!DeliveryPlanning.Vendors.TryGetValue(client.Id, out var npc)) return known.FirstOrDefault();
         var name = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ENpcResident>().GetRowOrDefault(npc)?.Singular.ExtractText() ?? L("the vendor");
         var price = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(itemId)?.PriceMid ?? 0;
-        // The vendor stands next to the client: walk there, then to the vendor once in sight.
-        return new VendorOffer(npc, name, 0, client.Territory, new Vector2(client.Position.X, client.Position.Z), price, Array.Empty<string>());
+        // The index leaves the Firmament out, but the shipped table has its vendors' spots.
+        var spot = DeliveryPlanner.VendorSpot(client.Territory, new Vector2(client.Position.X, client.Position.Z), catalog.NpcSpot(npc));
+        return new VendorOffer(npc, name, 0, client.Territory, spot, price, Array.Empty<string>());
     }
 
     private void TickBuy()
