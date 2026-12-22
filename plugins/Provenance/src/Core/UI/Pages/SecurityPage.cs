@@ -35,7 +35,7 @@ internal sealed class SecurityPage : Page
         Ui.Wrapped(L("Applies to all of Provenance's walking and flying: gathering nodes, vendors, exchanges, bells, monsters and inns."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         var v = c.AdvancedUnstuck;
-        if (Ui.Checkbox(L("Advanced unstuck"), ref v, L("Stuck once: find another path. Twice: jump and back off. Three times: side-step to a nearby spot. Then teleport to the zone's aetheryte, and only then give up. Off: find another path, teleport, give up.")))
+        if (Ui.Checkbox(L("Advanced unstuck"), ref v, L("Stuck once: find another path. Twice: back off, usually with a jump. Three times: side-step to a nearby spot. Then teleport to the zone's aetheryte, and only then give up. Off: find another path, teleport, give up.")))
         { c.AdvancedUnstuck = v; Save(); }
         Slider(L("Stuck after"), "##stuck", c.StuckSeconds, 3, 30, L("%d seconds without progress"), x => c.StuckSeconds = x,
             L("How long the character may go without getting closer before the run counts it as stuck."));

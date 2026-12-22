@@ -2687,7 +2687,7 @@
  "Stowing the rod": "Verstaue die Angel",
  "Stuck after": "Festgesteckt nach",
  "Stuck at {0}; a step aside and a new path didn't help.": "Bei {0} festgesteckt; ein Schritt zur Seite und ein neuer Pfad haben nicht geholfen.",
- "Stuck once: find another path. Twice: jump and back off. Three times: side-step to a nearby spot. Then teleport to the zone's aetheryte, and only then give up. Off: find another path, teleport, give up.": "Einmal festgesteckt: einen anderen Weg suchen. Zweimal: springen und zurückweichen. Dreimal: zu einer Stelle in der Nähe ausweichen. Danach zum Ätheryten des Gebiets teleportieren und erst dann aufgeben. Aus: anderen Weg suchen, teleportieren, aufgeben.",
+ "Stuck once: find another path. Twice: back off, usually with a jump. Three times: side-step to a nearby spot. Then teleport to the zone's aetheryte, and only then give up. Off: find another path, teleport, give up.": "Einmal festgesteckt: einen anderen Weg suchen. Zweimal: zurückweichen, meist mit einem Sprung. Dreimal: zu einer Stelle in der Nähe ausweichen. Danach zum Ätheryten des Gebiets teleportieren und erst dann aufgeben. Aus: anderen Weg suchen, teleportieren, aufgeben.",
  "Stuck; finding another way": "Hänge fest; suche einen anderen Weg",
  "Stuck; jumping and backing off": "Hänge fest; springe und weiche zurück",
  "Stuck; backing off": "Hänge fest; weiche zurück",
