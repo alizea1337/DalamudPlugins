@@ -564,7 +564,9 @@ internal static unsafe class Teleporter
     {
         if (forGood) heldTicket = null;
         if (!toCancel.Held || !toCancel.Stop(DateTime.UtcNow)) return;
-        Services.Chat.Print("[Provenance] " + L("The game still asks how to pay for a teleport. Choose either answer: Provenance then cancels the teleport, unless a trip still needs it."));
+        Services.Chat.Print("[Provenance] " + (forGood
+            ? L("The game still asks how to pay for a teleport. Choose either answer: Provenance then cancels the teleport.")
+            : L("The game still asks how to pay for a teleport. Choose either answer: Provenance then cancels the teleport, unless a trip still needs it.")));
         DebugLog.Write("travel", $"the ticket question is still open for a teleport no longer needed: it is cancelled once the player has answered{(forGood ? "" : ", unless a trip takes it over")}");
     }
 
