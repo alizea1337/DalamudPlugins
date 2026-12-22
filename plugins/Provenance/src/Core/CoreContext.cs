@@ -53,6 +53,8 @@ internal sealed class CoreContext
         Recovery = new ActionReview(this);
         Activities.PendingReview = () => Recovery.Blocker;
         observers.Add(Recovery);
+        VendorLeaving = new VendorLeaving(activities);
+        observers.Add(VendorLeaving);
         observers.Add(SteadyHand);
         observers.Add(new AchievementWatch());
         // The quest chains other plugins ask for (Plugin.cs offers the IPC): an activity of the core's, with its compact strip.
@@ -88,6 +90,8 @@ internal sealed class CoreContext
     /// </summary>
     public Reservations Reservations { get; }
     public ActionReview Recovery { get; }
+    /// <summary>Closes what a stopped shopper left open at its vendor, once its run has ended.</summary>
+    public VendorLeaving VendorLeaving { get; }
     public PlanService Plans { get; }
     public IRecipeProduction RecipeProduction { get; set; } = null!;
     public IDiademSupply DiademSupply { get; set; } = IDiademSupply.Unloaded;

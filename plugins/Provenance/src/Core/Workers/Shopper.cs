@@ -167,6 +167,7 @@ internal sealed unsafe class Shopper
 
     private void StartStop()
     {
+        core.VendorLeaving.End();
         var offer = Stop.First().Offer;
         travel.GoTo(L($"{offer.NpcName} in {offer.PlaceName}"), offer.TerritoryId, offer.Position, 3.5f,
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == offer.NpcId)?.Position, variedEnd: true);
@@ -234,7 +235,7 @@ internal sealed unsafe class Shopper
                     return;
                 }
                 stopIndex++;
-                if (pauseRequested) { IsPaused = true; Status = L("Paused"); pauseRequested = false; if (stopIndex >= stops.Count) step = Step.Done; return; }
+                if (pauseRequested) { LeaveBehind(); IsPaused = true; Status = L("Paused"); pauseRequested = false; if (stopIndex >= stops.Count) step = Step.Done; return; }
                 if (stopIndex >= stops.Count) { step = Step.Done; Status = L("Bought everything"); return; }
                 StartStop();
                 Wait(0.5);
@@ -664,8 +665,22 @@ internal sealed unsafe class Shopper
             spending.Cancel(declined, this);
             if (declined) Settle(refunded: true);
         }
-        if (mayClose && !OtherPurchasePending && boundPurchase == null && AtVendor) Interact.Close("Shop");
+        if (mayClose && !OtherPurchasePending && boundPurchase == null && !IsPaused)
+        {
+            if (AtVendor) Interact.Close("Shop");
+            if (AtVendor || step == Step.Leaving
+                || failedAtVendor && (step == Step.FailureCleanup || step == Step.Failed && !leaving.Late(DateTime.UtcNow))) LeaveBehind();
+        }
         step = Step.Idle;
+    }
+
+    /// <summary>
+    /// Nobody ticks the shopper from here on: what this visit leaves open, or what comes back, is <see cref="VendorLeaving"/>'s to
+    /// close. A shop with an exact menu path (a relic's) stays as it is for the player to check.
+    /// </summary>
+    private void LeaveBehind()
+    {
+        if (!ExactMenu && failureWindow.HadContact) core.VendorLeaving.Begin(failureWindow.Actor, step == Step.Talk ? waitUntil : default);
     }
 
     /// <summary>

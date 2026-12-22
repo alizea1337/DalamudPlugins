@@ -14,6 +14,8 @@ internal sealed unsafe class FailureWindow(string name)
     public void Contacted(ulong id) => actor = id;
     /// <summary>The vendor took a click of this visit.</summary>
     public bool HadContact => actor != 0;
+    /// <summary>Who took it (0: nobody yet).</summary>
+    public ulong Actor => actor;
     public bool WithActor => actor != 0 && CurrentActor() == actor;
 
     public bool Open()
