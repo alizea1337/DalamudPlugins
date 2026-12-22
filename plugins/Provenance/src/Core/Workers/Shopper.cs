@@ -148,7 +148,8 @@ internal sealed unsafe class Shopper
 
     /// <summary>
     /// Pauses once this vendor's list is bought, or, with <paramref name="beforeNextPurchase"/>, before anything more is ordered or
-    /// paid for: an order without its Yes is declined, and the vendor's windows are left.
+    /// paid for: an order without its Yes is declined, and the vendor's windows are left. A character that sits on the way or before
+    /// the vendor has answered is held there (<see cref="StopShoppingRule.PauseHoldsNow"/>); a resume sets off again.
     /// </summary>
     public void RequestPause(bool beforeNextPurchase = false)
     {
@@ -196,7 +197,12 @@ internal sealed unsafe class Shopper
         }
         if (Finished || IsPaused || DateTime.UtcNow < waitUntil) return;
         // Before anything else at the vendor: a talk that runs out of tries now would set off for another one.
-        if (pauseBeforeNext && AtVendor && OnStop == StopShopping.LeaveWindows) LeaveVendor();
+        var seated = pauseRequested && step is Step.Travel or Step.Talk && Seat.Current() != null;
+        if (StopShoppingRule.PauseHoldsNow(pauseBeforeNext, seated, OnStop))
+        {
+            if (step == Step.Travel) { travel.Cancel(); SetOff(); return; }
+            if (AtVendor) LeaveVendor();
+        }
         if ((step is Step.Talk or Step.Menu) && talkBudget.Expired(DateTime.UtcNow) && !failureWindow.Open())
         {
             // A game busy with its scenes the whole time didn't turn the shopper away: no switch to another vendor for that.

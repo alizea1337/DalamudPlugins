@@ -69,6 +69,28 @@ public sealed class StopShoppingTests
     }
 
     [Fact]
+    public void A_pause_on_the_way_waits_for_the_vendors_list_unless_the_character_sits()
+    {
+        Assert.False(StopShoppingRule.PauseHoldsNow(beforeNextPurchase: false, seated: false, OnStop(atVendor: false)));
+        // Seated, the character never gets to that vendor: the trip would fail and end the run.
+        Assert.True(StopShoppingRule.PauseHoldsNow(beforeNextPurchase: false, seated: true, OnStop(atVendor: false)));
+    }
+
+    [Fact]
+    public void At_the_vendor_a_pause_before_the_next_purchase_or_of_a_seated_character_holds_with_nothing_ordered()
+    {
+        Assert.False(StopShoppingRule.PauseHoldsNow(beforeNextPurchase: false, seated: false, OnStop(atVendor: true)));
+        Assert.True(StopShoppingRule.PauseHoldsNow(beforeNextPurchase: true, seated: false, OnStop(atVendor: true)));
+        Assert.True(StopShoppingRule.PauseHoldsNow(beforeNextPurchase: false, seated: true, OnStop(atVendor: true)));
+
+        // An order is settled first, with its Yes or without.
+        spending.Order(31, 0, 4, 200, Now, shopper);
+        Assert.False(StopShoppingRule.PauseHoldsNow(beforeNextPurchase: true, seated: true, OnStop(atVendor: true)));
+        Assert.True(spending.TryConfirm(Now, sceneBusy: false, shopper));
+        Assert.False(StopShoppingRule.PauseHoldsNow(beforeNextPurchase: true, seated: true, OnStop(atVendor: true)));
+    }
+
+    [Fact]
     public void An_order_of_another_shopper_on_the_same_ledger_is_not_this_ones_to_decline()
     {
         spending.Order(31, 0, 4, 200, Now, new object());

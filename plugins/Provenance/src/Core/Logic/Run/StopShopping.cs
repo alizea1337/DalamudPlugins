@@ -32,4 +32,11 @@ internal static class StopShoppingRule
     /// be on its way without the ledger knowing, before its question opens or after the can't-equip warning's Yes.
     /// </summary>
     public static bool EndsOnSecondStop(StopShopping now) => now is StopShopping.EndNow or StopShopping.LeaveWindows;
+
+    /// <summary>
+    /// A pause asked for holds before the rest of this vendor's list: when it was asked to (<paramref name="beforeNextPurchase"/>), and
+    /// when the character sits, as the game then lets it neither travel nor talk and the shopper would fail. An open order is settled first.
+    /// </summary>
+    public static bool PauseHoldsNow(bool beforeNextPurchase, bool seated, StopShopping now)
+        => (beforeNextPurchase || seated) && now is StopShopping.EndNow or StopShopping.LeaveWindows;
 }
