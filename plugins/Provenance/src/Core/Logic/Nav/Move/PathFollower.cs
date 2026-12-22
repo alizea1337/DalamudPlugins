@@ -54,6 +54,12 @@ public sealed class PathFollower
     /// <summary>How close a ground stride can leave the character and still pass a corner.</summary>
     internal float Reach => reach;
 
+    /// <summary>
+    /// The map's ground, asked before a corner is left behind from beside it: only where it goes on to the next corner, else no sooner than
+    /// <see cref="Trip.CreepCorridor"/> from the corner (null: within reach is enough).
+    /// </summary>
+    internal GroundTo? CornerGround { get; init; }
+
     internal IReadOnlySet<int> ShortcutBends { get; init; } = TripLeg.NoPins;
     internal bool AtShortcutBend => WalkShortcuts.AtBend(ShortcutBends, Next);
     internal bool BetweenShortcutBends => ShortcutBends.Contains(Next);
@@ -220,7 +226,8 @@ public sealed class PathFollower
         // Stay close to a sharp first corner and each short step before aiming down the exit.
         if (TightShortcutBend)
             within = MathF.Min(within, Trip.CreepCorridor);
-        if (Length(ToSegment(corner, previous, now) - corner) <= within) return true;
+        var off = Length(ToSegment(corner, previous, now) - corner);
+        if (off <= within && (off <= Trip.CreepCorridor || CornerGround == null || CornerGround(now, points[Next + 1]))) return true;
         if (Next == 0) return false;
         // Run on past it: beyond the corner along the way to it, and not far beside that way.
         var from = points[Next - 1];

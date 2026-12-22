@@ -2563,6 +2563,9 @@ public sealed partial class Trip
         follower = new PathFollower(current.Points, current.Kind == LegKind.Fly, arrive, preciseEnd: precise)
         {
             ShortcutBends = current.ShortcutBends,
+            // A way after a step aside begins where that ended, maybe within reach of a corner round the edge it was made at. Asked for the
+            // rest of the trip.
+            CornerGround = SteppedAside && current.Kind == LegKind.Walk ? groundTo : null,
         };
         steering = null;
         turningStanding = standingPinned = afterHitch = false;

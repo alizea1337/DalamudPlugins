@@ -2070,6 +2070,37 @@ public class NavMoveTripTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AfterAStepAsideTheNewWaysCornerIsNotCutWhereTheMapHasNoGround(bool mounted)
+    {
+        // The step ends beside an inside corner the new way turns round: within reach of it, but straight on from there is over the edge,
+        // which lies a quarter of a yalm beyond the map's at such a corner.
+        for (var seed = 0; seed < 8; seed++)
+        {
+            Vector3? corner = null;
+            bool Within(Vector3 at, float beyond) => corner is not { } c || at.X <= c.X + beyond || at.Z >= c.Z - beyond;
+            bool Straight(Vector3 from, Vector3 to) => Enumerable.Range(0, 401).All(i => Within(Vector3.Lerp(from, to, i / 400f), 0.01f));
+            var sim = new Sim { WallAtZ = 10, Mounted = mounted, Speed = mounted ? 12f : 6f };
+            var goal = new Vector3(0, 0, 60);
+            var trip = new Trip(Request(goal, mounted: mounted), seed, Straight, groundTo: (from, to) => to.X >= -0.25f && Straight(from, to));
+            trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+            sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+            Assert.Equal(1, trip.Asides);
+            sim.WallAtZ = null;
+            corner = sim.At + new Vector3(0.4f, 0, 0.3f);
+            var end = corner.Value + new Vector3(30, 0, 0);
+            trip.Planned(Walk(sim.At, corner.Value, end), sim.T);
+            sim.Run(trip, 30, t =>
+            {
+                Assert.True(Within(sim.At, 0.25f), $"seed {seed}: over the edge at {sim.At - corner.Value} from the corner");
+                return Vector3.Distance(sim.At, end) < 2;
+            });
+            Assert.True(Vector3.Distance(sim.At, end) < 2, $"seed {seed}: ended at {sim.At}");
+        }
+    }
+
     [Fact]
     public void InANarrowStreetTheStepAsideIsAShortOne()
     {

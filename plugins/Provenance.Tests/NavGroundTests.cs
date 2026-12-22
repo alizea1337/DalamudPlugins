@@ -26,7 +26,7 @@ public class NavGroundTests
         Assert.NotEqual(TileFingerprint.Of(scene, default, old), TileFingerprint.Of(scene, default, settings));
     }
 
-    private static GroundMap BuildAll(ZoneScene scene, GroundSettings? settings = null, Func<TileCoord, bool>? which = null)
+    internal static GroundMap BuildAll(ZoneScene scene, GroundSettings? settings = null, Func<TileCoord, bool>? which = null)
     {
         settings ??= Small;
         var map = new GroundMap(settings);
