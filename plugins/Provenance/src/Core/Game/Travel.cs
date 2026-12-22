@@ -1228,8 +1228,6 @@ internal sealed unsafe partial class Travel
                         var walk = Vector2.Distance(new Vector2(player.Position.X, player.Position.Z), approx);
                         if (walk > 80) Note($"{what}: walking {walk:0} yalms ({(!border.MayHop ? "direct trip" : hopped ? "after the aethernet" : "no aethernet hop is quicker here")})");
                     }
-                    // The walk's own limit starts with it: a border, a hop or a teleport before it had theirs.
-                    walkDeadline = DateTime.UtcNow.AddMinutes(5);
                     AskRescueTimes();
                     Enter(State.Walking);
                     return;
@@ -2421,8 +2419,13 @@ internal sealed unsafe partial class Travel
         WatchCongestion(next == State.Arriving);
         walkLeg.ResetIdle();
         standstill.Reset();
-        // Each walk starts afresh where the character is now (after a teleport, at the aetheryte).
-        if (next == State.Walking) ResetIndoors(trip: false);
+        // Each walk starts afresh where the character is now (after a teleport, at the aetheryte), and its own limit starts with it: a
+        // border, a hop or a teleport before it had theirs.
+        if (next == State.Walking)
+        {
+            ResetIndoors(trip: false);
+            walkDeadline = DateTime.UtcNow.AddMinutes(5);
+        }
         Current = next;
         // The waits for a loading screen and a teleport stretch while the game runs slowly (never more than three times).
         // One factor for the whole wait: the retry test below subtracts from this deadline with the same one, not today's.
