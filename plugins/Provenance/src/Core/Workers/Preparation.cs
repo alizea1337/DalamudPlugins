@@ -110,6 +110,8 @@ internal sealed class Preparation
     public long CommittedGil => spending.Committed;
     public bool PurchasePending => spending.PendingItem != 0;
     public Shopper? ActiveShopper => step == Step.Shop ? shopper : fisher?.ActiveShopper;
+    /// <summary>A second stop may end the work at once: not while an order at a vendor is open (<see cref="StopShoppingRule.EndsOnSecondStop"/>).</summary>
+    public bool CanEndNow => ActiveShopper is not { } buying || StopShoppingRule.EndsOnSecondStop(buying.OnStop);
 
     public bool Finished => step == Step.Finished;
     public string? Failure { get; private set; }

@@ -1604,11 +1604,11 @@ internal sealed unsafe class LeveRun : IActivity
         }
         if (phase == Phase.Produce && preparation.Active)
         {
-            // A second Stop while production is still finishing its action stops at once.
-            if (!now && stopAfterAction == null)
+            // A second Stop while production is still finishing its action stops at once, unless an order at a vendor is open.
+            if (!now && (stopAfterAction == null || !preparation.CanEndNow))
             {
                 // A craft or a catch ends first; the run stops once production has.
-                stopAfterAction = (reason, problem);
+                stopAfterAction ??= (reason, problem);
                 preparation.RequestStop(reason);
                 Status = preparation.Status;
                 return;
