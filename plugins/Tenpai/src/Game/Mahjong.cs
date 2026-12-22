@@ -503,7 +503,7 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
     // (29), or at the score transfer when Next was pressed before that.
     private unsafe void Tell(AtkUnitBase* addon, Reading table, long now)
     {
-        if (untold || span.Phase != MatchPhase.Playing) return;
+        if (untold || cap.Reached || span.Phase != MatchPhase.Playing) return;
         try
         {
             if (table.State is EmjState.HandEnd or EmjState.Result) ended = reader.Result(addon) ?? ended;
@@ -515,22 +515,14 @@ internal sealed partial class Mahjong(IGameGui gui, IDataManager data, ITextureP
 
     // Writes lines of the game log. One that fails must not cost the turn: it goes quiet for the match, and advice and
     // autoplay carry on. A match has a few hundred lines; one that keeps finding something new is cut.
-    private const int MostLines = 3000;
+    private readonly LineCap cap = new(3000);
     private bool untold;
-    private int storyLines;
     private void Story(Func<string[]> lines)
     {
-        if (untold) return;
+        if (untold || cap.Reached) return;
         try
         {
-            foreach (var line in lines())
-            {
-                game.Debug("{Line}", line);
-                if (++storyLines < MostLines) continue;
-                untold = true;
-                game.Debug("The game log is cut here: it has reached {Lines} lines for one match", MostLines);
-                return;
-            }
+            foreach (var line in cap.Take(lines())) game.Debug("{Line}", line);
         }
         catch (Exception e) { Untold(e); }
     }

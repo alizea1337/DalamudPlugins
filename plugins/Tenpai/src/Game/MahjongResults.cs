@@ -80,7 +80,7 @@ internal sealed partial class Mahjong
             standingLogged = "";
             probedStates.Clear();
             untold = false;
-            storyLines = 0;
+            cap.Start();
             Story(story.Start);
         }
         Probe(addon, state);

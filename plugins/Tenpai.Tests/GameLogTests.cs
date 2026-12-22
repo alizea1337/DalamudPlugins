@@ -190,6 +190,20 @@ public sealed class GameLogTests
     }
 
     [Fact]
+    public void AMatchThatKeepsFindingSomethingNewIsCutOnceAndTheNextOneStartsAfresh()
+    {
+        var cap = new LineCap(3);
+        Assert.Equal(["a", "b"], cap.Take(["a", "b"]));
+        Assert.False(cap.Reached);
+        Assert.Equal(["c", "The game log is cut here: it has reached 3 lines for one match"], cap.Take(["c", "d"]));
+        Assert.True(cap.Reached);
+        Assert.Empty(cap.Take(["e"]));
+        cap.Start();
+        Assert.False(cap.Reached);
+        Assert.Equal(["f"], cap.Take(["f"]));
+    }
+
+    [Fact]
     public void AHandJoinedUnderWayListsWhatLiesOnTheTableInsteadOfInventingItsOrder()
     {
         var log = new GameLog();
