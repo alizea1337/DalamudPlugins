@@ -417,7 +417,9 @@ slots.
 ### Which scrip exchange does it use?
 
 The one in the area or city you're in, otherwise the one the teleport costs least to. The collectable
-appraiser is picked the same way, so turning in and buying happen in one city.
+appraiser is picked the same way, so turning in and buying happen in one city. When an exchange can't be
+reached or won't talk, orders, Logbook fishing and Grand Company supplies buy at another one that sells
+everything still wanted there for the same price.
 
 ## Cosmic Exploration
 

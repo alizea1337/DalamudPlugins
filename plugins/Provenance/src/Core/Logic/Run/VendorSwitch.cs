@@ -40,4 +40,22 @@ public static class VendorSwitch
             else stranded.Add(item);
         return new Result<T>(moved, stranded, left.Count > 0 && stranded.Count == 0, true);
     }
+
+    /// <summary>Exchanges one shopping list tries in all.</summary>
+    private const int MaxExchanges = 3;
+
+    /// <summary>
+    /// The same for a scrip or token exchange: another one is tried only while its window hasn't opened (after that something may be
+    /// bought), and <see cref="MaxExchanges"/> at most.
+    /// </summary>
+    /// <param name="turnedAway">The exchanges that turned the buyer away so far, this one included.</param>
+    public static Result<T> Exchange<T>(IReadOnlyList<uint> left, Func<uint, T?> other, VendorStopFailure why, int turnedAway, bool windowOpened) where T : class
+        => Plan(left, other, windowOpened || turnedAway >= MaxExchanges ? VendorStopFailure.Other : why);
+}
+
+/// <summary>What one trade at an exchange costs and hands over.</summary>
+public readonly record struct ExchangePrice(uint Currency, int Cost, uint Units)
+{
+    /// <summary>Only the same currency, cost and units: the plan's scrip budget was made with them.</summary>
+    public bool Same(ExchangePrice other) => this == other;
 }

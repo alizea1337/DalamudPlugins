@@ -48,6 +48,10 @@ internal sealed unsafe class BookBuyer
     private InclusionSearch? search;
     private int startCount;
     private long spent;
+    /// <summary>The exchanges this shopping list couldn't be bought at.</summary>
+    private readonly HashSet<uint> turnedAway = new();
+    /// <summary>The current order's exchange window opened: from here on it is bought there or not at all.</summary>
+    private bool windowOpened;
     /// <summary>The exchange window hands over at most this many in one go.</summary>
     private const int MaxPerExchange = 99;
 
@@ -63,6 +67,8 @@ internal sealed unsafe class BookBuyer
     public bool NeedsReview { get; private set; }
     /// <summary>A shop with an exact menu path may accept only the menu labels from its own game script.</summary>
     public bool ExactMenu { get; init; }
+    /// <summary>Another exchange that sells the same for the same price, for an owner that lets the trip change; null when there is none.</summary>
+    public Func<ExchangeOffer, IReadOnlySet<uint>, ExchangeOffer?>? OtherExchange { get; init; }
     /// <summary>Persists one expedition exchange. The visit ends after the confirmed trade so the owner can settle it.</summary>
     public Func<int, int, int, bool>? BeforeExchange { get; init; }
     /// <summary>Ordered units observed in the bags after a confirmed purchase, including multi-unit packs.</summary>
@@ -72,6 +78,7 @@ internal sealed unsafe class BookBuyer
     {
         orders.Clear();
         foreach (var b in InBuyingOrder(books)) orders.Enqueue(b);
+        turnedAway.Clear();
         Failure = null;
         NeedsReview = false;
         if (orders.Count == 0) { step = Step.Done; return; }
@@ -119,6 +126,7 @@ internal sealed unsafe class BookBuyer
             () => Interact.Nearest(ObjectKind.EventNpc, id => id == o.NpcId)?.Position, variedEnd: true);
         talkTries = 0;
         menuTry = 0;
+        windowOpened = false;
         purchase = null;
         search = null;
         startCount = GameState.BagCount(Current.ItemId);
@@ -157,7 +165,7 @@ internal sealed unsafe class BookBuyer
             case Step.Travel:
                 travel.Tick();
                 Status = travel.Status;
-                if (travel.Current == Travel.State.Failed) { Fail(travel.Failure!); return; }
+                if (travel.Current == Travel.State.Failed) { FailAtExchange(travel.Failure!, travel.SpotOutOfReach && !travel.StoppedByPlayer ? VendorStopFailure.OutOfReach : VendorStopFailure.Other); return; }
                 if (travel.Current == Travel.State.Arrived) { step = Step.Talk; deadline = DateTime.UtcNow.AddSeconds(60); }
                 return;
             case Step.Talk: Talk(); return;
@@ -186,10 +194,10 @@ internal sealed unsafe class BookBuyer
         if (Interact.Menu() != null) { step = Step.Menu; return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, id => id == o.NpcId);
-        if (npc == null) { Fail(L($"Couldn't find {o.NpcName} here.")); return; }
+        if (npc == null) { FailAtExchange(L($"Couldn't find {o.NpcName} here."), VendorStopFailure.Refused); return; }
         Status = L($"Talking to {o.NpcName}");
-        if (Interact.Refusal(npc) is { } why) { Fail(L($"Couldn't talk to {o.NpcName}: {why}.")); return; }
-        if (talkTries >= 6) { Fail(L($"Couldn't talk to {o.NpcName}.")); return; }
+        if (Interact.Refusal(npc) is { } why) { FailAtExchange(L($"Couldn't talk to {o.NpcName}: {why}."), VendorStopFailure.Refused); return; }
+        if (talkTries >= 6) { FailAtExchange(L($"Couldn't talk to {o.NpcName}."), VendorStopFailure.Refused); return; }
         // Only clicks sent count: while the character steps to a better spot, none goes out.
         var sent = Interact.TryStart(npc);
         if (sent.HasValue) talkTries++;
@@ -222,6 +230,7 @@ internal sealed unsafe class BookBuyer
     private void OpenedWindow()
     {
         step = Step.Window;
+        windowOpened = true;
         search = null;
     }
 
@@ -441,6 +450,34 @@ internal sealed unsafe class BookBuyer
         foreach (var w in Windows) Interact.Close(w);
         Interact.Close("SelectIconString");
         Interact.Close("SelectString");
+    }
+
+    /// <summary>
+    /// The exchange can't be bought at (<see cref="VendorSwitch"/>): everything still to buy there goes to another that sells it for
+    /// the same price, or the purchase fails. An expedition's exchange stays the one its owner settles with, and a conversation
+    /// that still holds the character is not walked away from.
+    /// </summary>
+    private void FailAtExchange(string message, VendorStopFailure why)
+    {
+        var o = Current.Offer;
+        if (OtherExchange == null || ExactMenu || BeforeExchange != null || o.ExactMenu || o.StartTrip != null || GameState.Occupied) { Fail(message); return; }
+        if (why != VendorStopFailure.Other) turnedAway.Add(o.NpcId);
+        var here = orders.Where(b => b.Offer.NpcId == o.NpcId).ToList();
+        var plan = VendorSwitch.Exchange(here.Select(b => b.ItemId).ToList(),
+            item => OtherExchange(here.First(b => b.ItemId == item).Offer, turnedAway), why, turnedAway.Count, windowOpened);
+        if (!plan.Switch) { Fail(message); return; }
+        Interact.StopApproach();
+        travel.Cancel();
+        var offers = plan.Moved.ToDictionary(m => m.Item, m => m.Offer);
+        var instead = here.Select(b => b with { Offer = offers[b.ItemId] }).ToList();
+        var names = string.Join(", ", instead.Select(b => Name(b.ItemId)).Distinct());
+        // Exchanges in different cities share their name.
+        var others = string.Join(", ", instead.Select(b => L($"{b.Offer.NpcName} in {b.Offer.PlaceName}")).Distinct());
+        log(L($"{message.TrimEnd('.')}; buying {names} from {others} instead."), false);
+        var rest = InBuyingOrder(instead.Concat(orders.Where(b => b.Offer.NpcId != o.NpcId)));
+        orders.Clear();
+        foreach (var b in rest) orders.Enqueue(b);
+        StartOrder();
     }
 
     private void Fail(string message, bool leaveWindows = false)

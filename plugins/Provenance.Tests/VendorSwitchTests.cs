@@ -44,4 +44,41 @@ public sealed class VendorSwitchTests
         Assert.Empty(plan.Moved);
         Assert.False(plan.TurnAway);
     }
+
+    [Fact]
+    public void An_exchange_that_turned_the_buyer_away_hands_all_its_orders_to_others_or_none()
+    {
+        var all = VendorSwitch.Exchange([Mistletoe, Mica], Other, VendorStopFailure.Refused, turnedAway: 1, windowOpened: false);
+        Assert.True(all.Switch);
+        Assert.Equal(new[] { (Mistletoe, Others[Mistletoe]), (Mica, Others[Mica]) }, all.Moved);
+
+        // Sand is sold at this exchange only: the mistletoe stays with it, so the scrips aren't spent on half a list.
+        Assert.False(VendorSwitch.Exchange([Mistletoe, Sand], Other, VendorStopFailure.Refused, turnedAway: 1, windowOpened: false).Switch);
+        Assert.False(VendorSwitch.Exchange([Mistletoe], Other, VendorStopFailure.Other, turnedAway: 0, windowOpened: false).Switch);
+    }
+
+    [Fact]
+    public void Once_its_window_was_open_an_exchange_is_not_left_for_another()
+        => Assert.False(VendorSwitch.Exchange([Mistletoe], Other, VendorStopFailure.Refused, turnedAway: 1, windowOpened: true).Switch);
+
+    [Fact]
+    public void Three_exchanges_are_tried_and_no_fourth()
+    {
+        Assert.True(VendorSwitch.Exchange([Mistletoe], Other, VendorStopFailure.OutOfReach, turnedAway: 2, windowOpened: false).Switch);
+        Assert.False(VendorSwitch.Exchange([Mistletoe], Other, VendorStopFailure.OutOfReach, turnedAway: 3, windowOpened: false).Switch);
+    }
+
+    [Fact]
+    public void Another_exchange_counts_only_with_the_same_price()
+    {
+        const uint purpleScrips = 33913, orangeScrips = 41784;
+        var price = new ExchangePrice(purpleScrips, Cost: 25, Units: 1);
+
+        Assert.True(price.Same(new ExchangePrice(purpleScrips, Cost: 25, Units: 1)));
+        Assert.False(price.Same(new ExchangePrice(orangeScrips, Cost: 25, Units: 1)));
+        Assert.False(price.Same(new ExchangePrice(purpleScrips, Cost: 50, Units: 1)));
+        // Cheaper changes the plan's scrip budget just as well.
+        Assert.False(price.Same(new ExchangePrice(purpleScrips, Cost: 20, Units: 1)));
+        Assert.False(price.Same(new ExchangePrice(purpleScrips, Cost: 25, Units: 3)));
+    }
 }

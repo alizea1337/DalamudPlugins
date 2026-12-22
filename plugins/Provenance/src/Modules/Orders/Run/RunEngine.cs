@@ -229,7 +229,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         Crafter.Crafted += OnCrafted;
         Shopper = new Shopper(core, Add, () => GilLeft, vendorSpending ?? limits.Vendors, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         Retainers = new RetainerRun(core, Add);
-        Books = new BookBuyer(core, Add) { Received = RecordExchange };
+        Books = new BookBuyer(core, Add) { Received = RecordExchange, OtherExchange = plans.OtherExchange };
         TurnIn = new Appraiser(core, Add, plans.ProtectedFromAppraisal);
         Hunt = new Hunter(core, Add);
         Home = new Homecoming(core, Add);

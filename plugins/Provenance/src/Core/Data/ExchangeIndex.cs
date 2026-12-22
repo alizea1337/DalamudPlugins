@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Run;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Data;
@@ -19,6 +20,7 @@ internal sealed record ExchangeOffer(uint ItemId, uint NpcId, string NpcName, ui
     uint CurrencyItemId, string CurrencyName, int Cost, uint SpecialShopId, uint InclusionShopId, int Page, int SubPage,
     IReadOnlyList<string> MenuLabels, int NpcEntries = 1, uint Units = 1)
 {
+    public ExchangePrice Price => new(CurrencyItemId, Cost, Units);
     public Func<bool>? DestinationOpen { get; init; }
     public Func<IExchangeTrip>? StartTrip { get; init; }
     public bool ExactMenu { get; init; }

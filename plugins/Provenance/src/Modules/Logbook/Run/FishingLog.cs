@@ -220,7 +220,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
             var amount = FishingRecords.BaitExchangeAmount(wanted, offer.Cost, GameState.CurrencyCount(offer.CurrencyItemId));
             if (amount > 0 && restock.Order(bait, held))
             {
-                exchange = new BookBuyer(core, Log);
+                exchange = new BookBuyer(core, Log) { OtherExchange = core.Plans.OtherExchange };
                 exchange.Begin([new BookOrder(bait, offer, amount)]);
                 return;
             }

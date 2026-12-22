@@ -863,13 +863,22 @@ internal sealed class PlanService : IDisposable
     /// the trip costs the least to from here (this area or city first, then the cheapest teleport), then cities
     /// before outlying zones. Null when no such exchange sells it.
     /// </summary>
-    public ExchangeOffer? BookOffer(uint itemId)
+    public ExchangeOffer? BookOffer(uint itemId) => BestOffer(itemId, _ => true);
+
+    /// <summary>
+    /// Another exchange that sells the same thing for the same price, chosen the same way, for one that can't be bought at; never an
+    /// expedition's. Null when there is none.
+    /// </summary>
+    public ExchangeOffer? OtherExchange(ExchangeOffer offer, IReadOnlySet<uint> leaveOut)
+        => BestOffer(offer.ItemId, o => !leaveOut.Contains(o.NpcId) && o.StartTrip == null && !o.ExactMenu && o.Price.Same(offer.Price));
+
+    private ExchangeOffer? BestOffer(uint itemId, Func<ExchangeOffer, bool> fits)
     {
         var catalog = Catalog;
         if (catalog == null) return null;
         // Prices in different currencies don't compare: first what you can pay now, then a scrip the
         // run can earn with collectables, then the most of the price you already have; cheapest within that.
-        return catalog.Exchanges.For(itemId).Where(o => ShopAccess.Lock(o.Gate) == null && Reachable(o))
+        return catalog.Exchanges.For(itemId).Where(o => fits(o) && ShopAccess.Lock(o.Gate) == null && Reachable(o))
             .OrderByDescending(o => GameState.CurrencyCount(o.CurrencyItemId) >= o.Cost)
             .ThenByDescending(o => catalog.EarnableCurrencies.Contains(o.CurrencyItemId))
             .ThenByDescending(o => Math.Min(1.0, GameState.CurrencyCount(o.CurrencyItemId) / (double)Math.Max(1, o.Cost)))

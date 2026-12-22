@@ -72,7 +72,7 @@ internal sealed partial class CompanyPreparation
         gatherer = new Gatherer(core, Log, automaticReduction: false);
         shopper = new Shopper(core, Log, GilLeft, spending);
         hunter = new Hunter(core, Log, Usable);
-        exchange = new BookBuyer(core, Log);
+        exchange = new BookBuyer(core, Log) { OtherExchange = core.Plans.OtherExchange };
         travel = new Homecoming(core, Log);
     }
 
