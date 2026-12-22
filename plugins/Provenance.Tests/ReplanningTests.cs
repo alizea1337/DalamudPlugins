@@ -10,7 +10,15 @@ using Xunit;
 
 namespace Provenance.Tests;
 
+/// <summary>
+/// The solver's tests run alone: they hold the solver to the seconds a craft gives it, and the other tests would take the
+/// processor time those seconds count on.
+/// </summary>
+[CollectionDefinition("Solver", DisableParallelization = true)]
+public sealed class SolverCollection { }
+
 /// <summary>Full re-planning on Good and Excellent steps: the serve protocol, the choice between it and the cheap reaction, and the process.</summary>
+[Collection("Solver")]
 public class ReplanningTests
 {
     [Fact]
