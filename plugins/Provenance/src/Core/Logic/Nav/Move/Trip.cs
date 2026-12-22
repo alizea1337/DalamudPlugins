@@ -125,6 +125,16 @@ public sealed partial class Trip
     private const float AsideEnough = 1.8f;
     /// <summary>Each shorter step tried is this share of the one before.</summary>
     private const float AsideShorter = 0.9f;
+    /// <summary>
+    /// With the room for it a step aside ends this far (yalms) short of where the map's ground does: a way worked out from right at an edge
+    /// runs along it, and cuts its first corner over it.
+    /// </summary>
+    private const float AsideClear = 0.4f;
+    /// <summary>
+    /// The step to the other side is cut short like that only as far as it still gets this far (yalms) beyond where the last one began: from
+    /// the middle of a crate a yalm across to past its side, and a little for the stride it may stop short.
+    /// </summary>
+    private const float AsideBeyond = 0.9f;
     /// <summary>A walk leg followed this long while the mount flies (or the character dives) is worked out again from there.</summary>
     private const double WalkInAirFor = 1.0;
     /// <summary>A trip worked out again this many times in a row for a walk leg in the air ends: the ways keep coming back on the ground.</summary>
@@ -273,6 +283,8 @@ public sealed partial class Trip
     /// <summary>Where the step aside began, and how far it may go: as far as the map has ground for it (no limit but its time in the air, or with no map to ask).</summary>
     private Vector3 asideFrom;
     private float asideLength;
+    /// <summary>How far short of where the map's ground ends the step aside is to stay.</summary>
+    private float asideClear;
     /// <summary>The character has stood on the map's ground during this step aside.</summary>
     private bool asideOnGround;
     /// <summary>How long the step aside under way may take.</summary>
@@ -1869,7 +1881,7 @@ public sealed partial class Trip
                 return TripOrder.Still();
             case StuckVerdict.StepAside:
                 var left = variation.Exact ? asides % 2 == 0 : rng.Next(2) == 0;
-                (asideHeading, asideLength, asideFor) = (Heading.Wrap(wanted + (left ? 1 : -1) * MathF.PI / 2), float.MaxValue, StepAsideFor);
+                (asideHeading, asideLength, asideClear, asideFor) = (Heading.Wrap(wanted + (left ? 1 : -1) * MathF.PI / 2), float.MaxValue, 0, StepAsideFor);
                 otherSide = null;
                 if (!f.Flying && groundTo != null)
                 {
@@ -2350,29 +2362,34 @@ public sealed partial class Trip
 
     /// <summary>
     /// A step aside on the ground goes only where the map has ground all the way (not off a pier or a cliff path), and as far as it has it,
-    /// up to a whole step: to the side drawn where that has <see cref="AsideEnough"/>, else to the other. Where neither has (a narrow
-    /// street) a shorter one is made, the side drawn first again; with no room for <see cref="AsideLeast"/> on either the step has no
-    /// length and the way is worked out again at once.
+    /// up to a whole step: to the side drawn where that has <see cref="AsideEnough"/>, else to the other, and first of all to one where it
+    /// can end <see cref="AsideClear"/> short of the edge. Where neither has <see cref="AsideEnough"/> (a narrow street) a shorter one is
+    /// made, the side drawn first again; with no room for <see cref="AsideLeast"/> on either the step has no length and the way is worked
+    /// out again at once.
     /// </summary>
     private void KeepAsideOnTheMap(TripSense s, GroundTo ground)
     {
         var (drawn, other) = (asideHeading, Heading.Wrap(asideHeading + MathF.PI));
         var whole = AsideSpeed(s) * (float)StepAsideFor;
-        if (AsideRoom(s, ground, drawn, whole, AsideEnough) || AsideRoom(s, ground, other, whole, AsideEnough)
+        if (AsideRoom(s, ground, drawn, whole, AsideEnough, AsideClear) || AsideRoom(s, ground, other, whole, AsideEnough, AsideClear)
+            || AsideRoom(s, ground, drawn, whole, AsideEnough) || AsideRoom(s, ground, other, whole, AsideEnough)
             || AsideRoom(s, ground, drawn, AsideEnough, AsideLeast) || AsideRoom(s, ground, other, AsideEnough, AsideLeast)) return;
         (asideHeading, asideLength) = (drawn, 0);
     }
 
     private static float AsideSpeed(TripSense s) => s.Mounted ? TripTimeModel.StartingRideSpeed : TripTimeModel.StartingRunSpeed;
 
-    /// <summary>The longest step from <paramref name="most"/> down to <paramref name="least"/> yalms the map has ground for on this side becomes the step aside.</summary>
-    private bool AsideRoom(TripSense s, GroundTo ground, float heading, float most, float least)
+    /// <summary>
+    /// The longest step from <paramref name="most"/> down to <paramref name="least"/> yalms the map has ground for on this side, and for
+    /// <paramref name="clear"/> yalms beyond its end, becomes the step aside.
+    /// </summary>
+    private bool AsideRoom(TripSense s, GroundTo ground, float heading, float most, float least, float clear = 0)
     {
         var towards = Heading.Direction(heading);
         for (var length = most; length >= least; length *= AsideShorter)
         {
-            if (!ground(s.Position, s.Position + towards * length)) continue;
-            (asideHeading, asideLength) = (heading, length);
+            if (!ground(s.Position, s.Position + towards * (length + clear))) continue;
+            (asideHeading, asideLength, asideClear) = (heading, length, clear);
             return true;
         }
         return false;
@@ -2380,25 +2397,31 @@ public sealed partial class Trip
 
     /// <summary>
     /// The step to the side the last one didn't take: back past where that one began and on beyond it, so it gets the time for the way back
-    /// as well. False where the map has no ground that far.
+    /// as well. It stops short of an edge as far as that leaves it <see cref="AsideBeyond"/>. False where the map has no ground that far.
     /// </summary>
     private bool ToTheOtherSide(TripSense s)
     {
         var (from, _, side) = otherSide!.Value;
         var back = MathF.Max(0, Vector3.Dot(from - s.Position, Heading.Direction(side)));
         asideFor = StepAsideFor + back / AsideSpeed(s);
-        return AsideRoom(s, groundTo!, side, AsideSpeed(s) * (float)asideFor, back + AsideLeast);
+        if (!AsideRoom(s, groundTo!, side, AsideSpeed(s) * (float)asideFor, back + AsideLeast)) return false;
+        if (groundTo!(s.Position, s.Position + Heading.Direction(side) * (asideLength + AsideClear))) asideClear = AsideClear;
+        else if (MathF.Min(AsideClear, asideLength - back - AsideBeyond) is var cut and > 0) (asideLength, asideClear) = (asideLength - cut, cut);
+        return true;
     }
 
     /// <summary>
     /// Another stride like the last would carry the step aside off the map's ground: turning into it, the character (a mount most of all)
-    /// first slides on the way it was going. Asked once it has stood on that ground; pressed against a wall it may begin beside it.
+    /// first slides on the way it was going. Asked once it has stood on that ground; pressed against a wall it may begin beside it. A step
+    /// that is to end short of the edge stops that far before it, once it is <see cref="AsideLeast"/> on.
     /// </summary>
     private bool AsideLeavesGround(TripSense s, Vector3 before)
     {
         if (groundTo == null || s.Flying || s.Diving) return false;
         asideOnGround |= groundTo(s.Position, s.Position);
-        return asideOnGround && !groundTo(s.Position, s.Position + (s.Position - before));
+        var stride = s.Position - before;
+        if (Across(s.Position, asideFrom) > AsideLeast && Across(s.Position, before) > 1e-3f) stride += Vector3.Normalize(stride) * asideClear;
+        return asideOnGround && !groundTo(s.Position, s.Position + stride);
     }
 
     private TripOrder SteppingAside(TripSense s, Vector3 before)

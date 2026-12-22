@@ -2026,6 +2026,50 @@ public class NavMoveTripTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhereTheLaneHasTheRoomAStepAsideEndsClearOfItsEdge(bool mounted)
+    {
+        // A new way from right at the edge runs along it, and cuts the first corner over it.
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var (sim, trip, least, most) = StepAsideOn(-3, 3, seed, mounted);
+            Assert.True(least >= -2.6f && most <= 2.6f && most - least >= 1.4f, $"seed {seed}: from {least} to {most}");
+            // Nor does the step to the other side, after a second stop, end at the edge there.
+            var side = MathF.Sign(sim.At.X);
+            trip.Planned(Walk(sim.At, new Vector3(0, 0, 100)), sim.T);
+            sim.Run(trip, 20, t => t.Phase == TripPhase.StepAside);
+            sim.Run(trip, 5, t => t.Phase == TripPhase.Replanning);
+            Assert.Equal(2, trip.Asides);
+            Assert.InRange(-side * sim.At.X, 0.5f, 2.6f);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStepAsideThatSlidesTowardsAnEdgeEndsClearOfIt(bool mounted)
+    {
+        // What it is stuck at turns the step itself 45 degrees on towards an edge two yalms further along the way.
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var sim = new Sim
+            {
+                Mounted = mounted, Speed = mounted ? 12f : 6f,
+                Obstacle = (at, step) => at.Z < 10 ? step : MathF.Abs(step.X) < step.Z ? Vector3.Zero
+                    : Heading.Direction(MathF.Sign(step.X) * MathF.PI / 4) * step.Length(),
+            };
+            var goal = new Vector3(0, 0, 60);
+            var trip = new Trip(Request(goal, mounted: mounted), seed, (_, _) => true, groundTo: (_, to) => to.Z <= 12);
+            trip.Planned(Walk(Vector3.Zero, goal), sim.T);
+            sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+            Assert.Equal(TripPhase.Replanning, trip.Phase);
+            // 0.4 yalms short along its own way, at 45 degrees to the edge.
+            Assert.InRange(sim.At.Z, 10.4f, 11.72f);
+        }
+    }
+
     [Fact]
     public void InANarrowStreetTheStepAsideIsAShortOne()
     {
