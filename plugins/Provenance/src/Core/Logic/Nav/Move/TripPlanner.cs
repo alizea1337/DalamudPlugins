@@ -956,6 +956,10 @@ public static class TripPlanner
                 walkJoined = streetJoined;
                 onFoot = true;
             }
+            // The character's own ground is wide and only the way's end is on an edge (the surface of a lake over a point on its bed): the
+            // map's answer about the goal. Unsticking the character can't help, and it isn't the one on a roof.
+            else if (noWayDown != null && goalSide && !AboveTheMap(r, ground))
+                why = L($"the way ends on a roof or ledge {Flat(ground.Corners[^1], r.To):0} yalms beside it, not joined on foot to its ground");
             else if (noWayDown != null) (why, goalSide) = (noWayDown, false);
         }
         // Even a perfect shortcut cannot beat the distance between the map's endpoints. Only do the
@@ -1448,7 +1452,7 @@ public static class TripPlanner
         IReadOnlyList<GroundCrossing> none = Array.Empty<GroundCrossing>();
         if (!ground.CanWalkLinks()) return (null, -1, null, 0, false, none, false);
         IReadOnlyList<Vector3> toEdge;
-        if (ground.End == PathEnd.StartOffMesh || ground.Corners.Count > 0 && r.From.Y - ground.Corners[0].Y > LedgeAbove) toEdge = new[] { r.From };
+        if (AboveTheMap(r, ground)) toEdge = new[] { r.From };
         else if (ground.End == PathEnd.Unreachable && ground.Corners.Count > 0) toEdge = ground.Corners;
         else return (null, -1, null, 0, false, none, false);
         var edge = toEdge[^1];
@@ -1481,6 +1485,10 @@ public static class TripPlanner
         // Whether the walk on the street gets right to the goal's floor (for keeping a flight that failed only for a map still being built).
         return (walk, toEdge.Count - 1, null, penalty, crossed, crossings, JoinedAtGoal(street, r, maps));
     }
+
+    /// <summary>The character stands where the map has no ground, or well above the ground its walk starts on.</summary>
+    private static bool AboveTheMap(TripRequest r, GroundPath ground)
+        => ground.End == PathEnd.StartOffMesh || ground.Corners.Count > 0 && r.From.Y - ground.Corners[0].Y > LedgeAbove;
 
     /// <summary>
     /// A way that doesn't reach the goal's floor and ends beside it, more than <see cref="GroundPath.BesideAbove"/> above it, on a
@@ -1950,8 +1958,18 @@ public static class TripPlanner
             if (JoinedAtGoal(path, r, maps)) joined = new Landed(landing, direct, path.Length);
             else airborneGoal = path.End == PathEnd.GoalOffMesh && r.To.Y - floor > r.Rise;
         }
-        if (airborneGoal && miss <= MathF.Max(r.Range, Beside))
+        // Water on the map keeps its margin over the bed, so a dive ends 2.5 to 3.6 yalms from a gathering point lying on it: as near as
+        // the caller itself asks for is there. Only from above: water under a goal on a dock is not there.
+        var reach = MathF.Max(r.Range, Beside);
+        if (airborneGoal && miss <= reach)
             return (new TripPlan(new[] { Along(air, mode, null, turns, takeOff) }, !r.Mounted, "", null), "");
+        if (airborneGoal && end.Medium == AirMedium.Water && r.VariedEnd && !r.PreciseEnd && miss <= r.EndRange && end.Position.Y >= r.To.Y)
+        {
+            // The trip is over within EndArrive of its last point: aimed that much nearer the goal, it stops at the free water, not above it.
+            var dive = Along(air, mode, null, turns, takeOff);
+            var nearer = end.Position + Vector3.Normalize(r.To - end.Position) * Trip.EndArrive;
+            return (new TripPlan(new[] { dive with { Points = [.. dive.Points.SkipLast(1), nearer] } }, !r.Mounted, "", null), "");
+        }
 
         // The nearest free air can be across a floor from the goal. Look for a landing joined to it on foot (and where the landing
         // varies, more of them beside the one under the flight's end).

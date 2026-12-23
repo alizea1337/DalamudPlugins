@@ -2529,6 +2529,84 @@ public class NavMoveTripPlannerTests
         Assert.False(plan.MapAnswer);
     }
 
+    private static readonly Vector3 LakeBed = new(0, -57f, 300);
+
+    /// <summary>A gathering point on a lake bed the map can walk on: the way from the shore ends on the lake's surface beside it.</summary>
+    private static FakeMaps OverALake() => new()
+    {
+        AirNearAnswer = _ => null,
+        WalkAnswer = (from, to) => from.Y > -10
+            ? Ready(new GroundPath(PathEnd.Unreachable, [from, new Vector3(4, 0, 300)], polygons: 40))
+            : Ready(new GroundPath(PathEnd.Unreachable, [from, from + new Vector3(0.5f, 0, 0)], polygons: 40)),
+    };
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // planned again after the game said the edge is shut
+    public void A_way_that_ends_on_an_edge_over_the_goal_is_a_map_answer_and_does_not_blame_the_character(bool walkOff)
+    {
+        // Yak T'el and the Ruby Sea (reports of 18 and 23 December 2026): the character stood 1,100 yalms away and was said to be on a
+        // roof; taken for a blocked start, every spot cost the whole unsticking and a teleport.
+        var plan = Plan(OverALake(), Request(LakeBed, mayFly: true, range: 1.8f) with { VariedEnd = true, EndRange = 2.8f, WalkOff = walkOff });
+
+        Assert.DoesNotContain("the character", plan.Failure);
+        Assert.Contains("the way ends on a roof or ledge 4 yalms beside it", plan.Failure);
+        Assert.True(plan.MapAnswer);
+        Assert.False(plan.StartBlocked);
+    }
+
+    [Theory]
+    [InlineData(2.6f, true, false, true)]
+    [InlineData(3.5f, true, false, false)] // further than the caller's own range
+    [InlineData(2.6f, false, false, false)] // the caller wants the spot itself
+    [InlineData(2.6f, true, true, false)]
+    public void A_dive_may_end_as_far_from_the_goal_as_its_caller_allows(float over, bool varied, bool precise, bool succeeds)
+    {
+        var free = LakeBed + new Vector3(0, over, 0);
+        var maps = new FakeMaps
+        {
+            AirNearAnswer = _ => free,
+            WalkAnswer = (from, to) => Ready(new GroundPath(from.Y < -10 ? PathEnd.StartOffMesh : PathEnd.GoalOffMesh)),
+            FlyAnswer = (a, b) => new AirPath(AirEnd.Complete, AirReason.None,
+                [new AirPoint(a, AirMedium.Air), new AirPoint(b with { Y = 0 }, AirMedium.Air), new AirPoint(b, AirMedium.Water)], Vector3.Distance(a, b), 1),
+        };
+        var plan = Plan(maps, Request(LakeBed, mayFly: true, range: 1.8f) with { VariedEnd = varied, PreciseEnd = precise, EndRange = 2.8f });
+
+        Assert.Equal(succeeds, plan.Failure == null);
+        if (!succeeds) return;
+        // The trip is over half a yalm short of its last point: aimed that much lower, it stops at the free water and not above it,
+        // where the gathering point would be out of reach.
+        var last = Assert.Single(plan.Legs).Points[^1];
+        Assert.Equal(over, last.Y - LakeBed.Y + Trip.EndArrive, 3);
+    }
+
+    [Fact]
+    public void A_dive_under_a_goal_on_a_dock_is_not_there()
+    {
+        var maps = new FakeMaps
+        {
+            AirNearAnswer = _ => LakeBed - new Vector3(0, 2.5f, 0),
+            WalkAnswer = (from, to) => Ready(new GroundPath(from.Y < -10 ? PathEnd.StartOffMesh : PathEnd.GoalOffMesh)),
+            FlyAnswer = (a, b) => new AirPath(AirEnd.Complete, AirReason.None,
+                [new AirPoint(a, AirMedium.Water), new AirPoint(b, AirMedium.Water)], Vector3.Distance(a, b), 1),
+        };
+
+        Assert.NotNull(Plan(maps, Request(LakeBed, mayFly: true, range: 1.8f) with { VariedEnd = true, EndRange = 2.8f }).Failure);
+    }
+
+    [Fact]
+    public void A_flight_through_the_air_still_has_to_get_right_to_its_goal()
+    {
+        var maps = new FakeMaps
+        {
+            AirNearAnswer = _ => LakeBed + new Vector3(0, 2.6f, 0),
+            GroundUnderAnswer = _ => null,
+            WalkAnswer = (from, to) => Ready(new GroundPath(from.Y < -10 ? PathEnd.StartOffMesh : PathEnd.GoalOffMesh)),
+        };
+
+        Assert.NotNull(Plan(maps, Request(LakeBed, mayFly: true, range: 1.8f) with { VariedEnd = true, EndRange = 2.8f }).Failure);
+    }
+
     [Fact]
     public void Only_a_trips_first_plan_ends_it_on_a_map_answer_a_re_plan_on_the_way_does_not()
     {

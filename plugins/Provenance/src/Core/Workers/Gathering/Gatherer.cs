@@ -988,10 +988,12 @@ internal sealed unsafe class Gatherer
 
     /// <summary>
     /// The game opens a node from under 3.5 yalms across and under 3 up or down (a node set in a
-    /// cliff, flown to from above, is often further); a little margin keeps clear of the edge.
+    /// cliff, flown to from above, is often further); a little margin keeps clear of the edge. Not under water: a dive to a
+    /// node on the bed is over up to 3 yalms above it, and there is no ground to land on for the rest.
     /// </summary>
     private static bool InReach(Vector3 node, Vector3 me)
-        => Vector2.Distance(new Vector2(node.X, node.Z), new Vector2(me.X, me.Z)) < 3.2f && MathF.Abs(node.Y - me.Y) < 2.7f;
+        => Vector2.Distance(new Vector2(node.X, node.Z), new Vector2(me.X, me.Z)) < 3.2f
+            && MathF.Abs(node.Y - me.Y) < (Services.Condition[ConditionFlag.Diving] ? 3f : 2.7f);
 
     private static bool CanOpenHere(IGameObject node, Vector3 feet)
     {

@@ -65,6 +65,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     private readonly Configuration config;
     private readonly NavMaps maps;
+    private Vector3? describedGoal;
     private readonly MoveHooks hooks = new();
     private readonly TripDriver driver;
     private readonly MoveMeasures measures;
@@ -881,6 +882,12 @@ internal sealed unsafe class OwnNavigator : IDisposable
             return;
         }
         planningRequest = null;
+        // Once a goal: a report then shows whether the map lacks the water or air over it, and which switched colliders are there.
+        if (plan is { MapAnswer: true, Retryable: false } && request.MayFly && request.To != describedGoal)
+        {
+            describedGoal = request.To;
+            if (maps.DescribeColumn(request.To) is { } column) Note(column);
+        }
         if (plan.Failure == null)
         {
             maps.Show(plan.OverlayPath());

@@ -300,6 +300,9 @@ public sealed class NavMaps : INavMaps, IDisposable
         }
     }
 
+    /// <summary>What the map holds over a goal no way was found to, for the debug log (<see cref="GoalColumn"/>); null with no zone mapped.</summary>
+    public string? DescribeColumn(Vector3 goal) => session is { } s && enabled ? GoalColumn.Describe(Air, s.Layout.Pieces, goal) : null;
+
     public MapPath? LastPath => lastPath;
 
     /// <summary>Replace the displayed path with the chosen trip. A transfer with no drawable leg
