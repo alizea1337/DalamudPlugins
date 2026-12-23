@@ -73,7 +73,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Changed**\n\n- Changed the \"Skipped …'s cutscene\" message in custom deliveries: it now comes once the game's skip menu has closed, not before.\n\n**Bugs Fixed**\n\n- Fixed a bug that left the game's \"Skip cutscene?\" question unanswered until the cutscene was over, in custom deliveries and in quests Provenance plays. It is now answered while the cutscene plays. With \"pause for cutscenes\" on, nothing is skipped, as before.\r\n",
+    "Changelog": "**Changed**\n\n- Changed the debug log for Logbook sales: it now says why a visit to a merchant was broken off, so a bug report shows the cause.\n\n**Bugs Fixed**\n\n- Fixed a bug that left cutscenes after a quest's hand-in unskipped in allied society quests, class unlocks at the guilds and sightseeing unlock quests: the run had already moved on or ended by then. Stop or `/prov stop` ends the skipping. In allied society quests Pause does too, and with *Pause for cutscenes* on nothing is skipped there, as before.\n- Fixed a bug that could pause Logbook with \"Check your bags and the merchant's shop\" moments after it sold an item. It now gives the sale up to 12 seconds to show in your bags and gil, and waits a moment when the shop's window is updating. A sale is still never sent twice.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -95,13 +95,13 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.58.3.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.58.3/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.58.3/latest.zip",
+    "AssemblyVersion": "0.58.4.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.58.4/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.58.4/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1798041704
+    "LastUpdate": 1798046197
   },
   {
     "Author": "alizea1337",
