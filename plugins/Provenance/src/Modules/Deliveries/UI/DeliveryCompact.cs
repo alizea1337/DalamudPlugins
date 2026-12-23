@@ -29,6 +29,8 @@ internal sealed class DeliveryCompact : ICompactView
 
     public CompactClaim Claim => new(module.Loop.Active, Holds: false, LastLoop: "deliveries", SetUp: false);
 
+    private string? Held => CompactText.Held(module.Loop.Stopping, module.Loop.Paused, module.Loop.Pausing, L("pausing after this craft"));
+
     /// <summary>The week's count is left out while the game's data can't be read (a loading screen, logged out): it would read as none used.</summary>
     public CompactState State
     {
@@ -38,7 +40,7 @@ internal sealed class DeliveryCompact : ICompactView
             if (!loop.Active)
                 return new(Palette.TextFaint, L("Custom Deliveries"), L("not running"), null,
                     Game.Deliveries.Loaded ? L($"{Game.Deliveries.Remaining} of {Game.Deliveries.WeeklyAllowance} left this week") : "");
-            var detail = CompactText.Held(loop.Stopping, loop.Paused, loop.Pausing, L("pausing after this craft")) ?? loop.Visiting?.Name ?? loop.Status;
+            var detail = Held ?? loop.Status;
             float? fraction = loop.Planned > 0 ? Math.Clamp(loop.DeliveredThisRound / (float)loop.Planned, 0f, 1f) : null;
             var title = loop.PursuingTitles ? $"{L("Custom Deliveries")} · {DeliveryRun.GoalName(DeliveryGoal.Achievements)}" : L("Custom Deliveries");
             return new(Palette.RunColor(loop.Stopping, loop.Paused, loop.Pausing), title, detail, fraction,
@@ -46,7 +48,10 @@ internal sealed class DeliveryCompact : ICompactView
         }
     }
 
-    /// <summary>While handing in: the delivery under way and the clients after it; the run's log throughout.</summary>
+    /// <summary>
+    /// The thing under way (a purchase, a craft, gathering, a hand-in) and everything the round does after it, up to the
+    /// last client; the run's log throughout. Nothing under way while the round is being planned.
+    /// </summary>
     public CompactDetails Details
     {
         get
@@ -55,20 +60,21 @@ internal sealed class DeliveryCompact : ICompactView
             if (!loop.Active) return CompactDetails.Empty with { Glyph = FontAwesomeIcon.BoxOpen };
             var catalog = core.Plans.Catalog;
             var log = RunFeed.Latest(loop.Lines);
-            var ahead = loop.TourAhead.ToList();
-            CompactNow? current = null;
-            IReadOnlyList<CompactStep> next = [];
-            if (ahead.Count > 0 && catalog != null)
-            {
-                var (d, count) = ahead[0];
-                var item = d.Request.Item.ItemId;
-                current = new(d.Client.Name, $"{count} × {catalog.ItemName(item)}", catalog.ItemIcon(item));
-                next = CompactText.First(ahead.Skip(1).Select(x => new CompactStep(x.Delivery.Client.Name,
-                    $"{x.Count} × {catalog.ItemName(x.Delivery.Request.Item.ItemId)}", catalog.ItemIcon(x.Delivery.Request.Item.ItemId))), RunFeed.NextSteps);
-            }
-            return new(FontAwesomeIcon.BoxOpen, current, next, log, "");
+            if (catalog == null) return new(FontAwesomeIcon.BoxOpen, null, [], log, "");
+            // All of them, not the usual first few: the hand-ins come last, and they are what the run is for.
+            var steps = loop.Ahead.Select(t => Row(t, catalog.ItemName(t.ItemId), catalog.ItemIcon(t.ItemId))).ToList();
+            CompactNow? current = steps.Count > 0 ? new(steps[0].Text, Held ?? steps[0].Detail, steps[0].Icon) : null;
+            return new(FontAwesomeIcon.BoxOpen, current, steps.Skip(1).ToList(), log, "");
         }
     }
+
+    private static CompactStep Row(DeliveryTask task, string item, uint icon) => task.Work switch
+    {
+        DeliveryWork.Buy => new(item, L($"Buy {task.Count} from {task.Who}"), icon),
+        DeliveryWork.Craft => new(item, L($"Craft {task.Count}"), icon),
+        DeliveryWork.Gather => new(item, L($"Gather {task.Count}"), icon),
+        _ => new(task.Who, L($"Hand in {task.Count} × {item}"), icon),
+    };
 
     public IReadOnlyList<FooterAction> Actions
     {

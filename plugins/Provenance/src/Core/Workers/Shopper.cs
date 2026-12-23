@@ -123,6 +123,8 @@ internal sealed unsafe class Shopper
     public StopShopping OnStop => StopShoppingRule.For(step is not (Step.Idle or Step.Travel or Step.Done or Step.Failed), spending, this);
     public int StopsTotal => stops.Count;
     public int StopNumber => Math.Min(stopIndex + 1, stops.Count);
+    /// <summary>The purchases of the vendor under way and of the ones after it, in order (full amounts: the bags aren't read).</summary>
+    public IEnumerable<Purchase> Ahead => stops.Skip(stopIndex).SelectMany(g => g);
 
     public void Begin(IEnumerable<Purchase> purchases)
     {

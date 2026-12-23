@@ -6234,5 +6234,9 @@
  "Stopped at Researchingway: {0}.": "Bei Researchingway gestoppt: {0}.",
  "the quest \"{0}\"": "die Quest „{0}“",
  "the quest \"{0}\" or \"{1}\"": "die Quest „{0}“ oder „{1}“",
- "{0}; turning in at another appraiser instead.": "{0}; die Sammlerstücke werden stattdessen bei einem anderen Schätzmeister abgegeben."
+ "{0}; turning in at another appraiser instead.": "{0}; die Sammlerstücke werden stattdessen bei einem anderen Schätzmeister abgegeben.",
+ "Buy {0} from {1}": "{0} bei {1} kaufen",
+ "Craft {0}": "{0} herstellen",
+ "Gather {0}": "{0} sammeln",
+ "Hand in {0} × {1}": "{0} × {1} abgeben"
 }

@@ -69,6 +69,10 @@ internal sealed unsafe class DeliveryRun : IActivity
     private List<Purchase> purchases = new();
     private List<CraftJob> crafts = new();
     private List<GatherTarget> gathers = new();
+    /// <summary>How many of each gathered item are still missing, for <see cref="Ahead"/>.</summary>
+    private readonly Dictionary<uint, int> toGather = new();
+    /// <summary>The round's hand-ins in the plan's order, with what can be made for them (the tour has its own list).</summary>
+    private List<DeliveryTask> handIns = new();
     private HashSet<uint> deliveryItems = new();
 
     // The tour.
@@ -172,8 +176,36 @@ internal sealed unsafe class DeliveryRun : IActivity
 
     /// <summary>The client being visited on the tour, when there is one.</summary>
     public DeliveryClient? Visiting => step == Step.Tour && tourIndex < tour.Count ? tour[tourIndex].Delivery.Client : null;
-    /// <summary>While handing in: the hand-in under way and the ones after it this round, in order; empty otherwise.</summary>
-    public IEnumerable<(PlannedDelivery Delivery, int Count)> TourAhead => step == Step.Tour ? tour.Skip(tourIndex) : [];
+    /// <summary>
+    /// What this round still has to do, the thing under way first; empty while it's being planned. For the windows: it
+    /// reads nothing from the game.
+    /// </summary>
+    public IReadOnlyList<DeliveryTask> Ahead => step switch
+    {
+        Step.Buy => DeliveryAgenda.Ahead(DeliveryWork.Buy, RoundTasks()),
+        Step.Craft => DeliveryAgenda.Ahead(DeliveryWork.Craft, RoundTasks()),
+        Step.Gather => DeliveryAgenda.Ahead(DeliveryWork.Gather, RoundTasks()),
+        Step.CompareRoutes or Step.Tour => DeliveryAgenda.Ahead(DeliveryWork.HandIn, RoundTasks()),
+        _ => [],
+    };
+
+    private IEnumerable<DeliveryTask> RoundTasks()
+    {
+        if (step == Step.Buy)
+            foreach (var p in shopper.Ahead) yield return new(DeliveryWork.Buy, p.ItemId, p.Amount, p.Offer.NpcName);
+        if (step == Step.Craft)
+        {
+            if (crafter.Current is { } now) yield return new(DeliveryWork.Craft, now.Recipe.ItemId, now.Crafts - crafter.DoneThisRecipe);
+            foreach (var c in crafter.Upcoming) yield return new(DeliveryWork.Craft, c.Recipe.ItemId, c.Crafts);
+        }
+        else foreach (var c in crafts) yield return new(DeliveryWork.Craft, c.Recipe.ItemId, c.Crafts);
+        // The item being gathered leads: the gatherer picks its own order.
+        foreach (var t in gathers.OrderBy(t => t.ItemId == gatherer.CurrentItem ? 0 : 1))
+            yield return new(DeliveryWork.Gather, t.ItemId, toGather.GetValueOrDefault(t.ItemId));
+        if (step is Step.CompareRoutes or Step.Tour)
+            foreach (var (d, count) in tour.Skip(tourIndex)) yield return new(DeliveryWork.HandIn, d.Request.Item.ItemId, count, d.Client.Name);
+        else foreach (var h in handIns) yield return h;
+    }
 
     private DeliverySettings Settings => core.Config.Deliveries;
     private GameCatalog? Catalog => core.Plans.Catalog;
@@ -476,6 +508,7 @@ internal sealed unsafe class DeliveryRun : IActivity
         purchases = new List<Purchase>();
         crafts = new List<CraftJob>();
         gathers = new List<GatherTarget>();
+        toGather.Clear();
         aim.Clear();
         want.Clear();
         var crystalsTaken = new Dictionary<uint, int>();
@@ -514,8 +547,15 @@ internal sealed unsafe class DeliveryRun : IActivity
             {
                 aim[item.ItemId] = d.Collectability;
                 gathers.Add(new GatherTarget(item.ItemId, Supply.Gather, need, 0));
+                toGather[item.ItemId] = need;
             }
         }
+        handIns = plan.Deliveries.Select(d =>
+        {
+            var item = d.Request.Item;
+            var made = crafts.Where(c => c.Recipe.ItemId == item.ItemId).Sum(c => c.Crafts) + toGather.GetValueOrDefault(item.ItemId);
+            return new DeliveryTask(DeliveryWork.HandIn, item.ItemId, Math.Min(d.Count, Usable(item) + made), d.Client.Name);
+        }).ToList();
         if (purchases.Count > 0) { shopper.Begin(purchases); Go(Step.Buy); Status = L("Buying components"); }
         else NextAfterBuying();
     }
@@ -593,7 +633,8 @@ internal sealed unsafe class DeliveryRun : IActivity
             StartTour();
             return;
         }
-        var done = gathers.All(t => UsableById(t.ItemId) >= want.GetValueOrDefault(t.ItemId));
+        foreach (var t in gathers) toGather[t.ItemId] = Math.Max(0, want.GetValueOrDefault(t.ItemId) - UsableById(t.ItemId));
+        var done = toGather.Values.All(left => left == 0);
         if (!done || gatherer.OnNode || gatherer.UpkeepBusy || Services.Condition[ConditionFlag.Gathering]) return;
         gatherer.Pause();
         gatherer.Stop();
