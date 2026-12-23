@@ -373,6 +373,8 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     /// away it says the same.
     /// </summary>
     internal bool MapAnswer { get; init; }
+    /// <summary>A dive towards a goal that may not lie in the water: taken only where no walk gets there.</summary>
+    internal bool LastResort { get; init; }
     /// <summary>Only the walk from a proposed landing failed. A ground route to the goal hasn't been ruled out.</summary>
     internal bool FlightOnlyRefusal { get; init; }
     /// <summary>The map has no ground near the goal at all (<see cref="PathEnd.GoalOffMesh"/>), so on foot no start gets there.</summary>
@@ -980,7 +982,9 @@ public static class TripPlanner
             if (flight == NavStatus.Ready)
             {
                 var (flown, flightWhy, made) = await Flown(maps, r, r.From, cancel, turns, variation, model).ConfigureAwait(false);
-                if (flown != null)
+                if (flown is { LastResort: true } && onFoot && !r.LandOnGoal)
+                    note = L("Taking the walking route because no flight to the goal was found.");
+                else if (flown != null)
                 {
                     if (flown.Failure == null)
                     {
@@ -1822,7 +1826,19 @@ public static class TripPlanner
         if (swimming)
             return (new TripPlan([Along(path, mode, null, turns, takeOff, surface)], false, "", null), "", null);
         var (plan, why) = await Finish(maps, r, path, mode, ground, cancel, turns, variation, takeOff).ConfigureAwait(false);
-        return (plan, why, new FlightMade(start, end, mode, ground, path));
+        var found = (plan, why, new FlightMade(start, end, mode, ground, path));
+        if (plan is not (null or { Failure: not null, Retryable: false, NeedsTiles: false, Unbuilt: false })) return found;
+        // Nothing to land on for the goal: it may lie on the bed of a lake, a shallow one's with the air over it near enough to be tried first.
+        if (mode == AirMode.Fly)
+        {
+            if (maps.AirNear(r.To + Vector3.UnitY, AirMode.Either, start) is not { } wet || Vector3.Distance(wet, r.To) >= Vector3.Distance(end, r.To)) return found;
+            (mode, takeOff) = (AirMode.Either, new Departure([r.From], null));
+            path = maps.Fly(start, wet, mode, cancel);
+        }
+        if (DiveOver(r, path, mode, turns, takeOff) is not { } dived) return found;
+        // Free water over the goal's own spot: the goal is in it. Else there may be rock between them, and a walk that gets there is better.
+        var over = path.Points[^1].Position;
+        return (dived with { LastResort = maps.DiveSurface(new Vector3(r.To.X, over.Y, r.To.Z)) == null }, "", null);
     }
 
     /// <summary>
@@ -1963,32 +1979,38 @@ public static class TripPlanner
         var reach = MathF.Max(r.Range, Beside);
         if (airborneGoal && miss <= reach)
             return (new TripPlan(new[] { Along(air, mode, null, turns, takeOff) }, !r.Mounted, "", null), "");
-        if (airborneGoal && end.Medium == AirMedium.Water && r.VariedEnd && !r.PreciseEnd && miss <= r.EndRange && end.Position.Y >= r.To.Y)
-        {
-            // The trip is over within EndArrive of its last point: aimed that much nearer the goal, it stops at the free water, not above it.
-            var dive = Along(air, mode, null, turns, takeOff);
-            return (new TripPlan(new[] { dive with { Points = [.. dive.Points.SkipLast(1), Nearer(Trip.EndArrive)] } }, !r.Mounted, "", null), "");
-        }
+        if (airborneGoal && miss <= r.EndRange && DiveOver(r, air, mode, turns, takeOff) is { } dive) return (dive, "");
 
         // The nearest free air can be across a floor from the goal. Look for a landing joined to it on foot (and where the landing
         // varies, more of them beside the one under the flight's end).
         var approach = await OnTheGoalsGround(maps, r, air, mode, ground, cancel, turns, variation, rule, joined, takeOff, keepSide).ConfigureAwait(false);
         if (approach.Value is { } plan) return (plan, "");
         if (!approach.IsReady && (direct == null || direct.Failure != null)) return (NotAnswered(approach.Status, L("the ground near the goal")), "");
-        // Beside a rock or over a steep bed the free water ends higher still. With no landing for the goal either, the dive is led on
-        // towards it, past the map's own margin, until it is well inside the caller's range.
-        if (airborneGoal && end.Medium == AirMedium.Water && r.VariedEnd && !r.PreciseEnd && r.EndRange > DiveInside && miss > r.EndRange && miss <= DiveLedOn
-            && end.Position.Y >= r.To.Y)
-        {
-            var dive = Along(air, mode, null, turns, takeOff);
-            return (new TripPlan(new[] { dive with { Points = [.. dive.Points, Nearer(miss - r.EndRange + DiveInside + Trip.EndArrive)] } }, !r.Mounted, "", null), "");
-        }
         if (direct != null) return (direct, "");
         if (refusedBelow && miss <= MathF.Max(r.Range, Beside))
             return (new TripPlan(new[] { Along(air, mode, null, turns, takeOff) }, !r.Mounted, "", null), "");
         return (null, L($"the nearest open air is {miss:0.0} yalms away and no landing with a walk to the goal was found"));
+    }
 
-        Vector3 Nearer(float by) => end.Position + Vector3.Normalize(r.To - end.Position) * by;
+    /// <summary>
+    /// A dive that ends in free water over a goal lying on the bed; null where that water is too far from it, or the caller wants the spot
+    /// itself. Within the caller's range it stops where the free water ends. Beside a rock or over a steep bed that is higher still: the
+    /// dive is then led on towards the goal, past the map's own margin and unchecked by it, until it is well inside the range.
+    /// </summary>
+    private static TripPlan? DiveOver(TripRequest r, AirPath air, AirMode mode, Turns turns, Departure takeOff)
+    {
+        if (!air.Complete || air.Points[^1] is not { Medium: AirMedium.Water } end || end.Position.Y < r.To.Y || r.LandOnGoal) return null;
+        var miss = Vector3.Distance(end.Position, r.To);
+        var leg = Along(air, mode, null, turns, takeOff);
+        if (miss > MathF.Max(r.Range, Beside))
+        {
+            if (!r.VariedEnd || r.PreciseEnd || miss > MathF.Max(r.EndRange, DiveLedOn) || r.EndRange <= DiveInside) return null;
+            // The trip is over within EndArrive of its last point: aimed that much nearer the goal, it stops at the free water, not above it.
+            var stop = miss <= r.EndRange ? miss : r.EndRange - DiveInside;
+            var last = r.To + (end.Position - r.To) * ((stop - Trip.EndArrive) / miss);
+            leg = leg with { Points = miss <= r.EndRange ? [.. leg.Points.SkipLast(1), last] : [.. leg.Points, last] };
+        }
+        return new TripPlan(new[] { leg }, !r.Mounted, "", null);
     }
 
     /// <summary>A dive is led on past the map's free water to a goal no further from it than this, in yalms.</summary>
@@ -2085,6 +2107,8 @@ public static class TripPlanner
         public bool Allows(ITripMaps maps, Vector3 free, Vector3 landing, TripVariation variation)
         {
             if (Refused(landing, variation)) return false;
+            // Down through the top of a lake: the mount comes to rest on the water, not on the bed.
+            if (maps.DiveSurface(free) is { } surface && landing.Y < surface.Y - 0.5f) return false;
             if (tight || maps.FreeHeight(free, free) is not { } room || free.Y + room - landing.Y >= LandingRoom) return true;
             TooTightSeen = true;
             return false;

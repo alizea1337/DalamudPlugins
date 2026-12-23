@@ -98,5 +98,8 @@ public class SpotNodesTests
         Assert.True(SpotNodes.InReach(node, new Vector3(3, 2, 0)));
         Assert.False(SpotNodes.InReach(node, new Vector3(3.3f, 0, 0)));
         Assert.False(SpotNodes.InReach(node, new Vector3(1, 2.8f, 0)));
+        // Under water there is no ground to land on for the rest: the game's own three yalms.
+        Assert.True(SpotNodes.InReach(node, new Vector3(1, 2.9f, 0), diving: true));
+        Assert.False(SpotNodes.InReach(node, new Vector3(1, 3.1f, 0), diving: true));
     }
 }

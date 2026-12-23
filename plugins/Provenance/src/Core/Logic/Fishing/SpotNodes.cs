@@ -67,9 +67,10 @@ public static class SpotNodes
     /// <summary>Close enough to a known position to see whether a node is up there (nodes show in the object table well before this).</summary>
     public const float SeenFrom = 40f;
 
-    /// <summary>A node opens from under 3.5 yalms across and under 3 up or down (GBR); a little margin keeps clear of the edge.</summary>
-    public static bool InReach(Vector3 node, Vector3 me)
-        => Vector2.Distance(new Vector2(node.X, node.Z), new Vector2(me.X, me.Z)) < 3.2f && MathF.Abs(node.Y - me.Y) < 2.7f;
+    /// <summary>A node opens from under 3.5 yalms across and under 3 up or down (GBR); a little margin keeps clear of the edge. Not up or down
+    /// under water: a dive to a node on the bed may be over close to 3 yalms above it, with no ground to land on for the rest.</summary>
+    public static bool InReach(Vector3 node, Vector3 me, bool diving = false)
+        => Vector2.Distance(new Vector2(node.X, node.Z), new Vector2(me.X, me.Z)) < 3.2f && MathF.Abs(node.Y - me.Y) < (diving ? 3f : 2.7f);
 
     /// <summary>
     /// None of the fish wanted at a node can come by now: each one only bites at some hours or in some weather

@@ -29,6 +29,9 @@ public class NavMoveTripPlannerTests
         public Task<NavAnswer<GroundPath?>>? PendingWalk;
         public NavStatus Flight = NavStatus.Ready;
         public Func<Vector3, Vector3?> AirNearAnswer = p => new Vector3(p.X, Math.Max(p.Y, 2f), p.Z);
+        /// <summary>The free water near a point, for a way that may dive: none of its own unless told.</summary>
+        public Func<Vector3, Vector3?>? WaterNearAnswer;
+        public Func<Vector3, Vector3?> DiveSurfaceAnswer = _ => null;
         public Func<Vector3, Vector3, AirPath> FlyAnswer = (a, b) => AirPaths.Straight(a, b);
         public Func<Vector3, float?> GroundUnderAnswer = _ => 0f;
         public Func<Vector3, NavStatus> GroundStatus = _ => NavStatus.Ready;
@@ -61,7 +64,9 @@ public class NavMoveTripPlannerTests
 
         public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(Flight);
         public Vector3? Lift(Vector3 point, AirMode mode) => new Vector3(point.X, Math.Max(point.Y, 2f), point.Z);
-        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => AirNearAnswer(point);
+        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from)
+            => mode != AirMode.Fly && WaterNearAnswer != null ? WaterNearAnswer(point) : AirNearAnswer(point);
+        public Vector3? DiveSurface(Vector3 free) => DiveSurfaceAnswer(free);
         public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => FlyAnswer(from, to);
         public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(GroundStatus(point), GroundUnderAnswer(point));
         public bool? SmallIsland(Vector3 point) => SmallIslandAnswer(point);
@@ -2560,7 +2565,7 @@ public class NavMoveTripPlannerTests
     [InlineData(6.5f, true, false, false)] // further than a dive is led on without the map
     [InlineData(2.6f, false, false, false)] // the caller wants the spot itself
     [InlineData(2.6f, true, true, false)]
-    public void A_dive_may_end_as_far_from_the_goal_as_its_caller_allows(float over, bool varied, bool precise, bool succeeds)
+    public void A_dive_ends_over_a_goal_only_near_enough_and_for_a_caller_that_lets_it(float over, bool varied, bool precise, bool succeeds)
     {
         var free = LakeBed + new Vector3(0, over, 0);
         var maps = new FakeMaps
@@ -2590,7 +2595,8 @@ public class NavMoveTripPlannerTests
         var free = LakeBed + new Vector3(aside, over, 0);
         var maps = new FakeMaps
         {
-            AirNearAnswer = _ => free,
+            AirNearAnswer = _ => null,
+            WaterNearAnswer = _ => free,
             WalkAnswer = (from, to) => Ready(new GroundPath(from.Y < -10 ? PathEnd.StartOffMesh : PathEnd.GoalOffMesh)),
             FlyAnswer = (a, b) => new AirPath(AirEnd.Complete, AirReason.None,
                 [new AirPoint(a, AirMedium.Air), new AirPoint(b with { Y = 0 }, AirMedium.Air), new AirPoint(b, AirMedium.Water)], Vector3.Distance(a, b), 1),
@@ -2603,6 +2609,48 @@ public class NavMoveTripPlannerTests
         // The trip stops half a yalm short of its last point: well inside the 2.8 yalms, and still clear of the bed.
         Assert.InRange(Vector3.Distance(points[^1], LakeBed) + Trip.EndArrive, 2f, 2.4f);
         Assert.True(points[^1].Y > LakeBed.Y);
+    }
+
+    /// <summary>A goal with free water four yalms over it and nothing nearer; the ground map walks right to it.</summary>
+    private static FakeMaps WaterOverAWalk(bool goalInWater) => new()
+    {
+        AirNearAnswer = _ => null,
+        WaterNearAnswer = _ => LakeBed + new Vector3(0, 4, 0),
+        DiveSurfaceAnswer = p => goalInWater ? p with { Y = 0 } : null,
+        FlyAnswer = (a, b) => new AirPath(AirEnd.Complete, AirReason.None,
+            [new AirPoint(a, AirMedium.Air), new AirPoint(b with { Y = 0 }, AirMedium.Air), new AirPoint(b, AirMedium.Water)], Vector3.Distance(a, b), 1),
+    };
+
+    [Theory]
+    [InlineData(true, LegKind.Fly)]
+    [InlineData(false, LegKind.Walk)] // a tunnel under a lake: rock between the water and the goal
+    public void A_walk_beats_a_dive_led_on_unless_the_goal_itself_lies_in_the_water(bool goalInWater, LegKind kind)
+    {
+        var plan = Plan(WaterOverAWalk(goalInWater), Request(LakeBed, mayFly: true, range: 1.8f) with { VariedEnd = true, EndRange = 2.8f });
+
+        Assert.Null(plan.Failure);
+        Assert.Equal(kind, plan.Legs[^1].Kind);
+    }
+
+    [Fact]
+    public void A_landing_on_the_bed_through_a_lakes_surface_is_none_the_dive_is_taken()
+    {
+        var maps = new FakeMaps
+        {
+            AirNearAnswer = _ => LakeBed + new Vector3(0, 11.5f, 0),
+            WaterNearAnswer = _ => LakeBed + new Vector3(0, 1.5f, 0),
+            DiveSurfaceAnswer = p => p with { Y = LakeBed.Y + 10 },
+            GroundUnderAnswer = _ => LakeBed.Y,
+            WalkAnswer = (from, to) => from.Y > -10 ? Ready(new GroundPath(PathEnd.GoalOffMesh)) : Ready(Straight(from, to)),
+            FlyAnswer = (a, b) => new AirPath(AirEnd.Complete, AirReason.None,
+                [new AirPoint(a, AirMedium.Air), new AirPoint(b, b.Y > LakeBed.Y + 10 ? AirMedium.Air : AirMedium.Water)], Vector3.Distance(a, b), 1),
+        };
+        var plan = Plan(maps, Request(LakeBed, mayFly: true, range: 1.8f) with { VariedEnd = true, EndRange = 2.8f });
+
+        Assert.Null(plan.Failure);
+        var leg = Assert.Single(plan.Legs);
+        Assert.False(leg.Land);
+        Assert.InRange(Vector3.Distance(leg.Points[^1], LakeBed), 0, 1.8f);
     }
 
     [Fact]

@@ -335,7 +335,7 @@ internal sealed unsafe partial class Fisher
         if (LiveNode() is not { } live) { Navigator.Stop(); Go(Step.SpearFind, 0.5); return; }
         var c = Services.Condition;
         var mounted = c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted];
-        if (SpotNodes.InReach(live.Position, me.Position))
+        if (SpotNodes.InReach(live.Position, me.Position, c[ConditionFlag.Diving]))
         {
             Navigator.Stop();
             if (mounted) { GetOff(); return; }
@@ -377,7 +377,7 @@ internal sealed unsafe partial class Fisher
         var c = Services.Condition;
         if (c[ConditionFlag.InCombat]) { openingSince = null; Status = L("In combat; spearfishing after the fight"); Wait(1); return; }
         if (c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) { Go(Step.SpearApproach); return; }
-        if (!SpotNodes.InReach(live.Position, me.Position) && approachWalks < 3) { Go(Step.SpearApproach); return; }
+        if (!SpotNodes.InReach(live.Position, me.Position, c[ConditionFlag.Diving]) && approachWalks < 3) { Go(Step.SpearApproach); return; }
         if (GameState.CurrentJob != FishAccess.Fisher) { Go(Step.Gear); return; }
         // A pause asked for before this node was opened: it isn't opened at all.
         if (pausing && openTries == 0) { PauseOnceIn(); return; }

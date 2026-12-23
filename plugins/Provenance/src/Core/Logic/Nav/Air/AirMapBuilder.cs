@@ -101,13 +101,15 @@ public static class AirMapBuilder
     /// </summary>
     private const float DeepRoof = 12f;
     /// <summary>
-    /// An unseen collider lying wholly in water one can dive into doesn't stop a diver when it is a sheet or a box this wide both ways:
+    /// An unseen collider lying wholly in water one can dive into doesn't stop a diver when it is a lid this wide both ways (<see cref="LidSpan"/>):
     /// one the game switches on and off at any depth, any other only as a lid close under the surface (<see cref="LidDepth"/>). Narrower
     /// ones are gates. Gathering points lie on lake beds in Yak T'el and the Ruby Sea where the game's own map had no water (reports of
     /// 18 and 23 December 2026) and the files alone show it: a collider only the running game has fits that. A reading, not a fact from
     /// the game, and that a diver passes one is not tried in game.
     /// </summary>
     private const float SwitchedWidth = 10f, LidWidth = 30f, LidDepth = 2f;
+    /// <summary>A face within some ten degrees of level (the cosine).</summary>
+    private const float LevelFace = 0.985f;
 
     public static AirMap Build(ZoneScene scene, AirSettings? settings = null) => Build(scene, settings, out _);
 
@@ -160,12 +162,10 @@ public static class AirMapBuilder
                 stats.FarTriangles += mesh.TriangleCount;
                 continue;
             }
-            var level = at.Origin == ColliderOrigin.Invisible ? LevelWidth(mesh, at.World) : 0;
-            if (!last && level >= SwitchedWidth)
-            {
-                lids.Add(index);
-                continue;
-            }
+            // Of these the first turn takes only the water, the last one the rest.
+            var span = at.Origin == ColliderOrigin.Invisible ? LidSpan(mesh, at) : 0;
+            var later = !last && span > 0;
+            if (later) lids.Add(index);
             if (corners.Length < mesh.Vertices.Length) corners = new Vector3[Math.Max(mesh.Vertices.Length, corners.Length * 2)];
             var world = at.World;
             for (var v = 0; v < mesh.Vertices.Length; v++) corners[v] = Vector3.Transform(mesh.Vertices[v], world);
@@ -178,6 +178,7 @@ public static class AirMapBuilder
             {
                 var material = at.Material(materials[t]);
                 var kind = Kind(material, at.Origin);
+                if (later && kind != AirSolid.Water || last && kind == AirSolid.Water) continue;
                 if (kind == AirSolid.None)
                 {
                     stats.PassedTriangles++;
@@ -200,7 +201,7 @@ public static class AirMapBuilder
                 if ((material & Surfaces.CollisionKinds) == 0) stats.UnmarkedTriangles++;
                 var dead = facing == AirFacing.Up && Surfaces.IsDeadFloor(material);
                 if (dead) stats.DeadFloorTriangles++;
-                if (last && water != null && !Surfaces.IsZoneWall(material) && (Surfaces.IsSwitched(material) || level >= LidWidth))
+                if (last && water != null && !Surfaces.IsZoneWall(material) && (Surfaces.IsSwitched(material) || span >= LidWidth))
                 {
                     solid.Passes = LidIn(solid, water, at.Bounds.Max.Y, Surfaces.IsSwitched(material) ? float.PositiveInfinity : LidDepth);
                 }
@@ -314,21 +315,26 @@ public static class AirMapBuilder
         return map;
     }
 
-    /// <summary>How wide a placed mesh is across, the narrower way (by its own axes, so a wall set at an angle stays narrow).</summary>
-    private static float LevelWidth(ColliderMesh mesh, in Matrix4x4 world)
+    /// <summary>
+    /// How wide a placed mesh is both ways as a lid: the narrower side of its bounds across, where level faces cover a good part of them;
+    /// 0 for a wall at any angle, a fence round a place or a dome.
+    /// </summary>
+    private static float LidSpan(ColliderMesh mesh, in ColliderInstance at)
     {
-        var size = mesh.Bounds.Size;
-        Span<Vector3> sides = [new Vector3(world.M11, world.M12, world.M13) * size.X, new Vector3(world.M21, world.M22, world.M23) * size.Y,
-            new Vector3(world.M31, world.M32, world.M33) * size.Z];
-        // A side counts by what it covers across: one that stands upright covers nothing.
-        float widest = 0, second = 0;
-        foreach (var side in sides)
+        var size = at.Bounds.Size;
+        var span = MathF.Min(size.X, size.Z);
+        if (span < SwitchedWidth) return 0;
+        float up = 0, down = 0;
+        for (var t = 0; t < mesh.Indices.Length; t += 3)
         {
-            var across = MathF.Sqrt(side.X * side.X + side.Z * side.Z);
-            if (across > widest) (widest, second) = (across, widest);
-            else second = MathF.Max(second, across);
+            var a = Vector3.Transform(mesh.Vertices[mesh.Indices[t]], at.World);
+            var normal = Vector3.Cross(Vector3.Transform(mesh.Vertices[mesh.Indices[t + 1]], at.World) - a, Vector3.Transform(mesh.Vertices[mesh.Indices[t + 2]], at.World) - a);
+            if (MathF.Abs(normal.Y) < LevelFace * normal.Length()) continue;
+            if (normal.Y > 0) up += normal.Y / 2;
+            else down -= normal.Y / 2;
         }
-        return second;
+        // Turned an eighth, a square covers half its bounds.
+        return MathF.Max(up, down) >= 0.4f * size.X * size.Z ? span : 0;
     }
 
     private static Func<int, bool> LidIn(SpanGrid solid, SpanGrid water, float top, float deepest) => column => InWater(solid, water, column, top, deepest);

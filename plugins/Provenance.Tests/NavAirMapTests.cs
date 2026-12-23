@@ -641,13 +641,16 @@ public class NavAirMapTests
     private static readonly Vector3 LakeStart = new(4, 46, 4), LakeBed = new(30, 2, 30);
 
     /// <summary>A lake forty yalms deep between banks that stand four yalms out of it, with one more collider in it.</summary>
-    private static ZoneScene.Builder Lake(Vector3 min, Vector3 max, ulong material, ColliderOrigin origin = ColliderOrigin.Invisible)
+    private static ZoneScene.Builder Lake(Vector3 min, Vector3 max, ulong material, ColliderOrigin origin = ColliderOrigin.Invisible,
+        ColliderOrigin water = ColliderOrigin.Terrain, float depth = 40)
     {
-        var world = Ground().Floor(0, 0, 60, 60, 40, DiveWater)
+        var world = Ground()
             .Block(new(-5, -50, -5), new(0, 44, 65)).Block(new(60, -50, -5), new(65, 44, 65))
             .Block(new(-5, -50, -5), new(65, 44, 0)).Block(new(-5, -50, 60), new(65, 44, 65));
-        return world.Place(world.Mesh(UnitShapes.Box), Matrix4x4.CreateScale((max - min) / 2) * Matrix4x4.CreateTranslation((min + max) / 2),
+        world.Place(world.Mesh(UnitShapes.Box), Matrix4x4.CreateScale((max - min) / 2) * Matrix4x4.CreateTranslation((min + max) / 2),
             7, material, ulong.MaxValue, origin);
+        return world.Place(world.Mesh([new(0, depth, 0), new(60, depth, 0), new(60, depth, 60), new(0, depth, 60)], [0, 2, 1, 0, 3, 2], DiveWater),
+            Matrix4x4.Identity, origin: water);
     }
 
     [Theory]
@@ -682,7 +685,7 @@ public class NavAirMapTests
     [Fact]
     public void AnUnseenGateUnderWaterStillBarsTheWay()
     {
-        // From side to side and from the bed to just under the surface, two yalms thick: a dive has to go over it.
+        // From side to side and thirty yalms up from the bed, two yalms thick: a dive has to go over it.
         var map = AirMapBuilder.Build(Lake(new(-5, 0, 29), new(65, 30, 31), SwitchedOn).Build());
         Vector3 from = new(30, 5, 10), to = new(30, 5, 50);
 
@@ -690,6 +693,36 @@ public class NavAirMapTests
         var path = map.Find(from, to, AirMode.Dive);
         Assert.True(path.Complete);
         Assert.Contains(path.Points, p => p.Position.Y > 31);
+    }
+
+    [Fact]
+    public void AnUnseenGateLeaningOverUnderWaterStillBarsTheWay()
+    {
+        // A sheet standing upright and turned an eighth about its own middle: long both ways, and no lid.
+        var world = Lake(new(0, 0, 0), new(1, 1, 1), Surfaces.WalkersOnly);
+        world.Place(world.Mesh(UnitShapes.Box), Matrix4x4.CreateScale(14, 14, 1) * Matrix4x4.CreateRotationZ(MathF.PI / 4)
+            * Matrix4x4.CreateTranslation(30, 20, 30), 8, SwitchedOn, ulong.MaxValue, ColliderOrigin.Invisible);
+        Assert.False(AirMapBuilder.Build(world.Build()).Clear(new(30, 20, 10), new(30, 20, 50)));
+    }
+
+    [Fact]
+    public void AnUnseenFenceRoundAPlaceUnderWaterStillBarsTheWay()
+    {
+        // Four walls in one mesh: wide by its bounds, and no lid.
+        var fence = new ZoneScene.Builder().Block(new(15, 0, 15), new(45, 30, 17)).Block(new(15, 0, 43), new(45, 30, 45))
+            .Block(new(15, 0, 15), new(17, 30, 45)).Block(new(43, 0, 15), new(45, 30, 45)).Build();
+        var vertices = fence.Meshes.SelectMany(m => m.Vertices).ToArray();
+        var indices = fence.Meshes.SelectMany((m, i) => m.Indices.Select(v => v + 8 * i)).ToArray();
+        var world = Lake(new(0, 0, 0), new(1, 1, 1), Surfaces.WalkersOnly);
+        world.Place(world.Mesh(vertices, indices, SwitchedOn), Matrix4x4.Identity, 8, origin: ColliderOrigin.Invisible);
+        Assert.False(AirMapBuilder.Build(world.Build()).Clear(new(30, 10, 30), new(30, 10, 52)));
+    }
+
+    [Fact]
+    public void AWatersTopThatIsAnUnseenColliderItselfCounts()
+    {
+        var world = Lake(new(-5, 39, -5), new(65, 39.4f, 65), SwitchedOn, water: ColliderOrigin.Invisible);
+        Assert.True(AirMapBuilder.Build(world.Build()).Find(LakeStart, LakeBed, AirMode.Either).Complete);
     }
 
     [Fact]
@@ -704,13 +737,15 @@ public class NavAirMapTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public async Task ATripDivesToAGatheringPointOnABedUnderAnUnseenLid(bool diving, bool betweenRocks)
+    [InlineData(false, false, 40f)]
+    [InlineData(true, false, 40f)]
+    [InlineData(false, true, 40f)]
+    [InlineData(true, true, 40f)]
+    [InlineData(false, false, 10f)] // so shallow that the air over the lake is near the point too
+    [InlineData(false, true, 10f)]
+    public async Task ATripDivesToAGatheringPointOnABedUnderAnUnseenLid(bool diving, bool betweenRocks, float depth)
     {
-        var world = Lake(new(-5, 39, -5), new(65, 39.4f, 65), SwitchedOn);
+        var world = Lake(new(-5, depth - 1, -5), new(65, depth - 0.6f, 65), SwitchedOn, depth: depth);
         // Rocks close round the point: the map's free water ends over them, further up than the point can be opened from.
         if (betweenRocks) world.Block(new(20, 0, 20), new(28, 3, 40)).Block(new(32, 0, 20), new(40, 3, 40));
         var scene = world.Build();
