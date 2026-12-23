@@ -59,13 +59,18 @@ internal sealed class LogSaleTransaction(LogSaleReceipt receipt, DateTime deadli
         if (Unanswered(counter) is not { } prompt) return LogSaleProgress.Wait;
         if ((ProtectedStack ? false : counter.MaySell()) is not { } eligible) return LogSaleProgress.Wait;
         var wasDismissed = dismissed;
-        dismissed = !eligible;
+        // Set before the send: an answer that fails on its way out may still have arrived.
+        dismissed = declining = !eligible;
         if (prompt.TrySend(answered, () => counter.Reply(prompt, eligible)))
         {
-            if (!eligible) { declining = true; Deadline = now.AddSeconds(12); }
+            if (!eligible) Deadline = now.AddSeconds(12);
         }
-        // Nothing went out: only a transaction with no answer yet counts as dismissed.
-        else dismissed = answered.Count == 0 || wasDismissed;
+        else
+        {
+            // Nothing went out: only a transaction with no answer yet counts as dismissed.
+            dismissed = answered.Count == 0 || wasDismissed;
+            declining = false;
+        }
         return LogSaleProgress.Wait;
     }
 

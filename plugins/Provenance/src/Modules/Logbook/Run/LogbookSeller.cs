@@ -174,7 +174,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         // A visible shop can briefly lose readiness while updating its lists. Never act on that frame.
         var open = LogbookShop.Open();
         if (open == null && Interact.VisibleWindow("Shop") == shopWindow && Interact.Ready("Shop") == null)
-        { preparation.Interrupted(); return; }
+        { preparation.ShopLost(now, there: true); preparation.Interrupted(); return; }
         var there = open == (vendor!.ShopId, shopWindow);
         if (preparation.ShopLost(now, there))
         { Fail(L("The merchant's shop changed or closed during the visit.")); return; }

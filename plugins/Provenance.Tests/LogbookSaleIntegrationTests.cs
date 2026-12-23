@@ -279,6 +279,18 @@ public class LogbookSaleIntegrationTests
     }
 
     [Fact]
+    public void ADeclineThatFailedOnItsWayOutStillCountsAsKeptOnceTheQuestionIsGone()
+    {
+        var now = DateTime.UnixEpoch;
+        var shop = new Counter { Eligible = false, BreakAfterReply = true };
+        var sale = new LogSaleTransaction(new(5, 2, 100), now.AddSeconds(12));
+        Assert.Equal(LogSaleProgress.Wait, sale.Tick(now, shop));
+        shop.Prompt = null;
+        Assert.Equal(LogSaleProgress.Kept, sale.Tick(now.AddSeconds(1), shop));
+        Assert.Equal(new[] { false }, shop.Answers);
+    }
+
+    [Fact]
     public void AShopGoneForAMomentBetweenSalesIsWaitedForButNotForLong()
     {
         var now = DateTime.UnixEpoch;
