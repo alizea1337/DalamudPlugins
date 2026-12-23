@@ -675,6 +675,8 @@ internal sealed unsafe class QuestStepper
                 return;
             case StepKind.Done:
                 Finish(StepperState.Done, null);
+                if (options.PauseForCutscenes) core.HandInSkipper.End();
+                else core.HandInSkipper.Begin(script!.Quest);
                 Log(L($"Finished {script!.Name}."), false);
                 return;
             case StepKind.Failed:

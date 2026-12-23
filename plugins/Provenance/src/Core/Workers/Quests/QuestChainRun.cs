@@ -207,6 +207,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
 
     public void Stop(string? reason = null, bool problem = false, bool now = false)
     {
+        core.HandInSkipper.End();
         if (!Active) return;
         End(QuestChainState.Failed, reason ?? L("Stopped by you."), problem);
     }
@@ -559,8 +560,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
         settleUntil = now + SettleLimit;
         quietSince = default;
         skipMenu = default;
-        var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(quest);
-        handIn.Begin(row is { } q ? q.TargetEnd.RowId != 0 ? q.TargetEnd.RowId : q.IssuerStart.RowId : 0, TargetNpc());
+        handIn.Begin(QuestSteps.Ender(quest), QuestSteps.TargetNpc());
         var done = L($"Finished \"{QuestName(quest)}\".");
         log.Add(done);
         Echo.Print(done);
@@ -570,7 +570,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
 
     private void TickSettle(DateTime now)
     {
-        handIn.Observe(TargetNpc());
+        handIn.Observe(QuestSteps.TargetNpc());
         if (now >= settleUntil)
         {
             // Bounded even while the quest's question is up (a Yes that doesn't go through): then it's the player's.
@@ -665,9 +665,6 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
 
     /// <summary>An event, a cast, a cutscene or scene tasks: nothing new is started.</summary>
     private static bool GameBusy() => Scene.Busy || QuestSteps.InCutscene || QuestSteps.Occupied;
-
-    /// <summary>The game data id of the NPC or object the player targets (0: none, or a player, a minion…), for <see cref="HandInEvent"/>.</summary>
-    private static uint TargetNpc() => Services.Targets.Target is { ObjectKind: ObjectKind.EventNpc or ObjectKind.EventObj } t ? t.BaseId : 0;
 
     /// <summary>The quest as the chain needs it (name, prerequisites with their join, level); null when the sheet has no such quest.</summary>
     private static ChainQuest? Read(uint row)

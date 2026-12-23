@@ -134,6 +134,8 @@ internal sealed unsafe class GuildRun : IActivity
         if (Completed(guild.WayQuest))
         {
             Note($"class {guild.Job} unlocked (level {GameState.JobLevel(guild.Job)})");
+            // Seen here before the steps see it. A class left to the player was finished by them, cutscene included.
+            if (phase != Phase.Left) core.HandInSkipper.Begin(guild.WayQuest);
             unlocked.Add(guild.Job);
             log.Add(L($"Unlocked: {ClassJobs.Abbreviation(guild.Job)}."));
             NextClass(now);
@@ -356,6 +358,7 @@ internal sealed unsafe class GuildRun : IActivity
                 if (quest == guild.IntroQuest)
                 {
                     accept = null;
+                    if (view.Completed) core.HandInSkipper.Begin(guild.IntroQuest);
                     if (Completed(guild.IntroQuest) || QuestSteps.Accepted(guild.IntroQuest)) ToTravel(guild.WayQuest, now);
                     else Skip(L("its first quest couldn't be taken on"), now);
                 }
@@ -486,6 +489,7 @@ internal sealed unsafe class GuildRun : IActivity
 
     public void Stop(string? reason = null, bool problem = false, bool now = false)
     {
+        core.HandInSkipper.End();
         if (!Active) return;
         stepper.Stop();
         travel.Cancel();

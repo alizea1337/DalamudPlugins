@@ -186,7 +186,7 @@ internal static unsafe class QuestSteps
             Repeatable = quest.IsRepeatable,
             Giver = quest.IssuerStart.RowId,
             GiverSpot = giverSpot,
-            TargetEnd = quest.TargetEnd.RowId != 0 ? quest.TargetEnd.RowId : quest.IssuerStart.RowId,
+            TargetEnd = Ender(row),
             Todos = todos,
             Product = product,
             Materials = materials, MaterialsGuessed = materialsGuessed,
@@ -368,6 +368,14 @@ internal static unsafe class QuestSteps
     public static bool InCutscene
         => Services.Condition[ConditionFlag.OccupiedInCutSceneEvent] || Services.Condition[ConditionFlag.WatchingCutscene]
            || Services.Condition[ConditionFlag.WatchingCutscene78];
+
+    /// <summary>The NPC a quest (Quest sheet row) is reported to: the sheet's own, else its giver (0: no such quest).</summary>
+    public static uint Ender(uint row)
+        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(row) is { } q
+            ? q.TargetEnd.RowId != 0 ? q.TargetEnd.RowId : q.IssuerStart.RowId : 0;
+
+    /// <summary>The game data id of the NPC or object the player targets (0: none, or a player, a minion…), for <see cref="HandInEvent"/>.</summary>
+    public static uint TargetNpc() => Services.Targets.Target is { ObjectKind: ObjectKind.EventNpc or ObjectKind.EventObj } t ? t.BaseId : 0;
 
     /// <summary>Between areas (a zone change or a warp under way): nothing is read from the quest's script then.</summary>
     public static bool Loading => Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51];

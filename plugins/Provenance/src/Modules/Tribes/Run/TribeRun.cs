@@ -332,6 +332,7 @@ internal sealed unsafe partial class TribeRun : IActivity
     /// <summary>Stops: right away, except mid-craft, where the item under way is finished first (its materials would be lost).</summary>
     public void Stop(string? reason = null, bool problem = false)
     {
+        core.HandInSkipper.End();
         if (!Active) return;
         reason ??= L("Stopped.");
         if (crafting && crafter.FinishingCraft && !problem && !Paused)
@@ -351,6 +352,7 @@ internal sealed unsafe partial class TribeRun : IActivity
     {
         // A stop on its way ends the run at the end of this craft: a pause would lose it.
         if (!Active || Paused || Pausing || Stopping) return;
+        core.HandInSkipper.End();
         if (crafting && crafter.Started && !crafter.Finished)
         {
             crafter.RequestPause();

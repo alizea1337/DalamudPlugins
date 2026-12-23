@@ -161,8 +161,9 @@ public sealed class Plugin : IDalamudPlugin
         // The Run page shows the order run's log between runs too: a note with nothing under way goes there.
         Activities.NotesWhenIdle = Runs;
         // Cutscenes: the game's own skip, triggered only while the delivery run waits out a hand-over or the allied
-        // society run works on a quest (ECommons' AutoCutsceneSkipper, MIT; the runs answer the "Skip cutscene?" question).
-        ECommons.Automation.AutoCutsceneSkipper.Init(_ => Activities.SkipCutscenesNow);
+        // society run works on a quest, and right after a quest's hand-in (ECommons' AutoCutsceneSkipper, MIT; the runs and
+        // HandInSkipper answer the "Skip cutscene?" question).
+        ECommons.Automation.AutoCutsceneSkipper.Init(_ => Activities.SkipCutscenesNow || Context.HandInSkipper.SkipCutscenesNow);
         // While a run earns scrips its collectables stay put: a plan rebuild mustn't switch them mid-round.
         Plans.KeepScripTasks = () => Runs.EarningScrips;
         Plans.RunActive = () => Runs.Active;

@@ -55,6 +55,8 @@ internal sealed class CoreContext
         observers.Add(Recovery);
         VendorLeaving = new VendorLeaving(activities);
         observers.Add(VendorLeaving);
+        HandInSkipper = new Workers.Quests.HandInSkipper(activities);
+        observers.Add(HandInSkipper);
         observers.Add(SteadyHand);
         observers.Add(new AchievementWatch());
         // The quest chains other plugins ask for (Plugin.cs offers the IPC): an activity of the core's, with its compact strip.
@@ -92,6 +94,8 @@ internal sealed class CoreContext
     public ActionReview Recovery { get; }
     /// <summary>Closes what a stopped shopper left open at its vendor, once its run has ended.</summary>
     public VendorLeaving VendorLeaving { get; }
+    /// <summary>Skips the cutscenes after a quest's hand-in, once its run has gone on or ended.</summary>
+    public Workers.Quests.HandInSkipper HandInSkipper { get; }
     public PlanService Plans { get; }
     public IRecipeProduction RecipeProduction { get; set; } = null!;
     public IDiademSupply DiademSupply { get; set; } = IDiademSupply.Unloaded;
