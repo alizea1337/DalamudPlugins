@@ -95,6 +95,8 @@ internal interface ILogBatchWorker : ILogWorker
     /// sells); empty when it belongs to the whole run.
     /// </summary>
     IReadOnlyCollection<uint> FailedFor => [];
+    /// <summary>The materials the last batch couldn't get, when its failure is theirs (see <see cref="FailedFor"/>).</summary>
+    IReadOnlyCollection<uint> FailedItems => [];
     /// <summary>Skipped entries short of a material used by an earlier craft.</summary>
     IReadOnlyCollection<uint> ShortAfterCraft { get; }
     /// <summary>The last batch handed back to wait for a timed node: when it opens and the items still to get.</summary>

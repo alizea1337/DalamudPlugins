@@ -30,6 +30,8 @@ internal interface IRecipeProduction
     /// it sells); empty when the failure is the whole run's.
     /// </summary>
     IReadOnlyCollection<uint> FailedFor => [];
+    /// <summary>The materials the batch couldn't get, when its failure is theirs.</summary>
+    IReadOnlyCollection<uint> FailedItems => [];
     /// <summary>Skipped recipes missing an ingredient a confirmed craft used earlier in this batch.</summary>
     IReadOnlyCollection<uint> ShortAfterCraft => [];
 

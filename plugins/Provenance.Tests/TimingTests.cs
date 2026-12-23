@@ -25,6 +25,17 @@ public class TimingTests
     }
 
     [Fact]
+    public void A_run_with_nothing_reachable_left_finishes_the_open_node_before_it_stops()
+    {
+        Assert.False(Interleave.MayGiveUp(TimeSpan.FromSeconds(5), atNodeOrFishing: false));
+        Assert.True(Interleave.MayGiveUp(TimeSpan.FromSeconds(10), atNodeOrFishing: false));
+        // Stopped at an open node, the logbook refuses its next entry ("Leave the gathering point") and stands there.
+        Assert.False(Interleave.MayGiveUp(TimeSpan.FromSeconds(17), atNodeOrFishing: true));
+        // A node that never closes doesn't hold the run for good.
+        Assert.True(Interleave.MayGiveUp(TimeSpan.FromMinutes(3), atNodeOrFishing: true));
+    }
+
+    [Fact]
     public void A_pause_holds_the_clean_up_that_is_under_way()
     {
         Assert.False(Interleave.MayCleanUp(cleaning: true, running: false));

@@ -440,7 +440,9 @@ internal sealed partial class RunEngine
             return false;
         }
         onlyUnreachableSince ??= DateTime.UtcNow;
-        if (DateTime.UtcNow - onlyUnreachableSince < TimeSpan.FromSeconds(10)) return false;
+        var c = Services.Condition;
+        if (!Interleave.MayGiveUp(DateTime.UtcNow - onlyUnreachableSince.Value,
+                Gather.OpeningNode || c[ConditionFlag.Gathering] || c[ConditionFlag.ExecutingGatheringAction] || c[ConditionFlag.Fishing])) return false;
         var leftNames = string.Join(", ", left.Select(t => ItemName(t.ItemId)));
         FailedItems = left.Select(t => t.ItemId).ToArray();
         Stop(left.Count == 1 ? L($"Nothing left that the run can get: {leftNames}. Get it yourself, then start again.") : L($"Nothing left that the run can get: {leftNames}. Get them yourself, then start again."), true, now: true);

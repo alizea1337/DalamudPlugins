@@ -148,6 +148,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
     public IReadOnlyDictionary<uint, string> LeftOut => unavailable.Count == 0 ? core.RecipeProduction.LeftOut
         : core.RecipeProduction.LeftOut.Concat(unavailable).GroupBy(kv => kv.Key).ToDictionary(g => g.Key, g => g.First().Value);
     public IReadOnlyCollection<uint> FailedFor => failure == null ? core.RecipeProduction.FailedFor : [];
+    public IReadOnlyCollection<uint> FailedItems => failure == null ? core.RecipeProduction.FailedItems : [];
     public IReadOnlyCollection<uint> ShortAfterCraft => failure == null ? core.RecipeProduction.ShortAfterCraft : [];
     public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack => failure == null ? core.RecipeProduction.WindowHandBack : null;
     public uint Crafting => failure == null ? core.RecipeProduction.CraftingRecipeId : 0;

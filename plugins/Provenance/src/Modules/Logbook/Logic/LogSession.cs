@@ -64,6 +64,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private string? smallerBatch;
     /// <summary>A failed batch's entries, tried one at a time.</summary>
     private readonly Queue<LogEntry> retryAlone = new();
+    /// <summary>Materials an entry tried alone couldn't get, and why: the entries still to be tried alone that need one aren't sent for it again.</summary>
+    private readonly Dictionary<uint, string> outOfReach = [];
     private readonly HashSet<uint> retriedForStock = [];
     /// <summary>The failure of the last entry tried alone and how many tried alone in a row failed with it (see <see cref="SoloFailuresBeforeStop"/>).</summary>
     private string? soloReason;
@@ -360,10 +362,17 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             consumed = true;
             var alone = retryAlone.Dequeue();
             if (worker.Recorded(alone) != false) return;
+            var facts = batcher.Probe(alone);
+            if (outOfReach.Keys.FirstOrDefault(facts.Obtain.Contains) is var gone and not 0)
+            {
+                failed[alone] = outOfReach[gone];
+                notes.Add(L($"{alone.Name} left out: {outOfReach[gone].TrimEnd('.')}."));
+                return;
+            }
             if (beforeEntry?.Invoke() is { } busy) { Hold(busy); return; }
             // Like any batch, it may hand back for a closed timed node while there is other work to turn to (0.36.1
             // report: an entry tried alone stood 27 minutes by a closed node with seven others still to try).
-            StartBatch(batcher, [new LogBatchCandidate(alone, batcher.Probe(alone))], new Dictionary<LogEntry, Rank>(), now,
+            StartBatch(batcher, [new LogBatchCandidate(alone, facts)], new Dictionary<LogEntry, Rank>(), now,
                 handBack: retryAlone.Count > 0 || ready.Count > 0);
             return;
         }
@@ -557,6 +566,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
         leftOut = batcher.LeftOut.ToDictionary();
         var failedFor = batcher.FailedFor.ToHashSet();
+        var failedItems = batcher.FailedItems.ToArray();
         var shortAfterCraft = batcher.ShortAfterCraft;
         var handedBack = batcher.WindowHandBack;
         worker.Cancel();
@@ -577,6 +587,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             return;
         }
 
+        // What a round of entries tried alone couldn't get counts for that round only: a later batch may have got it.
+        if (retryAlone.Count == 0) outOfReach.Clear();
         // Never repeat a credited synthesis. Replan a late shared-ingredient shortage once, alone,
         // so the worker can acquire what earlier recipes spent without replaying the whole batch.
         if (failure == null && batch.Count > 1 && shortAfterCraft.Count > 0)
@@ -617,6 +629,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             var blamed = open.Where(e => failedFor.Contains(e.Id)).ToList();
             if (blamed.Count > 0)
             {
+                if (retryAlone.Count > 0)
+                    foreach (var item in failedItems) outOfReach[item] = failure;
                 foreach (var entry in blamed)
                 {
                     failed[entry] = failure;
@@ -631,6 +645,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             // Each uncredited recipe gets one solo attempt, bounded by the batch size.
             if (open.Count > 1)
             {
+                outOfReach.Clear();
                 foreach (var entry in open) retryAlone.Enqueue(entry);
                 notes.Add(L("Trying the failed batch's entries one at a time."));
             }
@@ -793,6 +808,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (!Paused) return;
         failed.Clear();
         retryAlone.Clear();
+        outOfReach.Clear();
         retriedForStock.Clear();
         soloReason = null;
         soloFailures = 0;

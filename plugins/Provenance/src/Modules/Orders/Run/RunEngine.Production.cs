@@ -78,6 +78,7 @@ internal sealed partial class RunEngine
             && run.Crafter.Current?.Recipe.ItemId == itemId;
         public IReadOnlyDictionary<uint, string> LeftOut => leftOut;
         public IReadOnlyCollection<uint> FailedFor => failedFor;
+        public IReadOnlyCollection<uint> FailedItems => failedFor.Count > 0 ? run.FailedItems : [];
         public IReadOnlyCollection<uint> ShortAfterCraft { get; private set; } = [];
         public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack => run.WindowHandBack;
         public long? GilLeft => spending.Remaining(core.Config.Security.MaxGilPerRun);

@@ -55,6 +55,14 @@ public static class Interleave
     internal static bool MayFinishGathering(bool targetsMet, bool running) => targetsMet && running;
 
     /// <summary>
+    /// Everything still needed has been out of reach for this long: whether the run stops now. An open node is gathered to the end
+    /// and a rod comes in first, or whoever the run hands the character back to finds it still at the node (0.58.0 report: the
+    /// logbook refused its next entry and stood there). Bounded, for a node that never closes.
+    /// </summary>
+    internal static bool MayGiveUp(TimeSpan nothingReachableFor, bool atNodeOrFishing)
+        => nothingReachableFor >= (atNodeOrFishing ? TimeSpan.FromMinutes(3) : TimeSpan.FromSeconds(10));
+
+    /// <summary>
     /// The clean-up under way may throw the next extra away. A pause holds it with its list as it is: worked out again after the
     /// pause, the same surplus would be taken off a second time, and items that aren't the run's would go.
     /// </summary>

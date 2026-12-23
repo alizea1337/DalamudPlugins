@@ -29,6 +29,7 @@ public class LogbookBatchSessionTests
         public readonly List<(uint[] Ids, bool HandBack)> Batches = [];
         public Dictionary<uint, string> Left = [];
         public IReadOnlyCollection<uint> FailedFor { get; set; } = [];
+        public IReadOnlyCollection<uint> FailedItems { get; set; } = [];
         public IReadOnlyCollection<uint> ShortAfterCraft { get; set; } = [];
         public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? HandBack;
         public LogBatchLimits Room = new(100, 5, null);
@@ -65,6 +66,7 @@ public class LogbookBatchSessionTests
             Failure = null;
             Left = [];
             FailedFor = [];
+            FailedItems = [];
             HandBack = null;
         }
         public LogBatchFacts Probe(LogEntry entry)
@@ -648,6 +650,70 @@ public class LogbookBatchSessionTests
         Assert.DoesNotContain(notes, n => n == "Trying the failed batch's entries one at a time.");
         Assert.Equal(Ids(File, Pick), worker.Batches[1].Ids);
         Assert.False(run.Paused);
+    }
+
+    [Fact]
+    public void A_material_one_entry_tried_alone_could_not_get_is_not_tried_again_for_the_next()
+    {
+        // 2026-12-22 report: tried one at a time, six entries in a row went for the same Diatomite node nobody could get to.
+        const uint diatomite = 900, silver = 901;
+        var worker = new Worker { Facts = { [File.Id] = Needs([diatomite]), [Saw.Id] = Needs([diatomite, silver]), [Pick.Id] = Needs([silver]) } };
+        var run = Make(worker, File, Saw, Pick);
+        Frames(run, Now);
+        worker.Failure = "Could not finish the batch.";
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+        run.TakeNotes();
+        Assert.Equal(Ids(File), worker.Batches[1].Ids);
+        worker.Failure = "Can't gather Diatomite: no node you can reach.";
+        worker.FailedFor = [File.Id];
+        worker.FailedItems = [diatomite];
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(2));
+
+        // The saw needs the same material; the pick doesn't and is tried.
+        Assert.Equal(Ids(Pick), worker.Batches[2].Ids);
+        Assert.Equal(new[] { "Iron File left out: Can't gather Diatomite: no node you can reach.", "Iron Saw left out: Can't gather Diatomite: no node you can reach." },
+            run.TakeNotes().Where(n => n.Contains("left out")));
+    }
+
+    [Fact]
+    public void A_material_a_later_batch_did_get_is_no_longer_out_of_reach()
+    {
+        const uint diatomite = 900;
+        var tools = Tools(5);
+        var worker = new Worker { Room = new(9, 5, null) };
+        foreach (var tool in tools) worker.Facts[tool.Id] = Needs([tool.Id == 1 ? diatomite : 901], stack: 1000 + tool.Id);
+        var run = Make(worker, tools);
+        Frames(run, Now);
+        worker.Failure = "Could not finish the batch.";
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+        worker.Failure = "Can't gather Diatomite: no node you can reach.";
+        worker.FailedFor = [1];
+        worker.FailedItems = [diatomite];
+        worker.Finished = true;
+        // The last two need it as well.
+        worker.Facts[4] = Needs([diatomite], stack: 1004);
+        worker.Facts[5] = Needs([diatomite], stack: 1005);
+        Frames(run, Now.AddMinutes(2));
+        foreach (var id in new uint[] { 2, 3 })
+        {
+            Assert.Equal([id], worker.Batches[^1].Ids);
+            worker.Credit[id] = true;
+            worker.Finished = true;
+            Frames(run, Now.AddMinutes(2 + id));
+        }
+
+        // The next batch does get it, and its first craft uses it up.
+        Assert.Equal([4u, 5u], worker.Batches[^1].Ids);
+        worker.Credit[4] = true;
+        worker.Left[5] = "out of diatomite";
+        worker.ShortAfterCraft = [5];
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(7));
+
+        Assert.Equal([5u], worker.Batches[^1].Ids);
     }
 
     [Fact]
