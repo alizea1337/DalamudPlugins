@@ -79,6 +79,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
     private IReadOnlyList<string> ownQuestions = Array.Empty<string>();
     private DateTime phaseUntil, waitUntil, settleUntil, quietSince, notReadySince, waitSince;
     private int giverTrips, yesAnswers;
+    private SkipMenu skipMenu;
     private ulong character;
     private StepperState lastState;
     private byte? waitSequence;
@@ -557,6 +558,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
         phase = Phase.Settle;
         settleUntil = now + SettleLimit;
         quietSince = default;
+        skipMenu = default;
         var row = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Quest>().GetRowOrDefault(quest);
         handIn.Begin(row is { } q ? q.TargetEnd.RowId != 0 ? q.TargetEnd.RowId : q.IssuerStart.RowId : 0, TargetNpc());
         var done = L($"Finished \"{QuestName(quest)}\".");
@@ -577,6 +579,13 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
             return;
         }
         if (now < waitUntil) return;
+        if (handIn.Ours && CutscenePrompt.Answer(ref skipMenu) is var step && step != SkipMenuStep.None)
+        {
+            if (step == SkipMenuStep.Click) Note($"quest {quest - 0x10000}: clicked Yes in its cutscene's skip menu");
+            quietSince = default;
+            waitUntil = now.AddSeconds(step == SkipMenuStep.Click ? 1 : 0.3);
+            return;
+        }
         if (handIn.Ours && OwnQuestion(now)) return;
         // Only the hand-in's own talk is clicked through: one the player started after it is theirs.
         if (handIn.Ours && Interact.IsOpen("Talk") && !Scene.Busy) { Interact.SkipTalk(); quietSince = default; waitUntil = now.AddSeconds(0.3); return; }

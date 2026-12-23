@@ -1,12 +1,9 @@
-using System;
-using System.Collections.Generic;
 using ECommons.Automation;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Game;
-using Provenance.Core.Logic.Text;
 
 namespace Provenance.Modules.Deliveries.Game;
 
@@ -58,23 +55,6 @@ internal static unsafe class DeliveryWindow
     }
 
     public static bool RequestOpen => Interact.Ready("Request") != null;
-
-    private static readonly Lazy<IReadOnlyList<QuestionShape>> SkipCutscene = new(() => Questions.Addon(281, 5882));
-
-    public static bool IsCutsceneSkipMenu()
-    {
-        string? text = null;
-        if (Interact.Ready("SelectIconString") is var icon && icon != null)
-        {
-            if (icon->AtkValuesCount > 0 && icon->AtkValues[0].Type is AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString)
-                text = icon->AtkValues[0].GetValueAsString();
-        }
-        else if (Interact.Ready("SelectString") is var menu && menu != null)
-        {
-            text = new AddonMaster.SelectString((nint)menu).Text;
-        }
-        return QuestionShape.AnyFits(text, SkipCutscene.Value);
-    }
 
     /// <summary>
     /// Fills the hand-over with the item: opens the picker, then picks the copy that meets the collectability (the

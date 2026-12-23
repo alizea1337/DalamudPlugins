@@ -215,8 +215,10 @@ internal sealed unsafe class QuestStepper
     private bool rewardSubmitted;
     private bool rewardListed;
     private bool cutscenePaused;
-    private bool cutsceneNoted;
+    /// <summary>The cutscene's state as last noted ("" outside one).</summary>
+    private string cutsceneNoted = "";
     private bool cutsceneTalkNoted;
+    private SkipMenu skipMenu;
     /// <summary>While crafting or gathering: the item, and how many of it the bags should hold when it's enough.</summary>
     private uint needItem;
     private int needTarget;
@@ -476,7 +478,7 @@ internal sealed unsafe class QuestStepper
         rewardTaken = null;
         rewardListed = false;
         cutscenePaused = false;
-        cutsceneNoted = false;
+        cutsceneNoted = "";
         needItem = 0;
         needTarget = 0;
         needHq = false;
@@ -1823,10 +1825,10 @@ internal sealed unsafe class QuestStepper
     {
         if (inCutscene)
         {
-            if (!cutsceneNoted)
+            if (CutscenePrompt.Describe() is var scene && scene != cutsceneNoted)
             {
-                cutsceneNoted = true;
-                Note($"cutscene: {(options.PauseForCutscenes ? "pausing" : "skipping")}, cutscene skipper hooked {Scene.CutsceneSkipperHooked?.ToString() ?? "unknown"}");
+                cutsceneNoted = scene;
+                Note($"cutscene: {(options.PauseForCutscenes ? "pausing" : "skipping")}, cutscene skipper hooked {Scene.CutsceneSkipperHooked?.ToString() ?? "unknown"}, {scene}");
             }
             if (options.PauseForCutscenes)
             {
@@ -1836,6 +1838,13 @@ internal sealed unsafe class QuestStepper
                     travel.Cancel();
                     AskUser(L("Paused for the cutscene; resume carries on."), now: true);
                 }
+                return true;
+            }
+            // Before the talk: the cutscene's talk is on screen behind the menu, and clicking it would never get here.
+            if (CutscenePrompt.Answer(ref skipMenu) is var step && step != SkipMenuStep.None)
+            {
+                if (step == SkipMenuStep.Click) Note("cutscene: clicked Yes in its skip menu");
+                Wait(step == SkipMenuStep.Click ? 1 : 0.3);
                 return true;
             }
             // A choice inside the cutscene: the player's (its entries aren't read).
@@ -1856,19 +1865,12 @@ internal sealed unsafe class QuestStepper
                 Wait(0.2);
                 return true;
             }
-            if (QuestSteps.Menu() is { } prompt && !Scene.Busy
-                && StepRules.ChooseEntry(prompt.Prompt, prompt.Entries, script!, memory, QuestSteps.SkipQuestions) == 0
-                && QuestSteps.SkipQuestions.Any(q => StepRules.Normal(q).Equals(StepRules.Normal(prompt.Prompt), StringComparison.CurrentCultureIgnoreCase)))
-            {
-                Note("selected the first entry in the cutscene skip menu");
-                prompt.Select(0);
-                Wait(1);
-            }
-            else Wait(0.3);
+            Wait(0.3);
             return true;
         }
-        cutsceneNoted = false;
+        cutsceneNoted = "";
         cutsceneTalkNoted = false;
+        skipMenu = default;
 
         if (phase == Phase.Travel)
         {

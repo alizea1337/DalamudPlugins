@@ -11,6 +11,7 @@ using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Quests;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Workers;
 using Provenance.Core.Workers.Gathering;
@@ -101,8 +102,11 @@ internal sealed unsafe class DeliveryRun : IActivity
     private bool rewardsAccepted;
     /// <summary>When the rewards window came up (accepted a moment later, as a person would).</summary>
     private DateTime rewardsSeen;
-    /// <summary>This hand-over's cutscene was noted in the debug log.</summary>
-    private bool cutsceneSeen;
+    /// <summary>The cutscene's state as last noted in the debug log ("" before one).</summary>
+    private string cutsceneNoted = "";
+    /// <summary>The "Skip cutscene?" menu since the hand-over: past a few tries, the step's own time limits take over.</summary>
+    private SkipMenu skipMenu;
+    private bool skipTold;
     private DateTime calmSince;
     private PendingAction? awaitingButton;
     /// <summary>When the hand-over was sent: its aftermath gets a few minutes at most, whatever plays.</summary>
@@ -913,7 +917,9 @@ internal sealed unsafe class DeliveryRun : IActivity
                 rankBefore = Deliver.Rank(client.Id);
                 rankedUp = false;
                 cutsceneHandled = false;
-                cutsceneSeen = false;
+                cutsceneNoted = "";
+                skipMenu = default;
+                skipTold = false;
                 rewardsAccepted = false;
                 rewardsSeen = default;
                 calmSince = default;
@@ -1068,11 +1074,30 @@ internal sealed unsafe class DeliveryRun : IActivity
 
         var playing = Services.Condition[ConditionFlag.WatchingCutscene] || Services.Condition[ConditionFlag.WatchingCutscene78];
         var inCutscene = playing || Services.Condition[ConditionFlag.OccupiedInCutSceneEvent];
-        if (!inCutscene) { sceneWaitSince = default; return false; }
-        if (!cutsceneSeen)
+        var skip = SkipCutscenesNow ? CutscenePrompt.Answer(ref skipMenu) : SkipMenuStep.None;
+        if (skipMenu.Closed && !skipTold)
         {
-            cutsceneSeen = true;
-            DebugLog.Write("deliveries", $"{client.Name}'s cutscene ({visit}): skip {SkipCutscenesNow}, cutscene skipper hooked {SkipperText()}");
+            skipTold = true;
+            Log(L($"Skipped {client.Name}'s cutscene."), false);
+        }
+        if (!inCutscene)
+        {
+            if (cutsceneNoted.Length > 0) DebugLog.Write("deliveries", $"{client.Name}'s cutscene is over ({visit})");
+            cutsceneNoted = "";
+            sceneWaitSince = default;
+            return false;
+        }
+        if (CutscenePrompt.Describe() is var scene && scene != cutsceneNoted)
+        {
+            cutsceneNoted = scene;
+            DebugLog.Write("deliveries", $"{client.Name}'s cutscene ({visit}): skip {SkipCutscenesNow}, cutscene skipper hooked {SkipperText()}, {scene}");
+        }
+        // First, whatever else is on screen: the cutscene's own menu is up for as long as the cutscene plays.
+        if (skip != SkipMenuStep.None)
+        {
+            cutsceneHandled = true;
+            Wait(skip == SkipMenuStep.Click ? 1 : 0.3);
+            return true;
         }
         // After a rank-up on the last hand-in the client's conversation comes back (the delivery window, talk, its
         // menu) and the event flag stays up until it ends: leaving ends it, so leaving goes on, and so does the aftermath
@@ -1082,21 +1107,13 @@ internal sealed unsafe class DeliveryRun : IActivity
             if (visit == Visit.Leave) leaveBy = RunNow.AddSeconds(30);
             return false;
         }
-        // A rank-up scene may ask its own question. Only answer the game’s skip prompt.
-        if (!Settings.PauseForCutscenes && !Scene.Busy && Interact.Menu() is { Count: >= 2 } prompt)
+        // A rank-up scene may ask its own question: that one is the player's.
+        if (!Settings.PauseForCutscenes && !Scene.Busy && !CutscenePrompt.Open && Interact.Menu() is { Count: >= 2 })
         {
-            if (!DeliveryWindow.IsCutsceneSkipMenu())
-            {
-                cutsceneClock.Pause(DateTime.UtcNow);
-                Paused = true;
-                Status = L($"Choose an answer in {client.Name}'s cutscene, then resume.");
-                Log(Status, false);
-                return true;
-            }
-            if (!cutsceneHandled) Log(L($"Skipped {client.Name}'s cutscene."), false);
-            cutsceneHandled = true;
-            prompt[0].Select();
-            Wait(1);
+            cutsceneClock.Pause(DateTime.UtcNow);
+            Paused = true;
+            Status = L($"Choose an answer in {client.Name}'s cutscene, then resume.");
+            Log(Status, false);
             return true;
         }
         // Not on the move while it plays (a teleport is refused, and leaving would answer the scene's menus). The
