@@ -14,7 +14,7 @@ using Provenance.Core.Logic.Text;
 
 namespace Provenance.Core.Game;
 
-/// <summary>The game's own "Skip cutscene?" menu, which the cutscene skipper brings up and a run answers.</summary>
+/// <summary>The game's own "Skip cutscene?" menu, which the cutscene skipper brings up and a run (or <see cref="Workers.Quests.HandInSkipper"/>) answers.</summary>
 /// <remarks>
 /// It is answered while <see cref="Scene.Busy"/> is true: a playing cutscene is a scene task itself, so waiting for the tasks
 /// to end would leave the menu open until the cutscene is over. That is safe here only: the menu belongs to the cutscene's

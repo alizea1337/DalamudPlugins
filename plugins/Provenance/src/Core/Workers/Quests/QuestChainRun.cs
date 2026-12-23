@@ -207,7 +207,6 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
 
     public void Stop(string? reason = null, bool problem = false, bool now = false)
     {
-        core.HandInSkipper.End();
         if (!Active) return;
         End(QuestChainState.Failed, reason ?? L("Stopped by you."), problem);
     }
@@ -283,6 +282,7 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
 
     private void End(QuestChainState how, string text, bool problem, bool quiet = false, bool release = true)
     {
+        core.HandInSkipper.End();
         stepper.Stop();
         travel.Cancel();
         Interact.StopApproach();

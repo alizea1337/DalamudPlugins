@@ -323,6 +323,8 @@ internal sealed unsafe class QuestStepper
         if (questRowId is > 0 and < 65536) questRowId += 65536;
         Reset(stepOptions.Carryover, PublicBook());
         options = stepOptions;
+        // Also for what an earlier hand-in still plays: the player wants to see them now.
+        if (options.PauseForCutscenes) core.HandInSkipper.End();
         Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
         Travel.StuckAfter = TimeSpan.FromSeconds(Math.Clamp(core.Config.Security.StuckSeconds, 3, 30));
         script = QuestSteps.Script(questRowId);
@@ -675,8 +677,7 @@ internal sealed unsafe class QuestStepper
                 return;
             case StepKind.Done:
                 Finish(StepperState.Done, null);
-                if (options.PauseForCutscenes) core.HandInSkipper.End();
-                else core.HandInSkipper.Begin(script!.Quest);
+                if (!options.PauseForCutscenes) core.HandInSkipper.Begin(script!.Quest);
                 Log(L($"Finished {script!.Name}."), false);
                 return;
             case StepKind.Failed:

@@ -536,6 +536,8 @@ public sealed class Plugin : IDalamudPlugin
     /// </summary>
     private void StopCommand()
     {
+        // The skipping after a hand-in can outlast its run: stopped even when no activity is under way.
+        Context.HandInSkipper.End();
         if (soak.On) { soak.Abort("/prov stop"); return; }
         if (moveProbe.Active) { moveProbe.Command("stop"); return; }
         var walking = Navigator.Busy;

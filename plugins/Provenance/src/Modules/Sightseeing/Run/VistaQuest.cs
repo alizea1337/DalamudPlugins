@@ -272,7 +272,11 @@ internal sealed unsafe class VistaQuest
         {
             case AcceptStep.Done:
                 Note($"accepted (completed {view.Completed})");
-                if (view.Completed && !view.Accepted) Finish(q);
+                if (view.Completed && !view.Accepted)
+                {
+                    core.HandInSkipper.Begin(q.QuestId);
+                    Finish(q);
+                }
                 else BeginPlay();
                 return;
             case AcceptStep.Wait: waitUntil = now.AddSeconds(0.3); return;
