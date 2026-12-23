@@ -831,6 +831,25 @@ public class GatheringTallyTests
         Assert.Equal(WaitAction.Gather, wait.Next(Schedule(2, true), false, false, now.AddMinutes(18), lead, hosted: true));
     }
 
+    /// <summary>An expedition shows the status in place of the headline, and only the headline says what it waits for and how long.</summary>
+    [Fact]
+    public void A_hosted_wait_leaves_the_countdown_in_the_headline_to_be_read()
+    {
+        var wait = new GatheringWait();
+        var now = DateTimeOffset.UnixEpoch;
+        var lead = TimeSpan.FromMinutes(2);
+        var closed = new GatherDecision(GatherMode.Wait, TimeSpan.FromMinutes(12));
+        Assert.Equal(WaitAction.Stand, wait.Next(closed, false, false, now, lead, hosted: true));
+        Assert.Equal("", wait.Status);
+
+        // A trip that failed keeps its reason until the next try, and the wait after it is a plain one again.
+        wait.Failed(now, "The path is blocked.");
+        Assert.Equal(WaitAction.Stand, wait.Next(closed, false, false, now.AddSeconds(59), lead, hosted: true));
+        Assert.Contains("The path is blocked.", wait.Status);
+        Assert.Equal(WaitAction.Stand, wait.Next(closed, false, false, now.AddSeconds(60), lead, hosted: true));
+        Assert.Equal("", wait.Status);
+    }
+
     [Fact]
     public void Missing_local_aetheryte_explains_the_wait_until_there_is_time_for_another_place()
     {

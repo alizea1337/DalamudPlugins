@@ -49,7 +49,8 @@ internal sealed class GatheringWait
         if (failures >= 2 || now < retryAt) return WaitAction.Stand;
         if (hosted && decision.Mode == GatherMode.Wait)
         {
-            Status = L("Waiting here with the expedition.");
+            // Left empty: expeditions show this in place of the headline, which names what is waited for and when it opens.
+            Status = "";
             return WaitAction.Stand;
         }
         if (travelling) return WaitAction.ContinueTrip;
