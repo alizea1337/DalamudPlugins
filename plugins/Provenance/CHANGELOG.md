@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.58.3
+
+**Changed**
+
+- Changed the "Skipped …'s cutscene" message in custom deliveries: it now comes once the game's skip menu has closed, not before.
+
+**Bugs Fixed**
+
+- Fixed a bug that left the game's "Skip cutscene?" question unanswered until the cutscene was over, in custom deliveries and in quests Provenance plays. It is now answered while the cutscene plays. With "pause for cutscenes" on, nothing is skipped, as before.
+
 ## 0.58.2
 
 **Changed**
