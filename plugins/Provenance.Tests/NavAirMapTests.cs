@@ -636,6 +636,102 @@ public class NavAirMapTests
         Assert.Equal(AirReason.GoalNotFree, map.Find(open, under, AirMode.Dive).Reason);
     }
 
+    private const ulong Plain = 0x7001;
+    private const ulong SwitchedOn = Surfaces.Switched | Plain;
+    private static readonly Vector3 LakeStart = new(4, 46, 4), LakeBed = new(30, 2, 30);
+
+    /// <summary>A lake forty yalms deep between banks that stand four yalms out of it, with one more collider in it.</summary>
+    private static ZoneScene.Builder Lake(Vector3 min, Vector3 max, ulong material, ColliderOrigin origin = ColliderOrigin.Invisible)
+    {
+        var world = Ground().Floor(0, 0, 60, 60, 40, DiveWater)
+            .Block(new(-5, -50, -5), new(0, 44, 65)).Block(new(60, -50, -5), new(65, 44, 65))
+            .Block(new(-5, -50, -5), new(65, 44, 0)).Block(new(-5, -50, 60), new(65, 44, 65));
+        return world.Place(world.Mesh(UnitShapes.Box), Matrix4x4.CreateScale((max - min) / 2) * Matrix4x4.CreateTranslation((min + max) / 2),
+            7, material, ulong.MaxValue, origin);
+    }
+
+    [Theory]
+    [InlineData(SwitchedOn, 39f, 39.4f)] // just under the surface
+    [InlineData(SwitchedOn, 39f, 40f)] // level with it
+    [InlineData(SwitchedOn, 19.4f, 39.4f)] // as deep as half the lake
+    [InlineData(SwitchedOn, 20f, 21f)] // half way down
+    [InlineData(Plain, 39f, 39.4f)] // not switched, but a lid over the whole lake
+    [InlineData(Plain, 19.4f, 39.4f)]
+    public void AnUnseenLidUnderTheWaterDoesNotKeepADiverFromTheBed(ulong material, float low, float high)
+    {
+        // Yak T'el and the Ruby Sea (reports of 18 and 23 December 2026): every gathering point on the lake bed was out of reach.
+        var scene = Lake(new(-5, low, -5), new(65, high, 65), material).Build();
+        var map = AirMapBuilder.Build(scene);
+
+        var path = map.Find(LakeStart, LakeBed, AirMode.Either);
+        Assert.True(path.Complete, $"no route: {path.Reason}");
+        Assert.Equal(AirMedium.Water, path.Points[^1].Medium);
+        Assert.Equal(AirReason.GoalNotFree, map.Find(LakeStart, LakeBed, AirMode.Fly).Reason);
+    }
+
+    [Theory]
+    [InlineData(SwitchedOn, ColliderOrigin.Invisible, 30f, 44f)] // rises out of the water
+    [InlineData(SwitchedOn, ColliderOrigin.Part, 39f, 39.4f)] // a thing one can see
+    [InlineData(SwitchedOn, ColliderOrigin.Live, 39f, 39.4f)]
+    [InlineData(Surfaces.Switched | Surfaces.KindZoneWall, ColliderOrigin.Invisible, 39f, 39.4f)]
+    [InlineData(Plain, ColliderOrigin.Invisible, 20f, 21f)] // never switched, and no lid at the surface
+    public void WhatElseLiesAcrossALakeStillBarsTheWayToItsBed(ulong material, ColliderOrigin origin, float low, float high)
+        => Assert.False(AirMapBuilder.Build(Lake(new(-5, low, -5), new(65, high, 65), material, origin).Build())
+            .Find(LakeStart, LakeBed, AirMode.Either).Complete);
+
+    [Fact]
+    public void AnUnseenGateUnderWaterStillBarsTheWay()
+    {
+        // From side to side and from the bed to just under the surface, two yalms thick: a dive has to go over it.
+        var map = AirMapBuilder.Build(Lake(new(-5, 0, 29), new(65, 30, 31), SwitchedOn).Build());
+        Vector3 from = new(30, 5, 10), to = new(30, 5, 50);
+
+        Assert.False(map.Clear(from, to));
+        var path = map.Find(from, to, AirMode.Dive);
+        Assert.True(path.Complete);
+        Assert.Contains(path.Points, p => p.Position.Y > 31);
+    }
+
+    [Fact]
+    public void AnUnseenLidUnderTheLakeBedIsNoneOfTheWaters()
+    {
+        // A cave under the bed, shut half way up by a switched collider: the water lies over the bed, not over the collider.
+        var world = Lake(new(-5, -20, -5), new(65, -19, 65), SwitchedOn).Floor(0, 0, 60, 60, -40);
+        var map = AirMapBuilder.Build(world.Block(new(0, -1, 0), new(60, 0, 60)).Build());
+
+        Assert.True(map.RegionAt(new(30, -10, 30)) >= 0);
+        Assert.False(map.Clear(new(30, -10, 30), new(30, -30, 30)));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task ATripDivesToAGatheringPointOnABedUnderAnUnseenLid(bool diving, bool betweenRocks)
+    {
+        var world = Lake(new(-5, 39, -5), new(65, 39.4f, 65), SwitchedOn);
+        // Rocks close round the point: the map's free water ends over them, further up than the point can be opened from.
+        if (betweenRocks) world.Block(new(20, 0, 20), new(28, 3, 40)).Block(new(32, 0, 20), new(40, 3, 40));
+        var scene = world.Build();
+        var map = AirMapBuilder.Build(scene);
+        using var ground = new GroundMap(GroundSettings.Game);
+        var builder = new GroundTileBuilder(ground.Settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, ground.Settings))
+            ground.Add(builder.Build(scene, tile));
+        var maps = new LoadedTripMaps(ground, map, ZoneFixes.Empty);
+        var node = new Vector3(30, 0.4f, 30);
+        var request = new TripRequest(diving ? new(10, 5, 10) : new(10, 45, 10), node, 1.8f,
+            MayFly: true, MayMount: true, Mounted: true, Flying: !diving, Diving: diving) { VariedEnd = true, EndRange = 2.8f };
+        var trip = await TripPlanner.Plan(maps, request, CancellationToken.None);
+
+        Assert.Null(trip.Failure);
+        var leg = Assert.Single(trip.Legs);
+        Assert.False(leg.Land);
+        Assert.InRange(Vector3.Distance(leg.Points[^1], node) + Trip.EndArrive, 0, 2.8f);
+        if (betweenRocks) Assert.InRange(Vector3.Distance(leg.Points[^2], node), 2.8f, 6f);
+    }
+
     [Fact]
     public void ADryCaveUnderTheSeaBedStaysAir()
     {

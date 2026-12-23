@@ -13,7 +13,7 @@ public class GoalColumnTests
     private const ulong Lid = Surfaces.Switched | 0x7001;
     private static readonly Vector3 Goal = new(30, -39.7f, 30);
 
-    /// <summary>A lake 40 yalms deep; with the lid, a collider the game has switched on lies just under its surface.</summary>
+    /// <summary>A lake 40 yalms deep; with the lid, a collider the game has switched on lies across it and stands out of the water.</summary>
     private static (AirMap Map, List<LayoutPiece> Pieces) Lake(bool lid)
     {
         var pieces = new List<LayoutPiece>
@@ -23,7 +23,7 @@ public class GoalColumnTests
         var world = new ZoneScene.Builder().Floor(0, 0, 60, 60, -40).Floor(0, 0, 60, 60, 0, DiveWater);
         if (lid)
         {
-            var piece = new LayoutPiece(PieceShape.Box, "", Matrix4x4.CreateScale(30, 0.2f, 30) * Matrix4x4.CreateTranslation(30, -0.8f, 30),
+            var piece = new LayoutPiece(PieceShape.Box, "", Matrix4x4.CreateScale(30, 1, 30) * Matrix4x4.CreateTranslation(30, 0, 30),
                 Lid, ulong.MaxValue, ColliderOrigin.Invisible, 0xABC);
             pieces.Add(piece);
             world.Place(world.Mesh(UnitShapes.Box), piece.World, piece.Key, piece.MaterialId, piece.MaterialMask, piece.Origin);
@@ -47,7 +47,7 @@ public class GoalColumnTests
         var (map, pieces) = Lake(lid: true);
         var text = GoalColumn.Describe(map, pieces, Goal);
         Assert.DoesNotContain("water", text);
-        Assert.Contains("Invisible Box ABC -1.0 to -0.6 material 7401", text);
+        Assert.Contains("Invisible Box ABC -1.0 to 1.0 material 7401", text);
         Assert.DoesNotContain(" 77 ", text);
     }
 

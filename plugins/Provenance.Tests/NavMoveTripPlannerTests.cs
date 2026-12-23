@@ -2557,7 +2557,7 @@ public class NavMoveTripPlannerTests
 
     [Theory]
     [InlineData(2.6f, true, false, true)]
-    [InlineData(3.5f, true, false, false)] // further than the caller's own range
+    [InlineData(6.5f, true, false, false)] // further than a dive is led on without the map
     [InlineData(2.6f, false, false, false)] // the caller wants the spot itself
     [InlineData(2.6f, true, true, false)]
     public void A_dive_may_end_as_far_from_the_goal_as_its_caller_allows(float over, bool varied, bool precise, bool succeeds)
@@ -2578,6 +2578,31 @@ public class NavMoveTripPlannerTests
         // where the gathering point would be out of reach.
         var last = Assert.Single(plan.Legs).Points[^1];
         Assert.Equal(over, last.Y - LakeBed.Y + Trip.EndArrive, 3);
+    }
+
+    [Theory]
+    [InlineData(0, 3.0f)]
+    [InlineData(0, 3.6f)] // the furthest of the replayed points in Yak T'el
+    [InlineData(0, 5.9f)] // a steep bed
+    [InlineData(3f, 3f)]
+    public void A_dive_whose_free_water_ends_too_high_is_led_on_into_the_callers_range(float aside, float over)
+    {
+        var free = LakeBed + new Vector3(aside, over, 0);
+        var maps = new FakeMaps
+        {
+            AirNearAnswer = _ => free,
+            WalkAnswer = (from, to) => Ready(new GroundPath(from.Y < -10 ? PathEnd.StartOffMesh : PathEnd.GoalOffMesh)),
+            FlyAnswer = (a, b) => new AirPath(AirEnd.Complete, AirReason.None,
+                [new AirPoint(a, AirMedium.Air), new AirPoint(b with { Y = 0 }, AirMedium.Air), new AirPoint(b, AirMedium.Water)], Vector3.Distance(a, b), 1),
+        };
+        var plan = Plan(maps, Request(LakeBed, mayFly: true, range: 1.8f) with { VariedEnd = true, EndRange = 2.8f });
+
+        Assert.Null(plan.Failure);
+        var points = Assert.Single(plan.Legs).Points;
+        Assert.Contains(free, points);
+        // The trip stops half a yalm short of its last point: well inside the 2.8 yalms, and still clear of the bed.
+        Assert.InRange(Vector3.Distance(points[^1], LakeBed) + Trip.EndArrive, 2f, 2.4f);
+        Assert.True(points[^1].Y > LakeBed.Y);
     }
 
     [Fact]

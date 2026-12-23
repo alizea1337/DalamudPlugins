@@ -100,6 +100,14 @@ public static class AirMapBuilder
     /// thin lid a hand's breadth under the surface, and nobody knows whether one can swim under those.
     /// </summary>
     private const float DeepRoof = 12f;
+    /// <summary>
+    /// An unseen collider lying wholly in water one can dive into doesn't stop a diver when it is a sheet or a box this wide both ways:
+    /// one the game switches on and off at any depth, any other only as a lid close under the surface (<see cref="LidDepth"/>). Narrower
+    /// ones are gates. Gathering points lie on lake beds in Yak T'el and the Ruby Sea where the game's own map had no water (reports of
+    /// 18 and 23 December 2026) and the files alone show it: a collider only the running game has fits that. A reading, not a fact from
+    /// the game, and that a diver passes one is not tried in game.
+    /// </summary>
+    private const float SwitchedWidth = 10f, LidWidth = 30f, LidDepth = 2f;
 
     public static AirMap Build(ZoneScene scene, AirSettings? settings = null) => Build(scene, settings, out _);
 
@@ -136,9 +144,13 @@ public static class AirMapBuilder
 
         var corners = Array.Empty<Vector3>();
         var rect = new Box3(new Vector3(minX, float.NegativeInfinity, minZ), new Vector3(maxX, float.PositiveInfinity, maxZ));
-        for (var index = 0; index < scene.Instances.Count; index++)
+        // What may be a lid under water is taken last: only then is it known where the water is, and what rock lies between.
+        var lids = new List<int>();
+        for (var turn = 0; turn < scene.Instances.Count + lids.Count; turn++)
         {
-            if ((index & 63) == 0) cancel.ThrowIfCancellationRequested();
+            if ((turn & 63) == 0) cancel.ThrowIfCancellationRequested();
+            var last = turn >= scene.Instances.Count;
+            var index = last ? lids[turn - scene.Instances.Count] : turn;
             var at = scene.Instances[index];
             var mesh = scene.Meshes[at.Mesh];
             if (at.Bounds.IsEmpty) continue;
@@ -146,6 +158,12 @@ public static class AirMapBuilder
             {
                 stats.FarPlacements++;
                 stats.FarTriangles += mesh.TriangleCount;
+                continue;
+            }
+            var level = at.Origin == ColliderOrigin.Invisible ? LevelWidth(mesh, at.World) : 0;
+            if (!last && level >= SwitchedWidth)
+            {
+                lids.Add(index);
                 continue;
             }
             if (corners.Length < mesh.Vertices.Length) corners = new Vector3[Math.Max(mesh.Vertices.Length, corners.Length * 2)];
@@ -182,7 +200,12 @@ public static class AirMapBuilder
                 if ((material & Surfaces.CollisionKinds) == 0) stats.UnmarkedTriangles++;
                 var dead = facing == AirFacing.Up && Surfaces.IsDeadFloor(material);
                 if (dead) stats.DeadFloorTriangles++;
+                if (last && water != null && !Surfaces.IsZoneWall(material) && (Surfaces.IsSwitched(material) || level >= LidWidth))
+                {
+                    solid.Passes = LidIn(solid, water, at.Bounds.Max.Y, Surfaces.IsSwitched(material) ? float.PositiveInfinity : LidDepth);
+                }
                 if (!raster.Add(a, b, c, solid, facing, dead, at.Origin == ColliderOrigin.Terrain)) stats.OutsideTriangles++;
+                solid.Passes = null;
             }
         }
         stats.RasterMs = clock.Elapsed.TotalMilliseconds;
@@ -289,6 +312,40 @@ public static class AirMapBuilder
         stats.RegionMs = clock.Elapsed.TotalMilliseconds;
         stats.TotalMs = total.Elapsed.TotalMilliseconds;
         return map;
+    }
+
+    /// <summary>How wide a placed mesh is across, the narrower way (by its own axes, so a wall set at an angle stays narrow).</summary>
+    private static float LevelWidth(ColliderMesh mesh, in Matrix4x4 world)
+    {
+        var size = mesh.Bounds.Size;
+        Span<Vector3> sides = [new Vector3(world.M11, world.M12, world.M13) * size.X, new Vector3(world.M21, world.M22, world.M23) * size.Y,
+            new Vector3(world.M31, world.M32, world.M33) * size.Z];
+        // A side counts by what it covers across: one that stands upright covers nothing.
+        float widest = 0, second = 0;
+        foreach (var side in sides)
+        {
+            var across = MathF.Sqrt(side.X * side.X + side.Z * side.Z);
+            if (across > widest) (widest, second) = (across, widest);
+            else second = MathF.Max(second, across);
+        }
+        return second;
+    }
+
+    private static Func<int, bool> LidIn(SpanGrid solid, SpanGrid water, float top, float deepest) => column => InWater(solid, water, column, top, deepest);
+
+    /// <summary>
+    /// Whether something whose highest point is <paramref name="top"/> lies in this column's diveable water: no further than
+    /// <paramref name="deepest"/> under its surface, and with nothing solid between the two (what lies under the bed is not in the water).
+    /// </summary>
+    private static bool InWater(SpanGrid solid, SpanGrid water, int column, float top, float deepest)
+    {
+        var surface = float.PositiveInfinity;
+        for (var s = water.Head[column]; s >= 0; s = water.Pool[s].Next)
+            if (water.Pool[s].Hi >= top - Near) surface = MathF.Min(surface, water.Pool[s].Hi);
+        if (float.IsPositiveInfinity(surface) || surface - top > deepest) return false;
+        for (var s = solid.Head[column]; s >= 0; s = solid.Pool[s].Next)
+            if (solid.Pool[s].Hi > top + Near && solid.Pool[s].Lo < surface - Near) return false;
+        return true;
     }
 
     /// <summary>
@@ -681,12 +738,16 @@ public static class AirMapBuilder
             Array.Fill(GroundUnder, float.PositiveInfinity);
         }
 
+        /// <summary>Columns in which what is being added is left out (null: none).</summary>
+        public Func<int, bool>? Passes;
+
         public int Count { get; private set; }
         public long Bytes => Head.Length * 4L + Pool.Length * 32L + (GroundFloor == null ? 0 : Head.Length * 8L);
 
         /// <param name="dead">The piece faces up but is no floor to be on.</param>
         public void Add(int column, float lo, float hi, AirFacing facing, bool dead, bool ground)
         {
+            if (Passes != null && Passes(column)) return;
             if (ground && GroundFloor != null)
             {
                 if (facing == AirFacing.Up) GroundFloor[column] = MathF.Min(GroundFloor[column], lo);

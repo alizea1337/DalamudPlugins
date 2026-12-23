@@ -238,7 +238,7 @@ internal sealed unsafe partial class Fisher
         toNode = true;
         openTries = approachWalks = landPresses = 0;
         openingSince = null;
-        travel.GoTo(L($"the {Name(fish!.ItemId)} node"), pool!.TerritoryId, Xz(live.Position), 2.5f, () => LiveNode()?.Position);
+        travel.GoTo(L($"the {Name(fish!.ItemId)} node"), pool!.TerritoryId, Xz(live.Position), 2.5f, () => LiveNode()?.Position, variedEnd: true);
         nextCheck = DateTime.UtcNow.AddSeconds(5);
         Go(Step.SpearTravel);
     }
