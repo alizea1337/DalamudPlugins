@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.58.2
+
+**Changed**
+
+- Changed the flight map: each zone's map is made once more on your next visit, which takes a moment the first time.
+
+**Bugs Fixed**
+
+- Fixed a bug that left gathering points on some lake beds and parts of the sea floor off the flight map, so trips there ended with no way found. Provenance now treats the water there as somewhere to dive.
+- Fixed a bug that kept trips from diving to gathering points in shallow lakes: only the air above the water was tried.
+- Fixed a bug that ended a dive too high above a gathering point between rocks or on a steep bed to open it.
+- Fixed a bug that stopped the last part of a dive to a spearfishing node from counting as close enough.
+
 ## 0.58.1
 
 **Changed**
