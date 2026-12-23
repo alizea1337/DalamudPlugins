@@ -96,7 +96,7 @@ internal sealed partial class DiademRun
         {
             if (DiademAccess.Inside) { Leave(); return; }
             if (skipped.Count == 0) Stop(L($"Every ticked class at level 80 or above has reached {scoreTarget:N0} skyward points."));
-            else Stop(L($"Skyward score finished. Reached the target with {scoreJobs.Length - skipped.Count} of {scoreJobs.Length} classes."), true);
+            else Stop(SkywardPlan.EndingWithSkips(scoreJobs.Length, skipped), true);
             return;
         }
         if (next != scoreJob)

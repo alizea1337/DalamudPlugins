@@ -374,6 +374,11 @@ internal static class SkywardPlan
         return 0;
     }
 
+    /// <summary>The run's last line when at least one ticked class was skipped.</summary>
+    public static string EndingWithSkips(int classes, IReadOnlyDictionary<uint, string> skipped)
+        => skipped.Count < classes ? L($"Skyward score finished. Reached the target with {classes - skipped.Count} of {classes} classes.")
+            : L($"Skyward score stopped. No class reached the target. {skipped.Values.First()}");
+
     public static uint? Next(IEnumerable<uint> classes, IReadOnlyDictionary<uint, int> scores, int target,
         IReadOnlyDictionary<uint, string>? skipped = null)
     {

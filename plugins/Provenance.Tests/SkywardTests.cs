@@ -23,6 +23,16 @@ public class SkywardTests
     }
 
     [Fact]
+    public void ARunThatReachedNoTargetSaysItStoppedAndWhyInsteadOfFinished()
+    {
+        var none = SkywardPlan.EndingWithSkips(1, new Dictionary<uint, string> { [16] = "Enter the Diadem before gathering." });
+        Assert.DoesNotContain("finished", none);
+        Assert.Contains("Enter the Diadem before gathering.", none);
+        var some = SkywardPlan.EndingWithSkips(3, new Dictionary<uint, string> { [16] = "No gearset." });
+        Assert.Contains("2 of 3", some);
+    }
+
+    [Fact]
     public void ACompletedSupportingGathererCanSupplyACrafterWithoutClaimingMorePoints()
     {
         Assert.Null(SkywardPlan.TurnInProblem(90, 90, ingredientCeiling: 90));

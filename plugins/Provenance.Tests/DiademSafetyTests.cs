@@ -33,6 +33,22 @@ public class DiademSafetyTests
         Assert.Equal(DiademSafety.Verdict.Stop, DiademSafety.Classify(inside, alive, loggingOut, busy: true, Now, null));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Gathering_starts_inside_the_Diadem_even_while_its_opening_scene_plays(bool scene)
+        => Assert.True(DiademSafety.MayStart(inside: true, alive: true, loggingOut: false, busy: scene));
+
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void Gathering_does_not_start_outside_the_Diadem_dead_or_logging_out(bool inside, bool alive, bool loggingOut)
+    {
+        Assert.False(DiademSafety.MayStart(inside, alive, loggingOut, busy: false));
+        Assert.False(DiademSafety.MayStart(inside, alive, loggingOut, busy: true));
+    }
+
     [Fact]
     public void A_clear_frame_inside_the_Diadem_goes_on()
         => Assert.Equal(DiademSafety.Verdict.Go, DiademSafety.Classify(true, true, false, busy: false, Now, Now));

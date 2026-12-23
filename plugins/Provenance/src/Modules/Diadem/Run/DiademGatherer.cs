@@ -55,7 +55,10 @@ internal sealed class DiademGatherer(CoreContext core)
         if (!Finished) return;
         Failure = null;
         Unavailable = cloudedDepleted = SafetyStop = false;
-        if (!Safe() || core.Plans.Catalog is not { } catalog) { FailStart(L("Enter the Diadem before gathering.")); return; }
+        // The scene that plays on entering is waited out by Tick; refusing here skipped the class and left the duty at once (0.58.0 report).
+        if (!DiademSafety.MayStart(Services.Framework.IsInFrameworkUpdateThread && DiademAccess.Inside, Services.Objects.LocalPlayer is { IsDead: false },
+                Services.Condition[ConditionFlag.LoggingOut], BusyFlag() != null)
+            || core.Plans.Catalog is not { } catalog) { FailStart(L("Enter the Diadem before gathering.")); return; }
         var known = Targets(catalog).FirstOrDefault(t => t.ItemId == selected.ItemId);
         if (known == null || quantity < 1) { FailStart(L("Choose a Diadem material and an amount to gather.")); return; }
         if (GameState.JobLevel(known.Job) < Math.Max(10, known.Level)) { FailStart(L($"This material needs gatherer level {Math.Max(10, known.Level)}.")); return; }

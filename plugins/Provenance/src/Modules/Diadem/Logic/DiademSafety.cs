@@ -18,4 +18,8 @@ internal static class DiademSafety
         if (!busy) return Verdict.Go;
         return waitingSince is { } since && now - since >= Bound ? Verdict.Stop : Verdict.Wait;
     }
+
+    /// <summary>Whether gathering may be started: a scene still playing (the duty's opening event) is no reason to refuse, it is waited out.</summary>
+    public static bool MayStart(bool inside, bool alive, bool loggingOut, bool busy)
+        => Classify(inside, alive, loggingOut, busy, default, waitingSince: null) != Verdict.Stop;
 }
