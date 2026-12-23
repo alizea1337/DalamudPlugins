@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.58.4
+
+**Changed**
+
+- Changed the debug log for Logbook sales: it now says why a visit to a merchant was broken off, so a bug report shows the cause.
+
+**Bugs Fixed**
+
+- Fixed a bug that left cutscenes after a quest's hand-in unskipped in allied society quests, class unlocks at the guilds and sightseeing unlock quests: the run had already moved on or ended by then. Stop or `/prov stop` ends the skipping. In allied society quests Pause does too, and with *Pause for cutscenes* on nothing is skipped there, as before.
+- Fixed a bug that could pause Logbook with "Check your bags and the merchant's shop" moments after it sold an item. It now gives the sale up to 12 seconds to show in your bags and gil, and waits a moment when the shop's window is updating. A sale is still never sent twice.
+
 ## 0.58.3
 
 **Changed**
