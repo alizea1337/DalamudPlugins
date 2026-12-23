@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.58.1
+
+**Changed**
+
+- Changed the Run page and the compact card for custom deliveries: they now list everything the round still has to do (buying, crafting, gathering and hand-ins), not only the clients once the hand-ins begin.
+- Changed the message at the end of a Diadem skyward score run in which no class reached the target: it now says so and gives the reason, instead of calling the run finished.
+
+**Bugs Fixed**
+
+- Fixed a bug that made a Diadem run leave again right after going in when a scene played on entry. The run now waits for the scene, up to a minute.
+- Fixed a bug that stopped a run at an open gathering point when the only materials left were out of reach. The Crafting log then paused there with "Leave the gathering point before starting an entry." The gathering point is now finished first.
+- Fixed a bug that sent the Crafting log to the same unreachable material again for every entry it tried one at a time.
+- Fixed a bug that treated some gathering points on a lake bed or the sea floor as if your character were stuck on a roof, so each one cost a round of getting unstuck and often a teleport. Some of these points still can't be reached; the run now gives up on them sooner.
+
 ## 0.58.0
 
 **Aetheryte Tickets**
