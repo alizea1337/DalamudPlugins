@@ -33,7 +33,8 @@ internal sealed class HandInSkipper(ActivityHost activities) : IFrameObserver
         scenes.Begin(now, QuestSteps.Ender(questRow), QuestSteps.TargetNpc());
     }
 
-    /// <summary>The player stopped or paused the run, or it waits for them: what plays from here on is theirs.</summary>
+    /// <summary>The player stopped or paused the run: what plays from here on is theirs. (A run that asks the player for
+    /// something keeps it: a rank quest's cutscene can still be to come.)</summary>
     public void End() => scenes.End();
 
     /// <summary>An event holds the character: the hand-in's closing talk, for one, which nobody clicks through once the run has ended.</summary>

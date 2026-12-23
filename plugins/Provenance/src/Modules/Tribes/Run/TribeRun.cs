@@ -506,7 +506,6 @@ internal sealed unsafe partial class TribeRun : IActivity
     /// <param name="logged">The stepper already wrote it to the run's log.</param>
     private void AwaitUser(string what, bool cutscene = false, bool logged = false)
     {
-        core.HandInSkipper.End();
         play?.Clock.Pause(DateTime.UtcNow);
         travel.Cancel();
         // A step nearer that flies lands first (cut short, the mount drops wherever it is): its trip's own limits bound it.
