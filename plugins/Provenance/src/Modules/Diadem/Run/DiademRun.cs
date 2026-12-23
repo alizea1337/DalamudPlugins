@@ -402,8 +402,9 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     {
         // Changing class before inspecting held items gathers nothing.
         if (!gathered && Stock.FreeSlots() <= core.Config.Security.MinFreeSlots) { ClassFailure(L("Your bags have reached the free-slot limit in Settings.")); return; }
-        // The scene on entry holds the change up: as long as the gatherer waits for one (60 s) comes on top.
-        equipBy = DateTime.UtcNow.AddSeconds(Scene.Busy ? 85 : 25);
+        // Inside, the scene on entry can hold the change up, also one that starts a moment after this: the time the gatherer
+        // gives one comes on top.
+        equipBy = DateTime.UtcNow.AddSeconds(25) + (DiademAccess.Inside ? DiademSafety.Bound : TimeSpan.Zero);
         nextEquip = default;
         Move(Step.Equip, L("Preparing gathering gear"));
     }
