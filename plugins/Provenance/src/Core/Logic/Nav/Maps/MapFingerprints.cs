@@ -16,7 +16,7 @@ namespace Provenance.Core.Logic.Nav.Maps;
 public static class MapFingerprints
 {
     /// <summary>Raise whenever <see cref="AirMapBuilder"/> builds differently from the same input.</summary>
-    public const int FlightBuilderVersion = 5;
+    public const int FlightBuilderVersion = 6;
 
     public static ulong Flight(ZoneScene scene, AirSettings settings, IReadOnlyList<Vector3>? seeds)
     {

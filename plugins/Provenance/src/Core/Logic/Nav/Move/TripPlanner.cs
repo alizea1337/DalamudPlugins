@@ -1734,31 +1734,42 @@ public static class TripPlanner
         var below = maps.GroundUnder(r.From, 200f);
         var whyNotFly = NoFlight(flight);
         string note;
+        TripPlan? lastResort = null;
         if (flight == NavStatus.Ready)
         {
             var ground = below.Value is { } y ? new Vector3(r.From.X, y, r.From.Z) : r.From;
             var (flown, flightWhy, made) = await Flown(maps, r, ground, cancel, turns, variation, model).ConfigureAwait(false);
-            if (flown != null) return (flown, flown.Failure == null ? made : null);
+            if (flown is { LastResort: true }) lastResort = flown;
+            else if (flown != null) return (flown, flown.Failure == null ? made : null);
             whyNotFly = flightWhy;
-            note = L($"No way through the air was found ({flightWhy}); landing here and going on the ground.");
+            note = lastResort != null ? L("Taking the walking route because no flight to the goal was found.")
+                : L($"No way through the air was found ({flightWhy}); landing here and going on the ground.");
         }
         else note = flight == NavStatus.NoFlightMap ? L("This zone's flight map couldn't be made; landing here and going on the ground.") : L($"Landing here: {NoFlight(flight)}.");
+        var landed = await LandHere(maps, r, flight, below, whyNotFly, note, cancel, turns, variation).ConfigureAwait(false);
+        return (lastResort != null && landed is { Failure: not null, Retryable: false } ? lastResort : landed, null);
+    }
+
+    /// <summary>In the air with no flight to the goal: down where the character is, and on foot from there.</summary>
+    private static async Task<TripPlan> LandHere(ITripMaps maps, TripRequest r, NavStatus flight, NavAnswer<float?> below, string whyNotFly, string note,
+        CancellationToken cancel, Turns turns, TripVariation variation)
+    {
         // Straight down is beside a vista's plank, never on it.
-        if (r.LandOnGoal) return (MapFailure(L("No open air close enough over the spot to land right on it."), flight == NavStatus.NotReady, goalSide: false), null);
-        if (!r.Diving && !below.IsReady) return (NotAnswered(below.Status, L("the ground below you")), null);
+        if (r.LandOnGoal) return MapFailure(L("No open air close enough over the spot to land right on it."), flight == NavStatus.NotReady, goalSide: false);
+        if (!r.Diving && !below.IsReady) return NotAnswered(below.Status, L("the ground below you"));
         // Straight down is no landing where the game refused one this trip: bringing the mount down there again does nothing.
         if (below.Value is not { } floor || r.Diving || RefusedBefore(new Vector3(r.From.X, floor, r.From.Z), variation))
-            return (MapFailure(L($"Can't fly on or land here ({whyNotFly})."), flight == NavStatus.NotReady, goalSide: false), null);
+            return MapFailure(L($"Can't fly on or land here ({whyNotFly})."), flight == NavStatus.NotReady, goalSide: false);
         var landing = new Vector3(r.From.X, floor, r.From.Z);
         var down = new TripLeg(LegKind.Fly, new[] { r.From, landing + new Vector3(0, Hover, 0) }, AirMode.Fly, Land: true);
         var walk = await maps.Walk(landing, r.To, cancel).ConfigureAwait(false);
-        if (walk.Status != NavStatus.Ready || walk.Value is not { } path) return (NotAnswered(walk.Status, L("the ground")), null);
+        if (walk.Status != NavStatus.Ready || walk.Value is not { } path) return NotAnswered(walk.Status, L("the ground"));
         var (onFoot, why, passing) = JudgeLandingWalk(path, r, maps);
-        if (!onFoot) return (MapFailure(L($"No way there: {why}, and it can't be flown ({whyNotFly})."), passing || flight == NavStatus.NotReady, GoalSide(path, maps)), null);
+        if (!onFoot) return MapFailure(L($"No way there: {why}, and it can't be flown ({whyNotFly})."), passing || flight == NavStatus.NotReady, GoalSide(path, maps));
         var legs = new List<TripLeg> { down };
         // Brought down, the character is still on its mount.
         AddGround(legs, path.Corners, path.Links, r, turns.Riding);
-        return (new TripPlan(legs, false, note, null), null);
+        return new TripPlan(legs, false, note, null);
     }
 
     /// <param name="ground">The character's ground (under it, when it is in the air): where a way on foot from the goal heads for.</param>

@@ -2622,14 +2622,30 @@ public class NavMoveTripPlannerTests
     };
 
     [Theory]
-    [InlineData(true, LegKind.Fly)]
-    [InlineData(false, LegKind.Walk)] // a tunnel under a lake: rock between the water and the goal
-    public void A_walk_beats_a_dive_led_on_unless_the_goal_itself_lies_in_the_water(bool goalInWater, LegKind kind)
+    [InlineData(true, false, LegKind.Fly)]
+    [InlineData(false, false, LegKind.Walk)] // a cave beside a lake: rock between the water and the goal
+    [InlineData(true, true, LegKind.Fly)]
+    [InlineData(false, true, LegKind.Walk)] // the same from the air: down here, and on foot
+    public void A_walk_beats_a_dive_led_on_unless_the_goal_itself_lies_in_the_water(bool goalInWater, bool inTheAir, LegKind kind)
     {
-        var plan = Plan(WaterOverAWalk(goalInWater), Request(LakeBed, mayFly: true, range: 1.8f) with { VariedEnd = true, EndRange = 2.8f });
+        var request = Request(LakeBed, mayFly: true, range: 1.8f) with { VariedEnd = true, EndRange = 2.8f };
+        if (inTheAir) request = request with { From = new(0, 20, 0), Mounted = true, Flying = true };
+        var plan = Plan(WaterOverAWalk(goalInWater), request);
 
         Assert.Null(plan.Failure);
         Assert.Equal(kind, plan.Legs[^1].Kind);
+    }
+
+    [Fact]
+    public void From_the_air_a_dive_led_on_is_taken_where_no_landing_here_walks_there()
+    {
+        var maps = WaterOverAWalk(goalInWater: false);
+        maps.WalkAnswer = (_, _) => Ready(new GroundPath(PathEnd.GoalOffMesh));
+        var plan = Plan(maps, Request(LakeBed, mayFly: true, mounted: true, range: 1.8f)
+            with { VariedEnd = true, EndRange = 2.8f, From = new(0, 20, 0), Flying = true });
+
+        Assert.Null(plan.Failure);
+        Assert.False(Assert.Single(plan.Legs).Land);
     }
 
     [Fact]
