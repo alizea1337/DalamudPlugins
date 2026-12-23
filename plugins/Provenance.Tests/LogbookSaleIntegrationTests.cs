@@ -242,6 +242,55 @@ public class LogbookSaleIntegrationTests
     }
 
     [Fact]
+    public void AReadThatFailsRightAfterTheSellClickWaitsForThePaymentInsteadOfGivingUp()
+    {
+        var now = DateTime.UnixEpoch;
+        var shop = new Counter { Prompt = null, Broken = true };
+        var sale = new LogSaleTransaction(new(5, 2, 100), now.AddSeconds(12));
+        Assert.Equal(LogSaleProgress.Wait, sale.Tick(now, shop));
+        Assert.NotNull(sale.Trouble);
+        Assert.True(sale.Pending);
+
+        shop.Broken = false;
+        shop.Paid = true;
+        Assert.Equal(LogSaleProgress.Sold, sale.Tick(now.AddSeconds(1), shop));
+        Assert.Empty(shop.Answers);
+    }
+
+    [Fact]
+    public void AReadThatStillFailsAtTheDeadlineIsReportedAndTheSaleKeptForReview()
+    {
+        var now = DateTime.UnixEpoch;
+        var shop = new Counter { Prompt = null, Broken = true };
+        var sale = new LogSaleTransaction(new(5, 2, 100), now.AddSeconds(12));
+        sale.Tick(now, shop);
+        Assert.Throws<InvalidOperationException>(() => sale.Tick(now.AddSeconds(12), shop));
+        Assert.True(sale.Pending);
+    }
+
+    [Fact]
+    public void AnAnswerThatFailedOnItsWayOutIsNeverSentAgain()
+    {
+        var now = DateTime.UnixEpoch;
+        var shop = new Counter { Eligible = true, BreakAfterReply = true };
+        var sale = new LogSaleTransaction(new(5, 2, 100), now.AddSeconds(12));
+        for (var s = 0; s < 5; s++) Assert.Equal(LogSaleProgress.Wait, sale.Tick(now.AddSeconds(s), shop));
+        Assert.Equal(new[] { true }, shop.Answers);
+    }
+
+    [Fact]
+    public void AShopGoneForAMomentBetweenSalesIsWaitedForButNotForLong()
+    {
+        var now = DateTime.UnixEpoch;
+        var menu = new LogSaleMenu();
+        Assert.False(menu.ShopLost(now, there: false));
+        Assert.False(menu.ShopLost(now.AddSeconds(1.5), there: false));
+        Assert.False(menu.ShopLost(now.AddSeconds(1.6), there: true));
+        Assert.False(menu.ShopLost(now.AddSeconds(2.5), there: false)); // a new gap has its own time
+        Assert.True(menu.ShopLost(now.AddSeconds(4.5), there: false));
+    }
+
+    [Fact]
     public void Unreadable_open_sale_prompt_is_declined_at_the_deadline_and_review_clears_the_receipt()
     {
         var now = DateTime.UnixEpoch;
@@ -319,9 +368,11 @@ public class LogbookSaleIntegrationTests
         public bool? Eligible { get; set; }
         public bool? MaySell() => Eligible;
         public bool Refuse { get; set; }
-        public bool Reply(LogSalePrompt prompt, bool accept) { if (Refuse) return false; Answers.Add(accept); return true; }
+        public bool Reply(LogSalePrompt prompt, bool accept) { if (Refuse) return false; Answers.Add(accept); if (BreakAfterReply) throw new InvalidOperationException(); return true; }
+        public bool BreakAfterReply { get; set; }
+        public bool Broken { get; set; }
         public bool Paid { get; set; }
-        public bool Confirmed(LogSaleReceipt receipt) => Paid ? receipt.Confirmed(3, 104, true) : receipt.Confirmed(5, 100, false);
+        public bool Confirmed(LogSaleReceipt receipt) => Broken ? throw new InvalidOperationException() : Paid ? receipt.Confirmed(3, 104, true) : receipt.Confirmed(5, 100, false);
         public bool Declined(LogSaleReceipt receipt, bool dismissed) => receipt.Declined(dismissed, Prompt == null, 5, true);
     }
 }

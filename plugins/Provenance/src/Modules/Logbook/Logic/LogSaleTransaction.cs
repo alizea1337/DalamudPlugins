@@ -25,7 +25,24 @@ internal sealed class LogSaleTransaction(LogSaleReceipt receipt, DateTime deadli
     public bool Pending { get; private set; } = true;
     public DateTime Deadline { get; private set; } = deadline;
 
+    /// <summary>The first error while the sale was checked, for the debug log.</summary>
+    public Exception? Trouble { get; private set; }
+
+    /// <summary>
+    /// One look at the sale. A read that fails before the deadline is tried again on the next look: the click is out, so only the
+    /// bags and the gil can say how it went. Nothing is sent twice, as every answer is noted before it goes out.
+    /// </summary>
     public LogSaleProgress Tick(DateTime now, ILogSaleCounter counter)
+    {
+        try { return Look(now, counter); }
+        catch (Exception e) when (now < Deadline)
+        {
+            Trouble ??= e;
+            return LogSaleProgress.Wait;
+        }
+    }
+
+    private LogSaleProgress Look(DateTime now, ILogSaleCounter counter)
     {
         // The last frame can already show the receipt. Only new actions expire at the deadline.
         if (declining ? counter.Declined(receipt, dismissed) : counter.Confirmed(receipt))

@@ -12,6 +12,18 @@ internal sealed class LogSaleMenu
     public static bool HasRows(uint rows, int values, int? rendered = null)
         => rows is > 0 and <= 32 && values >= 8 + rows && (rendered == null || rows == rendered);
 
+    // The game can take the shop's window or its data away for a moment while it updates after a sale.
+    private static readonly TimeSpan GoneAtMost = TimeSpan.FromSeconds(2);
+    private DateTime? goneSince;
+
+    /// <summary>The shop has been gone, or another one open, for too long to be an update. Nothing is clicked meanwhile.</summary>
+    public bool ShopLost(DateTime now, bool there)
+    {
+        if (there) { goneSince = null; return false; }
+        goneSince ??= now;
+        return now - goneSince.Value >= GoneAtMost;
+    }
+
     public void Interrupted() => idleSince = null;
 
     // Opening the inventory menu has no acknowledgement. A visible menu, even if not yet

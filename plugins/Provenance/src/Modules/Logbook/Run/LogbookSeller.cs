@@ -169,12 +169,16 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
             if (!Interact.IsOpen("Shop")) Finish();
             return;
         }
+        // The Sell click is out: the bags and the gil say how it went, whatever the shop's window does meanwhile.
+        if (step == Step.Receipt) { TickReceipt(now); return; }
         // A visible shop can briefly lose readiness while updating its lists. Never act on that frame.
         var open = LogbookShop.Open();
         if (open == null && Interact.VisibleWindow("Shop") == shopWindow && Interact.Ready("Shop") == null)
         { preparation.Interrupted(); return; }
-        if (open != (vendor!.ShopId, shopWindow))
+        var there = open == (vendor!.ShopId, shopWindow);
+        if (preparation.ShopLost(now, there))
         { Fail(L("The merchant's shop changed or closed during the visit.")); return; }
+        if (!there) { preparation.Interrupted(); return; }
         switch (step)
         {
             case Step.Choose: Choose(now); break;
@@ -182,7 +186,6 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
             case Step.DismissContext:
                 if (!Interact.IsOpen("ContextMenu")) Move(Step.Choose, L("Checking the next Logbook stack"), 12);
                 break;
-            case Step.Receipt: TickReceipt(now); break;
         }
     }
 
@@ -280,6 +283,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         {
             Move(Step.Receipt, L("Waiting for the merchant to pay for the stack"), 12);
             transaction = new(new LogSaleReceipt(before, selected.Quantity, gil.GetValueOrDefault()), deadline);
+            DebugLog.Write("logbook", $"Merchant sale clicked, item {selected.ItemId} x{selected.Quantity}.");
         }) == false)
             Fail(UnconfirmedSale ? CheckLastSale : L("This merchant did not offer to buy the selected stack."));
     }
@@ -301,9 +305,12 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
     private void TickReceipt(DateTime now)
     {
         var sale = transaction!;
+        var troubled = sale.Trouble != null;
         LogSaleProgress progress;
         try { progress = sale.Tick(now, this); }
         catch (Exception e) { UncertainTransaction(e); return; }
+        if (!troubled && sale.Trouble is { } trouble)
+            DebugLog.Write("logbook", $"[!] Merchant sale of item {selected.ItemId}: checking it failed ({trouble.GetType().Name}: {trouble.Message}); looking again.");
         if (progress == LogSaleProgress.TimedOut)
         {
             TraceTimeout();
@@ -355,6 +362,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
     private void UncertainTransaction(Exception e)
     {
         Services.Log.Warning(e, "Could not verify the Logbook merchant transaction");
+        DebugLog.Write("logbook", $"[!] Merchant sale of item {selected.ItemId} couldn't be checked ({e.GetType().Name}: {e.Message}).");
         step = Step.Failed;
         Status = Failure = CheckLastSale;
     }
@@ -390,6 +398,8 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
 
     public void Cancel()
     {
+        if (step == Step.Receipt && UnconfirmedSale)
+            DebugLog.Write("logbook", $"[!] Merchant visit left with the sale of item {selected.ItemId} x{selected.Quantity} not confirmed yet.");
         if (step == Step.Travel) travel.Cancel();
         if (actor != 0 && Ready) Interact.StopApproach(actor);
         if (step == Step.Talk && Ready && !Scene.Busy && spoke && Services.Targets.Target?.GameObjectId == actor
@@ -418,6 +428,8 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
     private void Finish() { Cancel(); step = Step.Done; Status = L("Finished selling Logbook items"); }
     private void Fail(string reason)
     {
+        // An open sale puts its own message in this one's place: the reason is kept here.
+        DebugLog.Write("logbook", $"[!] Merchant visit failed at {step}: {reason}");
         Cancel();
         step = Step.Failed;
         Status = Failure = reason;
