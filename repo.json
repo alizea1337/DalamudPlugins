@@ -73,7 +73,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Changed**\n\n- Changed the flight map: each zone's map is made once more on your next visit, which takes a moment the first time.\n\n**Bugs Fixed**\n\n- Fixed a bug that left gathering points on some lake beds and parts of the sea floor off the flight map, so trips there ended with no way found. Provenance now treats the water there as somewhere to dive.\n- Fixed a bug that kept trips from diving to gathering points in shallow lakes: only the air above the water was tried.\n- Fixed a bug that ended a dive too high above a gathering point between rocks or on a steep bed to open it.\n- Fixed a bug that stopped the last part of a dive to a spearfishing node from counting as close enough.\r\n",
+    "Changelog": "**Changed**\n\n- Changed the \"Skipped …'s cutscene\" message in custom deliveries: it now comes once the game's skip menu has closed, not before.\n\n**Bugs Fixed**\n\n- Fixed a bug that left the game's \"Skip cutscene?\" question unanswered until the cutscene was over, in custom deliveries and in quests Provenance plays. It is now answered while the cutscene plays. With \"pause for cutscenes\" on, nothing is skipped, as before.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -95,13 +95,13 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.58.2.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.58.2/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.58.2/latest.zip",
+    "AssemblyVersion": "0.58.3.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.58.3/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.58.3/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1798040666
+    "LastUpdate": 1798041704
   },
   {
     "Author": "alizea1337",
