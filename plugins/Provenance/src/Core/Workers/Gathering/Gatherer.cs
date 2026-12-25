@@ -470,6 +470,7 @@ internal sealed unsafe class Gatherer
         bool CanReach(uint t) => reach.TryGetValue(t, out var r) ? r : reach[t] = Teleporter.CanReach(t);
 
         var candidates = new List<(GatherTarget Target, GatherPoint Point, long Score)>();
+        var closed = new List<(uint Item, TimeSpan? Opens)>();
         var job = GameState.CurrentJob;
         var skipped = false;
         var homeWorldNeeded = false;
@@ -520,7 +521,11 @@ internal sealed unsafe class Gatherer
                 if (!OnGatheringWorld(p)) { homeOnly = true; continue; }
                 if (abandoned.Contains(p.BaseId) || drops.Blocks(t.ItemId, p.BaseId, p.TerritoryId == here && inView.ContainsKey(p.PointId))) { dropped = true; continue; }
                 any = true;
-                if (p.Timed && !WindowAvailable(p, now)) continue;
+                if (p.Timed && !WindowAvailable(p, now))
+                {
+                    closed.Add((t.ItemId, TimedWindows.Wait(p.TerritoryId, p.BaseId, p.Mask, now)));
+                    continue;
+                }
                 if (givenUp.TryGetValue(p.BaseId, out var until) && DateTime.UtcNow < until) { skipped = true; continue; }
                 // Timed nodes first (short windows), then this zone, then the cheapest teleport; the job already on breaks a tie.
                 var cost = p.TerritoryId == here ? 0 : unlocked.Where(d => d.TerritoryId == p.TerritoryId).Select(d => (int)d.GilCost).DefaultIfEmpty(5000).Min();
@@ -552,7 +557,7 @@ internal sealed unsafe class Gatherer
             Waiting = true;
             WaitingToRetry = skipped;
             lastVisitEnd = null;
-            Status = skipped ? L("Gave up on a node for a while; trying it again soon") : L("No node is up right now");
+            Status = skipped ? L("Gave up on a node for a while; trying it again soon") : TimedNodeWindows.WaitingText(closed, Catalog.ItemName);
             Wait(3);
             return;
         }

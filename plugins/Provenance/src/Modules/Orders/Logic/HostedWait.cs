@@ -15,6 +15,13 @@ internal static class HostedWait
     /// </summary>
     public static readonly TimeSpan HandBackMargin = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// The detail of a run that stands and waits for a reason. An expedition shows it in place of the headline, so there what is
+    /// waited for and how long comes first.
+    /// </summary>
+    public static string Detail(bool hosted, string headline, string reason)
+        => hosted && reason.Length > 0 ? $"{headline}. {reason}" : reason;
+
     /// <param name="decision">The scheduler's decision this tick.</param>
     /// <param name="workNow">A worker is busy or has work it can do now (a node open, a fish biting).</param>
     /// <param name="lead">How early the run sets off for a timed node.</param>

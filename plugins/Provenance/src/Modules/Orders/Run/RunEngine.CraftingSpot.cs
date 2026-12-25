@@ -154,8 +154,7 @@ internal sealed partial class RunEngine
         {
             if (placeBetween) HandBackToGathering(log: false);
             if (safeHere && craft && logCraftPlace == null) { StartCraftingBetween(next); return true; }
-            Headline = WaitingHeadline();
-            Detail = gatheringWait.Status;
+            StandAndWait(gatheringWait.Status);
             return true;
         }
         if (Services.Objects.LocalPlayer is not { IsDead: false } me || GameState.AreaLoads.Loading || InDuty) return false;
@@ -167,8 +166,7 @@ internal sealed partial class RunEngine
             requiredPlace: craft ? LogDestination : null);
         if (standReason != null)
         {
-            Headline = WaitingHeadline();
-            Detail = standReason;
+            StandAndWait(standReason);
             return true;
         }
         if (place == null && safeHere)
@@ -210,9 +208,14 @@ internal sealed partial class RunEngine
         }
         if (placeBetween) HandBackToGathering(log: false);
         gatheringWait.Failed(DateTimeOffset.UtcNow, why);
+        StandAndWait(gatheringWait.Status);
+        Add(gatheringWait.Status, true);
+    }
+
+    private void StandAndWait(string reason)
+    {
         Headline = WaitingHeadline();
-        Detail = gatheringWait.Status;
-        Add(Detail, true);
+        Detail = HostedWait.Detail(hosted, Headline, reason);
     }
 
     /// <summary>A crafting place a trip couldn't reach: left out of the choice for the rest of the session (a spot by an aetheryte isn't a place).</summary>

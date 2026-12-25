@@ -17,6 +17,17 @@ public sealed class HostedWaitTests
                 new ScheduledTarget(2, Supply.Gather, ordinaryLeft ? 4 : 0, 0),
             ], Now, Lead, canCraft);
 
+    /// <summary>An expedition has one line for both, and shows the headline only when there is no detail.</summary>
+    [Fact]
+    public void An_expedition_gets_the_countdown_before_the_reason_for_standing_there()
+    {
+        const string waiting = "Waiting for a timed node (opens in 12 min)", reason = "No aetheryte in this zone to wait at.";
+        Assert.Equal("Waiting for a timed node (opens in 12 min). No aetheryte in this zone to wait at.", HostedWait.Detail(true, waiting, reason));
+        Assert.Equal("", HostedWait.Detail(true, waiting, ""));
+        // The Run page shows the headline above it.
+        Assert.Equal(reason, HostedWait.Detail(false, waiting, reason));
+    }
+
     [Fact]
     public void An_expedition_run_hands_back_when_only_closed_timed_nodes_remain_for_long()
     {

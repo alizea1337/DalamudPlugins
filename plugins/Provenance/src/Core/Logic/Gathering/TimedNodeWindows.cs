@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Timing;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Gathering;
 
@@ -48,6 +50,12 @@ internal sealed class TimedNodeWindows
         resumeAt.Remove(key);
         return Eorzea.UntilOpen(mask, now);
     }
+
+    /// <summary>What the gatherer waits for with every node closed: the one that opens first, and when.</summary>
+    /// <param name="closed">Each closed node still needed, and how long until it opens (null: not at all).</param>
+    public static string WaitingText(IEnumerable<(uint Item, TimeSpan? Opens)> closed, Func<uint, string> name)
+        => closed.Where(c => c.Opens != null).OrderBy(c => c.Opens).FirstOrDefault() is { Opens: { } opens, Item: var item }
+            ? L($"Waiting for {name(item)}: its node opens in {CompactText.Span(opens)}") : L("No node is up right now");
 
     // At the end of this opening the sheet supplies the next opening, including windows across midnight.
     public void Harvested(uint territory, uint group, uint mask, DateTimeOffset opened)

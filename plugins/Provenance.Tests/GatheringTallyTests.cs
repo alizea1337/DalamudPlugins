@@ -831,6 +831,17 @@ public class GatheringTallyTests
         Assert.Equal(WaitAction.Gather, wait.Next(Schedule(2, true), false, false, now.AddMinutes(18), lead, hosted: true));
     }
 
+    [Fact]
+    public void With_every_node_closed_the_gatherer_names_the_one_that_opens_first_and_when()
+    {
+        static string Name(uint item) => item == 1 ? "Levin Quartz" : "Birch Log";
+        Assert.Equal("Waiting for Birch Log: its node opens in 7 min", TimedNodeWindows.WaitingText(
+            [(1, TimeSpan.FromMinutes(12)), (2, TimeSpan.FromMinutes(7)), (1, null)], Name));
+        // No window ahead for anything left: nothing to count down to.
+        Assert.Equal("No node is up right now", TimedNodeWindows.WaitingText([(1, null)], Name));
+        Assert.Equal("No node is up right now", TimedNodeWindows.WaitingText([], Name));
+    }
+
     /// <summary>An expedition shows the status in place of the headline, and only the headline says what it waits for and how long.</summary>
     [Fact]
     public void A_hosted_wait_leaves_the_countdown_in_the_headline_to_be_read()

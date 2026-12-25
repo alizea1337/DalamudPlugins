@@ -3461,6 +3461,7 @@
  "Waiting for {0} to bite ({1}), caught first for Fisher's Intuition": "Warte darauf, dass {0} beißt ({1}), zuerst gefangen für Fischers Intuition",
  "Waiting for {0} to swim by": "Warte darauf, dass {0} vorbeischwimmt",
  "Waiting for {0}'s weather": "Warte auf das Wetter für {0}",
+ "Waiting for {0}: its node opens in {1}": "Warte auf {0}: Der Sammelpunkt öffnet in {1}",
  "Waiting for {0}. The next window opens at {1} local time.": "Warte auf {0}. Das nächste Zeitfenster öffnet sich um {1} Uhr Ortszeit.",
  "Waiting for {0}. The node opens at {1:g} local time.": "Warte auf {0}. Der Sammelplatz öffnet um {1:g} Uhr Ortszeit.",
  "Waiting to abandon the mission: {0}": "Warte darauf, die Mission abzubrechen: {0}",
