@@ -389,6 +389,11 @@ internal sealed partial class RunEngine
         Add(why ?? L("Collectables done; turning them in for scrips."), false);
     }
 
+    private int scripSteps;
+
+    /// <summary>Changes with every collectable of the round, turn-in, purchase and book read: the Logbook gives a batch more time for it.</summary>
+    private int ScripSteps => scripSteps * 1000 + plans.ScripTasks.Sum(t => plans.CollectablesHeld(t.Option.ItemId).Count);
+
     /// <summary>Scrips earned: plan again; earn more if still short (up to three rounds), else on to the order.</summary>
     private void AfterTurnIn()
     {
@@ -417,6 +422,7 @@ internal sealed partial class RunEngine
             Stop(stillFull, true, now: true);
             return;
         }
+        scripSteps++;
         if (TurnIn.TurnedIn == 0) Add(L("The appraiser took none of the leftover collectables; going on without them."), false);
         // A dropped-kind visit can leave other kinds from this round waiting for the next stop. The run's own leftovers
         // never become the next round's starting copies; the originals and anything added later stay protected.
@@ -483,6 +489,7 @@ internal sealed partial class RunEngine
             if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? L("Stopped."), pendingStopProblem, now: true); return; }
             if (Phase == RunPhase.Pausing && (Books.IsPaused || Books.Finished)) { PauseErrand(); return; }
             if (Phase != RunPhase.Running || !Books.Finished) return;
+            scripSteps++;
             plans.Invalidate();
             ReadBooks();
             return;

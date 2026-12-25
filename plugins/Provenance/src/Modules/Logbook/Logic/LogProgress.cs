@@ -103,6 +103,10 @@ internal interface ILogBatchWorker : ILogWorker
     (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack { get; }
     /// <summary>The id of the entry being crafted now, or 0.</summary>
     uint Crafting { get; }
+    /// <summary>
+    /// Changes while a batch gets on without recording anything yet, as it does while it earns scrips. Asked only when the batch's time is up.
+    /// </summary>
+    int Progress => 0;
     LogBatchLimits Limits();
     /// <summary>How early a run sets off for a timed node.</summary>
     TimeSpan TimedLead { get; }

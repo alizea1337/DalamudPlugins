@@ -282,6 +282,51 @@ public class NavAirMapTests
         Assert.InRange(plan.Legs[0].Points[^1].Z, 88, 110);
     }
 
+    /// <summary>In game the flight map keeps only air that joins the zone's open sky: in a cave there is none at all.</summary>
+    [Fact]
+    public async Task ATripFromACaveTheFlightMapLeavesOutRidesOutTooAndFlies()
+    {
+        var scene = new ZoneScene.Builder().Floor(-60, -300, 120, 400, 0)
+            .Block(new(8, 0, 0), new(10, 24, 40)).Block(new(50, 0, 0), new(52, 24, 40)).Block(new(8, 0, 0), new(52, 24, 2))
+            .Block(new(8, 0, 38), new(28, 24, 40)).Block(new(32, 0, 38), new(52, 24, 40)).Block(new(28, 3.5f, 38), new(32, 24, 40))
+            .Block(new(8, 23, 0), new(52, 24, 40)).Build();
+        using var ground = new GroundMap(GroundSettings.Game);
+        var tiles = new GroundTileBuilder(ground.Settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, ground.Settings)) ground.Add(tiles.Build(scene, tile));
+        var air = AirMapBuilder.Build(scene, null, [new Vector3(0, 1, -200)], out _, aetheryteSeeds: true);
+        var maps = new LoadedTripMaps(ground, air, ZoneFixes.Empty);
+        Assert.Null(maps.Lift(new(30, 1, 20), AirMode.Fly));
+
+        var plan = await TripPlanner.Plan(maps, new TripRequest(new(30, 0, 20), new(30, 0, -250), 1.5f, true, true, false, false, false), CancellationToken.None);
+
+        Assert.Null(plan.Failure);
+        Assert.Equal([LegKind.Walk, LegKind.Fly], plan.Legs.Take(2).Select(l => l.Kind));
+        Assert.InRange(plan.Legs[0].Points[^1].Z, 40, 70);
+    }
+
+    /// <summary>Two halls with their doors facing each other, 360 yalms apart, and the goal deep in the second one.</summary>
+    [Fact]
+    public async Task ATripFromOneHallIntoAnotherFliesTheLongPartInBetween()
+    {
+        var scene = new ZoneScene.Builder().Floor(-60, -60, 180, 560, 0)
+            .Block(new(8, 0, 0), new(10, 24, 40)).Block(new(50, 0, 0), new(52, 24, 40)).Block(new(8, 0, 0), new(52, 24, 2))
+            .Block(new(8, 0, 38), new(28, 24, 40)).Block(new(32, 0, 38), new(52, 24, 40)).Block(new(28, 3.5f, 38), new(32, 24, 40))
+            .Block(new(8, 23, 0), new(52, 24, 40))
+            .Block(new(8, 0, 400), new(10, 24, 490)).Block(new(50, 0, 400), new(52, 24, 490)).Block(new(8, 0, 488), new(52, 24, 490))
+            .Block(new(8, 0, 400), new(28, 24, 402)).Block(new(32, 0, 400), new(52, 24, 402)).Block(new(28, 3.5f, 400), new(32, 24, 402))
+            .Block(new(8, 23, 400), new(52, 24, 490)).Build();
+        using var ground = new GroundMap(GroundSettings.Game);
+        var tiles = new GroundTileBuilder(ground.Settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, ground.Settings)) ground.Add(tiles.Build(scene, tile));
+        var maps = new LoadedTripMaps(ground, AirMapBuilder.Build(scene), ZoneFixes.Empty);
+
+        var plan = await TripPlanner.Plan(maps, new TripRequest(new(30, 0, 10), new(30, 0, 450), 1.5f, true, true, false, false, false), CancellationToken.None);
+
+        Assert.Null(plan.Failure);
+        Assert.Equal([LegKind.Walk, LegKind.Fly], plan.Legs.Take(2).Select(l => l.Kind));
+        Assert.InRange(plan.Legs[0].Points[^1].Z, 40, 70); // flown from the first door, not ridden to the second
+    }
+
     /// <summary>A wall right across the world with a tunnel through it, <paramref name="height"/> yalms high.</summary>
     private static ZoneScene Tunnel(float height)
         => new ZoneScene.Builder().Floor(-60, -300, 120, 360, 0)

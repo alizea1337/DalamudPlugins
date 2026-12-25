@@ -86,7 +86,10 @@ internal sealed class PlanService : IDisposable
     private Logic.Planning.StockGains? runGains;
     private Func<uint, bool, int>? gearGained;
 
-    /// <summary>How many of an ordered item the run put in the Armoury Chest: the plan counts them, though they are in neither the bags nor the saddlebag.</summary>
+    /// <summary>
+    /// How many of an ordered item the run put in the Armoury Chest, or, when ordered items at hand count, how many are there or worn: the
+    /// plan counts them, though they are in neither the bags nor the saddlebag.
+    /// </summary>
     public int InArmoury(uint itemId, bool hq = false) => gearGained is { } gained && Order.Wants(itemId) ? gained(itemId, hq) : 0;
 
     /// <param name="moduleData">The modules' own game data, read along with the catalogue (which starts being read right here).</param>
@@ -133,6 +136,7 @@ internal sealed class PlanService : IDisposable
     {
         if (temporaryOrder == null) throw new InvalidOperationException("Recipe production needs its own plan.");
         exactRecipes = recipes.ToList();
+        if (stock == null || stock != LogStock) scripsForOrder.Clear();
         LogStock = stock;
         exactQuality = Math.Max(0, minimumQuality);
         temporaryOrder.Name = name;
@@ -207,6 +211,18 @@ internal sealed class PlanService : IDisposable
     /// collectables earns for the rest.
     /// </summary>
     private Logic.Scrips.ScripBudget scripBudget = Logic.Scrips.ScripBudget.None;
+
+    private readonly Dictionary<uint, int> scripsForOrder = new();
+
+    /// <summary>
+    /// The scrips a Logbook batch leaves alone because the order on Plan is about to spend them. Looked up once per batch: what the batch
+    /// earns itself is its own, however much more the order would buy with it.
+    /// </summary>
+    private int ScripsForOrder(uint currency)
+        => LogStock == null || stockSource is not { } main ? 0
+            : scripsForOrder.TryGetValue(currency, out var kept) ? kept : scripsForOrder[currency] = main.OrderSpendsNow(currency);
+
+    private int OrderSpendsNow(uint currency) => (int)Math.Min(GameState.CurrencyCount(currency), scripBudget.SpentNow(ScripCosts(), currency));
 
     /// <summary>The run buys this now: the scrips at hand pay for it (after the cheaper purchases in the plan).</summary>
     public bool BuyNow(uint itemId) => scripBudget.BuyNow.ContainsKey(itemId);
@@ -403,6 +419,12 @@ internal sealed class PlanService : IDisposable
             runGains = start.Gains(now);
             if (now != null) gearGained = (item, hq) => start.GearGained(now, item, hq);
         }
+        // Counting what is already there counts it where the game puts it.
+        if (temporaryOrder == null && CountFinishedTargets && c.Stock.Inventory)
+        {
+            var gear = Stock.Gear();
+            gearGained = (item, hq) => gear.GetValueOrDefault((item, hq));
+        }
         // A run in the middle of earning scrips keeps its rounds (see KeepScripTasks).
         var held = KeepScripTasks?.Invoke() == true ? ScripPools : Array.Empty<Logic.Scrips.ScripPool>();
         Plan = BuildPlan(Order, catalog);
@@ -414,7 +436,7 @@ internal sealed class PlanService : IDisposable
         // and the next round of collectables earns for the rest, up to the scrip cap (a big batch takes several rounds).
         var costs = ScripCosts().ToList();
         scripBudget = Services.ClientState.IsLoggedIn
-            ? Logic.Scrips.ScripBudget.Allocate(costs, GameState.CurrencyCount, ScripCap)
+            ? Logic.Scrips.ScripBudget.Allocate(costs, id => GameState.CurrencyCount(id) - ScripsForOrder(id), id => ScripCap(id) - ScripsForOrder(id))
             : Logic.Scrips.ScripBudget.None;
         // Collectables don't stack: a round gathers no more than the bags take, keeping the run's free slots and a margin.
         var slots = Services.ClientState.IsLoggedIn
@@ -553,17 +575,14 @@ internal sealed class PlanService : IDisposable
                 options = options with { TimedGatheringCharacter = Services.PlayerState.ContentId };
         }
         var held = owned;
-        if (runGains is { } gains)
+        if (runGains is { } gains) options = options with { TargetGained = gains.Of };
+        // Ordered gear in the Armoury Chest is held as well (a gain counts only as far as it is).
+        var chest = gearGained == null ? [] : order.Lines.Where(l => l.Open).Select(l => l.ItemId).Distinct().Where(id => InArmoury(id) > 0).ToList();
+        if (chest.Count > 0)
         {
-            options = options with { TargetGained = gains.Of };
-            // A gain counts only as far as it is held: ordered gear the run put in the Armoury Chest is.
-            var chest = order.Lines.Where(l => l.Open).Select(l => l.ItemId).Distinct().Where(id => InArmoury(id) > 0).ToList();
-            if (chest.Count > 0)
-            {
-                held = new Dictionary<uint, int>(owned);
-                foreach (var id in chest) held[id] = held.GetValueOrDefault(id) + InArmoury(id);
-                options = options with { HqOwned = id => ownedHq.GetValueOrDefault(id) + InArmoury(id, hq: true) };
-            }
+            held = new Dictionary<uint, int>(owned);
+            foreach (var id in chest) held[id] = held.GetValueOrDefault(id) + InArmoury(id);
+            options = options with { HqOwned = id => ownedHq.GetValueOrDefault(id) + InArmoury(id, hq: true) };
         }
         var plan = exactRecipes != null && order == temporaryOrder
             ? Planner.CraftEachOnce(exactRecipes, catalog, RecipeMaterials, options, LogStock?.Completed)
@@ -623,15 +642,23 @@ internal sealed class PlanService : IDisposable
     }
 
     /// <summary>
-    /// <see cref="OptionsFor"/> for a run that plans and pays for itself (the Logbook's batches): whether it can buy with scrips doesn't
-    /// go by what the order on Plan spends or earns.
+    /// <see cref="OptionsFor"/> for a run that plans and pays for itself (the Logbook's batches): it can buy with scrips when it can earn
+    /// them or has them, less those the order on Plan is about to spend.
     /// </summary>
-    public PlannerOptions OptionsForOwnRun(GameCatalog catalog)
+    /// <param name="spent">Scrips other entries of the same run use, by currency (<see cref="CountScrips"/>).</param>
+    public PlannerOptions OptionsForOwnRun(GameCatalog catalog, IReadOnlyDictionary<uint, long>? spent = null)
     {
         var earnable = new Dictionary<uint, bool>(); // looked at once per scrip: it goes through every collectable
         bool Earns(uint currency) => earnable.TryGetValue(currency, out var known) ? known : earnable[currency] = CanEarn(currency, catalog);
         return OptionsFor(catalog).WithOwnScrips((id, amount) => BookOffer(id) is { } offer
-            && (GameState.CurrencyCount(offer.CurrencyItemId) >= CostAt(offer, amount).Spend || Earns(offer.CurrencyItemId)));
+            && (GameState.CurrencyCount(offer.CurrencyItemId) - OrderSpendsNow(offer.CurrencyItemId) - (spent?.GetValueOrDefault(offer.CurrencyItemId) ?? 0)
+                >= CostAt(offer, amount).Spend || Earns(offer.CurrencyItemId)));
+    }
+
+    /// <summary>Adds what this many of an item cost at its exchange to what is spent.</summary>
+    public void CountScrips(Dictionary<uint, long> spent, uint itemId, int amount)
+    {
+        if (BookOffer(itemId) is { } offer) spent[offer.CurrencyItemId] = spent.GetValueOrDefault(offer.CurrencyItemId) + CostAt(offer, amount).Spend;
     }
 
     /// <summary>Why no gil vendor sells an item to this character yet: what the first of them asks for; null when one does.</summary>

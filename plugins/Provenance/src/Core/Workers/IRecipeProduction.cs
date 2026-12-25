@@ -22,6 +22,9 @@ internal interface IRecipeProduction
         Begin(recipes[0]);
     }
 
+    /// <summary>Changes with every step of earning scrips (a collectable, a turn-in, a purchase, a book read).</summary>
+    int ScripSteps => 0;
+
     /// <summary>Recipes of the last batch that were left out (recipe id → why): before the start, or skipped by the crafter.</summary>
     IReadOnlyDictionary<uint, string> LeftOut => EmptyLeftOut;
 

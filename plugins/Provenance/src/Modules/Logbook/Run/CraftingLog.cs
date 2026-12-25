@@ -92,13 +92,11 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
         return null;
     }
 
-    /// <summary>What the run couldn't get for this entry (<see cref="LogNeed.Of"/>); null when the entry can't be worked on yet anyway.</summary>
-    /// <param name="held">What is at hand. The finished parts this entry uses up are taken off it, so entries asked in turn share them.</param>
-    public IReadOnlyList<LogNeed>? CannotGet(LogEntry entry, PlannerOptions options, Dictionary<uint, int> held)
+    /// <summary>What the run couldn't get for this entry (<see cref="LogNeedStock.Of"/>); null when the entry can't be worked on yet anyway.</summary>
+    public IReadOnlyList<LogNeed>? CannotGet(LogEntry entry, PlannerOptions options, LogNeedStock held)
     {
         if (core.Plans.Catalog is not { } catalog || RecipeOf(entry) is not { } recipe || Inspect(entry, DateTimeOffset.UtcNow).Blocked != null) return null;
-        return LogNeed.Of(stock => Planner.CraftOnce(recipe, catalog, stock, options), held, L("get this material first"),
-            (part, used) => held[part] = Math.Max(0, held.GetValueOrDefault(part) - used));
+        return held.Of(recipe.RecipeId, stock => Planner.CraftOnce(recipe, catalog, stock, options), L("get this material first"));
     }
 
     public LogBatchFacts Probe(LogEntry entry) => ProbeTogether([entry]);
@@ -134,7 +132,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
         }
         var newStacks = stock.NewStacks(plan);
         if (entries.Count == 1) zonesOf[entries[0].Id] = zones;
-        return new LogBatchFacts(null, obtain, timed, newStacks, plan.VendorGil) { Nodes = nodes };
+        return new LogBatchFacts(null, obtain, timed, newStacks, plan.VendorGil) { Nodes = nodes, Scrips = plan.Lines.Any(l => l.WillBuy) };
     }
 
     public void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack)
@@ -160,6 +158,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
     public IReadOnlyCollection<uint> FailedItems => failure == null ? core.RecipeProduction.FailedItems : [];
     public IReadOnlyCollection<uint> ShortAfterCraft => failure == null ? core.RecipeProduction.ShortAfterCraft : [];
     public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack => failure == null ? core.RecipeProduction.WindowHandBack : null;
+    public int Progress => core.RecipeProduction.ScripSteps;
     public uint Crafting => failure == null ? core.RecipeProduction.CraftingRecipeId : 0;
     public LogBatchLimits Limits() => new(Stock.FreeSlots(), core.Config.Security.MinFreeSlots, core.RecipeProduction.GilLeft);
     public TimeSpan TimedLead => TimeSpan.FromMinutes(core.Config.Run.TimedLeadMinutes);

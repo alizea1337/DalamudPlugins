@@ -46,6 +46,18 @@ public sealed class LogBatchTests
         Assert.Equal(new uint[] { 1, 3 }, Ids(choice));
     }
 
+    [Fact]
+    public void Entries_that_need_scrips_go_after_the_others_in_a_batch_of_their_own()
+    {
+        LogBatchCandidate Scrips(uint id) => Entry(id, [Ore]) with { Facts = Entry(id, [Ore]).Facts with { Scrips = true } };
+        Assert.Equal(new uint[] { 2, 4 }, Ids(LogBatch.Choose([Scrips(1), Entry(2, [Ore]), Scrips(3), Entry(4)], Roomy)));
+        Assert.Equal(new uint[] { 1, 3 }, Ids(LogBatch.Choose([Scrips(1), Scrips(3)], Roomy)));
+        // Heading back for a timed node, one that needs scrips would hold up the rest as well.
+        var due = Entry(5, timed: [TimedLog]);
+        Assert.Equal(new uint[] { 5, 4 }, Ids(LogBatch.Choose([due, Scrips(1), Entry(4)], Roomy,
+            due: new HashSet<LogEntry> { due.Entry }, dueItems: new HashSet<uint> { TimedLog, Ore })));
+    }
+
     private static uint[] Ids(LogBatchChoice choice) => choice.Entries.Select(e => e.Id).ToArray();
 
     [Fact]

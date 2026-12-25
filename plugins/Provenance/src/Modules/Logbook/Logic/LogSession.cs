@@ -79,6 +79,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// <summary>What each entry of the running batch takes and where it ranked, to put back the ones a hand-back doesn't concern.</summary>
     private readonly Dictionary<LogEntry, (LogBatchFacts Facts, Rank Rank)> batchFacts = [];
     private bool stoppingForWindow;
+    /// <summary>The worker's <see cref="ILogBatchWorker.Progress"/> when the batch last got its time.</summary>
+    private int progress;
 
     public bool Active => phase != Phase.Ended;
     public bool Paused => phase == Phase.Paused;
@@ -502,6 +504,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         deadline = now.Add(ActionTime);
         if (entries.Count > 1) notes.Add(L($"Planning {entries.Count} entries together: {Names(entries)}."));
         batcher.Begin(entries, startingGil, handBack);
+        progress = batcher.Progress;
         Status = worker.Status;
     }
 
@@ -551,7 +554,10 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
         if (!worker.Finished && worker.Failure == null)
         {
-            if (now >= deadline) Stop(L("The current action took too long to finish. Check it in game."), true, true, now);
+            if (now < deadline) return;
+            // Hours can go by before the first entry is recorded while scrips are earned for it.
+            if (batcher.Progress is var reached && reached != progress) (progress, deadline) = (reached, now.Add(ActionTime));
+            else Stop(L("The current action took too long to finish. Check it in game."), true, true, now);
             return;
         }
 

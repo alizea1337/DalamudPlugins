@@ -100,6 +100,17 @@ internal sealed partial class RunEngine
         plans.RebuildCountingScripsAgain();
     }
 
+    public void TakeBackMakeAgain(OrderCheckpoint saved)
+    {
+        if (!CanEdit(saved) || !saved.MadeAgain(plans.Order)) return;
+        saved.TakeBackMakeAgain(plans.Order);
+        core.Changed();
+        Review = null;
+        nextReview = default;
+        startChecks.Invalidate();
+        plans.RebuildCountingScripsAgain();
+    }
+
     public void Forget(OrderCheckpoint saved)
     {
         if (!CanEdit(saved)) return;

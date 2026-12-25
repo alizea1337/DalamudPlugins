@@ -2416,17 +2416,19 @@ public static class TripPlanner
     private const int RideOutTries = 3;
 
     /// <summary>
-    /// The air where the character stands is shut in (a cave, a hall, a town under a dome) and doesn't join the goal's: along the walk to
-    /// the goal, the first ground under other air, ridden to, and the flight from there. A flight that leaves a long walk (it only crosses
-    /// a second cave) is taken when nothing further on flies better. Null when the walk never comes out, takes a crossing before it
-    /// does, or no flight goes on from there. The trip works its flight out again once it is there (<see cref="Trip"/>).
+    /// The air where the character stands is shut in (a cave, a hall, a town under a dome) and doesn't join the goal's, or the flight map
+    /// has none there at all (it leaves out caves without an aetheryte): along the walk to the goal, the first ground under other air,
+    /// ridden to, and the flight from there. A flight that leaves a long walk (it only crosses a second cave) is taken when none further
+    /// on is quicker. Null when the walk never comes out, takes a crossing before it does, or no flight goes on from there. The trip
+    /// works its flight out again once it is there (<see cref="Trip"/>).
     /// </summary>
     private static async Task<TripPlan?> RideOut(ITripMaps maps, TripRequest r, GroundPath walk, CancellationToken cancel, Turns turns, TripVariation variation,
         TripTimeModel model)
     {
-        if (maps.Lift(r.From + Vector3.UnitY, AirMode.Fly) is not { } inside) return null;
         TripPlan? shorter = null;
-        var airs = new List<(Vector3 At, int Tries)> { (inside, RideOutTries) };
+        var airs = new List<(Vector3 At, int Tries)>();
+        if (AirOver(r.From) is { } inside) airs.Add((inside, RideOutTries));
+        var most = airs.Count + RideOutTries;
         var corners = walk.Corners;
         var gone = 0f;
         for (var i = 1; i < corners.Count; i++)
@@ -2439,12 +2441,11 @@ public static class TripPlanner
             {
                 var at = corners[i - 1] + leg / length * d;
                 if (Vector3.Distance(at, r.To) < FlyFrom) return shorter;
-                if (maps.Lift(at + Vector3.UnitY, AirMode.Fly) is not { } free || Flat(free, at) > LandingAcross
-                    || maps.GroundUnder(free, LandDepth).Value is not { } floor || MathF.Abs(floor - at.Y) > SameLevel) continue;
+                if (AirOver(at) is not { } free) continue;
                 var air = airs.FindIndex(a => maps.AirNear(free, AirMode.Fly, a.At) is { } same && Vector3.Distance(same, free) < 0.1f);
                 if (air < 0)
                 {
-                    if (airs.Count > RideOutTries) return shorter;
+                    if (airs.Count >= most) return shorter;
                     air = airs.Count;
                     airs.Add((free, 0));
                 }
@@ -2455,7 +2456,8 @@ public static class TripPlanner
                 {
                     var way = corners.Take(i).Append(at).ToArray();
                     var plan = flown with { MountFirst = !r.Mounted, Legs = [new TripLeg(LegKind.Walk, way) { Turn = turns.Riding }, .. flown.Legs] };
-                    if (WalkAfterFlight(flown) < FlyFrom) return plan;
+                    if (WalkAfterFlight(flown) < FlyFrom)
+                        return shorter != null && model.Estimate(shorter, r).Seconds <= model.Estimate(plan, r).Seconds ? shorter : plan;
                     shorter ??= plan;
                     airs[air] = airs[air] with { Tries = RideOutTries };
                 }
@@ -2463,6 +2465,11 @@ public static class TripPlanner
             gone += length;
         }
         return shorter;
+
+        // The nearest free air can lie behind a wall or over the roof: only what is right over this ground counts.
+        Vector3? AirOver(Vector3 at)
+            => maps.Lift(at + Vector3.UnitY, AirMode.Fly) is { } free && Flat(free, at) <= LandingAcross
+                && maps.GroundUnder(free, LandDepth).Value is { } floor && MathF.Abs(floor - at.Y) <= SameLevel ? free : null;
     }
 
     /// <summary>Out along a walking path from the goal: the first point with open air over it that the flight reaches.</summary>

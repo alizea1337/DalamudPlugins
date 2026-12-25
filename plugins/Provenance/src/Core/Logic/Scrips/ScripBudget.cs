@@ -28,6 +28,11 @@ public sealed record ScripBudget(IReadOnlyDictionary<uint, int> BuyNow, IReadOnl
 {
     public static readonly ScripBudget None = new(new Dictionary<uint, int>(), new Dictionary<uint, int>(), new Dictionary<uint, int>());
 
+    /// <summary>What <see cref="BuyNow"/> costs in one currency.</summary>
+    /// <param name="costs">What the budget was made from.</param>
+    public long SpentNow(IEnumerable<ScripCost> costs, uint currency)
+        => costs.Where(c => c.Currency == currency && BuyNow.ContainsKey(c.ItemId)).DistinctBy(c => c.ItemId).Sum(c => (c with { Amount = BuyNow[c.ItemId] }).Spend);
+
     /// <param name="have">Scrips the character has, by currency item.</param>
     /// <param name="cap">Most of a currency the character can hold (int.MaxValue when unlimited).</param>
     public static ScripBudget Allocate(IEnumerable<ScripCost> costs, Func<uint, int> have, Func<uint, int> cap)

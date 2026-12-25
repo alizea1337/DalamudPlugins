@@ -1309,7 +1309,7 @@ public sealed partial class Trip
         }
         if (!s.Mounted)
         {
-            Fail(L("The mount was lost before taking off."));
+            if (!WalkOnAfterRide(s.Time)) Fail(L("The mount was lost before taking off."));
             return TripOrder.Still();
         }
         if (s.MoveState > 5)

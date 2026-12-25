@@ -34,6 +34,7 @@ public class LogbookBatchSessionTests
         public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? HandBack;
         public LogBatchLimits Room = new(100, 5, null);
         public uint CraftingNow;
+        public int Progress { get; set; }
         public bool Stopping, Cancelled;
         public int Handoffs;
         public bool PausedAfterHunt { get; set; }
@@ -1159,5 +1160,22 @@ public class LogbookBatchSessionTests
         }
         public void Tick() { }
         public void Cancel() { }
+    }
+
+    [Fact]
+    public void A_batch_that_earns_scrips_gets_more_time_as_long_as_it_gets_on()
+    {
+        var worker = new Worker();
+        var run = Make(worker, File);
+        Frames(run, Now);
+        worker.Progress = 7;
+        Frames(run, Now.AddHours(2.1));
+        Assert.True(run.Active);
+        Frames(run, Now.AddHours(4));
+        Assert.True(run.Active);
+        // Nothing more since: now it is stuck.
+        Frames(run, Now.AddHours(4.3));
+        Assert.False(run.Active);
+        Assert.True(run.Problem);
     }
 }

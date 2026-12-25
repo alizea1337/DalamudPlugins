@@ -71,4 +71,19 @@ public class ScripBudgetTests
         Assert.Empty(b.ToEarn);
         Assert.Empty(b.Later);
     }
+
+    [Fact]
+    public void What_a_plan_buys_now_is_spoken_for()
+    {
+        // 300 at hand: ten Flint Corn (150), and the 450 book waits. A run of its own may use the other 150.
+        ScripCost[] costs = [new(FlintCorn, Orange, 15, 10), new(Book, Orange, 450, 1)];
+        var b = Allocate(300, costs);
+        Assert.Equal(150, b.SpentNow(costs, Orange));
+        Assert.Equal(0, b.SpentNow(costs, 1));
+        // Whole bundles are paid for, whatever is wanted of the last one.
+        ScripCost[] bundles = [new(FlintCorn, Orange, 50, 25, Units: 10)];
+        Assert.Equal(150, Allocate(1000, bundles).SpentNow(bundles, Orange));
+        Assert.Equal(100, Allocate(120, bundles).SpentNow(bundles, Orange));
+        Assert.Equal(0, ScripBudget.None.SpentNow(costs, Orange));
+    }
 }

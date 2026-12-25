@@ -17,6 +17,9 @@ internal sealed record LogBatchFacts(string? Blocked, IReadOnlySet<uint> Obtain,
     /// <summary>Actual gathering point IDs for materials planned for gathering, including alternative points.</summary>
     public IReadOnlyList<(uint Item, uint Point)> Nodes { get; init; } = [];
 
+    /// <summary>The run buys something for it with scrips, and may have to earn them first.</summary>
+    public bool Scrips { get; init; }
+
     public static LogBatchFacts BlockedBy(string reason) => new(reason, new HashSet<uint>(), new HashSet<uint>(), new HashSet<uint>(), 0);
 
     /// <summary>Everything it needs is in the bags: it can be crafted straight away.</summary>
@@ -54,6 +57,10 @@ internal static class LogBatch
     /// <summary>The most entries one run plans together (a bigger plan only grows the risk of one failure costing them all).</summary>
     public const int MaxEntries = 10;
 
+    /// <remarks>
+    /// Entries that need scrips never share a batch with others: earning them can take hours, and what goes wrong there is no reason to
+    /// leave out the rest. They have their turn when no other candidate is left.
+    /// </remarks>
     /// <param name="ranked">Candidates, best first.</param>
     /// <param name="due">Entries waiting for a timed node that is about to open: when any is a candidate, the batch is that
     /// group, the candidates that need its node and the entries ready to craft, nothing else.</param>
@@ -94,8 +101,9 @@ internal static class LogBatch
         }
 
         if (open.Count == 0) return new LogBatchChoice([], blocked);
-        TryAdd(open[0]);
-        var rest = open.Skip(1).Select((c, rank) => (Candidate: c, Rank: rank)).ToList();
+        var first = open.FirstOrDefault(c => !c.Facts.Scrips) ?? open[0];
+        TryAdd(first);
+        var rest = open.Where(c => c != first).Select((c, rank) => (Candidate: c, Rank: rank)).ToList();
         while (rest.Count > 0 && batch.Count < MaxEntries)
         {
             var best = rest
@@ -117,6 +125,7 @@ internal static class LogBatch
             if (batch.Count >= MaxEntries || items.Contains(c.Entry.ItemId)) return;
             if (batch.Count > 0)
             {
+                if (c.Facts.Scrips != batch[0].Facts.Scrips) return;
                 // One entry alone always goes (as before batching); a bigger batch must fit the bags and the gil.
                 if (limits.LimitReason(stacks.Union(c.Facts.NewStackItems).Count(), gil + c.Facts.Gil) is { } why)
                 {

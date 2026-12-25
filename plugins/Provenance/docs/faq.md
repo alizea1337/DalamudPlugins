@@ -152,8 +152,8 @@ count too. Check any unresolved purchase or delivery against the game before ack
 If another order is on Plan, **Load the saved order** lets you replace it when the saved progress can be
 restored. Loading alone starts nothing. **Approve and resume** starts a fresh vendor allowance in addition
 to earlier purchases. Choose **Forget saved progress** to discard the saved order progress.
-Nothing restarts automatically. If you chose *Make again* for an item the run had finished, load the saved order to finish
-the run first, or forget its progress and start the order as it is.
+Nothing restarts automatically. If you chose *Make again* for an item the run had finished, choose *Take back Make again* to
+finish the run first, or forget its progress and start the order as it is.
 
 Keep **Inventory and crystals** on and make sure all gains are visible in the stock you count.
 If timed gathering progress has changed, or the same item has both HQ and ordinary requests,
@@ -230,7 +230,8 @@ run is over. The Retainers setting names it. Open it at a summoning bell to coun
 ### What happens to an order line once its items are made?
 
 It stays on the Plan page, marked as done, and isn't made again. Choose *Make again* on the line to make the
-same amount once more, on top of what you already made.
+same amount once more, on top of what you already made. With *Count ordered items I already have* on, lines aren't
+marked: what you hold counts, the Armoury Chest included, and what you used up is made again.
 
 ### Where do the time estimates come from?
 
@@ -630,15 +631,15 @@ cause of a batch failure is unclear. A failed retry leaves the other recipes in 
 Some ingredients can't be gathered, bought or crafted by a run, such as drops from a duty. The Crafting tab lists
 them before you start, with how many you're short and how many missing entries need them. Put them in your
 bags first, or Logbook leaves those entries out. Your bags only count while *Inventory and crystals* is on under
-Settings, General. Materials and folklore tomes sold for scrips are listed only when you're short of scrips and
-the run can't earn them. Recipes above your level, without a gearset or whose master
-book you haven't read are not looked at.
+Settings, General. Materials and folklore tomes sold for scrips are listed when no exchange you can use sells them,
+or when you're short of scrips and the run can't earn them. Scrips the order on Plan is about to spend are kept
+for it. Recipes above your level, without a gearset or whose master book you haven't read are not looked at.
 
 ### What does Logbook sell when my bags are nearly full?
 
 With fewer than 10 bag slots free, Logbook visits an NPC vendor to sell spare items it crafted, gathered or
-caught, including gear the game put in your Armoury Chest. It remembers them when a run is paused or stopped, until you log out
-or take them out of your bags. On all three tabs it keeps ingredients for unfinished Crafting Log recipes
+caught. Gear the game put in your Armoury Chest is sold along with them; on its own it causes no visit. Logbook
+remembers these items when a run is paused or stopped, until you log out or take them out of your bags. On all three tabs it keeps ingredients for unfinished Crafting Log recipes
 and your current order, including materials used to make other ingredients. It also keeps your selected
 crafting food and medicine. Logbook checks again at the shop in case you changed your order. If a sale
 would take items you already had or leave you short for a craft, the whole stack stays in your bags.

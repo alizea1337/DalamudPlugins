@@ -254,6 +254,11 @@ public sealed class RecoveryTests
         Assert.False(saved.Matches(order));
         Assert.True(saved.MadeAgain(order));
 
+        // Taken back, the run can be resumed on this very order.
+        saved.TakeBackMakeAgain(order);
+        Assert.Equal([true, false], order.Lines.Select(l => l.Done));
+        Assert.True(saved.Matches(order));
+
         // Loaded again, the order is as the run left it: the bows done, the lumber open.
         var loaded = saved.LoadOrder(new OrderQueue())!;
         Assert.Equal([true, false], loaded.Lines.Select(l => l.Done));

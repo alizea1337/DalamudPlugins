@@ -82,6 +82,7 @@ internal sealed partial class RunEngine
         public IReadOnlyCollection<uint> ShortAfterCraft { get; private set; } = [];
         public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack => run.WindowHandBack;
         public long? GilLeft => spending.Remaining(core.Config.Security.MaxGilPerRun);
+        public int ScripSteps => run.ScripSteps;
         public uint CraftingRecipeId => !Finished && run.Active && run.Crafting ? run.Crafter.Current?.Recipe.RecipeId ?? 0 : 0;
         public string Status
         {

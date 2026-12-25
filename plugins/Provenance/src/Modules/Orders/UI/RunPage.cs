@@ -271,14 +271,19 @@ internal sealed class RunPage : Page, IFrameObserver
 
     private void DrawLoadOrder(OrderCheckpoint saved)
     {
+        if (saved.MadeAgain(Plans.Order))
+        {
+            Ui.Wrapped(L("You chose Make again for an item this run had finished. Take that back to finish the run first, or forget the saved progress and start the order as it is now."), Palette.TextMuted);
+            if (Ui.Button(L("Take back Make again"), Ui.Kind.Secondary, FontAwesomeIcon.Undo, id: "##takeBackMakeAgain"))
+                Services.Framework.RunOnFrameworkThread(() => Runs.TakeBackMakeAgain(saved));
+            return;
+        }
         if (!saved.CanLoadOrder)
         {
             Ui.Wrapped(L("The order on Plan has changed. Only the original order with its timed gathering progress can resume."), Palette.Warn);
             return;
         }
         var current = Plans.Order;
-        if (saved.MadeAgain(current))
-            Ui.Wrapped(L("You chose Make again for an item this run had finished. Load the saved order to finish the run first, or forget the saved progress and start the order as it is now."), Palette.TextMuted);
         var armed = replace is { } ask && ReferenceEquals(saved, ask.Saved) && ask.Current.Matches(current);
         if (!current.IsEmpty)
             Ui.Wrapped(L($"Loading this order replaces \"{current.Name}\" on Plan, including any timed gathering progress."), Palette.Warn);

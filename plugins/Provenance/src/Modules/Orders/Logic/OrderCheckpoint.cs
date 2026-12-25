@@ -114,6 +114,14 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
 
     private bool Reopened(Order order) => Finished is { Count: > 0 } finished && order.Lines.Any(l => IsOpenMakeMore(l) && finished.Contains(l.ItemId));
 
+    /// <summary>What the run had finished is done again, so it can be resumed on this order, timed gathering progress and all.</summary>
+    internal void TakeBackMakeAgain(Order order) => MarkFinished(order);
+
+    private void MarkFinished(Order order)
+    {
+        foreach (var line in order.Lines.Where(l => IsOpenMakeMore(l) && Finished?.Contains(l.ItemId) == true)) line.Done = true;
+    }
+
     // Restock lines are never done.
     private static bool IsOpenMakeMore(OrderLine line) => line.Open && line.Mode == OrderMode.MakeMore;
 
@@ -125,7 +133,7 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
         if (!CanLoadOrder) return null;
         if (Prepared?.Matches(Original) == true) queue.Prepared = Prepared.Copy();
         var order = QueuePrep.Copy(Original);
-        foreach (var line in order.Lines.Where(l => IsOpenMakeMore(l) && Finished?.Contains(l.ItemId) == true)) line.Done = true;
+        MarkFinished(order);
         return order;
     }
 
