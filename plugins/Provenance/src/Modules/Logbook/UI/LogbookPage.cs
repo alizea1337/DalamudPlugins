@@ -135,7 +135,37 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         var snapshot = module.Preview(Selected);
         DrawProgress(snapshot, width);
         DrawOptions(width);
+        if (Selected == LogKind.Crafting && !Run.Active) DrawNeeds(width);
         if (snapshot is { Missing.Count: > 0 }) DrawMissing(snapshot, width);
+    }
+
+    private bool allNeeds;
+
+    /// <summary>Before the start: what the run can't get, so the player can, and which entries stay open without it.</summary>
+    private void DrawNeeds(float width)
+    {
+        var needs = module.Needs;
+        if (needs.Count == 0 || Plans.Catalog is not { } catalog) return;
+        const int shownFirst = 5;
+        Ui.BeginCard(width: width);
+        using (Ui.F.Strong.Push()) Ui.Text(L("Get these yourself before starting"));
+        ImGui.SameLine(0, 10 * Ui.S);
+        Ui.Chip($"{needs.Count:N0}", Palette.Warn);
+        Ui.Wrapped(L("The run can't get these by itself. Put them in your bags first, or it leaves out the entries that need them."), Palette.TextMuted);
+        ImGui.Dummy(new Vector2(0, 4 * Ui.S));
+        foreach (var (need, missing) in needs.Take(allNeeds ? needs.Count : shownFirst))
+        {
+            var name = catalog.ItemName(need.ItemId);
+            var entries = need.Entries == 1 ? L("for 1 entry") : L($"for {need.Entries:N0} entries");
+            var at = Ui.ListRow(RowLead.Item(catalog.ItemIcon(need.ItemId)), name, $"{need.Reason.TrimEnd('.')} · {entries}", null, $"{missing:N0}×", actions: 38 * Ui.S);
+            Ui.AtRowEnd(at, () =>
+            {
+                if (Ui.IconButton("##needcopy" + need.ItemId, FontAwesomeIcon.Copy, L("Copy item name"), Ui.Kind.Secondary)) ImGui.SetClipboardText(name);
+            });
+        }
+        if (needs.Count > shownFirst && Ui.LinkButton(allNeeds ? L("Show fewer") : L($"Show all {needs.Count:N0}"), Palette.Accent,
+                allNeeds ? FontAwesomeIcon.AngleUp : FontAwesomeIcon.AngleDown)) allNeeds = !allNeeds;
+        Ui.EndCard();
     }
 
     /// <summary>The book the Hunting tab shows (the picked one, else the current job's).</summary>

@@ -733,6 +733,7 @@ public sealed class Plugin : IDalamudPlugin
             GameState.AreaLoads.Observe(pause.Loading);
             // First: YesAlready and TextAdvance stand aside before a run that just started or resumed does anything.
             OtherPlugins.Tick(Context);
+            if (!Activities.AnyActive) RetainerCache.ReadList(Config);
             Plans.Tick();
             PlaceTest.Tick();
             if (player != null && !pause.Loading) Context.PlaceWatch.ObserveBell();

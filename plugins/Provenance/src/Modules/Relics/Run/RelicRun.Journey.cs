@@ -27,7 +27,7 @@ internal sealed partial class RelicRun
         return RelicReader.Read(data, jobs, core.Reservations.Current, seen, out stock, saved, CanProduce,
             preview ? CheckProduction : null, Settings.AllowExchange ? Settings.MaxScripsPerRun : 0,
             Settings.AllowExchange ? GilLimit : default, Settings.Earned(data.Track.Series).GetValueOrDefault(Character),
-            RetainerCache.For(core.Config, Character), Settings.AllowLucisBuyBack, Settings.MaxSealsPerRun);
+            RetainerCache.Counted(core.Config, Character), Settings.AllowLucisBuyBack, Settings.MaxSealsPerRun);
     }
 
     // Build the longer forecast only on request, never every frame while the page is open.

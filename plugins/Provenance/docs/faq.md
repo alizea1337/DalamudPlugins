@@ -223,6 +223,14 @@ Materials count from your inventory, crystals and saddlebag, and from your retai
 counts. Ordered items themselves are made on top of what you own: 1,000 owned and 2,000 ordered means 2,000
 more. *Count ordered items I already have* (Settings, General) changes that.
 
+A retainer that can't be called at the bell, for example after its subscription ended, stops counting once the
+run is over. The Retainers setting names it. Open it at a summoning bell to count its items again.
+
+### What happens to an order line once its items are made?
+
+It stays on the Plan page, marked as done, and isn't made again. Choose *Make again* on the line to make the
+same amount once more, on top of what you already made.
+
 ### Where do the time estimates come from?
 
 Crafting times come from each rotation's length at your checked stats, and your own runs adjust the rest:
@@ -613,10 +621,18 @@ If an earlier craft uses up an ingredient and a later recipe is skipped for lack
 again and tries the unfinished recipe once on its own. It also tries unfinished recipes individually when the
 cause of a batch failure is unclear. A failed retry leaves the other recipes in the queue.
 
+### Why does the Crafting tab list items to get myself?
+
+Some ingredients can't be gathered, bought or crafted by a run, such as drops from a duty. The Crafting tab lists
+them before you start, with how many you're short and how many missing entries need them. Put them in your
+bags first, or Logbook leaves those entries out. Recipes above your level, without a gearset or whose master
+book you haven't read are not looked at.
+
 ### What does Logbook sell when my bags are nearly full?
 
 With fewer than 10 bag slots free, Logbook visits an NPC vendor to sell spare items it crafted, gathered or
-caught during the current run. On all three tabs it keeps ingredients for unfinished Crafting Log recipes
+caught, including gear the game put in your Armoury Chest. It remembers them when a run is paused or stopped, until you log out
+or take them out of your bags. On all three tabs it keeps ingredients for unfinished Crafting Log recipes
 and your current order, including materials used to make other ingredients. It also keeps your selected
 crafting food and medicine. Logbook checks again at the shop in case you changed your order. If a sale
 would take items you already had or leave you short for a craft, the whole stack stays in your bags.
@@ -819,7 +835,8 @@ action, that action is used on the quest's enemies, and the run rides on past an
 Where a quest has a key item for a weakened enemy, the run stops attacking and uses the item. An item that can
 be thrown from 10 yalms or more is thrown first, and where the quest wants nothing else of the enemy only the
 item is used. Before going after the next of the quest's enemies, or a step close by that can call some up,
-the run waits for health to come back to 70% (at most 40 seconds). Whatever attacks is fought at once.
+the run waits for health to come back to 70% (at most 40 seconds). At level 100 it doesn't wait before enemies
+below level 85. Whatever attacks is fought at once.
 
 ### What if a fight goes badly?
 

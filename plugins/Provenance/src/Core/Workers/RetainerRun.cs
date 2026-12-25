@@ -81,7 +81,7 @@ internal sealed unsafe class RetainerRun
     {
         listRetried = false;
         work.Clear();
-        foreach (var r in retainers.Where(r => r.Items.Count > 0)) work.Enqueue(r);
+        foreach (var r in retainers.Where(r => r.Items.Count > 0 && !Data.RetainerCache.WouldNotOpen(r.Retainer))) work.Enqueue(r);
         current = null;
         pendingMove = null;
         Failure = null;
@@ -379,6 +379,7 @@ internal sealed unsafe class RetainerRun
             Wait(1);
             return;
         }
+        Data.RetainerCache.DidNotOpen(current.Value.Retainer);
         log(L("One of the retainers wasn't found at the bell; skipped."), true);
         current = null;
     }
@@ -387,7 +388,16 @@ internal sealed unsafe class RetainerRun
     {
         if (Interact.Ready("InventoryRetainerLarge") != null || Interact.Ready("InventoryRetainer") != null) { Go(Step.Withdraw, 30); return; }
         // Before the menu: an entry that does nothing would otherwise be chosen again without end.
-        if (DateTime.UtcNow > deadline) { Fail(L($"Retainer {number}'s menu didn't open.")); return; }
+        if (DateTime.UtcNow > deadline)
+        {
+            // A menu that is up but has no known entry is Provenance's trouble, not the retainer's.
+            if (Interact.Menu() != null) { Fail(L($"Retainer {number}'s menu didn't open.")); return; }
+            Data.RetainerCache.DidNotOpen(current!.Value.Retainer);
+            log(L($"Retainer {number} couldn't be called, so it was skipped. Its items don't count until you open it at a summoning bell."), true);
+            current = null;
+            Go(Step.PickRetainer, 10);
+            return;
+        }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         if (Interact.Choose(ItemsEntry)) { Wait(1); return; }
         Wait(0.3);

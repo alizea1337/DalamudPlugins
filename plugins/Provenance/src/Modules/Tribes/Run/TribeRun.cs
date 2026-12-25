@@ -936,7 +936,7 @@ internal sealed unsafe partial class TribeRun : IActivity
     private List<(ulong Retainer, string Name, List<(uint Item, int Amount)> Items)> RetainerWork(List<CrystalNeed> needs)
     {
         var result = new Dictionary<ulong, (string Name, List<(uint, int)> Items)>();
-        if (!Services.PlayerState.IsLoaded || RetainerCache.For(core.Config, Services.PlayerState.ContentId) is not { } all) return new();
+        if (!Services.PlayerState.IsLoaded || RetainerCache.Counted(core.Config, Services.PlayerState.ContentId) is not { } all) return new();
         foreach (var n in needs)
         {
             var need = n.Short;

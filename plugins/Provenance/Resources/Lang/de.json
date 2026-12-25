@@ -6243,5 +6243,17 @@
  "Buy {0} from {1}": "{0} bei {1} kaufen",
  "Craft {0}": "{0} herstellen",
  "Gather {0}": "{0} sammeln",
- "Hand in {0} × {1}": "{0} × {1} abgeben"
+ "Hand in {0} × {1}": "{0} × {1} abgeben",
+ "Everything on this order is done. Choose Make again on Plan for what you want more of.": "Alles in diesem Auftrag ist fertig. Wähle unter Plan „Noch einmal herstellen“ für das, wovon du mehr willst.",
+ "Everything on this order is done": "Alles in diesem Auftrag ist fertig",
+ "Done: {0:N0}": "Fertig: {0:N0}",
+ "Make again": "Noch einmal herstellen",
+ "Puts this item back on the plan, on top of what you already made.": "Setzt diesen Gegenstand wieder auf den Plan, zusätzlich zu dem, was du schon hergestellt hast.",
+ "The run can't get these by itself. Put them in your bags first, or it leaves out the entries that need them.": "Der Lauf kann diese nicht selbst besorgen. Leg sie vorher in dein Inventar, sonst lässt er die Einträge aus, die sie brauchen.",
+ "for 1 entry": "für 1 Eintrag",
+ "for {0:N0} entries": "für {0:N0} Einträge",
+ "Show fewer": "Weniger anzeigen",
+ "Show all {0:N0}": "Alle {0:N0} anzeigen",
+ "Retainer {0} couldn't be called, so it was skipped. Its items don't count until you open it at a summoning bell.": "Gehilfe {0} konnte nicht gerufen werden und wurde übersprungen. Seine Gegenstände zählen erst wieder, wenn du ihn an einer Rufglocke öffnest.",
+ "{0}: can't be called, so its items don't count. Open it at a summoning bell to count them again.": "{0}: kann nicht gerufen werden, darum zählen seine Gegenstände nicht. Öffne ihn an einer Rufglocke, damit sie wieder zählen."
 }

@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
 using Provenance.Core;
+using Provenance.Core.Data;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Logbook.Game;
 using Provenance.Modules.Logbook.Logic;
@@ -98,6 +101,47 @@ internal sealed class LogbookModule : IModule, IFrameObserver
         if (scanning == kind) scan = null;
     }
 
+    private LogNeedScan? needScan;
+    private IReadOnlyList<LogNeed> needs = [];
+    private DateTime needsAgain;
+    private string needsFor = "";
+    private const double NeedsMillisecondsPerFrame = 2;
+
+    /// <summary>What the picked jobs' missing crafting entries need that a run can't get, less what is at hand.</summary>
+    public IReadOnlyList<(LogNeed Need, int Short)> Needs { get; private set; } = [];
+
+    /// <summary>A few entries a frame while the crafting log is on screen and no run works; the whole list again every minute.</summary>
+    private void ScanNeeds(LogProgress progress, DateTime now)
+    {
+        var picked = string.Join(",", core.Config.LogbookCraftJobs);
+        if (picked != needsFor) { needsFor = picked; needs = []; Needs = []; needScan = null; needsAgain = default; }
+        if (needScan == null)
+        {
+            if (now < needsAgain || core.Plans.Catalog is not { } catalog) return;
+            var options = core.Plans.OptionsFor(catalog);
+            needScan = new(LogJobs.Pick(progress.Missing, core.Config.LogbookCraftJobs), e => ((CraftingLog)disciplines[LogKind.Crafting]).CannotGet(e, options));
+        }
+        var started = Stopwatch.GetTimestamp();
+        do
+        {
+            if (needScan.Step() is not { } list) continue;
+            needs = list;
+            needScan = null;
+            needsAgain = now.AddMinutes(1);
+            break;
+        }
+        while (Stopwatch.GetElapsedTime(started).TotalMilliseconds < NeedsMillisecondsPerFrame);
+    }
+
+    private DateTime needsCounted;
+
+    private void CountNeeds(DateTime now)
+    {
+        if (now < needsCounted || Stock.ForRecipes(core.Config) is not { } stock) return;
+        needsCounted = now.AddSeconds(1);
+        Needs = needs.Select(n => (n, n.Short(stock.Available.GetValueOrDefault(n.ItemId)))).Where(n => n.Item2 > 0).ToList();
+    }
+
     private (LogProgress? For, IReadOnlyList<JobTally> Tally) craftTally;
 
     /// <summary>Each crafter's share of the crafting log (worked out again only when the log has been read again).</summary>
@@ -122,6 +166,9 @@ internal sealed class LogbookModule : IModule, IFrameObserver
             snapshots.Clear();
             readAfter.Clear();
             scan = null;
+            needScan = null;
+            needs = []; Needs = [];
+            needsAgain = default;
             character = who;
         }
         if (who == 0 || !LogbookCharacter.Ready || core.Plans.Catalog is not { } catalog) return;
@@ -136,6 +183,7 @@ internal sealed class LogbookModule : IModule, IFrameObserver
         var kind = visible ? watched : Run.Kind;
         if (scan != null && kind != scanning) scan = null;
         if (kind == LogKind.Hunting) { Hunting.Observe(now); return; }
+        if (kind == LogKind.Crafting && !core.Activities.AnyActive && Preview(kind) is { } known) { ScanNeeds(known, now); CountNeeds(now); }
         if (now < readAfter.GetValueOrDefault(kind)) return;
         var discipline = disciplines[kind];
         scanning = kind;

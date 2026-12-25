@@ -161,7 +161,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   It checks the spot before it starts crafting and when it resumes. Between timed nodes, it allows for
   the return trip and, if you're elsewhere, the trip to the crafting place.
   With no *Craft here* place selected, it can work on other recipes while a timed node is closed.
-  With fewer than 10 bag slots free, it can sell spare items from the current run to an NPC vendor.
+  With fewer than 10 bag slots free, it can sell spare items it made or gathered to an NPC vendor.
   *Sell spare Logbook items* is on by default for crafting, gathering and fishing. *Start a Fish Guide voyage* chooses a
   sailing where you can catch a missing fish. The fourth tab, *Hunting Log*, groups remaining targets by area
   for each class and your Grand Company. Pick a target to travel there or hunt it with the displayed job.
@@ -318,7 +318,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
       that can be thrown from 10 yalms or more is thrown first, and where the quest wants nothing else of the
       enemy only the item is used.
     - Health: before going after the next of the quest's enemies, or a step close by that can call some up,
-      the run waits for health to come back to 70% (at most 40 seconds). Whatever attacks is fought at once.
+      the run waits for health to come back to 70% (at most 40 seconds). At level 100 it doesn't wait before
+      enemies below level 85. Whatever attacks is fought at once.
     - When a fight goes badly: an enemy that isn't attacking and can't be reached or hurt is left after a
       time (45 seconds without reaching it, 30 seconds without hurting it, 3 minutes in all). Something that
       attacks is fought for as long as it takes, with a notification after 3 minutes; one that can't be

@@ -38,14 +38,16 @@ internal static class SettingRows
         var v = st.Retainers;
         var known = Services.PlayerState.IsLoaded ? Data.RetainerCache.For(core.Config, Services.PlayerState.ContentId) : null;
         var hint = known is { Count: > 0 }
-            ? L($"Counts what your {known.Count} known retainers held when last opened; a run takes it out at a summoning bell.")
+            ? L($"Counts what your {known.Values.Count(r => r.Usable)} known retainers held when last opened; a run takes it out at a summoning bell.")
             : L("Open each retainer once at a summoning bell so Provenance knows what they hold; a run then takes it out.");
         if (Ui.Checkbox(L("Retainers"), ref v, hint, tag: Ui.Recommendation(tour, v, Recommended.Retainers))) { st.Retainers = v; core.Changed(); }
         if (!st.Retainers || known is not { Count: > 0 }) return;
         foreach (var r in known.Values.OrderBy(r => r.Name))
         {
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
-            using (Ui.F.Small.Push()) Ui.Muted(L($"{r.Name}: {r.Items.Count} kinds of items, seen {Logic.Text.Words.Ago(r.SeenUtc)}"));
+            using (Ui.F.Small.Push())
+                if (r.Usable) Ui.Muted(L($"{r.Name}: {r.Items.Count} kinds of items, seen {Logic.Text.Words.Ago(r.SeenUtc)}"));
+                else Ui.Text(L($"{r.Name}: can't be called, so its items don't count. Open it at a summoning bell to count them again."), Palette.Warn);
         }
     }
 

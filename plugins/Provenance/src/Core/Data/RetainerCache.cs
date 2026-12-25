@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.Game;
 
 namespace Provenance.Core.Data;
@@ -11,6 +12,10 @@ public sealed class RetainerStock
     public string Name { get; set; } = "";
     public DateTime SeenUtc { get; set; }
     public Dictionary<uint, int> Items { get; set; } = new();
+    /// <summary>What the game's list last said, and whether the items count (<see cref="Logic.Run.RetainerUse"/>).</summary>
+    public bool Listed { get; set; } = true;
+    public bool Usable { get; set; } = true;
+    internal Logic.Run.RetainerUse Use { get => new(Listed, Usable); set => (Listed, Usable) = (value.Listed, value.Usable); }
 }
 
 /// <summary>
@@ -58,14 +63,61 @@ internal static unsafe class RetainerCache
             }
         }
 
+        NotOpened.Remove(retainer->RetainerId);
         Captured?.Invoke(retainer->RetainerId, items);
         var mine = For(config, Services.PlayerState.ContentId, create: true)!;
         var stock = new RetainerStock { Name = retainer->NameString, SeenUtc = DateTime.UtcNow, Items = items };
-        if (mine.TryGetValue(retainer->RetainerId, out var old) && SameItems(old.Items, items)) { old.SeenUtc = stock.SeenUtc; return true; }
+        if (mine.TryGetValue(retainer->RetainerId, out var old) && old.Use == Logic.Run.RetainerUse.Opened && SameItems(old.Items, items)) { old.SeenUtc = stock.SeenUtc; return true; }
         mine[retainer->RetainerId] = stock;
         config.Save();
         return true;
     }
+
+    private static string listSeen = "";
+    private static DateTime nextList;
+
+    /// <summary>
+    /// Framework thread, between runs (a retainer leaving the count during one would look like items lost): which remembered retainers
+    /// can be called. <c>Available</c> is undocumented, so it is believed only while the list calls at least one retainer available.
+    /// </summary>
+    public static void ReadList(Configuration config)
+    {
+        if (DateTime.UtcNow < nextList || !Services.PlayerState.IsLoaded || For(config, Services.PlayerState.ContentId) is not { Count: > 0 } mine) return;
+        nextList = DateTime.UtcNow.AddSeconds(1);
+        foreach (var id in NotOpened)
+            if (mine.TryGetValue(id, out var stock)) stock.Use = stock.Use.DidNotOpen();
+        if (NotOpened.Count > 0) config.Save();
+        NotOpened.Clear();
+        var rm = RetainerManager.Instance();
+        if (rm == null || !rm->IsReady) return;
+        var listed = new Dictionary<ulong, bool>();
+        foreach (ref var r in rm->Retainers)
+            if (r.RetainerId != 0) listed[r.RetainerId] = r.Available;
+        if (!listed.ContainsValue(true)) return;
+        var changed = false;
+        foreach (var (id, stock) in mine)
+        {
+            if (!listed.TryGetValue(id, out var available)) continue;
+            var use = stock.Use.Read(available);
+            changed |= use != stock.Use;
+            stock.Use = use;
+        }
+        // No names: how many the game lists, and how many of the remembered ones count.
+        var seen = $"{listed.Count} listed, {listed.Values.Count(a => a)} available; {mine.Count} remembered, {mine.Values.Count(r => r.Usable)} counted";
+        if (seen != listSeen) Game.DebugLog.Write("retainers", seen);
+        listSeen = seen;
+        if (changed) config.Save();
+    }
+
+    private static readonly HashSet<ulong> NotOpened = [];
+
+    /// <summary>A retainer was called at the bell and didn't come: once the run is over its items don't count until it is opened.</summary>
+    public static void DidNotOpen(ulong retainer) => NotOpened.Add(retainer);
+    public static bool WouldNotOpen(ulong retainer) => NotOpened.Contains(retainer);
+
+    /// <summary>The remembered retainers whose items count.</summary>
+    public static Dictionary<ulong, RetainerStock>? Counted(Configuration config, ulong contentId)
+        => For(config, contentId)?.Where(r => r.Value.Usable).ToDictionary(r => r.Key, r => r.Value);
 
     public static Dictionary<ulong, RetainerStock>? For(Configuration config, ulong contentId, bool create = false)
     {
@@ -78,7 +130,7 @@ internal static unsafe class RetainerCache
     public static Dictionary<uint, int> Totals(Configuration config)
     {
         var totals = new Dictionary<uint, int>();
-        if (!Services.PlayerState.IsLoaded || For(config, Services.PlayerState.ContentId) is not { } mine) return totals;
+        if (!Services.PlayerState.IsLoaded || Counted(config, Services.PlayerState.ContentId) is not { } mine) return totals;
         foreach (var r in mine.Values)
         foreach (var (id, n) in r.Items)
             totals[id] = totals.GetValueOrDefault(id) + n;
@@ -89,7 +141,7 @@ internal static unsafe class RetainerCache
     public static Dictionary<ulong, IReadOnlyDictionary<uint, int>> ByRetainer(Configuration config)
     {
         var all = new Dictionary<ulong, IReadOnlyDictionary<uint, int>>();
-        if (!Services.PlayerState.IsLoaded || For(config, Services.PlayerState.ContentId) is not { } mine) return all;
+        if (!Services.PlayerState.IsLoaded || Counted(config, Services.PlayerState.ContentId) is not { } mine) return all;
         foreach (var (id, r) in mine) all[id] = r.Items;
         return all;
     }
