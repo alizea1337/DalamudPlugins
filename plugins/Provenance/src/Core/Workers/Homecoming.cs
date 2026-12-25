@@ -49,6 +49,8 @@ internal sealed unsafe class Homecoming
     private bool walkFailed;
     /// <summary>How long the door may take to show at the plot's entrance, before the teleport.</summary>
     private static readonly TimeSpan DoorShowsWithin = TimeSpan.FromSeconds(3);
+    /// <summary>How long the door may take to show once the area has loaded.</summary>
+    private static readonly TimeSpan DoorAfterLoading = TimeSpan.FromSeconds(15);
     private int legs;
     /// <summary>Where the last walk ends: somewhere within the place's radius of its point, and how close to get to that.</summary>
     private Vector2 spotTarget;
@@ -293,7 +295,7 @@ internal sealed unsafe class Homecoming
                 {
                     // Landed at the estate, but no door in sight yet: they appear once the area has loaded.
                     step = Step.FindDoor;
-                    deadline = DateTime.UtcNow.AddSeconds(15);
+                    deadline = DateTime.UtcNow + DoorAfterLoading;
                     return;
                 }
                 if (!outInWard && Services.ClientState.TerritoryType == s.District)
@@ -321,6 +323,9 @@ internal sealed unsafe class Homecoming
         then = next;
         step = Step.Travel;
     }
+
+    /// <summary>The character is certainly out of the home's ward; a ward the game hasn't answered yet doesn't count.</summary>
+    private bool LeftWard => Services.Objects.LocalPlayer != null && PlaceReach.CheckWard(spot!, home) == false;
 
     /// <summary>The walk to the home from nearby led to no door: the next leg teleports there, as from anywhere else.</summary>
     private void WalkFailed(string why)
@@ -383,6 +388,8 @@ internal sealed unsafe class Homecoming
             if (DateTime.UtcNow - loadingSince >= TimeSpan.FromSeconds(45)) Fail(L("The area did not finish loading."));
             return;
         }
+        // The door shows only once the area has loaded: its time starts here, as after the trip's own landing.
+        if (loadingSince != default && step == Step.FindDoor) deadline = DateTime.UtcNow + DoorAfterLoading;
         loadingSince = default;
         // Removed or unticked on the way: not past a loading screen already under way, which can't be undone.
         if (spot != null && stillWanted?.Invoke(spot) == false && !Services.Condition[ConditionFlag.Casting])
@@ -399,6 +406,12 @@ internal sealed unsafe class Homecoming
                 TickYard();
                 return;
             case Step.Travel:
+                // Another ward of the district has the same zone and coordinates: the walk would go on to someone else's plot.
+                if (then is Then.Door or Then.FindDoor && LeftWard)
+                {
+                    Fail(L("The character left the saved spot's ward."));
+                    return;
+                }
                 travel.Tick();
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed)
@@ -480,7 +493,7 @@ internal sealed unsafe class Homecoming
                     return;
                 }
                 if (PlaceReach.InPlace(spot!) || PlaceDoors.EntranceFromHere(spot!, teleported, home) != null) { NextLeg(); return; }
-                if (!teleported && !PlaceReach.OutsideInWard(spot!, home)) { Fail(L("The character left the saved spot's ward.")); return; }
+                if (!teleported && LeftWard) { Fail(L("The character left the saved spot's ward.")); return; }
                 if (!teleported && DateTime.UtcNow > deadline) { WalkFailed("no door in sight at the plot's entrance"); return; }
                 if (DateTime.UtcNow > deadline) { Unavailable(spot!.Kind == PlaceKind.Apartment ? L("Couldn't find the apartment building's entrance.") : L("Couldn't find that plot's own entrance.")); return; }
                 Wait(0.5);

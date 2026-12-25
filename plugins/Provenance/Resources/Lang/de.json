@@ -3613,7 +3613,7 @@
  "Your current mech operation or pilot application is waiting in the game.": "Dein aktueller Mecha-Einsatz oder deine Pilotenbewerbung wartet im Spiel.",
  "Your delivery data isn't in yet": "Deine Lieferdaten sind noch nicht da",
  "Your earlier crafting spot and end-of-run place weren't moved here: add them again.": "Dein früherer Herstellungsort und dein Ort am Laufende wurden nicht hierher übernommen: Füge sie erneut hinzu.",
- "Your house, your free company's, a shared house or your apartment, from the teleport list. The run teleports there and goes in.": "Dein Haus, das deiner Freien Gesellschaft, ein geteiltes Haus oder dein Apartment, aus der Teleportliste. Der Lauf teleportiert dorthin und geht hinein.",
+ "Your house, your free company's, a shared house or your apartment, from the teleport list. The run teleports there, or walks if you're already close by, and goes in.": "Dein Haus, das deiner Freien Gesellschaft, ein geteiltes Haus oder dein Apartment, aus der Teleportliste. Der Lauf teleportiert dorthin oder läuft, wenn du schon in der Nähe bist, und geht hinein.",
  "Your inventory has {0} or fewer free slots.": "In deinem Inventar sind nur noch {0} oder weniger Plätze frei.",
  "Your list needs more {0} on {1}. {2} Your shopping list is saved.": "Deine Liste braucht mehr {0} auf {1}. {2} Deine Einkaufsliste ist gespeichert.",
  "Your officer has no outstanding requests today.": "Dein Offizier hat heute keine offenen Anfragen.",

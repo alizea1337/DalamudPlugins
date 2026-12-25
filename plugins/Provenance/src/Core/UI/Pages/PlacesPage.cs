@@ -330,7 +330,7 @@ internal sealed class PlacesPage : Page
         }
         ImGui.Dummy(new Vector2(0, 6 * s));
 
-        var homeText = L("Your house, your free company's, a shared house or your apartment, from the teleport list. The run teleports there and goes in.");
+        var homeText = L("Your house, your free company's, a shared house or your apartment, from the teleport list. The run teleports there, or walks if you're already close by, and goes in.");
         using (Ui.Setting(L("House or apartment"), homeText))
         {
             Label(L("House or apartment"));

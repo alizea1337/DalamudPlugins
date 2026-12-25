@@ -306,7 +306,7 @@ address. If the game cannot confirm a shared house's world while you are visitin
 home world before using that place.
 
 Standing near your house already, in its ward and up to about 60 yalms from the door, the run walks there instead of
-teleporting. It teleports after all if it finds no way to the door on foot.
+teleporting. It teleports after all if it finds no way to the door of the house or apartment building on foot.
 
 ### Can a large order make room while gathering?
 

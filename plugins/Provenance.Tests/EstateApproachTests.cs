@@ -23,7 +23,8 @@ public class EstateApproachTests
     [Theory]
     [InlineData(true, 20f, WayIn.Door)]
     [InlineData(false, 20f, WayIn.PlotEntrance)]
-    [InlineData(false, 80f, WayIn.Teleport)]
+    [InlineData(false, 60f, WayIn.PlotEntrance)]
+    [InlineData(false, 61f, WayIn.Teleport)]
     [InlineData(false, null, WayIn.Teleport)]
     public void ARunStartingBesideTheHouseWalksThereInsteadOfTeleporting(bool doorInReach, float? toPlotEntrance, object way)
     {
@@ -50,11 +51,13 @@ public class EstateApproachTests
     }
 
     [Theory]
-    [InlineData(true, WayIn.Door)]
-    [InlineData(false, WayIn.WaitForDoor)]
-    public void AfterTheEstateTeleportTheTripNeverTeleportsAgain(bool doorInReach, object way)
+    [InlineData(true, true, WayIn.Door)]
+    [InlineData(true, false, WayIn.Door)]
+    [InlineData(false, true, WayIn.WaitForDoor)]
+    [InlineData(false, false, WayIn.WaitForDoor)]
+    public void AfterTheEstateTeleportTheTripNeverTeleportsAgain(bool doorInReach, bool walkFailed, object way)
     {
-        Assert.Equal((WayIn)way, EstateApproach.Next(doorInReach, 20f, usedEstateTeleport: true, walkFailed: true));
+        Assert.Equal((WayIn)way, EstateApproach.Next(doorInReach, 20f, usedEstateTeleport: true, walkFailed));
     }
 
     [Fact]
