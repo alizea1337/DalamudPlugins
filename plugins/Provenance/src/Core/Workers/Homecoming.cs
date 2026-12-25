@@ -24,7 +24,7 @@ internal sealed unsafe class Homecoming
     private enum Step { Idle, Travel, Talk, Teleport, Arriving, Next, FindDoor, Door, Entering, YardFloor, YardWalk, Done, Failed }
 
     /// <summary>What a finished walk leads to.</summary>
-    private enum Then { Done, Talk, Door, Yard }
+    private enum Then { Done, Talk, Door, FindDoor, Yard }
 
     /// <summary>Legs of a trip to a place before it counts as going round in circles.</summary>
     private const int MaxLegs = 6;
@@ -45,6 +45,10 @@ internal sealed unsafe class Homecoming
     /// <summary>The trip may end anywhere inside a house, apartment or inn room when the walk to its saved point fails.</summary>
     private bool insideIsEnough = true;
     private bool teleported;
+    /// <summary>The walk to the house or apartment without a teleport led to no door: teleport there instead.</summary>
+    private bool walkFailed;
+    /// <summary>How long the door may take to show at the plot's entrance, before the teleport.</summary>
+    private static readonly TimeSpan DoorShowsWithin = TimeSpan.FromSeconds(3);
     private int legs;
     /// <summary>Where the last walk ends: somewhere within the place's radius of its point, and how close to get to that.</summary>
     private Vector2 spotTarget;
@@ -107,7 +111,7 @@ internal sealed unsafe class Homecoming
         home = null;
         spot = null;
         allowLocalTeleport = true;
-        teleported = false;
+        teleported = walkFailed = false;
         legs = 0;
         tries = 0;
         teleportTries = 0;
@@ -277,19 +281,24 @@ internal sealed unsafe class Homecoming
                 if (outInWard && teleported) { Fail(L("The teleport didn't land in the spot's ward.")); return; }
                 home = PlaceCapture.EstateOf(s, Teleporter.Homes());
                 if (home == null) { Unavailable(PlaceCapture.MissingEstate(s)); return; }
-                if (!outInWard && PlaceDoors.EntranceFromHere(s, teleported, home) is { } door)
+                var (way, at) = outInWard ? (WayIn.Teleport, null) : PlaceDoors.NextWayIn(s, teleported, walkFailed, home);
+                if (at is { } entrance)
                 {
-                    Walk(L("the entrance"), s.District, new Vector2(door.Position.X, door.Position.Z), 2.5f, Then.Door,
-                        () => PlaceDoors.EntranceFromHere(s, teleported, home)?.Position);
+                    var inSight = way == WayIn.Door;
+                    Walk(L("the entrance"), s.District, new Vector2(entrance.X, entrance.Z), 2.5f, inSight ? Then.Door : Then.FindDoor,
+                        () => PlaceDoors.EntranceFromHere(s, teleported, home)?.Position, inSight ? null : entrance.Y);
                     return;
                 }
-                if (teleported)
+                if (way == WayIn.WaitForDoor)
                 {
                     // Landed at the estate, but no door in sight yet: they appear once the area has loaded.
                     step = Step.FindDoor;
                     deadline = DateTime.UtcNow.AddSeconds(15);
                     return;
                 }
+                if (!outInWard && Services.ClientState.TerritoryType == s.District)
+                    DebugLog.Write("travel", $"trip back: in the home's district already, teleporting all the same: in its ward {PlaceReach.OutsideInWard(s, home)}, "
+                        + $"plot entrance at {PlaceDoors.PlotEntrance(s, home)?.ToString() ?? "unknown"}, character at {Services.Objects.LocalPlayer?.Position}, walk failed {walkFailed}");
                 teleported = true;
                 arriveIn = home.TerritoryId;
                 step = Step.Teleport;
@@ -301,15 +310,26 @@ internal sealed unsafe class Homecoming
     /// <param name="height">The spot's height, when it's known: the walk then ends on that floor (<see cref="Travel.GoTo"/>).</param>
     private void Walk(string what, uint territory, Vector2 xz, float within, Then next, Func<Vector3?>? exact = null, float? height = null)
     {
-        var estateWalk = next == Then.Door || (next == Then.Done && spot?.IsHome == true);
+        var estateWalk = next is Then.Door or Then.FindDoor || (next == Then.Done && spot?.IsHome == true);
         var wardWalk = spot?.InHousingWard == true;
         travel.OnFoot = estateWalk;
         travel.AllowInZoneTeleport = allowLocalTeleport && !estateWalk && !wardWalk;
         travel.GoTo(what, territory, xz, within, exact, height, useAethernet: allowLocalTeleport && !estateWalk, useSavedLanding: !estateWalk && !wardWalk,
-            heightFromTable: next == Then.Talk); // the innkeeper's; a saved spot's height is the player's own
+            // The innkeeper's, and the plot entrance's (it can be off the ground there); a saved spot's height is the player's own.
+            heightFromTable: next is Then.Talk or Then.FindDoor);
         arrivalLoad = null;
         then = next;
         step = Step.Travel;
+    }
+
+    /// <summary>The walk to the home from nearby led to no door: the next leg teleports there, as from anywhere else.</summary>
+    private void WalkFailed(string why)
+    {
+        DebugLog.Write("travel", $"trip back: walking home without a teleport failed ({why}); teleporting instead");
+        travel.Cancel();
+        walkFailed = true;
+        legs = 0; // happens once a trip: the way by teleport gets its full count
+        step = Step.Next;
     }
 
     private void StartInn()
@@ -393,6 +413,12 @@ internal sealed unsafe class Homecoming
                         Done(L($"At {PlaceWords.Describe(inside)}; the saved spot couldn't be reached, so the run stays where it stands inside."));
                         return;
                     }
+                    if (then is Then.Door or Then.FindDoor
+                        && EstateApproach.TeleportAfterWalk(teleported, PlaceReach.OutsideInWard(spot!, home), travel.StoppedByPlayer, travel.SteeringConflict))
+                    {
+                        WalkFailed(travel.Failure ?? "no reason given");
+                        return;
+                    }
                     if (travel.SpotOutOfReach && !travel.StoppedByPlayer) Unavailable(travel.Failure!);
                     else Fail(travel.Failure!);
                     return;
@@ -402,6 +428,10 @@ internal sealed unsafe class Homecoming
                 {
                     case Then.Yard:
                         step = Step.Next;
+                        return;
+                    case Then.FindDoor:
+                        step = Step.FindDoor;
+                        deadline = DateTime.UtcNow + DoorShowsWithin;
                         return;
                     case Then.Talk:
                         step = Step.Talk;
@@ -442,7 +472,16 @@ internal sealed unsafe class Homecoming
 
             case Step.FindDoor:
                 Status = L("Looking for the entrance");
+                // Before the trip's own teleport a cast is the player's: wait for where it leads, with time for the loading screen to start.
+                if (!teleported && Services.Condition[ConditionFlag.Casting])
+                {
+                    deadline = DateTime.UtcNow + DoorShowsWithin;
+                    Wait(0.5);
+                    return;
+                }
                 if (PlaceReach.InPlace(spot!) || PlaceDoors.EntranceFromHere(spot!, teleported, home) != null) { NextLeg(); return; }
+                if (!teleported && !PlaceReach.OutsideInWard(spot!, home)) { Fail(L("The character left the saved spot's ward.")); return; }
+                if (!teleported && DateTime.UtcNow > deadline) { WalkFailed("no door in sight at the plot's entrance"); return; }
                 if (DateTime.UtcNow > deadline) { Unavailable(spot!.Kind == PlaceKind.Apartment ? L("Couldn't find the apartment building's entrance.") : L("Couldn't find that plot's own entrance.")); return; }
                 Wait(0.5);
                 return;
@@ -452,6 +491,8 @@ internal sealed unsafe class Homecoming
                 {
                     home = PlaceCapture.EstateOf(spot, Teleporter.Homes());
                     if (home == null) { Unavailable(PlaceCapture.MissingEstate(spot)); return; }
+                    // The teleport only stands in for a walk inside the ward: a player who went elsewhere meanwhile stays there.
+                    if (walkFailed && !PlaceReach.OutsideInWard(spot, home)) { Fail(L("The character left the saved spot's ward.")); return; }
                     var targetWorld = PlaceReach.EstateWorld(spot, home);
                     if (targetWorld == 0 || targetWorld != Services.Objects.LocalPlayer?.CurrentWorld.RowId) { Unavailable(L("Couldn't confirm the estate is on your current world.")); return; }
                 }

@@ -254,8 +254,8 @@ internal static unsafe class PlaceReach
                 var corner = p.HasPoint ? EstateWalk : 0;
                 if (PlaceCapture.EstateOf(p, homes) is not { } estate)
                     return (PlaceCapture.MissingEstate(p), default);
-                if (PlaceDoors.EntranceFromHere(p, usedEstateTeleport: false, estate) is { } door)
-                    return (null, new Trip(Doors: 1, WalkYalms: Interact.Distance(door) + corner));
+                if (PlaceDoors.NextWayIn(p, usedEstateTeleport: false, walkFailed: false, estate).At is { } way)
+                    return (null, new Trip(Doors: 1, WalkYalms: Vector3.Distance(me.Position, way) + corner));
                 return (null, new Trip(Teleport: true, Doors: 1, WalkYalms: EstateWalk + corner));
         }
     }

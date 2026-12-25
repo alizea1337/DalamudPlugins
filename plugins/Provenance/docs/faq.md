@@ -305,6 +305,9 @@ When the chosen place is a house or apartment, the run checks its estate telepor
 address. If the game cannot confirm a shared house's world while you are visiting another world, return to your
 home world before using that place.
 
+Standing near your house already, in its ward and up to about 60 yalms from the door, the run walks there instead of
+teleporting. It teleports after all if it finds no way to the door on foot.
+
 ### Can a large order make room while gathering?
 
 Yes. With the default limit of two free slots, Provenance starts checking at five free slots.

@@ -73,6 +73,27 @@ internal static unsafe class PlaceDoors
         return door != null && EstateApproach.CanWalkToDoor(s.Kind, usedEstateTeleport, Interact.Distance(door), atApartmentBuilding) ? door : null;
     }
 
+    /// <summary>
+    /// The saved house's plot entrance, seen from outside in its ward: known from the loaded ward before the door itself
+    /// is in sight. Null for an apartment, elsewhere, or while the plot isn't loaded.
+    /// </summary>
+    public static Vector3? PlotEntrance(SavedPlace s, Teleporter.Destination? estate)
+    {
+        if (s.Kind != PlaceKind.House || !PlaceReach.OutsideInWard(s, estate)) return null;
+        var plots = Plots(s);
+        return plots.IsEmpty ? null : plots[s.Plot!.Value].EntrancePosition;
+    }
+
+    /// <summary>The way in from here, and where to walk for it (null when it needs no walk).</summary>
+    public static (WayIn Way, Vector3? At) NextWayIn(SavedPlace s, bool usedEstateTeleport, bool walkFailed, Teleporter.Destination? estate)
+    {
+        var door = EntranceFromHere(s, usedEstateTeleport, estate)?.Position;
+        var entrance = PlotEntrance(s, estate);
+        float? far = entrance is { } e && Services.Objects.LocalPlayer is { } me ? Vector3.Distance(me.Position, e) : null;
+        var way = EstateApproach.Next(door != null, far, usedEstateTeleport, walkFailed);
+        return (way, way switch { WayIn.Door => door, WayIn.PlotEntrance => entrance, _ => null });
+    }
+
     private static IGameObject? Door(SavedPlace s)
     {
         if (s.Kind == PlaceKind.Apartment)
@@ -80,13 +101,9 @@ internal static unsafe class PlaceDoors
             apartmentDoors ??= SameEvent(ApartmentEntrance);
             return Interact.Nearest(ObjectKind.EventObj, apartmentDoors.Contains);
         }
-        if (s.Plot is not { } plot || plot < 0) return null;
-        var world = LayoutWorld.Instance();
-        var layout = world == null ? null : world->ActiveLayout;
-        if (layout == null || layout->InitState != 7 || layout->TerritoryTypeId != s.District ||
-            layout->HousingLayoutDataUpdatePending || layout->OutdoorAreaData == null) return null;
-        var plots = layout->OutdoorAreaData->Plots;
-        if (plot >= plots.Length || (Vector3)plots[plot].EntrancePosition == Vector3.Zero) return null;
+        var plots = Plots(s);
+        if (plots.IsEmpty) return null;
+        var plot = s.Plot!.Value;
         // The fixed-size array has one entrance per plot. Unloaded houses have a zero entrance.
         Span<Vector3> entrances = stackalloc Vector3[plots.Length];
         for (var i = 0; i < entrances.Length; i++) entrances[i] = plots[i].EntrancePosition;
@@ -104,6 +121,18 @@ internal static unsafe class PlaceDoors
             nearest = distance;
         }
         return best;
+    }
+
+    /// <summary>The loaded ward's plots; empty when the saved plot's own entrance isn't known.</summary>
+    private static Span<OutdoorPlotLayoutData> Plots(SavedPlace s)
+    {
+        if (s.Plot is not { } plot || plot < 0) return default;
+        var world = LayoutWorld.Instance();
+        var layout = world == null ? null : world->ActiveLayout;
+        if (layout == null || layout->InitState != 7 || layout->TerritoryTypeId != s.District ||
+            layout->HousingLayoutDataUpdatePending || layout->OutdoorAreaData == null) return default;
+        var plots = layout->OutdoorAreaData->Plots;
+        return plot >= plots.Length || (Vector3)plots[plot].EntrancePosition == Vector3.Zero ? default : plots;
     }
 
     /// <summary>Every EObj whose event is this one (a house's door is the warp into the estate hall).</summary>
