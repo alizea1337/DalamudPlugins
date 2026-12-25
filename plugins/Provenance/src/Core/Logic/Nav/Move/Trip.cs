@@ -1344,6 +1344,12 @@ public sealed partial class Trip
         var press = Try(s with { Busy = s.Busy || s.MoveState != 0 }, interval, TripPress.Jump);
         if (press == null)
         {
+            // Ridden out to here only to fly: the rest is ridden too then, once, as it would have been without the flight.
+            if (rodeOut)
+            {
+                rodeOut = false;
+                return PlanFromLaunch(s, reached: false);
+            }
             // Travel owns the one retry after a refused jump, even after a pre-flight detour.
             TakeOffRefused = true;
             Fail(L($"Couldn't take off at {NavText.Where(s.Position)} (the game didn't let the mount fly)."));

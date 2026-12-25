@@ -80,6 +80,26 @@ public sealed class OrderDoneTests
     }
 
     [Fact]
+    public void What_the_run_could_not_get_stays_open_though_the_rest_is_finished()
+    {
+        var order = new Order { Lines = [new OrderLine(Bow, 1), new OrderLine(Ore, 1)] };
+        order.MarkDone(complete: true, gained: id => id == Bow ? 1 : 0, missed: id => id == Ore);
+        Assert.Equal([true, false], order.Lines.Select(l => l.Done));
+    }
+
+    [Fact]
+    public void Gear_that_is_worn_or_in_the_armoury_covers_what_is_ordered_and_no_recipe()
+    {
+        var order = new Order { Lines = [new OrderLine(Bow, 1, hq: true), new OrderLine(Bow, 1, hq: false), new OrderLine(Lumber, 3)] };
+        Assert.Equal(2, order.CoveredByGear(Bow, 5));
+        Assert.Equal(1, order.CoveredByGear(Bow, 5, hq: true));
+        Assert.Equal(1, order.CoveredByGear(Bow, 1));
+        order.Lines[1].Done = true;
+        Assert.Equal(1, order.CoveredByGear(Bow, 5));
+        Assert.Equal(0, order.CoveredByGear(Ore, 5));
+    }
+
+    [Fact]
     public void What_was_added_or_raised_while_the_run_worked_is_not_done_with_it()
     {
         var order = new Order { Lines = [new OrderLine(Bow, 1), new OrderLine(Lumber, 3)] };

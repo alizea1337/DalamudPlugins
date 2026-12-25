@@ -80,7 +80,7 @@ internal sealed partial class RunEngine
             // Planned again without the skipped one. An ordered item only it held may have no other source.
             plans.RefreshForHunt();
             notGot.UnionWith(plans.Plan.Lines.Where(l => l.IsTarget && l.Remaining > 0 && l.Supply is Supply.Exchange or Supply.Learn or Supply.Manual
-                && (plans.CountFinishedTargets || !MakesMore(l.ItemId))).Select(l => l.ItemId));
+                && (l.Supply == Supply.Learn || plans.CountFinishedTargets || !MakesMore(l.ItemId))).Select(l => l.ItemId));
         }
         if (RetainerWork().Count > 0) StartRetainers(again: true);
         else StartLearning();
@@ -105,8 +105,10 @@ internal sealed partial class RunEngine
     {
         if (hosted || notGot.Count == 0) return "";
         plans.RefreshForHunt();
-        return string.Join(", ", notGot.Where(id => plans.Plan[id] is { Remaining: > 0 }).Select(id => core.Plans.Catalog!.ItemName(id)));
+        return string.Join(", ", notGot.Where(StillShort).Select(id => core.Plans.Catalog!.ItemName(id)));
     }
+
+    private bool StillShort(uint item) => plans.Plan[item] is { Remaining: > 0 };
 
     private void StartVendors()
     {

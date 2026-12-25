@@ -989,7 +989,7 @@ public static class TripPlanner
                     && await Extra(maps, ways, RouteKind.Flight, budget => RideOut(maps, r, ground, budget, turns, variation, model), cancel).ConfigureAwait(false) is { } rideOut)
                 {
                     primary ??= PrimaryWalk();
-                    var seconds = model.Estimate(rideOut, r).Seconds;
+                    var seconds = model.Estimate(rideOut, r).Seconds + RideOutStop;
                     if (seconds < model.Estimate(primary, r).Seconds && (flown == null || seconds < model.Estimate(flown, r).Seconds))
                     {
                         ways.Add(RouteKind.Flight, rideOut);
@@ -2414,6 +2414,9 @@ public static class TripPlanner
     /// many flight searches.
     /// </summary>
     private const int RideOutTries = 3;
+
+    /// <summary>What the stop at the way out costs, where the flight is worked out again: a ride-out has to win by more.</summary>
+    private const float RideOutStop = 2f;
 
     /// <summary>
     /// The air where the character stands is shut in (a cave, a hall, a town under a dome) and doesn't join the goal's, or the flight map

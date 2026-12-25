@@ -25,7 +25,7 @@ internal sealed partial class RunEngine
             {
                 if (ActivePlan[id] is not { HqTarget: > 0 } line) continue;
                 if (core.Config.Stock.Saddlebag) saddlebag ??= Stock.SaddlebagHq();
-                reservedHq[id] = line.HqToKeepInBags(GameState.BagCount(id, true), saddlebag?.GetValueOrDefault(id) ?? 0);
+                reservedHq[id] = line.HqToKeepInBags(GameState.BagCount(id, true), (saddlebag?.GetValueOrDefault(id) ?? 0) + plans.InArmoury(id, hq: true));
             }
         }
         Crafter.Begin(jobs, betweenWindows, reservedHq.Count > 0 ? reservedHq : null);

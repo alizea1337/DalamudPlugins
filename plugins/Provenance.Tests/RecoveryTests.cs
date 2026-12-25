@@ -468,6 +468,29 @@ public sealed class RecoveryTests
     }
 
     [Fact]
+    public void Timed_gathering_that_was_finished_does_not_keep_the_rest_from_being_resumed()
+    {
+        var order = new Order { Lines = [new OrderLine(TimedLog, 5, hq: false), new OrderLine(Bow, 2, hq: false, mode: OrderMode.RestockTo)] };
+        var empty = new Dictionary<uint, int>();
+        var checkpoint = OrderCheckpoint.Capture(order, empty, empty, empty, false, 16, DateTime.UnixEpoch);
+        order.Lines[0].TimedGathered = new() { [21] = 5 };
+        // The plan leaves out what is done.
+        Dictionary<uint, long> Current() => OrderCheckpoint.TimedFor(order, 21, id => id == TimedLog && order.Wants(id));
+        checkpoint.Timed = Current();
+        var open = order.OpenAmounts();
+        order.MarkDone(complete: true);
+        checkpoint.NoteFinished(open.Keys, order);
+        var held = checkpoint.Compare(new Dictionary<uint, int> { [TimedLog] = 5 }, empty, empty, new Dictionary<uint, int> { [TimedLog] = 5 }, empty);
+        var preview = new RecoveryPreview(checkpoint, held, 16, 0, new() { StockInventory = true }, Current());
+        Assert.True(preview.CanResume);
+        // Also while it is still looked at as a material of the rest.
+        Assert.True((preview with { Timed = new() { [TimedLog] = 0 } }).CanResume);
+        // What isn't finished still has to match.
+        checkpoint.Finished = [];
+        Assert.False(preview.CanResume);
+    }
+
+    [Fact]
     public void Normal_gains_on_an_item_also_ordered_as_HQ_must_not_trigger_duplicate_crafts()
     {
         var order = new Order();

@@ -28,9 +28,12 @@ internal sealed record RecoveryPreview(OrderCheckpoint Saved, RecoveredStock[] I
 {
     // Timed Make More uses saved slot credit, even for items that have since left the bags.
     // Reject a reloaded favourite with lost credit, or gains the interrupted run never confirmed.
-    internal bool TimedVerified => Saved.Timed.Count == Timed.Count
-        && Timed.All(t => Saved.Timed.TryGetValue(t.Key, out var saved) && t.Value == saved)
-        && Items.All(i => !Timed.TryGetValue(i.Item, out var earned) || earned >= Math.Min(i.Gain, i.Requested));
+    // What the run had finished is done on the order and no longer gathered: its credit is settled.
+    internal bool TimedVerified => Saved.Timed.Count(Unfinished) == Timed.Count(Unfinished)
+        && Timed.Where(Unfinished).All(t => Saved.Timed.TryGetValue(t.Key, out var saved) && t.Value == saved
+            && Items.All(i => i.Item != t.Key || t.Value >= Math.Min(i.Gain, i.Requested)));
+
+    private bool Unfinished(KeyValuePair<uint, long> timed) => Saved.Finished?.Contains(timed.Key) != true;
 
     // Planner caps each gain at the amount visible under the selected stock sources.
     internal bool CanResume => TimedVerified && Settings.StockInventory

@@ -66,11 +66,11 @@ public sealed partial class Trip
 
     /// <summary>
     /// The walking left in the stretch from here, as Sprint counts it, and whether the stretch ends hard (a jump, a drop, an exact end):
-    /// none when a flight lies ahead (the mount is coming), and an exact end's last <see cref="SprintNotNear"/> yalms left out.
+    /// none when a flight lies ahead (the mount is coming, unless there is none to be had), and an exact end's last <see cref="SprintNotNear"/> yalms left out.
     /// </summary>
     private (float Yalms, bool Hard) WalkingLeft(PathFollower f, TripSense s)
     {
-        for (var i = leg; i < legs.Count; i++)
+        for (var i = leg; !mountDeclined && i < legs.Count; i++)
             if (legs[i].Kind == LegKind.Fly) return (0, false);
         var here = legs[leg];
         // A walk-off ahead on this very leg.

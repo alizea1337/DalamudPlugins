@@ -109,6 +109,10 @@ public sealed class Order
 
     public bool Wants(uint itemId) => Lines.Any(l => l.ItemId == itemId && l.Open);
 
+    /// <summary>How much of what is ordered the copies worn or in the Armoury Chest cover. No recipe takes them from there, so any more don't count.</summary>
+    public int CoveredByGear(uint itemId, int there, bool hq = false)
+        => (int)Math.Min(there, Lines.Where(l => l.Open && l.ItemId == itemId && (l.Hq || !hq)).Sum(l => (long)l.Quantity));
+
     /// <summary>
     /// Marks what a run made as done; true when something new was marked. Restock lines go by what is held and never are.
     /// </summary>
@@ -116,12 +120,13 @@ public sealed class Order
     /// <param name="gained">What the run gained of an item. Its lines are done together, as the gain doesn't say whose it is.</param>
     /// <param name="needed">All the order needs of an item: one that also goes into another item is done only when there is enough for both.</param>
     /// <param name="planned">What was still to be made of each item when the run began: a line added or raised since goes by the gain, finished run or not.</param>
+    /// <param name="missed">What the run couldn't get: it stays open, finished run or not.</param>
     /// <param name="replan">Plans again without the lines just marked: what went into them no longer counts as needed of the others.</param>
     public bool MarkDone(bool complete, Func<uint, int>? gained = null, Func<uint, int>? needed = null, IReadOnlyDictionary<uint, long>? planned = null,
-        Action? replan = null)
+        Action? replan = null, Func<uint, bool>? missed = null)
     {
         var changed = false;
-        while (MarkOnce(complete, gained, needed, planned))
+        while (MarkOnce(complete, gained, needed, planned, missed))
         {
             changed = true;
             if (replan == null || !Lines.Any(l => l.Open && l.Mode == OrderMode.MakeMore)) break;
@@ -130,14 +135,14 @@ public sealed class Order
         return changed;
     }
 
-    private bool MarkOnce(bool complete, Func<uint, int>? gained, Func<uint, int>? needed, IReadOnlyDictionary<uint, long>? planned)
+    private bool MarkOnce(bool complete, Func<uint, int>? gained, Func<uint, int>? needed, IReadOnlyDictionary<uint, long>? planned, Func<uint, bool>? missed)
     {
         var changed = false;
         foreach (var item in Lines.Where(l => l.Open).GroupBy(l => l.ItemId).ToList())
         {
             // Timed gathering keeps its own progress per character, which already stops it from being gathered twice.
             var asPlanned = planned == null || planned.GetValueOrDefault(item.Key) >= item.Sum(l => (long)l.Quantity);
-            if (!(complete && asPlanned) && (gained == null || item.Any(l => l.Mode == OrderMode.RestockTo || l.TimedGathered is { Count: > 0 })
+            if (!(complete && asPlanned && missed?.Invoke(item.Key) != true) && (gained == null || item.Any(l => l.Mode == OrderMode.RestockTo || l.TimedGathered is { Count: > 0 })
                 || gained(item.Key) < Math.Max(item.Sum(l => (long)l.Quantity), needed?.Invoke(item.Key) ?? 0))) continue;
             foreach (var line in item.Where(l => l.Mode == OrderMode.MakeMore)) line.Done = changed = true;
         }

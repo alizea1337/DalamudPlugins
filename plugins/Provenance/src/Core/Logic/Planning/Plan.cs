@@ -113,10 +113,12 @@ public sealed record PlannerOptions
     /// For a run with a scrip budget of its own: what it can pay for or earn it buys, whatever this plan's scrips go to
     /// (<paramref name="can"/>: by item id and how many). Anything else keeps its reason.
     /// </summary>
-    public PlannerOptions WithOwnScrips(System.Func<uint, int, bool> can)
+    /// <param name="spokenFor">The reason for what this plan would buy and the run can't.</param>
+    public PlannerOptions WithOwnScrips(System.Func<uint, int, bool> can, string spokenFor = "")
     {
         BookPurchase? Own(BookPurchase? purchase, uint itemId, int amount)
-            => purchase is { CanBuy: false } && can(itemId, amount) ? purchase with { CanBuy = true } : purchase;
+            => purchase == null || purchase.CanBuy == can(itemId, amount) ? purchase
+                : purchase.CanBuy ? new(false, spokenFor) : purchase with { CanBuy = true };
         var (book, exchange) = (BuyBook, BuyExchange);
         return this with
         {
@@ -209,8 +211,9 @@ public sealed class PlanLine
     internal int? ExtraHq { get; set; }
 
     /// <summary>Freeze this count when the queue starts. A Make More line must leave a net gain.</summary>
-    public int HqToKeepInBags(int inBags, int inSaddlebag)
-        => ExtraHq is { } extra ? inBags + extra : Math.Max(0, HqTarget - inSaddlebag);
+    /// <param name="elsewhere">In the saddlebag, worn or in the Armoury Chest: they are the ordered ones, and leave the bags' for recipes.</param>
+    public int HqToKeepInBags(int inBags, int elsewhere)
+        => ExtraHq is { } extra ? inBags + extra : Math.Max(0, HqTarget - elsewhere);
 
     /// <summary>Total amount the order consumes or delivers.</summary>
     public int Needed { get; internal set; }

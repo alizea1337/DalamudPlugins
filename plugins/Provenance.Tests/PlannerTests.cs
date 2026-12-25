@@ -316,6 +316,9 @@ public class PlannerTests
         Assert.Equal("not on that order", Assert.Single(With(order.WithOwnScrips((_, _) => false)).Missing).ManualReason);
         Assert.Null((order with { BuyBook = _ => null }).WithOwnScrips((_, _) => true).BuyBook!(1));
         Assert.True(order.WithOwnScrips((_, amount) => amount == 1).BuyBook!(1)!.CanBuy);
+        // Nor does what that plan buys with its scrips count as paid for here.
+        var buys = new PlannerOptions { BuyExchange = (_, _) => new BookPurchase(true, "bought for that order") }.WithOwnScrips((_, _) => false, "spoken for");
+        Assert.Equal("spoken for", Assert.Single(With(buys).Missing).ManualReason);
     }
 
     [Fact]

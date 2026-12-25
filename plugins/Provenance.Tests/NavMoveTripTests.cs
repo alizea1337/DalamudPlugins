@@ -82,6 +82,42 @@ public class NavMoveTripTests
         Assert.False(trip.Departing(asked, exit, mounted: false, flying: false, diving: false).MayMount);
     }
 
+    /// <summary>Under a lintel the game may not let the mount off the ground: without the flight the trip would have been ridden to its end.</summary>
+    [Fact]
+    public void ATakeOffRefusedAtTheExitLeavesTheRestToBeRiddenOnce()
+    {
+        Vector3 exit = new(0, 0, 10), goal = new(0, 0, 200);
+        var sim = new Sim { Mounted = true, TakeOffWorks = false };
+        var asked = Request(goal, mayFly: true, mounted: true);
+        var trip = new Trip(asked, 0, openAhead: null);
+        TripLeg Fly() => new(LegKind.Fly, [sim.At, new Vector3(0, 30, 100), goal], AirMode.Fly, Land: true);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, exit]), Fly() with { Points = [exit, new Vector3(0, 30, 100), goal] }], false, "", null), 0);
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+        trip.Planned(new TripPlan([Fly()], false, "", null), sim.T);
+        sim.Run(trip, 40, t => t.Phase == TripPhase.Replanning);
+
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.False(trip.TakeOffRefused);
+        Assert.False(trip.Departing(asked, sim.At, mounted: true, flying: false, diving: false).MayFly);
+        trip.Planned(Walk(sim.At, goal), sim.T);
+        sim.Run(trip, 60);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+
+        // Planned into the air again after that, a second refusal is one like any other.
+        var again = new Trip(asked, 0, openAhead: null);
+        sim = new Sim { Mounted = true, TakeOffWorks = false };
+        again.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, exit]), Fly() with { Points = [exit, new Vector3(0, 30, 100), goal] }], false, "", null), 0);
+        for (var i = 0; i < 2; i++)
+        {
+            sim.Run(again, 40, t => t.Phase == TripPhase.Replanning);
+            Assert.Equal(TripPhase.Replanning, again.Phase);
+            again.Planned(new TripPlan([Fly()], false, "", null), sim.T);
+        }
+        sim.Run(again, 40);
+        Assert.Equal(TripPhase.Failed, again.Phase);
+        Assert.True(again.TakeOffRefused);
+    }
+
     /// <summary>A character that does what it is told: moves along the heading when told to, mounts, takes off, lands.</summary>
     private sealed class Sim
     {

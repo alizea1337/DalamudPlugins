@@ -127,6 +127,23 @@ public sealed class LogNeedsTests
     }
 
     [Fact]
+    public void ATomeIsPaidForOnce()
+    {
+        // 200 scrips, a tome at 125, and two entries whose logs need it: read once, it serves both.
+        const uint tome = 900;
+        var catalog = new FakeCatalog();
+        catalog.SetSources(TimedLog, new ItemSources(Obtain.GatherTimed, 0, Tome: tome));
+        var shields = new uint[] { 741, 742 };
+        foreach (var shield in shields) catalog.AddRecipe(shield, Core.Logic.Catalog.Job.Carpenter, 5, 1, (TimedLog, 3));
+        var scrips = 200;
+        var options = new PlannerOptions { HasTome = _ => false, BuyBook = _ => new BookPurchase(scrips >= 125, "short of scrips") };
+        var recipes = shields.Select(d => catalog.RecipesFor(d)[0]).ToList();
+        var stock = new LogNeedStock(new Dictionary<uint, int>(), (_, _) => scrips -= 125);
+        foreach (var recipe in recipes) Assert.Empty(stock.Of(recipe.RecipeId, bags => Planner.CraftOnce(recipe, catalog, bags, options), "drop"));
+        Assert.Equal(75, scrips);
+    }
+
+    [Fact]
     public void ScripsPayForOneEntryNotForEveryOne()
     {
         // 500 scrips, and three entries that each need ten at 40: the first is paid for, the others are short.

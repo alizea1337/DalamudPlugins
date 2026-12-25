@@ -128,6 +128,25 @@ public class NavSprintTests
     }
 
     [Fact]
+    public void AWalkOutWithoutTheMountSprintsOnceTheFightIsOver()
+    {
+        // No mount in a fight: the way out is walked, and the flight from there is off.
+        var exit = new Vector3(0, 0, 150);
+        var plan = new TripPlan([
+            new TripLeg(LegKind.Walk, [Vector3.Zero, exit]),
+            new TripLeg(LegKind.Fly, [exit, new Vector3(0, 20, 200), new Vector3(0, 1, 400)], AirMode.Fly, Land: true),
+        ], true, "", null);
+        var sim = new Sim { InCombat = true };
+        var trip = Started(OnFoot(new Vector3(0, 0, 400)) with { MayFly = true, MayMount = true }, plan);
+        sim.Run(trip, 20, s => s.Walked > 20);
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+        Assert.Equal(0, sim.Sprints);
+        sim.InCombat = false;
+        sim.Run(trip, 20, s => s.Walked > 100);
+        Assert.Equal(1, sim.Sprints);
+    }
+
+    [Fact]
     public void AnExactEndKeepsItsLastTenYalmsOutOfTheWalkingThatCounts()
     {
         // 55 yalms: enough to sprint to an ordinary end, not to a measured standing position (45 count before its last 10).

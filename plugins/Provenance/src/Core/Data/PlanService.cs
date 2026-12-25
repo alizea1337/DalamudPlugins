@@ -88,9 +88,9 @@ internal sealed class PlanService : IDisposable
 
     /// <summary>
     /// How many of an ordered item the run put in the Armoury Chest, or, when ordered items at hand count, how many are there or worn: the
-    /// plan counts them, though they are in neither the bags nor the saddlebag.
+    /// plan counts them, though they are in neither the bags nor the saddlebag. Never more than are ordered (<see cref="Logic.Orders.Order.CoveredByGear"/>).
     /// </summary>
-    public int InArmoury(uint itemId, bool hq = false) => gearGained is { } gained && Order.Wants(itemId) ? gained(itemId, hq) : 0;
+    public int InArmoury(uint itemId, bool hq = false) => gearGained is { } gained ? Order.CoveredByGear(itemId, gained(itemId, hq), hq) : 0;
 
     /// <param name="moduleData">The modules' own game data, read along with the catalogue (which starts being read right here).</param>
     public PlanService(Func<Configuration> config, Raphael raphael, IReadOnlyList<CatalogPart> moduleData)
@@ -136,7 +136,11 @@ internal sealed class PlanService : IDisposable
     {
         if (temporaryOrder == null) throw new InvalidOperationException("Recipe production needs its own plan.");
         exactRecipes = recipes.ToList();
-        if (stock == null || stock != LogStock) scripsForOrder.Clear();
+        if (stock == null || stock != LogStock)
+        {
+            scripsForOrder.Clear();
+            earnedForOrder = null;
+        }
         LogStock = stock;
         exactQuality = Math.Max(0, minimumQuality);
         temporaryOrder.Name = name;
@@ -221,6 +225,12 @@ internal sealed class PlanService : IDisposable
     private int ScripsForOrder(uint currency)
         => LogStock == null || stockSource is not { } main ? 0
             : scripsForOrder.TryGetValue(currency, out var kept) ? kept : scripsForOrder[currency] = main.OrderSpendsNow(currency);
+
+    /// <summary>
+    /// The collectables the order on Plan would earn its scrips with when this run was prepared: they stay in the bags. Looked up once, as
+    /// the order's plan goes on being worked out and takes to whatever collectable it finds there, this run's own too.
+    /// </summary>
+    private HashSet<uint>? earnedForOrder;
 
     private int OrderSpendsNow(uint currency) => (int)Math.Min(GameState.CurrencyCount(currency), scripBudget.SpentNow(ScripCosts(), currency));
 
@@ -560,7 +570,8 @@ internal sealed class PlanService : IDisposable
 
     /// <summary>Check the current order even during a visit. A hosted run also leaves the ordinary order's stock alone.</summary>
     public bool ProtectedFromAppraisal(uint itemId) => Order.Lines.Exists(l => l.ItemId == itemId && l.Quantity > 0)
-        || stockSource is { } source && (source.ProtectedFromAppraisal(itemId) || source.NeedsCollectable(itemId));
+        || stockSource is { } source && (source.ProtectedFromAppraisal(itemId)
+            || (earnedForOrder ??= source.ScripTasks.Select(t => t.Option.ItemId).ToHashSet()).Contains(itemId));
 
     /// <summary>Collectables the player has ordered or expects to hand in for that order's scrips.</summary>
     public bool NeedsCollectable(uint itemId) => Order.Wants(itemId) || ScripTasks.Any(t => t.Option.ItemId == itemId);
@@ -650,9 +661,16 @@ internal sealed class PlanService : IDisposable
     {
         var earnable = new Dictionary<uint, bool>(); // looked at once per scrip: it goes through every collectable
         bool Earns(uint currency) => earnable.TryGetValue(currency, out var known) ? known : earnable[currency] = CanEarn(currency, catalog);
-        return OptionsFor(catalog).WithOwnScrips((id, amount) => BookOffer(id) is { } offer
-            && (GameState.CurrencyCount(offer.CurrencyItemId) - OrderSpendsNow(offer.CurrencyItemId) - (spent?.GetValueOrDefault(offer.CurrencyItemId) ?? 0)
-                >= CostAt(offer, amount).Spend || Earns(offer.CurrencyItemId)));
+        return OptionsFor(catalog).WithOwnScrips(Pays, L("The scrips for it are spoken for: by the order on Plan, or by other entries"));
+
+        bool Pays(uint id, int amount)
+        {
+            if (BookOffer(id) is not { } offer) return false;
+            var kept = OrderSpendsNow(offer.CurrencyItemId);
+            return GameState.CurrencyCount(offer.CurrencyItemId) - kept - (spent?.GetValueOrDefault(offer.CurrencyItemId) ?? 0) >= CostAt(offer, amount).Spend
+                // Earned up to the cap: what is kept for the order has to leave room for the price.
+                || ScripCap(offer.CurrencyItemId) - kept >= CostAt(offer, 1).Spend && Earns(offer.CurrencyItemId);
+        }
     }
 
     /// <summary>Adds what this many of an item cost at its exchange to what is spent.</summary>

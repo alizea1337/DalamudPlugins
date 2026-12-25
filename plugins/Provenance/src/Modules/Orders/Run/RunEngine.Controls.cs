@@ -291,7 +291,7 @@ internal sealed partial class RunEngine
         var headline = unfinished ? L("Order not finished") : L("Order done");
         var running = Phase == RunPhase.Running;
         // A crash on the optional journey home must not revive a completed order.
-        // What couldn't be got is on restock lines, which are never marked: the lines that were made are done all the same.
+        // What couldn't be got stays open (MarkDone): the lines that were made are done all the same.
         if (!hosted) MarkDone(complete: skipped.Count == 0);
         if (!hosted && !unfinished) EndCheckpoint(false);
         var advance = !recovered && core.Config.OrderQueue.ShouldContinue(running, hosted, unfinished);
@@ -376,7 +376,7 @@ internal sealed partial class RunEngine
         var gains = !Stock.BagsReady() || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != startedBy ? null : PreparedGains();
         var open = plans.Order.OpenAmounts();
         if (!plans.Order.MarkDone(complete, gains == null ? null : item => gains.Of(item, plans.Plan[item]?.HqTarget > 0),
-                item => plans.Plan[item]?.Needed ?? 0, openAtRunStart, plans.Rebuild)) return;
+                item => plans.Plan[item]?.Needed ?? 0, openAtRunStart, plans.Rebuild, id => notGot.Contains(id) && StillShort(id))) return;
         if (core.Config.InterruptedOrders.GetValueOrDefault(checkpointOwner) is { } saved) saved.NoteFinished(open.Keys, plans.Order);
         core.Config.Save();
         plans.Invalidate();

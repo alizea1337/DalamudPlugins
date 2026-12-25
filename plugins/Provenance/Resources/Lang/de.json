@@ -1685,6 +1685,7 @@
  "The order on Plan has changed. Only the original order with its timed gathering progress can resume.": "Der Auftrag auf der Seite Plan hat sich geändert. Nur der ursprüngliche Auftrag mit seinem Sammelfortschritt an zeitgebundenen Sammelstellen lässt sich fortsetzen.",
  "Loading this order replaces \"{0}\" on Plan, including any timed gathering progress.": "Beim Laden wird „{0}“ auf der Seite Plan mitsamt dem Fortschritt an zeitgebundenen Sammelstellen ersetzt.",
  "Load the saved order": "Gespeicherten Auftrag laden",
+ "The scrips for it are spoken for: by the order on Plan, or by other entries": "Die Scheine dafür sind schon verplant: für den Auftrag unter Plan oder für andere Einträge",
  "Take back Make again": "„Noch einmal herstellen“ zurücknehmen",
  "You chose Make again for an item this run had finished. Take that back to finish the run first, or forget the saved progress and start the order as it is now.": "Du hast bei einem Gegenstand, den dieser Lauf schon fertig hatte, „Noch einmal herstellen“ gewählt. Nimm das zurück, um den Lauf erst zu beenden, oder verwirf den gespeicherten Fortschritt und starte den Auftrag so, wie er jetzt ist.",
  "Waiting for your bags. If you used the saddlebag, open it once to refresh its contents.": "Warte auf dein Inventar. Falls du die Satteltasche verwendet hast, öffne sie einmal, um ihren Inhalt zu aktualisieren.",

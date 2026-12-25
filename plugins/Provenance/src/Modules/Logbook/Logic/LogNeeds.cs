@@ -19,7 +19,8 @@ internal sealed record LogNeed(uint ItemId, int Amount, int Entries, string Reas
 /// <param name="pay">Told what an entry buys with scrips and how many, so the next one doesn't count on the same scrips.</param>
 internal sealed class LogNeedStock(IReadOnlyDictionary<uint, int> held, System.Action<uint, int>? pay = null)
 {
-    private static readonly Dictionary<uint, int> Nothing = [];
+    /// <summary>The books and tomes bought for the entries so far: read once, they serve every entry.</summary>
+    private readonly Dictionary<uint, int> books = [];
     private readonly Dictionary<uint, int> left = new(held);
     /// <summary>Made for the entries so far and not used up, with what the run couldn't get for it.</summary>
     private readonly Dictionary<uint, (int Count, IReadOnlyList<LogNeed> Missed)> made = [];
@@ -29,23 +30,24 @@ internal sealed class LogNeedStock(IReadOnlyDictionary<uint, int> held, System.A
     public int Taken(uint item) => held.GetValueOrDefault(item) - left.GetValueOrDefault(item);
 
     /// <summary>
-    /// What an entry needs that the run can't get. Planned with empty bags; then a need is dropped that what is at hand makes unnecessary
+    /// What an entry needs that the run can't get. Planned with empty bags first; then a need is dropped that what is at hand makes unnecessary
     /// (the finished part it would go into). What is at hand of the item itself is taken off later, once for all entries. An amount of 0:
     /// the entry needs it too, but another entry's amount covers it.
     /// </summary>
     public IReadOnlyList<LogNeed> Of(uint recipe, System.Func<IReadOnlyDictionary<uint, int>, Plan> plan, string noReason)
     {
-        var bare = plan(Nothing);
+        var bare = plan(books);
         if (bare.Missing.Count == 0 && !bare.Lines.Any(l => l.WillBuy)) return [];
         if (crafted.TryGetValue(recipe, out var before)) return before;
-        var others = left.Keys.Union(made.Keys).Where(id => bare.Missing.All(l => l.ItemId != id))
-            .ToDictionary(id => id, id => left.GetValueOrDefault(id) + made.GetValueOrDefault(id).Count);
+        var others = left.Keys.Union(made.Keys).Union(books.Keys).Where(id => bare.Missing.All(l => l.ItemId != id))
+            .ToDictionary(id => id, id => left.GetValueOrDefault(id) + made.GetValueOrDefault(id).Count + books.GetValueOrDefault(id));
         var with = plan(others);
         var needs = with.Missing.Select(l => new LogNeed(l.ItemId, l.MissingBait > 0 ? l.MissingBait : l.Remaining, 1,
             l.ManualReason ?? noReason, l.Supply == Supply.Learn)).ToList();
         foreach (var line in with.Lines)
         {
             if (line.WillBuy) pay?.Invoke(line.ItemId, line.Remaining);
+            if (line.WillBuy && line.Supply == Supply.Learn) books[line.ItemId] = 1;
             if (line.Supply == Supply.Learn || line.FromStock <= 0) continue;
             foreach (var need in Use(line.ItemId, System.Math.Min(line.FromStock, line.Needed)))
                 if (needs.All(n => n.ItemId != need.ItemId)) needs.Add(need);
