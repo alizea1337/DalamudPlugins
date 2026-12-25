@@ -261,6 +261,27 @@ public class NavAirMapTests
         Assert.Contains(linked.Legs, l => l.Link == pad);
     }
 
+    /// <summary>The same hall with another behind its door, 48 yalms deep: the open is only behind the second one's door (z 88).</summary>
+    [Fact]
+    public async Task ATripThroughTwoHallsRidesOutOfBothBeforeItFlies()
+    {
+        var scene = new ZoneScene.Builder().Floor(-60, -300, 120, 400, 0)
+            .Block(new(8, 0, 0), new(10, 14, 88)).Block(new(50, 0, 0), new(52, 14, 88)).Block(new(8, 0, 0), new(52, 14, 2))
+            .Block(new(8, 0, 38), new(28, 14, 40)).Block(new(32, 0, 38), new(52, 14, 40)).Block(new(28, 3.5f, 38), new(32, 14, 40))
+            .Block(new(8, 0, 86), new(28, 14, 88)).Block(new(32, 0, 86), new(52, 14, 88)).Block(new(28, 3.5f, 86), new(32, 14, 88))
+            .Block(new(8, 13, 0), new(52, 14, 88)).Build();
+        using var ground = new GroundMap(GroundSettings.Game);
+        var tiles = new GroundTileBuilder(ground.Settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, ground.Settings)) ground.Add(tiles.Build(scene, tile));
+        var maps = new LoadedTripMaps(ground, AirMapBuilder.Build(scene), ZoneFixes.Empty);
+
+        var plan = await TripPlanner.Plan(maps, new TripRequest(new(30, 0, 10), new(30, 0, -250), 1.5f, true, true, false, false, false), CancellationToken.None);
+
+        Assert.Null(plan.Failure);
+        Assert.Equal([LegKind.Walk, LegKind.Fly], plan.Legs.Take(2).Select(l => l.Kind));
+        Assert.InRange(plan.Legs[0].Points[^1].Z, 88, 110);
+    }
+
     /// <summary>A wall right across the world with a tunnel through it, <paramref name="height"/> yalms high.</summary>
     private static ZoneScene Tunnel(float height)
         => new ZoneScene.Builder().Floor(-60, -300, 120, 360, 0)

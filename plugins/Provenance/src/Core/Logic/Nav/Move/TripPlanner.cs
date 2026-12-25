@@ -2409,45 +2409,60 @@ public static class TripPlanner
 
     private static float WalkAfterFlight(TripPlan plan) => plan.Legs.Where(l => l.Kind == LegKind.Walk).Sum(l => l.Length);
 
-    /// <summary>At most this many ways out are tried with a flight search (a cave can open into another closed one).</summary>
+    /// <summary>
+    /// At most this many stretches of air on the way out are tried (a cave can open into another closed one), each with at most this
+    /// many flight searches.
+    /// </summary>
     private const int RideOutTries = 3;
 
     /// <summary>
     /// The air where the character stands is shut in (a cave, a hall, a town under a dome) and doesn't join the goal's: along the walk to
-    /// the goal, the first ground under other air, ridden to, and the flight from there. Null when the walk never comes out, takes a
-    /// crossing before it does, or no flight goes on from there. The trip works its flight out again once it is there (<see cref="Trip"/>).
+    /// the goal, the first ground under other air, ridden to, and the flight from there. A flight that leaves a long walk (it only crosses
+    /// a second cave) is taken when nothing further on flies better. Null when the walk never comes out, takes a crossing before it
+    /// does, or no flight goes on from there. The trip works its flight out again once it is there (<see cref="Trip"/>).
     /// </summary>
     private static async Task<TripPlan?> RideOut(ITripMaps maps, TripRequest r, GroundPath walk, CancellationToken cancel, Turns turns, TripVariation variation,
         TripTimeModel model)
     {
         if (maps.Lift(r.From + Vector3.UnitY, AirMode.Fly) is not { } inside) return null;
-        var tries = 0;
+        TripPlan? shorter = null;
+        var airs = new List<(Vector3 At, int Tries)> { (inside, RideOutTries) };
         var corners = walk.Corners;
         var gone = 0f;
         for (var i = 1; i < corners.Count; i++)
         {
-            if (walk.Links.Any(l => l.Corner < i)) return null;
+            if (walk.Links.Any(l => l.Corner < i)) return shorter;
             var leg = corners[i] - corners[i - 1];
             var length = leg.Length();
             if (length < 1e-4f) continue;
             for (var d = MouthStep - gone % MouthStep; d <= length; d += MouthStep)
             {
                 var at = corners[i - 1] + leg / length * d;
-                if (Vector3.Distance(at, r.To) < FlyFrom) return null;
+                if (Vector3.Distance(at, r.To) < FlyFrom) return shorter;
                 if (maps.Lift(at + Vector3.UnitY, AirMode.Fly) is not { } free || Flat(free, at) > LandingAcross
-                    || maps.GroundUnder(free, LandDepth).Value is not { } floor || MathF.Abs(floor - at.Y) > SameLevel
-                    || maps.AirNear(free, AirMode.Fly, inside) is { } same && Vector3.Distance(same, free) < 0.1f) continue;
+                    || maps.GroundUnder(free, LandDepth).Value is not { } floor || MathF.Abs(floor - at.Y) > SameLevel) continue;
+                var air = airs.FindIndex(a => maps.AirNear(free, AirMode.Fly, a.At) is { } same && Vector3.Distance(same, free) < 0.1f);
+                if (air < 0)
+                {
+                    if (airs.Count > RideOutTries) return shorter;
+                    air = airs.Count;
+                    airs.Add((free, 0));
+                }
+                if (airs[air].Tries >= RideOutTries) continue;
+                airs[air] = airs[air] with { Tries = airs[air].Tries + 1 };
                 var (flown, _, _) = await Flown(maps, r with { From = at, Mounted = true }, at, cancel, turns, variation, model).ConfigureAwait(false);
                 if (flown is { Failure: null, LastResort: false })
                 {
                     var way = corners.Take(i).Append(at).ToArray();
-                    return flown with { MountFirst = !r.Mounted, Legs = [new TripLeg(LegKind.Walk, way) { Turn = turns.Riding }, .. flown.Legs] };
+                    var plan = flown with { MountFirst = !r.Mounted, Legs = [new TripLeg(LegKind.Walk, way) { Turn = turns.Riding }, .. flown.Legs] };
+                    if (WalkAfterFlight(flown) < FlyFrom) return plan;
+                    shorter ??= plan;
+                    airs[air] = airs[air] with { Tries = RideOutTries };
                 }
-                if (++tries >= RideOutTries) return null;
             }
             gone += length;
         }
-        return null;
+        return shorter;
     }
 
     /// <summary>Out along a walking path from the goal: the first point with open air over it that the flight reaches.</summary>

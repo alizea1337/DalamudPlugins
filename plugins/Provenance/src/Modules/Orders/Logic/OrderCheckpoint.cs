@@ -55,6 +55,8 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     // Null in older checkpoints, and then gear there isn't counted.
     public Dictionary<uint, int>? Gear { get; set; }
     public Dictionary<uint, int>? GearHq { get; set; }
+    // Items the run had made in full when it stopped: they are done on the order. Null in older checkpoints.
+    public List<uint>? Finished { get; set; }
     public PreparedOrders? Prepared { get; set; }
     // Older checkpoints have only the preparation ID. Editing a batch keeps that ID but releases its stock rule.
     public bool? Combined { get; set; }
@@ -96,9 +98,24 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     }
 
     // Use the active order, including its per-character timed gathering progress. Never replace edits.
-    internal bool Matches(Order order) => Original.PreparationId == order.PreparationId
+    internal bool Matches(Order order) => SameOrder(order) && !Reopened(order);
+
+    private bool SameOrder(Order order) => Original.PreparationId == order.PreparationId
         && (Original.PreparationId != null || Original.Name == order.Name)
         && Favourites.SameLines(Original.Lines, order.Lines);
+
+    /// <summary>Notes what the run made in full: open when it ended, and done on the order now.</summary>
+    /// <param name="open">The items still to be made before the order was marked.</param>
+    internal void NoteFinished(IEnumerable<uint> open, Order order)
+        => Finished = (Finished ?? []).Union(open.Where(id => !order.Lines.Any(l => l.ItemId == id && IsOpenMakeMore(l)))).ToList();
+
+    /// <summary>The same order, but an item the run had finished is to be made again. Its first copies count as this run's gain, so resuming would make none.</summary>
+    internal bool MadeAgain(Order order) => SameOrder(order) && Reopened(order);
+
+    private bool Reopened(Order order) => Finished is { Count: > 0 } finished && order.Lines.Any(l => IsOpenMakeMore(l) && finished.Contains(l.ItemId));
+
+    // Restock lines are never done.
+    private static bool IsOpenMakeMore(OrderLine line) => line.Open && line.Mode == OrderMode.MakeMore;
 
     // The checkpoint knows totals, not which lines earned them. Never invent missing slot credit.
     internal bool CanLoadOrder => Timed.Values.All(n => n == 0);
@@ -107,7 +124,9 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     {
         if (!CanLoadOrder) return null;
         if (Prepared?.Matches(Original) == true) queue.Prepared = Prepared.Copy();
-        return QueuePrep.Copy(Original);
+        var order = QueuePrep.Copy(Original);
+        foreach (var line in order.Lines.Where(l => IsOpenMakeMore(l) && Finished?.Contains(l.ItemId) == true)) line.Done = true;
+        return order;
     }
 
     internal RecoveredStock[] Compare(IReadOnlyDictionary<uint, int> all, IReadOnlyDictionary<uint, int> hq,

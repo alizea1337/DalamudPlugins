@@ -110,6 +110,22 @@ public sealed record PlannerOptions
     public System.Func<uint, int, BookPurchase?>? BuyExchange { get; init; }
 
     /// <summary>
+    /// For a run with a scrip budget of its own: what it can pay for or earn it buys, whatever this plan's scrips go to
+    /// (<paramref name="can"/>: by item id and how many). Anything else keeps its reason.
+    /// </summary>
+    public PlannerOptions WithOwnScrips(System.Func<uint, int, bool> can)
+    {
+        BookPurchase? Own(BookPurchase? purchase, uint itemId, int amount)
+            => purchase is { CanBuy: false } && can(itemId, amount) ? purchase with { CanBuy = true } : purchase;
+        var (book, exchange) = (BuyBook, BuyExchange);
+        return this with
+        {
+            BuyBook = book == null ? null : id => Own(book(id), id, 1),
+            BuyExchange = exchange == null ? null : (id, amount) => Own(exchange(id, amount), id, amount),
+        };
+    }
+
+    /// <summary>
     /// For an item put on the order: null when it isn't a master book or folklore tome, otherwise whether the
     /// character has learned it. An ordered book is learned (bought first when needed), never made or gathered;
     /// one already learned needs nothing. Null: books on the order are planned like any other item.

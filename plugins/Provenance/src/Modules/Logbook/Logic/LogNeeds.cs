@@ -12,12 +12,16 @@ internal sealed record LogNeed(uint ItemId, int Amount, int Entries, string Reas
     /// What an entry needs that the run can't get. Planned with empty bags; then a need is dropped that what is at hand makes unnecessary
     /// (the finished part it would go into). What is at hand of the item itself is taken off later, once for all entries.
     /// </summary>
-    public static IReadOnlyList<LogNeed> Of(System.Func<IReadOnlyDictionary<uint, int>, Plan> plan, IReadOnlyDictionary<uint, int> held, string noReason)
+    /// <param name="take">Told which finished parts this entry uses up, so the next one doesn't count on the same ones.</param>
+    public static IReadOnlyList<LogNeed> Of(System.Func<IReadOnlyDictionary<uint, int>, Plan> plan, IReadOnlyDictionary<uint, int> held, string noReason,
+        System.Action<uint, int>? take = null)
     {
         var missing = plan(new Dictionary<uint, int>()).Missing.ToList();
         if (missing.Count == 0) return [];
         var others = held.Where(h => missing.All(l => l.ItemId != h.Key)).ToDictionary(h => h.Key, h => h.Value);
-        return plan(others).Missing.Select(l => new LogNeed(l.ItemId, l.MissingBait > 0 ? l.MissingBait : l.Remaining, 1,
+        var with = plan(others);
+        foreach (var part in with.Lines.Where(l => l.Supply == Supply.Craft && l.FromStock > 0)) take?.Invoke(part.ItemId, System.Math.Min(part.FromStock, part.Needed));
+        return with.Missing.Select(l => new LogNeed(l.ItemId, l.MissingBait > 0 ? l.MissingBait : l.Remaining, 1,
             l.ManualReason ?? noReason, l.Supply == Supply.Learn)).ToList();
     }
 

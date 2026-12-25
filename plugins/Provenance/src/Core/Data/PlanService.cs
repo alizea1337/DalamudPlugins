@@ -622,6 +622,18 @@ internal sealed class PlanService : IDisposable
         });
     }
 
+    /// <summary>
+    /// <see cref="OptionsFor"/> for a run that plans and pays for itself (the Logbook's batches): whether it can buy with scrips doesn't
+    /// go by what the order on Plan spends or earns.
+    /// </summary>
+    public PlannerOptions OptionsForOwnRun(GameCatalog catalog)
+    {
+        var earnable = new Dictionary<uint, bool>(); // looked at once per scrip: it goes through every collectable
+        bool Earns(uint currency) => earnable.TryGetValue(currency, out var known) ? known : earnable[currency] = CanEarn(currency, catalog);
+        return OptionsFor(catalog).WithOwnScrips((id, amount) => BookOffer(id) is { } offer
+            && (GameState.CurrencyCount(offer.CurrencyItemId) >= CostAt(offer, amount).Spend || Earns(offer.CurrencyItemId)));
+    }
+
     /// <summary>Why no gil vendor sells an item to this character yet: what the first of them asks for; null when one does.</summary>
     private static string? VendorBlocker(GameCatalog catalog, uint itemId)
         => catalog.Vendors.For(itemId).Count == 0 && catalog.Vendors.All(itemId).FirstOrDefault() is { } vendor && ShopAccess.Lock(vendor.Gate) is { } closed
@@ -752,12 +764,15 @@ internal sealed class PlanService : IDisposable
     public bool CanBuyWithScrips(uint itemId)
     {
         if (Catalog is not { } catalog || !catalog.Sources(itemId).Has(Obtain.Exchange) || BookOffer(itemId) is not { } offer) return false;
-        // Earnable: a collectable this character can make or gather now pays that scrip (no planning here: this is
-        // asked while a plan is built).
-        return GameState.CurrencyCount(offer.CurrencyItemId) >= offer.Cost
-               || (config().Run.EarnScrips
-                   && Logic.Scrips.ScripPlanner.Candidates(offer.CurrencyItemId, offer.Cost, catalog.Collectables, JobLevel, o => CanEarnWith(o, catalog)).Any());
+        return GameState.CurrencyCount(offer.CurrencyItemId) >= offer.Cost || CanEarn(offer.CurrencyItemId, catalog);
     }
+
+    /// <summary>
+    /// A collectable this character can make or gather now pays this scrip, and the run may earn scrips (no planning here: this is asked
+    /// while a plan is built).
+    /// </summary>
+    private bool CanEarn(uint currency, GameCatalog catalog)
+        => config().Run.EarnScrips && Logic.Scrips.ScripPlanner.Candidates(currency, 1, catalog.Collectables, JobLevel, o => CanEarnWith(o, catalog)).Any();
 
     /// <summary>Fishing time one catch of a fish takes, in seconds (worked out once per fish; 0 without fish data).</summary>
     public double CatchSeconds(uint fishId)

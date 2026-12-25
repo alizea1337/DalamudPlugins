@@ -116,7 +116,21 @@ public sealed class Order
     /// <param name="gained">What the run gained of an item. Its lines are done together, as the gain doesn't say whose it is.</param>
     /// <param name="needed">All the order needs of an item: one that also goes into another item is done only when there is enough for both.</param>
     /// <param name="planned">What was still to be made of each item when the run began: a line added or raised since goes by the gain, finished run or not.</param>
-    public bool MarkDone(bool complete, Func<uint, int>? gained = null, Func<uint, int>? needed = null, IReadOnlyDictionary<uint, long>? planned = null)
+    /// <param name="replan">Plans again without the lines just marked: what went into them no longer counts as needed of the others.</param>
+    public bool MarkDone(bool complete, Func<uint, int>? gained = null, Func<uint, int>? needed = null, IReadOnlyDictionary<uint, long>? planned = null,
+        Action? replan = null)
+    {
+        var changed = false;
+        while (MarkOnce(complete, gained, needed, planned))
+        {
+            changed = true;
+            if (replan == null || !Lines.Any(l => l.Open && l.Mode == OrderMode.MakeMore)) break;
+            replan();
+        }
+        return changed;
+    }
+
+    private bool MarkOnce(bool complete, Func<uint, int>? gained, Func<uint, int>? needed, IReadOnlyDictionary<uint, long>? planned)
     {
         var changed = false;
         foreach (var item in Lines.Where(l => l.Open).GroupBy(l => l.ItemId).ToList())

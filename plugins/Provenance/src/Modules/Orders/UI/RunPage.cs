@@ -277,6 +277,8 @@ internal sealed class RunPage : Page, IFrameObserver
             return;
         }
         var current = Plans.Order;
+        if (saved.MadeAgain(current))
+            Ui.Wrapped(L("You chose Make again for an item this run had finished. Load the saved order to finish the run first, or forget the saved progress and start the order as it is now."), Palette.TextMuted);
         var armed = replace is { } ask && ReferenceEquals(saved, ask.Saved) && ask.Current.Matches(current);
         if (!current.IsEmpty)
             Ui.Wrapped(L($"Loading this order replaces \"{current.Name}\" on Plan, including any timed gathering progress."), Palette.Warn);

@@ -152,7 +152,8 @@ count too. Check any unresolved purchase or delivery against the game before ack
 If another order is on Plan, **Load the saved order** lets you replace it when the saved progress can be
 restored. Loading alone starts nothing. **Approve and resume** starts a fresh vendor allowance in addition
 to earlier purchases. Choose **Forget saved progress** to discard the saved order progress.
-Nothing restarts automatically.
+Nothing restarts automatically. If you chose *Make again* for an item the run had finished, load the saved order to finish
+the run first, or forget its progress and start the order as it is.
 
 Keep **Inventory and crystals** on and make sure all gains are visible in the stock you count.
 If timed gathering progress has changed, or the same item has both HQ and ordinary requests,
@@ -625,7 +626,9 @@ cause of a batch failure is unclear. A failed retry leaves the other recipes in 
 
 Some ingredients can't be gathered, bought or crafted by a run, such as drops from a duty. The Crafting tab lists
 them before you start, with how many you're short and how many missing entries need them. Put them in your
-bags first, or Logbook leaves those entries out. Recipes above your level, without a gearset or whose master
+bags first, or Logbook leaves those entries out. Your bags only count while *Inventory and crystals* is on under
+Settings, General. Materials and folklore tomes sold for scrips are listed only when you're short of scrips and
+the run can't earn them. Recipes above your level, without a gearset or whose master
 book you haven't read are not looked at.
 
 ### What does Logbook sell when my bags are nearly full?

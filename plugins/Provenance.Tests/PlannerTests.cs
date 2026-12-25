@@ -303,6 +303,22 @@ public class PlannerTests
     }
 
     [Fact]
+    public void A_run_with_scrips_of_its_own_does_not_go_by_what_another_plan_buys()
+    {
+        const uint Corn = 49229;
+        var catalog = new FakeCatalog();
+        catalog.SetSources(Corn, new ItemSources(Obtain.Exchange, 0, Places: Place.OpenWorld));
+        var order = new PlannerOptions { BuyExchange = (_, _) => new BookPurchase(false, "not on that order"), BuyBook = _ => new BookPurchase(false, "nor that") };
+        Plan With(PlannerOptions options) => Planner.Build(OrderOf((Corn, 10)), catalog, new Dictionary<uint, int>(), options);
+        Assert.NotEmpty(With(order).Missing);
+        Assert.Empty(With(order.WithOwnScrips((id, amount) => id == Corn && amount == 10)).Missing);
+        // What it can't pay for or earn either keeps its reason, and what no exchange sells stays unknown.
+        Assert.Equal("not on that order", Assert.Single(With(order.WithOwnScrips((_, _) => false)).Missing).ManualReason);
+        Assert.Null((order with { BuyBook = _ => null }).WithOwnScrips((_, _) => true).BuyBook!(1));
+        Assert.True(order.WithOwnScrips((_, amount) => amount == 1).BuyBook!(1)!.CanBuy);
+    }
+
+    [Fact]
     public void Items_only_from_a_scrip_exchange_are_bought_there()
     {
         const uint Corn = 49229;

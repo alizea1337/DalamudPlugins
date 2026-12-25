@@ -151,7 +151,9 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         using (Ui.F.Strong.Push()) Ui.Text(L("Get these yourself before starting"));
         ImGui.SameLine(0, 10 * Ui.S);
         Ui.Chip($"{needs.Count:N0}", Palette.Warn);
-        Ui.Wrapped(L("The run can't get these by itself. Put them in your bags first, or it leaves out the entries that need them."), Palette.TextMuted);
+        Ui.Wrapped(Config.Stock.Inventory ? L("The run can't get these by itself. Put them in your bags first, or it leaves out the entries that need them.")
+            : L("The run can't get these by itself, and what's in your bags isn't counted. Turn on Inventory and crystals in General and put these in your bags first, or it leaves out the entries that need them."),
+            Config.Stock.Inventory ? Palette.TextMuted : Palette.Warn);
         ImGui.Dummy(new Vector2(0, 4 * Ui.S));
         foreach (var (need, missing) in needs.Take(allNeeds ? needs.Count : shownFirst))
         {

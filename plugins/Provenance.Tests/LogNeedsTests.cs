@@ -50,6 +50,23 @@ public sealed class LogNeedsTests
         Assert.Equal(2, Assert.Single(LogNeed.Of(With, new Dictionary<uint, int> { [Hide] = 5 }, "")).Amount);
     }
 
+    [Fact]
+    public void AFinishedPartCoversOneEntryNotEveryOne()
+    {
+        // Three robes, each from one cloth of two hides, and a single cloth made so far.
+        const uint cloth = 81;
+        static Plan With(IReadOnlyDictionary<uint, int> held)
+        {
+            var part = new PlanLine { ItemId = cloth, Supply = Supply.Craft, Needed = 1, FromStock = held.GetValueOrDefault(cloth) > 0 ? 1 : 0 };
+            return new Plan(part.FromStock > 0 ? new() { [cloth] = part }
+                : new() { [cloth] = part, [Hide] = new PlanLine { ItemId = Hide, Supply = Supply.Manual, Needed = 2 } }, [], []);
+        }
+        var left = new Dictionary<uint, int> { [cloth] = 1 };
+        var scan = new LogNeedScan([Entry(1), Entry(2), Entry(3)], _ => LogNeed.Of(With, left, "drop", (id, n) => left[id] -= n));
+        for (var i = 0; i < 3; i++) Assert.Null(scan.Step());
+        Assert.Equal([new LogNeed(Hide, 4, 2, "drop")], scan.Step()!);
+    }
+
     [Theory]
     [InlineData(0, 5)]
     [InlineData(3, 2)]

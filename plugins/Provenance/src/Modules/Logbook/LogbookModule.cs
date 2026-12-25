@@ -120,8 +120,9 @@ internal sealed class LogbookModule : IModule, IFrameObserver
             if (now < needsAgain || core.Plans.Catalog is not { } catalog) return;
             if (Stock.ForRecipes(core.Config) is not { } stock) return;
             // Bait too is planned as if none were at hand: what is, is taken off with the rest.
-            var options = core.Plans.OptionsFor(catalog) with { BaitOnHand = _ => 0 };
-            needScan = new(LogJobs.Pick(progress.Missing, core.Config.LogbookCraftJobs), e => ((CraftingLog)disciplines[LogKind.Crafting]).CannotGet(e, options, stock.Available));
+            var options = core.Plans.OptionsForOwnRun(catalog) with { BaitOnHand = _ => 0 };
+            var held = new Dictionary<uint, int>(stock.Available);
+            needScan = new(LogJobs.Pick(progress.Missing, core.Config.LogbookCraftJobs), e => ((CraftingLog)disciplines[LogKind.Crafting]).CannotGet(e, options, held));
         }
         var started = Stopwatch.GetTimestamp();
         do

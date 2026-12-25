@@ -370,10 +370,14 @@ internal sealed partial class RunEngine
     {
         if (doneMarked) return;
         doneMarked = true;
+        // With finished items counted, what is held keeps them from being made twice, and used-up ones are to be made again.
+        if (plans.CountFinishedTargets) return;
         // After a change of character or a logout the bags are no longer the run's.
         var gains = !Stock.BagsReady() || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != startedBy ? null : PreparedGains();
+        var open = plans.Order.OpenAmounts();
         if (!plans.Order.MarkDone(complete, gains == null ? null : item => gains.Of(item, plans.Plan[item]?.HqTarget > 0),
-                item => plans.Plan[item]?.Needed ?? 0, openAtRunStart)) return;
+                item => plans.Plan[item]?.Needed ?? 0, openAtRunStart, plans.Rebuild)) return;
+        if (core.Config.InterruptedOrders.GetValueOrDefault(checkpointOwner) is { } saved) saved.NoteFinished(open.Keys, plans.Order);
         core.Config.Save();
         plans.Invalidate();
     }

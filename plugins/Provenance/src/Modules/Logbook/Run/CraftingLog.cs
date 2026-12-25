@@ -88,15 +88,17 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
         if (core.Plans.Catalog is not { } catalog) return L("The selected recipe is unavailable.");
         stock = Stock.ForRecipes(core.Config);
         if (stock == null) return L("Wait for your bags to finish loading.");
-        probeOptions = core.Plans.OptionsFor(catalog);
+        probeOptions = core.Plans.OptionsForOwnRun(catalog);
         return null;
     }
 
     /// <summary>What the run couldn't get for this entry (<see cref="LogNeed.Of"/>); null when the entry can't be worked on yet anyway.</summary>
-    public IReadOnlyList<LogNeed>? CannotGet(LogEntry entry, PlannerOptions options, IReadOnlyDictionary<uint, int> held)
+    /// <param name="held">What is at hand. The finished parts this entry uses up are taken off it, so entries asked in turn share them.</param>
+    public IReadOnlyList<LogNeed>? CannotGet(LogEntry entry, PlannerOptions options, Dictionary<uint, int> held)
     {
         if (core.Plans.Catalog is not { } catalog || RecipeOf(entry) is not { } recipe || Inspect(entry, DateTimeOffset.UtcNow).Blocked != null) return null;
-        return LogNeed.Of(stock => Planner.CraftOnce(recipe, catalog, stock, options), held, L("get this material first"));
+        return LogNeed.Of(stock => Planner.CraftOnce(recipe, catalog, stock, options), held, L("get this material first"),
+            (part, used) => held[part] = Math.Max(0, held.GetValueOrDefault(part) - used));
     }
 
     public LogBatchFacts Probe(LogEntry entry) => ProbeTogether([entry]);

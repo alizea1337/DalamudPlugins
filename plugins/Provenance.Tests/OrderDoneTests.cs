@@ -65,6 +65,21 @@ public sealed class OrderDoneTests
     }
 
     [Fact]
+    public void What_a_finished_item_used_up_is_not_asked_for_again_of_the_other_one()
+    {
+        // The bows took six of the nine lumber made: the three left are the ones ordered.
+        var order = new Order { Lines = [new OrderLine(Lumber, 3), new OrderLine(Bow, 2)] };
+        var plan = Build(order);
+        Assert.True(plan[Lumber]!.Needed > 3);
+        Assert.True(order.MarkDone(complete: false, gained: id => id == Lumber ? 3 : 2, needed: id => plan[id]?.Needed ?? 0, replan: () => plan = Build(order)));
+        Assert.True(order.AllDone);
+        // With the bows still open the lumber stays open too.
+        order = new Order { Lines = [new OrderLine(Lumber, 3), new OrderLine(Bow, 2)] };
+        plan = Build(order);
+        Assert.False(order.MarkDone(complete: false, gained: id => id == Lumber ? 3 : 1, needed: id => plan[id]?.Needed ?? 0, replan: () => plan = Build(order)));
+    }
+
+    [Fact]
     public void What_was_added_or_raised_while_the_run_worked_is_not_done_with_it()
     {
         var order = new Order { Lines = [new OrderLine(Bow, 1), new OrderLine(Lumber, 3)] };

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
@@ -233,6 +234,36 @@ public sealed class RecoveryTests
         Assert.Equal(2, gains.Of(Bow, false)); // made before the interruption
         Assert.Equal(0, gains.Of(Lumber, false)); // the player's own
         Assert.Equal(1, (gains with { NowAll = new Dictionary<uint, int> { [Bow] = 2, [Lumber] = 8 } }).Of(Lumber, false));
+    }
+
+    [Fact]
+    public void Make_again_after_an_interruption_is_a_change_of_the_order()
+    {
+        var order = new Order { Name = "A", Lines = [new OrderLine(Bow, 2), new OrderLine(Lumber, 3)] };
+        var none = new Dictionary<uint, int>();
+        var saved = OrderCheckpoint.Capture(order, none, none, none, false, 8, DateTime.UnixEpoch);
+        var open = order.OpenAmounts();
+        order.MarkDone(complete: false, gained: id => id == Bow ? 2 : 1);
+        saved.NoteFinished(open.Keys, order);
+        saved = DalamudConfigJson.Reload(saved);
+        Assert.True(saved.Matches(order));
+        Assert.False(saved.MadeAgain(order));
+
+        // The two bows made count as this run's gain: resumed, it would make none.
+        order.Lines[0].MakeAgain();
+        Assert.False(saved.Matches(order));
+        Assert.True(saved.MadeAgain(order));
+
+        // Loaded again, the order is as the run left it: the bows done, the lumber open.
+        var loaded = saved.LoadOrder(new OrderQueue())!;
+        Assert.Equal([true, false], loaded.Lines.Select(l => l.Done));
+        Assert.True(saved.Matches(loaded));
+
+        // Another order is no Make again, and an older checkpoint knows nothing of it.
+        order.Lines[1].Quantity = 4;
+        Assert.False(saved.MadeAgain(order));
+        var older = OrderCheckpoint.Capture(new Order { Name = "A", Lines = [new OrderLine(Bow, 2)] }, none, none, none, false, 8, DateTime.UnixEpoch);
+        Assert.True(older.Matches(new Order { Name = "A", Lines = [new OrderLine(Bow, 2)] }));
     }
 
     [Fact]
