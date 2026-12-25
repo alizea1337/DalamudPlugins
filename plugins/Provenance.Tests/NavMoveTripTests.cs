@@ -19,6 +19,22 @@ public class NavMoveTripTests
 {
     private const double Frame = 1 / 30.0;
 
+    [Fact]
+    public void AfterRidingOutToTheOpenTheTakeOffIsPlannedAgainFromWhereTheCharacterStands()
+    {
+        Vector3 exit = new(0, 0, 10), goal = new(0, 0, 300);
+        var trip = new Trip(new TripRequest(Vector3.Zero, goal, 1.5f, true, true, true, false, false), 0, openAhead: null);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, exit]),
+            new TripLeg(LegKind.Fly, [exit, new(0, 5, 10), new(0, 1, 300)], AirMode.Fly, Land: true)], false, "", null), 0);
+        var z = 0f;
+        for (var t = 0.0; trip.Phase == TripPhase.Walk && t < 10; t += 0.05)
+        {
+            z = MathF.Min(exit.Z, z + 0.5f);
+            trip.Tick(new TripSense { Position = new(0, 0, z), Time = t, Mounted = true });
+        }
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+    }
+
     /// <summary>A character that does what it is told: moves along the heading when told to, mounts, takes off, lands.</summary>
     private sealed class Sim
     {

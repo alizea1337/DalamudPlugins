@@ -28,7 +28,8 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
 
     /// <summary>The searches that are extras (<see cref="TripPlanner"/>), by their names in <c>--drop-extra</c>.</summary>
     private static readonly (RouteKind Kind, string Name)[] ExtraNames =
-        [(RouteKind.Links, "links"), (RouteKind.SecondGround, "second-ground"), (RouteKind.SecondFlight, "second-flight")];
+        [(RouteKind.Links, "links"), (RouteKind.SecondGround, "second-ground"), (RouteKind.SecondFlight, "second-flight"),
+            (RouteKind.Flight, "ride-out")];
 
     /// <summary>
     /// The option naming the extra searches a plan dropped for time, as the lab tool reads it (<c>--drop-extra links,second-ground</c>;
@@ -49,7 +50,8 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         for (var i = 7; i < args.Count; i++)
         {
             if (args[i] != "--drop-extra") continue;
-            if (i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal)) return ExtraNames.Select(e => e.Kind).ToList();
+            if (i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                return ExtraNames.Select(e => e.Kind).Where(k => k != RouteKind.Flight).ToList(); // riding out came after the list
             var kinds = new List<RouteKind>();
             foreach (var part in args[i + 1].Split(',', StringSplitOptions.RemoveEmptyEntries))
             {

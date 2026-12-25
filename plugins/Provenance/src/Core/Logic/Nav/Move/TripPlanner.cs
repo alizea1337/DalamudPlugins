@@ -889,7 +889,7 @@ public static class TripPlanner
     /// that works.
     /// </summary>
     private static async Task<T?> Extra<T>(ITripMaps maps, Ways ways, RouteKind kind, Func<CancellationToken, Task<T>> search, CancellationToken cancel)
-        where T : class
+        where T : class?
     {
         var left = maps.ExtraTime(kind);
         var share = ExtraMost - ways.ExtraSpent;
@@ -976,13 +976,33 @@ public static class TripPlanner
             if (primary.Legs is [{ ShortcutStarts: not null } shortened]) wantsAir = shortened.Length >= FlyFrom;
         }
         string? failure = null;
+        var ridesOut = false;
         if (wantsAir)
         {
             var flight = await maps.FlightReady(cancel).ConfigureAwait(false);
             if (flight == NavStatus.Ready)
             {
                 var (flown, flightWhy, made) = await Flown(maps, r, r.From, cancel, turns, variation, model).ConfigureAwait(false);
-                if (flown is { LastResort: true } && onFoot && !r.LandOnGoal)
+                // Shut in where it stands (a cave, a hall, a town under a dome): ridden out on foot's own way, and flown from there.
+                if (onFoot && drop < 0 && !r.LandOnGoal && (flown == null || flown.Failure == null && WalkAfterFlight(flown) >= FlyFrom)
+                    && await Extra(maps, ways, RouteKind.Flight, budget => RideOut(maps, r, ground, budget, turns, variation, model), cancel).ConfigureAwait(false) is { } rideOut)
+                {
+                    primary ??= PrimaryWalk();
+                    var seconds = model.Estimate(rideOut, r).Seconds;
+                    if (seconds < model.Estimate(primary, r).Seconds && (flown == null || seconds < model.Estimate(flown, r).Seconds))
+                    {
+                        ways.Add(RouteKind.Flight, rideOut);
+                        if (links is not { Count: > 0 })
+                        {
+                            ways.Add(RouteKind.Ground, primary, fallback: true);
+                            return null;
+                        }
+                        // A lift or ferry can still be quicker: they are looked at below.
+                        ridesOut = true;
+                    }
+                }
+                if (ridesOut) note = "";
+                else if (flown is { LastResort: true } && onFoot && !r.LandOnGoal)
                     note = L("Taking the walking route because no flight to the goal was found.");
                 else if (flown != null)
                 {
@@ -1070,13 +1090,13 @@ public static class TripPlanner
         }
 
         // A walk that still crosses a spot it failed at again and again is only the fallback to a way round it over links.
-        if (primary != null) ways.Add(RouteKind.Ground, primary with { Note = note }, fallback: viaLinks && crossesRepeatedSpot);
+        if (primary != null) ways.Add(RouteKind.Ground, primary with { Note = note }, fallback: ridesOut || viaLinks && crossesRepeatedSpot);
         // A second way on the ground: not for a walk off a ledge or one across a spot it failed at again and again (its way round is
         // the links', or none), and only for a walk long enough to have another that bends (a straight walk crosses open ground: there
         // is no other way worth taking). A re-plan of a trip on its second way looks for that way through its point however short or
         // straight the plain way from here is, and waits for it as for the first way (two walks): dropped, the trip would switch sides.
         var keptGround = KeptPoint(variation, RouteKind.SecondGround);
-        if (onFoot && drop < 0 && !crossesRepeatedSpot && (keptGround != null || length >= SecondFrom && corners.Count > 2)
+        if (onFoot && drop < 0 && !ridesOut && !crossesRepeatedSpot && (keptGround != null || length >= SecondFrom && corners.Count > 2)
             && SecondWanted(variation, RouteKind.SecondGround))
         {
             var second = keptGround != null
@@ -2381,6 +2401,49 @@ public static class TripPlanner
             var leg = walk[i] - walk[i - 1];
             var length = leg.Length();
             if (gone + length >= d) return walk[i - 1] + leg * ((d - gone) / MathF.Max(length, 1e-4f));
+            gone += length;
+        }
+        return null;
+    }
+
+    private static float WalkAfterFlight(TripPlan plan) => plan.Legs.Where(l => l.Kind == LegKind.Walk).Sum(l => l.Length);
+
+    /// <summary>At most this many ways out are tried with a flight search (a cave can open into another closed one).</summary>
+    private const int RideOutTries = 3;
+
+    /// <summary>
+    /// The air where the character stands is shut in (a cave, a hall, a town under a dome) and doesn't join the goal's: along the walk to
+    /// the goal, the first ground under other air, ridden to, and the flight from there. Null when the walk never comes out, takes a
+    /// crossing before it does, or no flight goes on from there. The trip works its flight out again once it is there (<see cref="Trip"/>).
+    /// </summary>
+    private static async Task<TripPlan?> RideOut(ITripMaps maps, TripRequest r, GroundPath walk, CancellationToken cancel, Turns turns, TripVariation variation,
+        TripTimeModel model)
+    {
+        if (maps.Lift(r.From + Vector3.UnitY, AirMode.Fly) is not { } inside) return null;
+        var tries = 0;
+        var corners = walk.Corners;
+        var gone = 0f;
+        for (var i = 1; i < corners.Count; i++)
+        {
+            if (walk.Links.Any(l => l.Corner < i)) return null;
+            var leg = corners[i] - corners[i - 1];
+            var length = leg.Length();
+            if (length < 1e-4f) continue;
+            for (var d = MouthStep - gone % MouthStep; d <= length; d += MouthStep)
+            {
+                var at = corners[i - 1] + leg / length * d;
+                if (Vector3.Distance(at, r.To) < FlyFrom) return null;
+                if (maps.Lift(at + Vector3.UnitY, AirMode.Fly) is not { } free || Flat(free, at) > LandingAcross
+                    || maps.GroundUnder(free, LandDepth).Value is not { } floor || MathF.Abs(floor - at.Y) > SameLevel
+                    || maps.AirNear(free, AirMode.Fly, inside) is { } same && Vector3.Distance(same, free) < 0.1f) continue;
+                var (flown, _, _) = await Flown(maps, r with { From = at, Mounted = true }, at, cancel, turns, variation, model).ConfigureAwait(false);
+                if (flown is { Failure: null, LastResort: false })
+                {
+                    var way = corners.Take(i).Append(at).ToArray();
+                    return flown with { MountFirst = !r.Mounted, Legs = [new TripLeg(LegKind.Walk, way) { Turn = turns.Riding }, .. flown.Legs] };
+                }
+                if (++tries >= RideOutTries) return null;
+            }
             gone += length;
         }
         return null;

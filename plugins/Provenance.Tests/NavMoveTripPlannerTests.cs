@@ -572,6 +572,7 @@ public class NavMoveTripPlannerTests
         var old = TripReplay.Arguments(128, r, new TripVariation(3), null).Replace("--links", "--drop-extra --links");
         Assert.Equal([RouteKind.Links, RouteKind.SecondGround, RouteKind.SecondFlight], TripReplay.Read(old.Split(' ')).Dropped);
         Assert.Equal([RouteKind.SecondFlight], TripReplay.Read((TripReplay.Arguments(128, r, new TripVariation(3), null) + " --drop-extra second-flight").Split(' ')).Dropped);
+        Assert.EndsWith("--drop-extra ride-out", TripReplay.Arguments(128, r, new TripVariation(3), null, dropped: [RouteKind.Flight]));
         Assert.Throws<FormatException>(() => TripReplay.Read((TripReplay.Arguments(128, r, new TripVariation(3), null) + " --drop-extra ground").Split(' ')));
     }
 

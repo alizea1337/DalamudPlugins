@@ -1252,7 +1252,8 @@ public sealed partial class Trip
     private bool StartOnFoot(double now)
     {
         if (legs[leg].Kind is not (LegKind.Walk or LegKind.Crossing)) return false;
-        if (HasOwnSnag) mountDeclined = true;
+        // No mount for the flight at the end of this walk either (a fight, a refused mount): from there the way goes on on foot.
+        if (HasOwnSnag || leg + 1 < legs.Count && legs[leg + 1].Kind == LegKind.Fly) mountDeclined = true;
         Note = L("Continuing on foot.");
         StartLeg(now);
         return true;
@@ -2643,6 +2644,12 @@ public sealed partial class Trip
                 return;
             }
             Phase = TripPhase.Done;
+            return;
+        }
+        // Ridden out to the open: the take-off is planned and checked from where the character really stands.
+        if (legs[leg].Kind == LegKind.Fly && legs[leg - 1].Kind == LegKind.Walk)
+        {
+            Enter(TripPhase.Replanning, now, keepQuery: QueryPending);
             return;
         }
         StartLeg(now);

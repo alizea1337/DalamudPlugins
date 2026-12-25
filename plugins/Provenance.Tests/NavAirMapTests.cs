@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Air;
@@ -218,6 +219,46 @@ public class NavAirMapTests
         // And a snap that must be reachable from outside does not land inside.
         Assert.True(map.Snap(new Vector3(30, 6, 30), AirMode.Fly, outside, out var snapped));
         Assert.Equal(map.RegionAt(outside), map.RegionAt(snapped));
+    }
+
+    /// <summary>A hall 40 yalms wide under a roof on open land. Its only door (z 40) is high enough to ride through and too low to fly through.</summary>
+    [Theory]
+    [InlineData(-250f)] // behind the hall
+    [InlineData(330f)]  // on the door's side
+    public async Task ATripFromUnderARoofRidesOutToTheOpenAndFliesFromThere(float goalZ)
+    {
+        var scene = new ZoneScene.Builder().Floor(-60, -300, 120, 400, 0)
+            .Block(new(8, 0, 0), new(10, 14, 40)).Block(new(50, 0, 0), new(52, 14, 40)).Block(new(8, 0, 0), new(52, 14, 2))
+            .Block(new(8, 0, 38), new(28, 14, 40)).Block(new(32, 0, 38), new(52, 14, 40)).Block(new(28, 3.5f, 38), new(32, 14, 40))
+            .Block(new(8, 13, 0), new(52, 14, 40)).Build();
+        var air = AirMapBuilder.Build(scene);
+        using var ground = new GroundMap(GroundSettings.Game);
+        var tiles = new GroundTileBuilder(ground.Settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, ground.Settings)) ground.Add(tiles.Build(scene, tile));
+        var maps = new LoadedTripMaps(ground, air, ZoneFixes.Empty);
+        var request = new TripRequest(new(30, 0, 10), new(30, 0, goalZ), 1.5f, true, true, false, false, false);
+
+        var plan = await TripPlanner.Plan(maps, request, CancellationToken.None);
+
+        Assert.Null(plan.Failure);
+        Assert.Equal([LegKind.Walk, LegKind.Fly], plan.Legs.Take(2).Select(l => l.Kind));
+        Assert.InRange(plan.Legs[0].Length, 25, 70); // out of the door, not all the way
+        Assert.True(plan.Legs[0].Points[^1].Z > 40);
+        // Planned again at the exit it takes off there: no second ride, and never back inside.
+        var exit = plan.Legs[0].Points[^1];
+        var on = await TripPlanner.Plan(maps, request with { From = exit }, CancellationToken.None);
+        Assert.Null(on.Failure);
+        Assert.Equal(LegKind.Fly, on.Legs[0].Kind);
+        // Without a mount the whole way is walked.
+        var foot = await TripPlanner.Plan(maps, request with { Mounted = false, MayMount = false }, CancellationToken.None);
+        Assert.Null(foot.Failure);
+        Assert.DoesNotContain(foot.Legs, l => l.Kind == LegKind.Fly);
+        // A quick teleporter beside the character that comes out at the goal beats riding out.
+        var pad = new NavLink(131093, 128, LinkTableKind.Teleporter, new LinkHolder(LinkTrigger.Npc, 1003598), new(30, 0, 12), new(30, 0, goalZ - 3),
+            0, 0, 0, 0, [], false, 0, false, 0, "pad");
+        var linked = await TripPlanner.Plan(maps, request, CancellationToken.None, [pad], new TripVariation(1, Exact: true),
+            new TripTimeModel { LinkSeconds = new Dictionary<LinkKind, float> { [LinkKind.Transporter] = 3f } });
+        Assert.Contains(linked.Legs, l => l.Link == pad);
     }
 
     /// <summary>A wall right across the world with a tunnel through it, <paramref name="height"/> yalms high.</summary>
