@@ -284,14 +284,19 @@ internal sealed partial class RunEngine
             : skipped.Count == 1
                 ? L($"Done, but {skipped.Count} recipe was skipped: {skippedList}.")
                 : L($"Done, but {skipped.Count} recipes were skipped: {skippedList}.");
-        var headline = skipped.Count > 0 ? L("Order not finished") : L("Order done");
+        var missed = NotGotNames();
+        if (missed.Length > 0)
+            detail = skipped.Count == 0 ? L($"Done, except for what couldn't be got: {missed}.") : detail + " " + L($"Couldn't be got: {missed}.");
+        var unfinished = skipped.Count > 0 || missed.Length > 0;
+        var headline = unfinished ? L("Order not finished") : L("Order done");
         var running = Phase == RunPhase.Running;
         // A crash on the optional journey home must not revive a completed order.
+        // What couldn't be got is on restock lines, which are never marked: the lines that were made are done all the same.
         if (!hosted) MarkDone(complete: skipped.Count == 0);
-        if (!hosted && skipped.Count == 0) EndCheckpoint(false);
-        var advance = !recovered && core.Config.OrderQueue.ShouldContinue(running, hosted, skipped.Count > 0);
-        if (!advance && running && !hosted && ReturnAfterOrder(RunPhase.Finished, headline, detail, skipped.Count > 0)) return;
-        End(RunPhase.Finished, headline, detail, skipped.Count > 0);
+        if (!hosted && !unfinished) EndCheckpoint(false);
+        var advance = !recovered && core.Config.OrderQueue.ShouldContinue(running, hosted, unfinished);
+        if (!advance && running && !hosted && ReturnAfterOrder(RunPhase.Finished, headline, detail, unfinished)) return;
+        End(RunPhase.Finished, headline, detail, unfinished);
         if (advance) continueQueueFor = Services.PlayerState.ContentId;
     }
 

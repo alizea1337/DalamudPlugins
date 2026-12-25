@@ -175,6 +175,23 @@ public sealed class PlanBlameTests
         Assert.Equal(5, stock.OnHand(Ore));
     }
 
+    [Fact]
+    public void What_a_skipped_retainer_held_is_asked_of_another_that_holds_it()
+    {
+        var catalog = new FakeCatalog();
+        var ring = catalog.AddRecipe(Ring, Job.Goldsmith, 5, 1, (Ore, 7));
+        // One retainer holds 9, another 6: all is asked of the first, which can't be called.
+        var stock = new RecipeStock(new Dictionary<uint, int>(), true, new Dictionary<uint, int> { [Ore] = 15 });
+        var none = new Dictionary<uint, int>();
+        var line = Planner.CraftOnce(ring, catalog, stock.Available, new PlannerOptions())[Ore]!;
+        Assert.True(stock.WithdrawalMissing(line, none));
+
+        stock.ReceiveScripDelivery(none, new Dictionary<uint, int> { [Ore] = 0 }, new Dictionary<uint, int> { [Ore] = 6 });
+        var again = Planner.CraftOnce(ring, catalog, stock.Available, new PlannerOptions())[Ore]!;
+        Assert.Equal(6, stock.ToWithdraw(again));
+        Assert.Equal(1, again.Remaining); // got some other way
+    }
+
     [Theory]
     [InlineData(0, 0)]
     [InlineData(3, 3)]

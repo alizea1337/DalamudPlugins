@@ -75,6 +75,14 @@ public sealed record StockGains(IReadOnlyDictionary<uint, int> StartAll, IReadOn
         return all;
     }
 
+    /// <summary>
+    /// The counts a resumed run starts from: as saved for the items on the order then, as they are now for any other. One added to the
+    /// order later has nothing made yet, whatever is held of it.
+    /// </summary>
+    public static Dictionary<TKey, int> OthersFromNow<TKey>(IReadOnlyDictionary<TKey, int> saved, IReadOnlyDictionary<TKey, int> now, Func<TKey, bool> onOrder)
+        where TKey : notnull
+        => saved.Concat(now.Where(n => !onOrder(n.Key))).ToDictionary(n => n.Key, n => n.Value);
+
     internal static void CreditExchange(Dictionary<uint, int> received, uint item, long units)
     {
         if (units is > 0 and <= int.MaxValue)

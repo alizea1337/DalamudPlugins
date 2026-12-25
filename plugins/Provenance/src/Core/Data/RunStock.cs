@@ -36,6 +36,15 @@ internal sealed record RunStock(IReadOnlyDictionary<uint, int> All, IReadOnlyDic
     public int GearGained(RunStock now, uint item, bool hq)
         => Gear == null || now.Gear == null ? 0 : System.Math.Max(0, now.Gear.GetValueOrDefault((item, hq)) - Gear.GetValueOrDefault((item, hq)));
 
+    /// <summary>A saved order's starting stock knows only what was on the order: everything else starts from <paramref name="now"/>.</summary>
+    public RunStock OthersFrom(RunStock now) => this with
+    {
+        All = StockGains.OthersFromNow(All, now.All, All.ContainsKey),
+        Hq = StockGains.OthersFromNow(Hq, now.Hq, All.ContainsKey),
+        Retainers = StockGains.OthersFromNow(Retainers, now.Retainers, All.ContainsKey),
+        Gear = Gear == null || now.Gear == null ? Gear : StockGains.OthersFromNow(Gear, now.Gear, g => All.ContainsKey(g.Item)),
+    };
+
     public StockGains Gains(RunStock? now)
     {
         if (now is { Gear: { } gearNow } && Gear is { } gear)

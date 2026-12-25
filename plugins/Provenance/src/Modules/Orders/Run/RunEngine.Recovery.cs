@@ -124,6 +124,7 @@ internal sealed partial class RunEngine
         plans.StockAtRunStart = new RunStock(saved.All, saved.Hq, saved.Retainers, saved.Saddlebag)
             { Exchanged = saved.Exchanged, KnownRetainers = saved.KnownRetainers, SeenNewRetainers = saved.SeenNewRetainers ??= new(),
                 Gear = saved.GearAtStart() };
+        if (plans.StockEverywhere(saved.Saddlebag, saved.KnownRetainers) is { } now) plans.StockAtRunStart = plans.StockAtRunStart.OthersFrom(now);
         try
         {
             plans.RebuildCountingScripsAgain();

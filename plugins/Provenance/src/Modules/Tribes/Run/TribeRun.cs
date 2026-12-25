@@ -961,6 +961,8 @@ internal sealed unsafe partial class TribeRun : IActivity
         Status = retainers.Status;
         if (!retainers.Finished) return;
         if (retainers.Failure is { } why) Log(L($"Retainers: {why}"), true);
+        // The others are asked for what a skipped one held. It ends: each round needs a retainer skipped for the first time.
+        else if (retainers.Skipped) fromRetainers.Clear();
         Go(Step.Planning);
     }
 

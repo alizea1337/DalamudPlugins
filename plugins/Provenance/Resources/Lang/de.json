@@ -6257,5 +6257,7 @@
  "{0}: can't be called, so its items don't count. Open it at a summoning bell to count them again.": "{0}: kann nicht gerufen werden, darum zählen seine Gegenstände nicht. Öffne ihn an einer Rufglocke, damit sie wieder zählen.",
  "With fewer than 10 bag slots free, sell what Logbook made or collected since you logged in to a vendor, crafted gear in the Armoury Chest included. Materials for future crafts are kept.": "Sind weniger als 10 Taschenplätze frei, wird an einen Händler verkauft, was das Logbuch seit dem Einloggen hergestellt oder gesammelt hat, auch hergestellte Ausrüstung im Arsenal. Materialien für künftige Herstellungen bleiben erhalten.",
  "{0} is in your Armoury Chest. Move it to your bags, then start again.": "{0} liegt in deinem Arsenal. Lege es in deine Taschen und starte dann erneut.",
- "it is in your Armoury Chest. Move it to your bags, then start again.": "es liegt in deinem Arsenal. Lege es in deine Taschen und starte dann erneut."
+ "it is in your Armoury Chest. Move it to your bags, then start again.": "es liegt in deinem Arsenal. Lege es in deine Taschen und starte dann erneut.",
+ "Done, except for what couldn't be got: {0}.": "Fertig, bis auf das, was nicht zu bekommen war: {0}.",
+ "Couldn't be got: {0}.": "Nicht zu bekommen: {0}."
 }

@@ -31,16 +31,26 @@ internal sealed partial class RunEngine
 
     private (Plan Round, Dictionary<uint, int> BeforeVisit)? scripVisit;
 
-    private void StartRetainers()
+    /// <summary>The bags before a Logbook batch's visit, for what was asked of the retainers: what came is counted against them.</summary>
+    private Dictionary<uint, int>? visitBags;
+
+    /// <summary>Ordered items this run had to leave out though nothing was skipped at the crafting: the order isn't finished then.</summary>
+    private readonly HashSet<uint> notGot = [];
+
+    private bool MakesMore(uint item) => plans.Order.Lines.Any(l => l.ItemId == item && l.Open && l.Mode == Core.Logic.Orders.OrderMode.MakeMore);
+
+    /// <param name="again">Another round of the same visit: what a skipped retainer held alone is left out, the rest still goes on.</param>
+    private void StartRetainers(bool again = false)
     {
         // A dropped round has already had its chance to pay. Do not advance the queue past an unpaid purchase.
-        if (!hosted && !scripPhase && StartRules.MissingPurchase(plans.Plan) is { } missing)
+        if (!again && !hosted && !scripPhase && StartRules.MissingPurchase(plans.Plan) is { } missing)
         {
             Stop(missing, true, now: true);
             return;
         }
         TakeAmounts();
         scripVisit = null;
+        visitBags = null;
         var work = core.Config.Stock.Retainers ? RetainerWork() : new();
         if (work.Count == 0) { StartLearning(); return; }
         if (scripPhase && plans.LogStock != null)
@@ -53,6 +63,8 @@ internal sealed partial class RunEngine
             var requested = work.SelectMany(r => r.Items).Select(i => i.Item).Distinct();
             scripVisit = (ActivePlan, requested.ToDictionary(id => id, id => bags.GetValueOrDefault(id)));
         }
+        else if (plans.LogStock != null && Stock.InBags() is { } now)
+            visitBags = work.SelectMany(r => r.Items).Select(i => i.Item).Distinct().ToDictionary(id => id, id => now.GetValueOrDefault(id));
         Stage = RunStage.Retainers;
         Headline = L("Taking items from retainers");
         Retainers.Begin(work);
@@ -62,8 +74,38 @@ internal sealed partial class RunEngine
     /// <summary>What a skipped retainer held is asked of the others that hold it. It ends: each round needs a retainer skipped for the first time.</summary>
     private void AfterRetainers()
     {
-        if (Retainers.Skipped && plans.LogStock == null && RetainerWork().Count > 0) StartRetainers();
+        if (!Retainers.Skipped || plans.LogStock != null) { StartLearning(); return; }
+        if (!scripPhase && !hosted)
+        {
+            // Planned again without the skipped one. An ordered item only it held may have no other source.
+            plans.RefreshForHunt();
+            notGot.UnionWith(plans.Plan.Lines.Where(l => l.IsTarget && l.Remaining > 0 && l.Supply is Supply.Exchange or Supply.Learn or Supply.Manual
+                && (plans.CountFinishedTargets || !MakesMore(l.ItemId))).Select(l => l.ItemId));
+        }
+        if (RetainerWork().Count > 0) StartRetainers(again: true);
         else StartLearning();
+    }
+
+    /// <summary>The same for a Logbook batch, before its entries are settled: true when another retainer is asked.</summary>
+    private bool AskOtherRetainers(RecipeStock stock)
+    {
+        if (!Retainers.Skipped || Retainers.Failure != null || visitBags is not { } before || Stock.InBags() is not { } bags) return false;
+        var left = RetainerCache.Totals(core.Config);
+        if (!ActivePlan.Lines.Any(l => left.GetValueOrDefault(l.ItemId) > 0 && stock.WithdrawalMissing(l, bags))) return false;
+        stock.ReceiveScripDelivery(bags, before, left);
+        plans.Invalidate();
+        plans.Tick();
+        if (RetainerWork().Count == 0) return false;
+        StartRetainers(again: true);
+        return true;
+    }
+
+    /// <summary>The ordered items left out that are still short, by name.</summary>
+    private string NotGotNames()
+    {
+        if (hosted || notGot.Count == 0) return "";
+        plans.RefreshForHunt();
+        return string.Join(", ", notGot.Where(id => plans.Plan[id] is { Remaining: > 0 }).Select(id => core.Plans.Catalog!.ItemName(id)));
     }
 
     private void StartVendors()
@@ -133,11 +175,15 @@ internal sealed partial class RunEngine
     private List<Purchase> Purchases()
     {
         var purchases = MaterialStops.Purchases(core, ActivePlan, Add, Shopper.TurnedAway);
-        foreach (var p in purchases.Where(WaitsInArmoury)) Add(Shopper.InArmoury(core.Plans.Catalog!.ItemName(p.ItemId)), true);
+        foreach (var p in purchases.Where(WaitsInArmoury))
+        {
+            Add(Shopper.InArmoury(core.Plans.Catalog!.ItemName(p.ItemId)), true);
+            if (ActivePlan[p.ItemId]?.IsTarget == true) notGot.Add(p.ItemId);
+        }
         return purchases.Where(p => !WaitsInArmoury(p)).ToList();
 
         // A line that makes more is a new wish each time; one that restocks would find the piece missing from the bags at every start.
         bool WaitsInArmoury(Purchase p) => Shopper.WentToArmoury(p.ItemId)
-            && !(ActivePlan[p.ItemId]?.IsTarget == true && plans.Order.Lines.Any(l => l.ItemId == p.ItemId && l.Open && l.Mode == Provenance.Core.Logic.Orders.OrderMode.MakeMore));
+            && !(ActivePlan[p.ItemId]?.IsTarget == true && MakesMore(p.ItemId));
     }
 }

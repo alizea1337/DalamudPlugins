@@ -372,6 +372,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             openAtRunStart = plans.Order.OpenAmounts();
             if (SaveCheckpoint(recovery) is { } problem) return problem;
             doneMarked = false;
+            notGot.Clear();
             core.Config.LastLoop = "order";
             if (!queued) DebugLog.BeginSession("order");
         }
@@ -575,7 +576,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
                     && recipes != null && plans.LogStock is { } stock)
                 {
                     // Keep the finished visit intact until resume, including any recoverable failure.
-                    if (Phase == RunPhase.Running) recipes.AfterVisit(stock, Retainers.Failure);
+                    if (Phase == RunPhase.Running) { if (!AskOtherRetainers(stock)) recipes.AfterVisit(stock, Retainers.Failure); }
                     else if (Phase == RunPhase.Pausing) PauseErrand();
                 }
                 // A visit that finished counts as the pause point too: a pause asked for at its last retainer pauses here.

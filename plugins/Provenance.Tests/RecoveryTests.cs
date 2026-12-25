@@ -223,6 +223,19 @@ public sealed class RecoveryTests
     }
 
     [Fact]
+    public void An_item_added_after_a_resume_starts_from_what_is_held_then()
+    {
+        var saved = new Dictionary<uint, int> { [Bow] = 0 };
+        var now = new Dictionary<uint, int> { [Bow] = 2, [Lumber] = 7 };
+        var start = StockGains.OthersFromNow(saved, now, saved.ContainsKey);
+        var none = new Dictionary<uint, int>();
+        var gains = new StockGains(start, none, now, none);
+        Assert.Equal(2, gains.Of(Bow, false)); // made before the interruption
+        Assert.Equal(0, gains.Of(Lumber, false)); // the player's own
+        Assert.Equal(1, (gains with { NowAll = new Dictionary<uint, int> { [Bow] = 2, [Lumber] = 8 } }).Of(Lumber, false));
+    }
+
+    [Fact]
     public void The_checkpoint_keeps_only_ordered_items_and_cannot_replay_an_edited_recipe()
     {
         var order = new Order { Name = "Example" };
