@@ -296,6 +296,8 @@ public sealed record StepEnemy(ulong Id, uint BaseId, uint NameId, string Name, 
     public bool Held { get; init; }
     /// <summary>The icon the game draws over its nameplate now, from whichever handler (0: none).</summary>
     public uint Drawn { get; init; }
+    /// <summary>Its level (0: not read).</summary>
+    public int Level { get; init; }
     /// <summary>Its health in percent.</summary>
     public int Hp { get; init; } = 100;
     /// <summary>The player who first hit it, as the game keeps it (0: nobody): for the log only, its meaning isn't confirmed.</summary>
@@ -354,6 +356,8 @@ public sealed class StepSnapshot
     public bool InCombat { get; init; }
     /// <summary>The class on now fights: a combat job the basic combat has actions for.</summary>
     public bool Fighter { get; init; }
+    /// <summary>The character's level on the class now on (0: not read).</summary>
+    public int Level { get; init; }
     /// <summary>The character's health in percent: no fight is picked on low health (what attacks is fought whatever it is).</summary>
     public int Hp { get; init; } = 100;
     /// <summary>

@@ -34,10 +34,10 @@ public class FightRulesTests
     private static StepSnapshot Snap(QuestScript q, byte seq, uint zone, Vector3 me, IEnumerable<StepEnemy>? mobs = null, IEnumerable<StepObject>? objects = null,
         IEnumerable<StepMarker>? markers = null, Dictionary<uint, int>? items = null, uint job = Pld, uint accept = Pld, bool? fighter = null, bool combat = false,
         bool read = true, bool busy = false, bool remembered = false, HashSet<uint>? statuses = null, bool mounted = false, uint mount = 0, int hp = 100,
-        IEnumerable<TodoProgress>? todos = null)
+        IEnumerable<TodoProgress>? todos = null, int level = 0)
         => new()
         {
-            Quest = q.Quest, Accepted = true, Sequence = seq, AcceptJob = accept, Job = job, Fighter = fighter ?? !StepRules.HandOrLand(job), Territory = zone, Player = me,
+            Level = level, Quest = q.Quest, Accepted = true, Sequence = seq, AcceptJob = accept, Job = job, Fighter = fighter ?? !StepRules.HandOrLand(job), Territory = zone, Player = me,
             Hp = hp, Todos = todos?.ToList() ?? new List<TodoProgress>(),
             Hostiles = mobs?.ToList() ?? new List<StepEnemy>(), Objects = objects?.ToList() ?? new List<StepObject>(), Markers = markers?.ToList() ?? new List<StepMarker>(),
             Items = items ?? new Dictionary<uint, int>(), InCombat = combat, ScriptRead = read, Busy = busy, Remembered = remembered,
@@ -414,6 +414,19 @@ public class FightRulesTests
         // What attacks is fought whatever the health.
         var attacker = idle with { Target = EnemyTarget.You, InCombat = true };
         Assert.Equal(StepKind.Fight, StepRules.Decide(q, Snap(q, 1, Forelands, AtSurvey, new[] { attacker }, combat: true, read: false, hp: 10), new StepMemory(), T0).Kind);
+    }
+
+    [Fact]
+    public void AtLevel100AQuestEnemyBelowLevel85IsFoughtWithoutWaitingForHealth()
+    {
+        var q = Shaft();
+        var weak = Mob(6, 5550, 4100, 297, 176, drawn: 71224) with { Level = 84 };
+        StepKind At(int level, StepEnemy enemy, HashSet<uint>? statuses = null)
+            => Decide(q, Snap(q, 1, Forelands, AtSurvey, new[] { enemy }, hp: 40, level: level, statuses: statuses)).Kind;
+        Assert.Equal(StepKind.Fight, At(100, weak));
+        Assert.Equal(StepKind.Wait, At(100, weak with { Level = 85 }));
+        Assert.Equal(StepKind.Wait, At(99, weak));
+        Assert.Equal(StepKind.Wait, At(100, weak, new HashSet<uint> { 43 }));
     }
 
     [Fact]

@@ -500,7 +500,7 @@ internal sealed unsafe class Hunter
             // Ready for a fight of the hunter's own choosing first (Tick fights back whatever the health). Nothing is searched for
             // meanwhile, so the rest doesn't use up the search's time.
             var health = me.MaxHp > 0 ? (int)(me.CurrentHp * 100 / me.MaxHp) : 100;
-            switch (rest.Check(health, me.StatusList.Select(s => s.StatusId), now))
+            switch (rest.Check(health, me.StatusList.Select(s => s.StatusId), now, Logic.Quests.StepRules.Outmatched(me.Level, mob.Level)))
             {
                 case HuntPause.Weak: Status = L("Waiting for the weakness after a knock-out to wear off"); break;
                 case HuntPause.Health: Status = L($"Getting your health back before the next fight ({health}%)"); break;

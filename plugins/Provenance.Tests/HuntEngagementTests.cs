@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Combat;
+using Provenance.Core.Logic.Quests;
 using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
@@ -415,6 +416,18 @@ public sealed class HuntEngagementTests
         Assert.Equal(HuntPause.None, rest.Check(100, [], start.AddSeconds(91)));
         Assert.Equal(HuntPause.Health, rest.Check(40, [], start.AddSeconds(92)));
     }
+
+    [Theory]
+    [InlineData(100, 84, false)]
+    [InlineData(100, 85, true)]
+    [InlineData(99, 1, true)]
+    [InlineData(100, 0, true)] // level not read
+    public void At_level_100_low_health_holds_back_no_fight_with_a_monster_below_level_85(int mine, int theirs, bool waits)
+        => Assert.Equal(waits ? HuntPause.Health : HuntPause.None, new HuntRest().Check(20, [], DateTime.UnixEpoch, StepRules.Outmatched(mine, theirs)));
+
+    [Fact]
+    public void Weakness_is_waited_out_before_an_outmatched_monster_too()
+        => Assert.Equal(HuntPause.Weak, new HuntRest().Check(20, [43], DateTime.UnixEpoch, outmatched: true));
 
     [Theory]
     [InlineData(43u)] // Weakness

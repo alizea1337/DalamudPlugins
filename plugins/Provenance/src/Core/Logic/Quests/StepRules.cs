@@ -659,6 +659,12 @@ public static class StepRules
     public static readonly IReadOnlySet<uint> KnockOutStatuses = new HashSet<uint> { 43, 44 };
     /// <summary>No fight is picked, and nothing that calls the quest's enemies is done, below this much health (percent).</summary>
     public const int FightFromHp = 70;
+    /// <summary>
+    /// A character at <see cref="TopLevel"/> needs no health back for this enemy: below <see cref="ToughFrom"/> it falls in a hit
+    /// or two and hardly hurts. A level that couldn't be read (0) counts as tough.
+    /// </summary>
+    public static bool Outmatched(int mine, int theirs) => mine >= TopLevel && theirs is > 0 and < ToughFrom;
+    private const int TopLevel = 100, ToughFrom = 85;
     /// <summary>The wait for health is this long at most; then the step goes on as it is.</summary>
     public static readonly TimeSpan RestFor = TimeSpan.FromSeconds(40);
     /// <summary>The wait for health is for a step this close by (further off, the health comes back on the way).</summary>
@@ -752,7 +758,7 @@ public static class StepRules
             if (riding) return MountAttack(q.Mount!, s, m, enemy);
             if (s.Statuses.Overlaps(KnockOutStatuses))
                 return new StepPlan(StepKind.Wait, L("weak from a knock-out: no fight is started until that wears off"));
-            return Rest(s, m, now) ?? Fight(s, enemy, why);
+            return (Outmatched(s.Level, enemy.Level) ? null : Rest(s, m, now)) ?? Fight(s, enemy, why);
         }
         if (s.InCombat)
         {

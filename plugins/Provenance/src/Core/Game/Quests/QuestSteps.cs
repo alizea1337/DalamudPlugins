@@ -320,6 +320,7 @@ internal static unsafe class QuestSteps
             Busy = Occupied,
             InCombat = InCombat,
             Fighter = Core.Workers.Combat.BasicCombo.For(player.ClassJob.RowId) != null,
+            Level = player.Level,
             Hp = player.MaxHp > 0 ? (int)(player.CurrentHp * 100 / player.MaxHp) : 100,
             ScriptRead = false,
             Hostiles = Mobs(NoQuest, player, 0, null),
@@ -508,6 +509,7 @@ internal static unsafe class QuestSteps
             Busy = occupied,
             InCombat = inCombat,
             Fighter = Core.Workers.Combat.BasicCombo.For(player.ClassJob.RowId) != null,
+            Level = player.Level,
             Hp = player.MaxHp > 0 ? (int)(player.CurrentHp * 100 / player.MaxHp) : 100,
             ScriptRead = read,
             Remembered = remembered,
@@ -576,6 +578,7 @@ internal static unsafe class QuestSteps
                 Icon = icon,
                 Held = held,
                 Drawn = chara->NamePlateIconId,
+                Level = n.Level,
                 Hp = n.MaxHp > 0 ? (int)(n.CurrentHp * 100 / n.MaxHp) : 100,
                 Tagger = chara->CombatTaggerId,
             });

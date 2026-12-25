@@ -191,7 +191,8 @@ internal enum HuntPause { None, Health, Weak }
 /// <summary>
 /// The rest before a fight the hunter picks itself (never before fighting back), by the quest fights' rules: until the
 /// weakness of a knock-out has worn off, then until the health is back to <see cref="StepRules.FightFromHp"/>. Both waits are
-/// limited, and the hunt goes on as it is after them. One of these per fight.
+/// limited, and the hunt goes on as it is after them. An outmatched monster (<see cref="StepRules.Outmatched"/>) is fought
+/// whatever the health. One of these per fight.
 /// </summary>
 internal sealed class HuntRest
 {
@@ -200,10 +201,10 @@ internal sealed class HuntRest
 
     private readonly HuntHold weak = new(WeakFor), low = new(StepRules.RestFor);
 
-    public HuntPause Check(int health, IEnumerable<uint> statuses, DateTime now)
+    public HuntPause Check(int health, IEnumerable<uint> statuses, DateTime now, bool outmatched = false)
     {
         if (weak.Check(statuses.Any(StepRules.KnockOutStatuses.Contains), now) == HuntWait.Waiting) return HuntPause.Weak;
-        return low.Check(health < StepRules.FightFromHp, now) == HuntWait.Waiting ? HuntPause.Health : HuntPause.None;
+        return low.Check(!outmatched && health < StepRules.FightFromHp, now) == HuntWait.Waiting ? HuntPause.Health : HuntPause.None;
     }
 }
 
