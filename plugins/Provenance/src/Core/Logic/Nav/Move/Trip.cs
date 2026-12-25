@@ -452,6 +452,8 @@ public sealed partial class Trip
     public bool FailureMapAnswer { get; private set; }
     internal bool FlightOnlyRefusal { get; private set; }
     internal bool GoalOffGround { get; private set; }
+    /// <summary>A link failed, and the trip has no way without it since.</summary>
+    internal bool FailedAtLink { get; private set; }
 
     /// <summary>A plain word on a choice made on the way (the ground for a failed flight map, on foot for a mount that didn't come).</summary>
     public string Note { get; private set; } = "";
@@ -753,6 +755,7 @@ public sealed partial class Trip
             Fail(plan.Failure, plan.Retryable, plan.MapAnswer && Ways == 0);
             return;
         }
+        FailedAtLink = false;
         if (plan.Note.Length > 0) Note = plan.Note;
         // An arrival check can cause a replan before the first timed route.
         // A short approach to a launch cannot set the whole journey's budget either.
@@ -1075,6 +1078,7 @@ public sealed partial class Trip
         if (Phase != TripPhase.Link) return;
         Clock(now);
         mapChangedDuringTransfer = false;
+        FailedAtLink = true;
         if (!bad)
         {
             Fail(why, retryable);

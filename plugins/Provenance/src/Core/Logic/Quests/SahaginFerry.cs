@@ -31,15 +31,22 @@ internal sealed class SahaginFerry
             ? new(own, Landings.Select(level).OfType<ScriptSpot>().ToList()) : null;
 
     /// <summary>The landing of the isle or ship this place is on: the nearest one; 0 off all of them.</summary>
-    private uint Landing(uint territory, Vector3 at)
+    private static uint Landing(List<ScriptSpot> landings, uint territory, Vector3 at)
         => territory == WesternLaNoscea && landings.MinBy(l => Away(l, at)) is { } nearest && Away(nearest, at) <= Reach ? nearest.Level : 0;
 
     /// <summary>A place on the quest's own isle or ship.</summary>
-    internal bool Across(uint territory, Vector3 at) => Landing(territory, at) == own;
+    internal bool Across(uint territory, Vector3 at) => Landing(landings, territory, at) == own;
 
-    /// <summary>The character stands on the isle or a ship and goes elsewhere in the zone: the free way back beside the landing leads off it.</summary>
-    internal bool LeavesByLink(StepSnapshot s, uint territory, Vector3 to)
-        => !s.Swimming && !s.Flying && s.Territory == territory && Landing(territory, s.Player) is > 0 and var here && here != Landing(territory, to);
+    /// <summary>
+    /// The way from the isle or a ship to somewhere else in the zone, for whatever quest: the free way back beside the landing leads off it.
+    /// </summary>
+    /// <param name="level">A Level row's place.</param>
+    internal static bool LeavesByLink(Func<uint, ScriptSpot?> level, uint territory, Vector3 at, uint goalTerritory, Vector3 goal)
+    {
+        if (territory != WesternLaNoscea || goalTerritory != territory) return false;
+        var places = Landings.Select(level).OfType<ScriptSpot>().ToList();
+        return Landing(places, territory, at) is > 0 and var here && here != Landing(places, territory, goal);
+    }
 
     private static float Away(ScriptSpot landing, Vector3 at) => Vector2.Distance(new(landing.Position.X, landing.Position.Z), new(at.X, at.Z));
 

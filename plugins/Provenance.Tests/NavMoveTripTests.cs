@@ -3394,6 +3394,34 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void ATripThatEndsOverAFailedLinkSaysSoAndOneThatFoundAnotherWayFirstDoesNot()
+    {
+        var sim = new Sim();
+        var noWay = new TripPlan([], false, "", "No way there.") { MapAnswer = true };
+        Trip AtTheLift()
+        {
+            sim = new Sim();
+            var trip = Started(sim, Request(new Vector3(0, 90, 30)), ByLift());
+            sim.Run(trip, 20, t => t.Phase == TripPhase.Link);
+            return trip;
+        }
+
+        var lost = AtTheLift();
+        lost.LinkFailed("The lift opened nothing.", sim.T);
+        lost.Planned(noWay, sim.T);
+        Assert.Equal((TripPhase.Failed, true), (lost.Phase, lost.FailedAtLink));
+
+        var refused = AtTheLift();
+        refused.LinkFailed("The lift's menu has no such entry.", sim.T, bad: false);
+        Assert.Equal((TripPhase.Failed, true), (refused.Phase, refused.FailedAtLink));
+
+        var round = AtTheLift();
+        round.LinkFailed("The lift opened nothing.", sim.T);
+        round.Planned(Walk(sim.At, new Vector3(0, 0, 60)), sim.T);
+        Assert.False(round.FailedAtLink);
+    }
+
+    [Fact]
     public void ALongWayRoundAfterAFailedLinkGetsTheTimeItsOwnLengthNeeds()
     {
         // The first way is short (a few steps to the lift, a few from it), the way without the lift is 600 yalms on foot.

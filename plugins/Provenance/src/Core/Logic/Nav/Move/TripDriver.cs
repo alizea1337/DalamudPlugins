@@ -27,6 +27,8 @@ public sealed record NavFailure(string Text, bool Retryable = false, bool ByPlay
     internal bool AtAnEdge { get; init; }
     /// <summary>The map has no ground near the goal at all (<see cref="TripPlan.GoalOffGround"/>).</summary>
     internal bool GoalOffGround { get; init; }
+    /// <summary>A link failed, and the trip had no way without it.</summary>
+    internal bool LinkFailed { get; init; }
     internal bool GroundRefusal => MapAnswer && !FlightOnlyRefusal && !TakeOffRefused && !LandingRefused && !ByPlayer && !Retryable;
 }
 
@@ -768,7 +770,7 @@ public sealed class TripDriver
         {
             Failure = new NavFailure(t.Failure ?? L("Stopped."), t.FailureRetryable, MapRequest: t.FailureNeedsMap ? requestNumber : null,
                 MapAnswer: t.FailureMapAnswer, SteppedAside: t.SteppedAside, NoHeadway: t.NoHeadway, LandingRefused: t.LandingRefused,
-                TakeOffRefused: t.TakeOffRefused) { FlightOnlyRefusal = t.FlightOnlyRefusal, AtAnEdge = t.AtAnEdge, GoalOffGround = t.GoalOffGround };
+                TakeOffRefused: t.TakeOffRefused) { FlightOnlyRefusal = t.FlightOnlyRefusal, AtAnEdge = t.AtAnEdge, GoalOffGround = t.GoalOffGround, LinkFailed = t.FailedAtLink };
             ended = new NavEnd(false, Failure, Asides: t.Asides);
         }
     }

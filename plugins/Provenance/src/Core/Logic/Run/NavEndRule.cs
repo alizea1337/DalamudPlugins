@@ -26,9 +26,10 @@ internal static class NavEndRule
 {
     /// <param name="bareSpotOnFoot">The goal is a bare spot (<c>Travel.BareSpot</c>) and the trip can't fly.</param>
     /// <param name="heightInDoubt">The trip asked with a height that may be wrong (<see cref="SpotHeight.InDoubt"/>).</param>
+    /// <param name="onlyByLink">Only a link leads away from where the trip started (<c>Travel.LeaveByLink</c>).</param>
     /// <param name="teleportHeld">Only the game's ticket question about another teleport keeps the trip from starting over from the zone's aetheryte.</param>
     public static NavEndStep After(NavFailure failure, bool giveUpOnMapAnswer, bool canTeleport, bool unsticking, bool triedLaunch,
-        bool bareSpotOnFoot = false, bool heightInDoubt = false, bool teleportHeld = false)
+        bool bareSpotOnFoot = false, bool heightInDoubt = false, bool teleportHeld = false, bool onlyByLink = false)
     {
         if (!failure.ByPlayer && !failure.Retryable)
         {
@@ -36,6 +37,8 @@ internal static class NavEndRule
             if (failure.TakeOffRefused) return triedLaunch ? NavEndStep.GiveUp : NavEndStep.OtherLaunch;
             if (failure.LandingRefused) return NavEndStep.LandNearby;
             if (failure.MapAnswer && heightInDoubt) return NavEndStep.AskWithoutHeight;
+            // The link failed, and there is no other way off: the same as a map answer.
+            if (onlyByLink && failure.LinkFailed) return canTeleport ? NavEndStep.TeleportAndAskAgain : teleportHeld ? NavEndStep.GiveUpForNow : NavEndStep.GiveUp;
         }
         return After(failure.ByPlayer, failure.Retryable, failure.MapAnswer, giveUpOnMapAnswer, canTeleport,
             unsticking, failure.SteppedAside || failure.AtAnEdge, failure.NoHeadway, teleportHeld);

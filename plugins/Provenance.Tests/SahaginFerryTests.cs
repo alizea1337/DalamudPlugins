@@ -131,22 +131,53 @@ public class SahaginFerryTests
         m.Observe(s.Signature(), DateTime.UnixEpoch);
         m.Looked.Add(4664424);
         Assert.Equal(StepKind.Wait, StepRules.Decide(q, s, m, DateTime.UnixEpoch).Kind);
-        Assert.Equal(StepKind.AskUser, StepRules.Decide(q, s, m, DateTime.UnixEpoch + StepRules.NoProgressLimit + TimeSpan.FromSeconds(1)).Kind);
+        // A fight with something passing by keeps the quest's clock going, not this wait's.
+        var late = DateTime.UnixEpoch + StepRules.NoProgressLimit + TimeSpan.FromSeconds(1);
+        m.Touch(late);
+        Assert.Equal(StepKind.AskUser, StepRules.Decide(q, s, m, late).Kind);
+    }
+
+    [Fact]
+    public void A_crate_that_was_gone_on_arrival_is_taken_once_it_is_back()
+    {
+        var q = Crates();
+        var (m, crate) = (new StepMemory(), CrateAt(new(-882.8f, -20.7f, 874.7f)));
+        var gone = At(q, Landings[2].Position);
+        m.Observe(gone.Signature(), DateTime.UnixEpoch);
+        m.Looked.Add(4664424);
+        m.WasGone(crate.Key);
+        Assert.Equal(StepKind.Wait, Plan(gone).Kind);
+        var back = At(q, Landings[2].Position, crate);
+        Plan(back);
+        Assert.Equal((StepKind.Talk, Crate), (Plan(back).Kind, Plan(back).Target!.BaseId));
+
+        StepPlan Plan(StepSnapshot s) => StepRules.Decide(q, s, m, DateTime.UnixEpoch.AddSeconds(5));
+    }
+
+    [Fact]
+    public void One_that_still_stands_there_but_did_nothing_is_the_players_at_once()
+    {
+        var q = Crates();
+        var (m, crate) = (new StepMemory(), CrateAt(new(-882.8f, -20.7f, 874.7f)));
+        var s = At(q, Landings[2].Position, crate);
+        m.Observe(s.Signature(), DateTime.UnixEpoch);
+        m.Looked.Add(4664424);
+        m.Tried.Add(crate.Key);
+        Assert.Equal(StepKind.AskUser, StepRules.Decide(q, s, m, DateTime.UnixEpoch).Kind);
     }
 
     [Fact]
     public void Off_an_isle_or_a_ship_the_way_back_beside_the_landing_is_taken()
     {
-        var ferry = Crates().Ferry!;
         var ship = new Vector3(-918.7f, -31.8f, 822.3f);
-        Assert.True(ferry.LeavesByLink(Standing(ship), Zone, Pahh.Position)); // to the tamer, for the next ship
-        Assert.True(ferry.LeavesByLink(Standing(Landings[2].Position), Zone, Nursery)); // to the report
-        Assert.False(ferry.LeavesByLink(Standing(Landings[2].Position), Zone, new(-882.8f, -20.7f, 874.7f))); // to a crate on the same ship
-        Assert.False(ferry.LeavesByLink(Standing(Nursery), Zone, Pahh.Position));
-        Assert.False(ferry.LeavesByLink(Standing(ship, swimming: true), Zone, Pahh.Position));
-        Assert.False(ferry.LeavesByLink(Standing(ship, flying: true), Zone, Pahh.Position));
+        Assert.True(Leaves(ship, Zone, Pahh.Position)); // to the tamer, for the next ship
+        Assert.True(Leaves(Landings[2].Position, Zone, Nursery)); // to the report
+        Assert.True(Leaves(Landings[2].Position, Zone, new(-86, -40, 63))); // to a daily without a ferry (1388)
+        Assert.False(Leaves(Landings[2].Position, Zone, new(-882.8f, -20.7f, 874.7f))); // to a crate on the same ship
+        Assert.False(Leaves(Nursery, Zone, Pahh.Position));
+        Assert.False(Leaves(ship, 134, Nursery)); // another zone: a teleport anyway
 
-        static StepSnapshot Standing(Vector3 at, bool swimming = false, bool flying = false) => new() { Territory = Zone, Player = at, Swimming = swimming, Flying = flying };
+        static bool Leaves(Vector3 at, uint zone, Vector3 to) => SahaginFerry.LeavesByLink(Level, Zone, at, zone, to);
     }
 
     [Fact]

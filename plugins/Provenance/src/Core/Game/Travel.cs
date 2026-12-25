@@ -1628,7 +1628,7 @@ internal sealed unsafe partial class Travel
                 var rescue = MapAnswerRescue;
                 var held = rescue != null && Teleporter.Refuses(rescue);
                 switch (NavEndRule.After(ended, GiveUpOnMapAnswer, rescue != null && !held, stuckCount > 0, triedLaunch, bareSpotOnFoot,
-                    heightInDoubt: outSpot == null && approxHeight.InDoubt, teleportHeld: held))
+                    heightInDoubt: outSpot == null && approxHeight.InDoubt, teleportHeld: held, onlyByLink: LeaveByLink))
                 {
                     case NavEndStep.OtherLaunch:
                         triedLaunch = true;

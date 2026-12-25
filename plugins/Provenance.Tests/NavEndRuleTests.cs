@@ -53,6 +53,23 @@ public sealed class NavEndRuleTests
     }
 
     [Fact]
+    public void Where_only_a_link_leads_away_a_link_that_failed_leaves_the_start_from_the_zones_aetheryte()
+    {
+        // A Sahagin ship: the lever back to the nursery didn't work, the deck has no other way off it and refuses the take-off.
+        static NavEndStep Next(NavFailure failure, bool onlyByLink = true, bool canTeleport = true, bool held = false)
+            => NavEndRule.After(failure, false, canTeleport, false, false, teleportHeld: held, onlyByLink: onlyByLink);
+        var lost = new NavFailure("the lever opened nothing") { LinkFailed = true };
+        Assert.Equal(NavEndStep.TeleportAndAskAgain, Next(lost));
+        Assert.Equal(NavEndStep.GiveUp, Next(lost, canTeleport: false));
+        Assert.Equal(NavEndStep.GiveUpForNow, Next(lost, canTeleport: false, held: true));
+        // Anywhere else, or for another reason (a knock-out, other steering), nothing is paid for it.
+        Assert.Equal(NavEndStep.GiveUp, Next(lost, onlyByLink: false));
+        Assert.Equal(NavEndStep.GiveUp, Next(new("knocked out")));
+        Assert.Equal(NavEndStep.StoppedByPlayer, Next(lost with { ByPlayer = true }));
+        Assert.Equal(NavEndStep.AskAgain, Next(lost with { Retryable = true }));
+    }
+
+    [Fact]
     public void No_way_to_a_height_that_may_be_wrong_is_asked_again_without_it_before_anything_else()
     {
         static NavEndStep Next(NavFailure failure, bool heightInDoubt, bool unsticking = false)

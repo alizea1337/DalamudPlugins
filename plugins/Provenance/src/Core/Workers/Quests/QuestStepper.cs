@@ -382,7 +382,7 @@ internal sealed unsafe class QuestStepper
             ForgetCantHit();
         }
         pendingAsk = null;
-        memory.RestSince = default;
+        memory.RestSince = memory.ReturnSince = default;
         memory.ResetSiteRetries();
         memory.Touch(DateTime.UtcNow);
         phase = Phase.Decide;
@@ -785,7 +785,6 @@ internal sealed unsafe class QuestStepper
             travel.KeepMount = ridingOwn;
             travel.FailFast = enemy != null;
             travel.StayHere = script!.Ferry is { } ferry && ferry.Across(snap.Territory, snap.Player) && ferry.Across(zone, to);
-            travel.LeaveByLink = script.Ferry?.LeavesByLink(snap, zone, to) == true;
             travel.GoTo(Describe(p), zone, to, within, seen, knownHeight: knownHeight, giver: giver, step: p);
         }
         else travel.FailFast = enemy != null;
@@ -1050,7 +1049,7 @@ internal sealed unsafe class QuestStepper
         if (p.Target != null && target == null)
         {
             Note($"{p.Target.Name} ({p.Target.BaseId}) isn't there any more");
-            memory.Tried.Add(p.Target.Key);
+            memory.WasGone(p.Target.Key);
             phase = Phase.Decide;
             return;
         }

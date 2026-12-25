@@ -184,6 +184,23 @@ public sealed class StepMemory
     public HashSet<ulong> Tried { get; } = new();
     /// <summary>To-do spots and markers gone to and looked at since the last progress.</summary>
     public HashSet<uint> Looked { get; } = new();
+    private readonly HashSet<ulong> gone = [];
+    /// <summary>Since when the run has waited for what the quest needs to come back (default: it hasn't); cleared by progress.</summary>
+    internal DateTime ReturnSince { get; set; }
+
+    /// <summary>An object that was gone when the character got to it: not gone for again, unless <see cref="Back"/> finds it there.</summary>
+    internal void WasGone(ulong key)
+    {
+        Tried.Add(key);
+        gone.Add(key);
+    }
+
+    /// <summary>An object that was gone stands there again: one to act on again.</summary>
+    internal void Back(StepObject o)
+    {
+        if (gone.Remove(o.Key)) Tried.Remove(o.Key);
+    }
+
     /// <summary>Skipped sites and spent manual triggers. Keep them through progress and temporary gaps in the journal.</summary>
     internal HashSet<uint> RefusedSites { get; } = [];
     /// <summary>The last site, left for the player to approach when there's nowhere else to go.</summary>
@@ -356,6 +373,8 @@ public sealed class StepMemory
         {
             Tried.Clear();
             Looked.Clear();
+            gone.Clear();
+            ReturnSince = default;
             Unreached.Clear();
             Attempts.Clear();
             notForItem.Clear();
@@ -1112,9 +1131,7 @@ public static class StepRules
         // Nothing marked is left and none of the quest's enemies is in view: where the quest puts them, and around
         // the marked area for field mobs.
         if (fights && EnemyRules.Search(q, s, m) is { } look) return look with { OnFoot = carrying };
-        // On an isle or a ship all of it is in view: what's gone comes back there. The no-progress limit ends the wait.
-        if (q.Ferry?.Behind(q, s) != null && !s.Objects.Any(o => m.Unreached.ContainsKey(o.Key)))
-            return new StepPlan(StepKind.Wait, L("nothing of the quest's is left here just now: waiting for it to come back"));
+        if (AwaitReturn(q, s, m, now) is { } wait) return wait;
         if (fights) return NoEnemiesFound();
         if (craftShort)
             return Ask(L("Out of the materials for the quest's item, and nobody marked hands out more; get them from the quest's NPC, then resume."));
@@ -1122,6 +1139,23 @@ public static class StepRules
         if (s.Objects.FirstOrDefault(o => m.Unreached.ContainsKey(o.Key)) is { } unreached)
             return Ask(L($"Couldn't reach {unreached.Name}: {m.Unreached[unreached.Key]} Do it yourself, then resume."));
         return Ask(L("Can't tell what this step wants (nothing marked nearby, no map marker); do it yourself, then resume."));
+    }
+
+    /// <summary>
+    /// On an isle or a ship (<see cref="SahaginFerry"/>) all of it is in view: what's gone comes back there. The wait for it, for
+    /// <see cref="NoProgressLimit"/> in all, whatever is fought meanwhile; null elsewhere, after that, and with something of the quest's
+    /// in view that was tried without effect.
+    /// </summary>
+    private static StepPlan? AwaitReturn(QuestScript q, StepSnapshot s, StepMemory m, DateTime now)
+    {
+        if (q.Ferry?.Behind(q, s) == null) return null;
+        var offered = Offered(s).ToList();
+        offered.ForEach(m.Back);
+        var lines = LineKey(q, s);
+        if (offered.Any(o => m.Tried.Contains(o.Key) || m.IsDecoy(lines, o.Key, s))) return null;
+        if (m.ReturnSince == default) m.ReturnSince = now;
+        return now - m.ReturnSince > NoProgressLimit ? null
+            : new StepPlan(StepKind.Wait, L("nothing of the quest's is left here just now: waiting for it to come back"));
     }
 
     /// <summary>A fight with an enemy the filter allows: the trip gets near it, the fight closes in and does the rest.</summary>
@@ -1583,10 +1617,11 @@ public static class StepRules
     public static IEnumerable<StepObject> Live(QuestScript q, StepSnapshot s, StepMemory m)
     {
         var lines = LineKey(q, s);
-        return s.Objects.Where(o => o.Kind != StepObjectKind.Other && o.Targetable && (o.Active || o.Icon != 0)
-                                    && !m.Tried.Contains(o.Key) && !m.IsDecoy(lines, o.Key, s)
-                                    && (o.Kind != StepObjectKind.Npc || o.Icon != 0));
+        return Offered(s).Where(o => !m.Tried.Contains(o.Key) && !m.IsDecoy(lines, o.Key, s));
     }
+
+    private static IEnumerable<StepObject> Offered(StepSnapshot s)
+        => s.Objects.Where(o => o.Kind != StepObjectKind.Other && o.Targetable && (o.Active || o.Icon != 0) && (o.Kind != StepObjectKind.Npc || o.Icon != 0));
 
     /// <summary>
     /// The target to act on: one the open lines' spots name first, then marked ones, then the nearest. The giver (and

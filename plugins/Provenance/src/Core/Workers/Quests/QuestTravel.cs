@@ -84,8 +84,6 @@ internal sealed class QuestTravel
     public bool FailFast { get => travel.FailFast; set => travel.FailFast = value; }
     /// <summary>The goal is only reached from where the character is (<see cref="SahaginFerry"/>): no teleport to the zone's aetheryte on the way.</summary>
     public bool StayHere { get; set; }
-    /// <summary>The character stands where only a link leads away (<see cref="SahaginFerry.LeavesByLink"/>).</summary>
-    public bool LeaveByLink { get => travel.LeaveByLink; set => travel.LeaveByLink = value; }
 
     /// <summary>The question the portal being taken asks (answered Yes), while at it; null otherwise.</summary>
     public string? ExpectedQuestion => Current == State.AtPortal && leg != null ? Portals.Question(leg.Portal.Warp) : null;
@@ -378,7 +376,10 @@ internal sealed class QuestTravel
         if (leg != null && leg.Portal.Territory == here
             && PortalRoute.First(here, me.Value, here, leg.Portal.At, Portals.List, CanTeleport, broken) is { } inner && inner.Portal != leg.Portal)
             leg = inner;
-        travel.AllowInZoneTeleport = !StayHere && !paidIn.Contains(leg?.Portal.Territory ?? territory);
+        var (goalZone, goal) = leg is { Portal: var ahead } ? (ahead.Territory, ahead.At) : (territory, spot);
+        travel.AllowInZoneTeleport = !StayHere && !paidIn.Contains(goalZone);
+        travel.LeaveByLink = !Services.Condition[ConditionFlag.InFlight] && !Services.Condition[ConditionFlag.Swimming] && !Services.Condition[ConditionFlag.Diving]
+            && SahaginFerry.LeavesByLink(QuestFacts.LevelSpot, here, me.Value, goalZone, goal);
 
         if (leg == null)
         {
