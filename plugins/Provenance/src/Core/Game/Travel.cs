@@ -381,6 +381,16 @@ internal sealed unsafe partial class Travel
     public bool NoFly { get; set; }
 
     /// <summary>
+    /// The character stands where only a link leads away (a ship at sea, where the game refuses the take-off): the trip neither flies nor
+    /// teleports to save time, so the link is taken. The rescue from the zone's aetheryte stays, and flies on from there. Set before
+    /// <see cref="GoTo"/>; it stays until changed.
+    /// </summary>
+    public bool LeaveByLink { get; set; }
+
+    /// <summary>The trip doesn't take off from where the character stands.</summary>
+    private bool StayDown => NoFly || LeaveByLink && inZoneTeleports == 0;
+
+    /// <summary>
     /// Walk straight there: the route never takes an aethernet shard, not even inside the zone (a merchant visit). Unlike
     /// <see cref="GoTo"/>'s <c>useAethernet</c>, which only skips the hop before the walk. Set before <see cref="GoTo"/>; it stays until changed.
     /// </summary>
@@ -1555,7 +1565,7 @@ internal sealed unsafe partial class Travel
             if (!Services.Condition[ConditionFlag.Mounted] && DateTime.UtcNow < mountUntil) return;
             mountUntil = default;
         }
-        else if (MayMount && !NoFly && !KeepMount && !Navigator.Busy && walkingTo == null && !Services.Condition[ConditionFlag.Mounted]
+        else if (MayMount && !StayDown && !KeepMount && !Navigator.Busy && walkingTo == null && !Services.Condition[ConditionFlag.Mounted]
             && !Services.Condition[ConditionFlag.Diving] && Vector3.Distance(me, target) > RideFrom
             && Nav.OwnNavigator.MayRideIn(territory) && !MayFlyHere()
             && TryMount())
@@ -1786,7 +1796,7 @@ internal sealed unsafe partial class Travel
     }
 
     /// <summary>Whether this trip may fly: the walk and the floor its marker is looked for on agree.</summary>
-    private bool MayFlyTrip => MayMount && (Services.Condition[ConditionFlag.InFlight] || !NoFly && MayFlyHere());
+    private bool MayFlyTrip => MayMount && (Services.Condition[ConditionFlag.InFlight] || !StayDown && MayFlyHere());
 
     private Vector3? MarkerForArrival(Vector3 me, Vector3 guess, ulong? active, Vector3? ground)
     {
@@ -2259,14 +2269,14 @@ internal sealed unsafe partial class Travel
     /// <summary>
     /// Before walking a long way within the zone: whether a teleport to one of its aetherytes saves at least 20 seconds over the trip without
     /// one, within the run's gil limit (<see cref="TeleportAsk.InThisZone"/>), weighed once a trip. Not for a walk carrying something, on a
-    /// quest mount, to an enemy, in an area only the aethernet reaches, or while the game wouldn't let a teleport start. True while it
+    /// quest mount, to an enemy, off a place by its link, in an area only the aethernet reaches, or while the game wouldn't let a teleport start. True while it
     /// takes the tick (waiting for the map's times, a bounded wait), or once the teleport is chosen.
     /// </summary>
     private bool WeighInZoneTeleport(Vector3 me)
     {
         if (!inZoneAsked)
         {
-            var mayTeleport = AllowInZoneTeleport && !OnFoot && !KeepMount && !FailFast && !aethernetOnly && Services.ClientState.TerritoryType == territory;
+            var mayTeleport = AllowInZoneTeleport && !LeaveByLink && !OnFoot && !KeepMount && !FailFast && !aethernetOnly && Services.ClientState.TerritoryType == territory;
             // A shop or a talk still winding down blocks the teleport for a moment: wait for it (InZoneBusyWait at most) rather than walk the zone.
             if (mayTeleport && GameState.Occupied && Teleporter.Blocked() != null
                 && DateTime.UtcNow - (inZoneBusySince ??= DateTime.UtcNow) < InZoneBusyWait)
@@ -2418,7 +2428,7 @@ internal sealed unsafe partial class Travel
     /// <summary>The game's flight answer, for the debug log ("NoFly" when the trip itself doesn't fly).</summary>
     private string FlightStatus()
     {
-        if (NoFly) return "NoFly";
+        if (StayDown) return "NoFly";
         try { return FFXIVClientStructs.FFXIV.Client.Game.Control.Control.GetFlightAllowedStatus().ToString(); }
         catch { return "unknown"; }
     }

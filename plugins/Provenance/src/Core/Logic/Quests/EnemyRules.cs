@@ -459,7 +459,8 @@ public static class EnemyRules
     /// <summary>
     /// Where to look for the quest's enemies when none is in view and nothing else is marked: the places the quest
     /// puts them at (this zone first, the nearest first), each once; then, for field mobs, points around the marked
-    /// area, twice round. Null when there's nowhere left (the player is asked then).
+    /// area, twice round (not on a ship or an isle only a ferry leads to: the ring reaches past the deck). Null when there's nowhere left
+    /// (the player is asked then).
     /// </summary>
     public static StepPlan? Search(QuestScript q, StepSnapshot s, StepMemory m)
     {
@@ -472,7 +473,7 @@ public static class EnemyRules
         if (spawn != null)
             return new StepPlan(StepKind.Go, L("where the quest's enemies appear")) { Spot = spawn.Position, Territory = spawn.Territory, Within = SpawnWithin, Level = spawn.Level };
 
-        if (!active.Any(e => e.Field) || FieldArea(q, s) is not { } area) return null;
+        if (q.Ferry != null || !active.Any(e => e.Field) || FieldArea(q, s) is not { } area) return null;
         for (var i = 0; i < RingPoints * RingRounds; i++)
         {
             var key = RingKey(area.Key, i);

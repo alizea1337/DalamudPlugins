@@ -31,7 +31,7 @@ public class SahaginFerryTests
     private static ScriptSpot? Level(uint id) => Landings.FirstOrDefault(l => l.Level == id);
 
     /// <summary>1387 "A Crate-ful Response": five crates on the merchantman; its Surftooth Sentries (2839) come out when one is taken.</summary>
-    private static QuestScript Crates()
+    private static QuestScript Crates(bool field = false)
     {
         var deck = new ScriptSpot(4664424, Zone, new(-850.4f, -31.5f, 886.2f), 0, true);
         return new QuestScript
@@ -42,7 +42,7 @@ public class SahaginFerryTests
                 new(0, 1, 3, [deck, deck, deck, deck, deck, Pahh], "Reclaim cargo crates from the deck of the merchantman."),
                 new(1, 255, 1, [new(4618738, Zone, new(-220.7f, -40.7f, 37.3f), Fyuu, false)], "Report to Fyuu."),
             ],
-            Enemies = [new(2839, 0, 1, false, EnemyTask.Defeat)],
+            Enemies = [new(2839, 0, 1, field, EnemyTask.Defeat)],
             Ferry = SahaginFerry.Read(name => name == "POPRANGE0" ? 4629129u : null, Level),
         };
     }
@@ -114,14 +114,48 @@ public class SahaginFerryTests
         m.Looked.Add(Pahh.Level);
         var tamer = new StepObject(1, Tamer, StepObjectKind.Npc, "elbst tamer", Pahh.Position, 71026, true, true);
         Assert.Equal(StepKind.AskUser, StepRules.Decide(q, At(q, Nursery, tamer), m, DateTime.UnixEpoch).Kind);
+
+        // Looked at on the way out, and left again since by the player's own teleport: he is gone back to.
+        var plan = StepRules.Decide(q, At(q, new(260.5f, -22.8f, 223.3f)), m, DateTime.UnixEpoch);
+        Assert.Equal((StepKind.Go, Pahh.Level), (plan.Kind, plan.Level));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // mobs of the open world: no looking round the circle either, which reaches past the deck
+    public void With_nothing_left_in_view_the_run_waits_on_the_ship_instead_of_riding_back(bool field)
+    {
+        var q = Crates(field);
+        var m = new StepMemory();
+        var s = At(q, Landings[2].Position);
+        m.Observe(s.Signature(), DateTime.UnixEpoch);
+        m.Looked.Add(4664424);
+        Assert.Equal(StepKind.Wait, StepRules.Decide(q, s, m, DateTime.UnixEpoch).Kind);
+        Assert.Equal(StepKind.AskUser, StepRules.Decide(q, s, m, DateTime.UnixEpoch + StepRules.NoProgressLimit + TimeSpan.FromSeconds(1)).Kind);
+    }
+
+    [Fact]
+    public void Off_an_isle_or_a_ship_the_way_back_beside_the_landing_is_taken()
+    {
+        var ferry = Crates().Ferry!;
+        var ship = new Vector3(-918.7f, -31.8f, 822.3f);
+        Assert.True(ferry.LeavesByLink(Standing(ship), Zone, Pahh.Position)); // to the tamer, for the next ship
+        Assert.True(ferry.LeavesByLink(Standing(Landings[2].Position), Zone, Nursery)); // to the report
+        Assert.False(ferry.LeavesByLink(Standing(Landings[2].Position), Zone, new(-882.8f, -20.7f, 874.7f))); // to a crate on the same ship
+        Assert.False(ferry.LeavesByLink(Standing(Nursery), Zone, Pahh.Position));
+        Assert.False(ferry.LeavesByLink(Standing(ship, swimming: true), Zone, Pahh.Position));
+        Assert.False(ferry.LeavesByLink(Standing(ship, flying: true), Zone, Pahh.Position));
+
+        static StepSnapshot Standing(Vector3 at, bool swimming = false, bool flying = false) => new() { Territory = Zone, Player = at, Swimming = swimming, Flying = flying };
     }
 
     [Fact]
     public void The_report_needs_no_ferry()
     {
         var q = Crates();
-        var s = new StepSnapshot { Quest = q.Quest, Accepted = true, Sequence = 255, Territory = Zone, Player = Landings[2].Position };
-        Assert.False(q.Ferry!.Needed(q, s));
+        StepSnapshot Off(byte sequence) => new() { Quest = q.Quest, Accepted = true, Sequence = sequence, Territory = Zone, Player = Nursery };
+        Assert.True(q.Ferry!.Needed(q, Off(1)));
+        Assert.False(q.Ferry!.Needed(q, Off(255)));
     }
 
     /// <summary>Quest, its landing (<c>POPRANGE0</c>) and the middle of its journal circles (<c>TodoParams</c>).</summary>

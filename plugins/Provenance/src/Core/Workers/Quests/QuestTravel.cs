@@ -84,6 +84,8 @@ internal sealed class QuestTravel
     public bool FailFast { get => travel.FailFast; set => travel.FailFast = value; }
     /// <summary>The goal is only reached from where the character is (<see cref="SahaginFerry"/>): no teleport to the zone's aetheryte on the way.</summary>
     public bool StayHere { get; set; }
+    /// <summary>The character stands where only a link leads away (<see cref="SahaginFerry.LeavesByLink"/>).</summary>
+    public bool LeaveByLink { get => travel.LeaveByLink; set => travel.LeaveByLink = value; }
 
     /// <summary>The question the portal being taken asks (answered Yes), while at it; null otherwise.</summary>
     public string? ExpectedQuestion => Current == State.AtPortal && leg != null ? Portals.Question(leg.Portal.Warp) : null;

@@ -1111,11 +1111,11 @@ public static class StepRules
 
         // Nothing marked is left and none of the quest's enemies is in view: where the quest puts them, and around
         // the marked area for field mobs.
-        if (fights)
-        {
-            if (EnemyRules.Search(q, s, m) is { } look) return look with { OnFoot = carrying };
-            return NoEnemiesFound();
-        }
+        if (fights && EnemyRules.Search(q, s, m) is { } look) return look with { OnFoot = carrying };
+        // On an isle or a ship all of it is in view: what's gone comes back there. The no-progress limit ends the wait.
+        if (q.Ferry?.Behind(q, s) != null && !s.Objects.Any(o => m.Unreached.ContainsKey(o.Key)))
+            return new StepPlan(StepKind.Wait, L("nothing of the quest's is left here just now: waiting for it to come back"));
+        if (fights) return NoEnemiesFound();
         if (craftShort)
             return Ask(L("Out of the materials for the quest's item, and nobody marked hands out more; get them from the quest's NPC, then resume."));
         // Its target was there but out of reach: that is the reason, not a guess at what the step wants.
@@ -1618,13 +1618,14 @@ public static class StepRules
     /// <summary>
     /// Where to go when nothing to act on is in view: the quest's map markers (this zone first, nearest first), then
     /// the current lines' spots; each once until something changes. A marker over one of the quest's objects is gone
-    /// to as that object's spot.
+    /// to as that object's spot. Never the ferry the character has already taken.
     /// </summary>
     /// <param name="skip">Places (Level rows, as markers and spots carry them) not to go to.</param>
     public static StepPlan? Where(QuestScript q, StepSnapshot s, StepMemory m, IReadOnlySet<uint>? skip = null)
     {
+        var ferry = q.Ferry?.Behind(q, s);
         var markers = s.Markers
-            .Where(k => !m.Looked.Contains(MarkerKey(k)) && skip?.Contains(MarkerKey(k)) != true)
+            .Where(k => !m.Looked.Contains(MarkerKey(k)) && skip?.Contains(MarkerKey(k)) != true && MarkerKey(k) != ferry)
             .OrderBy(k => k.Territory == s.Territory ? 0 : 1)
             .ThenBy(k => k.Territory == s.Territory ? Vector3.DistanceSquared(k.Position, s.Player) : 0)
             .ToList();
@@ -1636,7 +1637,7 @@ public static class StepRules
             };
         var spot = OpenLines(q, s)
             .SelectMany(t => t.Spots)
-            .Where(p => !m.Looked.Contains(p.Level) && p.Object != q.Giver && skip?.Contains(p.Level) != true)
+            .Where(p => !m.Looked.Contains(p.Level) && p.Object != q.Giver && skip?.Contains(p.Level) != true && p.Level != ferry)
             .OrderBy(p => p.Territory == s.Territory ? 0 : 1)
             .ThenBy(p => p.Territory == s.Territory ? Vector3.DistanceSquared(p.Position, s.Player) : 0)
             .FirstOrDefault();

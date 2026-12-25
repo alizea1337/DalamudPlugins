@@ -785,6 +785,7 @@ internal sealed unsafe class QuestStepper
             travel.KeepMount = ridingOwn;
             travel.FailFast = enemy != null;
             travel.StayHere = script!.Ferry is { } ferry && ferry.Across(snap.Territory, snap.Player) && ferry.Across(zone, to);
+            travel.LeaveByLink = script.Ferry?.LeavesByLink(snap, zone, to) == true;
             travel.GoTo(Describe(p), zone, to, within, seen, knownHeight: knownHeight, giver: giver, step: p);
         }
         else travel.FailFast = enemy != null;
@@ -1473,6 +1474,8 @@ internal sealed unsafe class QuestStepper
         NoteEnemies(snap);
         var next = EnemyRules.Next(script, snap, memory, fighter.Active ? fighter.Target : 0);
         var attacks = next != null && EnemyRules.Judge(script, snap, next, memory).Verdict == EnemyVerdict.Attacker;
+        // Its own enemies in view across the water: the ferry comes first (StepRules.Decide).
+        if (!attacks && !fighter.Active && script.Ferry?.Needed(script, snap) == true) next = null;
         // A pause was asked for: the enemy being fought is finished, then whatever still attacks; no other is started on.
         if (HoldAfterFight && !fighter.Active && !attacks)
         {

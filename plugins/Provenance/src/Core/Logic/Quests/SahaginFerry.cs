@@ -17,6 +17,8 @@ internal sealed class SahaginFerry
     private static readonly uint[] Landings = [4629125, 4629127, 4629129, 4629130, 4629133];
     /// <summary>The isle and the ships reach less far than this from where he sets the character down.</summary>
     private const float Reach = 100f;
+    /// <summary>This near, the tamer would be in view.</summary>
+    private const float Beside = 50f;
 
     private readonly uint own;
     private readonly List<ScriptSpot> landings;
@@ -28,9 +30,16 @@ internal sealed class SahaginFerry
         => arg("POPRANGE0") is { } own && Landings.Contains(own) && level(own) != null
             ? new(own, Landings.Select(level).OfType<ScriptSpot>().ToList()) : null;
 
-    /// <summary>A place on the quest's own isle or ship: nearer to its landing than to any other.</summary>
-    internal bool Across(uint territory, Vector3 at)
-        => territory == WesternLaNoscea && landings.MinBy(l => Away(l, at)) is { } nearest && nearest.Level == own && Away(nearest, at) <= Reach;
+    /// <summary>The landing of the isle or ship this place is on: the nearest one; 0 off all of them.</summary>
+    private uint Landing(uint territory, Vector3 at)
+        => territory == WesternLaNoscea && landings.MinBy(l => Away(l, at)) is { } nearest && Away(nearest, at) <= Reach ? nearest.Level : 0;
+
+    /// <summary>A place on the quest's own isle or ship.</summary>
+    internal bool Across(uint territory, Vector3 at) => Landing(territory, at) == own;
+
+    /// <summary>The character stands on the isle or a ship and goes elsewhere in the zone: the free way back beside the landing leads off it.</summary>
+    internal bool LeavesByLink(StepSnapshot s, uint territory, Vector3 to)
+        => !s.Swimming && !s.Flying && s.Territory == territory && Landing(territory, s.Player) is > 0 and var here && here != Landing(territory, to);
 
     private static float Away(ScriptSpot landing, Vector3 at) => Vector2.Distance(new(landing.Position.X, landing.Position.Z), new(at.X, at.Z));
 
@@ -38,6 +47,9 @@ internal sealed class SahaginFerry
 
     /// <summary>The step is done across, and the character isn't there.</summary>
     internal bool Needed(QuestScript q, StepSnapshot s) => Shore(q, s) != null && !Across(s.Territory, s.Player);
+
+    /// <summary>The tamer's Level row once the character is across: he stays marked, but the way to him leads off the step. Null otherwise.</summary>
+    internal uint? Behind(QuestScript q, StepSnapshot s) => Across(s.Territory, s.Player) ? Shore(q, s)?.Level : null;
 
     /// <summary>The way across, before anything else of the quest's; null when it isn't needed.</summary>
     internal StepPlan? Next(QuestScript q, StepSnapshot s, StepMemory m)
@@ -49,7 +61,9 @@ internal sealed class SahaginFerry
     {
         if (StepRules.Pick(q, s, m, o => o.Kind == StepObjectKind.Npc && o.BaseId == shore.Object) is { } boat)
             return StepRules.Talk(boat, L("the step's marked target")) with { Marked = true };
-        return m.Looked.Contains(shore.Level) ? null
+        // Looked at on the way out says nothing once the character is somewhere else again.
+        var there = s.Territory == shore.Territory && Vector3.Distance(s.Player, shore.Position) <= Beside;
+        return there && m.Looked.Contains(shore.Level) ? null
             : new(StepKind.Go, L("the marked spot")) { Territory = shore.Territory, Spot = shore.Position, Level = shore.Level, Within = 6 };
     }
 }
