@@ -78,7 +78,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
     private void TryAnother(string reason)
     {
         var missed = vendor!.NpcId;
-        if (merchants.Next(missed, Merchants(), m => m.NpcId) is not { } merchant) { Fail(reason); return; }
+        if (sold > 0 || merchants.Next(missed, Merchants(), m => m.NpcId) is not { } merchant) { Fail(reason); return; }
         DebugLog.Write("logbook", $"Merchant {missed} left out ({reason}); trying merchant {merchant.NpcId} in zone {merchant.TerritoryId}.");
         Cancel();
         Visit(merchant);
@@ -167,9 +167,15 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         if (step == Step.Talk) { Talk(now); return; }
         if (step == Step.Reopen)
         {
-            if (Interact.IsOpen("Shop")) return;
-            // Closing the shop can bring the merchant's own menu back: the talk goes on from there.
-            spoke = Interact.Menu() != null || Interact.IsOpen("Talk");
+            var next = LogSaleShop.Return(shop: Interact.IsOpen("Shop"), talk: Interact.IsOpen("Talk"), menu: Interact.Menu() != null, held: GameState.Occupied);
+            if (next == LogSaleReturn.Line)
+            {
+                if (Services.Targets.Target?.GameObjectId != actor) Fail(L("Another conversation is open."));
+                else if (Interact.SkipTalk()) nextAction = now.AddSeconds(0.5);
+            }
+            if (next is not (LogSaleReturn.Menu or LogSaleReturn.Merchant)) return;
+            shopWindow = 0;
+            spoke = next == LogSaleReturn.Menu;
             Move(Step.Talk, Status, 30);
             return;
         }
@@ -204,7 +210,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         DebugLog.Write("logbook", $"[!] {reason} Opened as shop {vendor!.ShopId} in window {shopWindow}, {soldHere} stacks sold in it; now {LogbookShop.Describe()}.");
         if (!LogSaleShop.MayReopen(soldHere, LogbookShop.AnyDialog, LogbookShop.Shown is var shown && shown != 0 && shown != vendor.ShopId)) { Fail(reason); return; }
         Interact.Close("Shop");
-        shopWindow = contextOwner = 0;
+        contextOwner = 0;
         Move(Step.Reopen, L($"Opening the shop at {vendor.NpcName}"), 8);
         nextAction = now.AddSeconds(1);
     }
@@ -220,6 +226,8 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
             if (open.Shop != offer.ShopId) { Fail(L("The merchant opened a different shop.")); return; }
             shopWindow = open.Window;
             soldHere = 0;
+            // Bags the visit opened itself may have gone with the last shop.
+            if (LogbookShop.InventoryWindow == 0) { requestedBags = false; openedBags = 0; }
             Interact.StopApproach(actor);
             Move(Step.Choose, L("Checking the items Logbook can sell"), 12);
             return;
@@ -423,7 +431,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
             DebugLog.Write("logbook", $"[!] Merchant visit left with the sale of item {selected.ItemId} x{selected.Quantity} not confirmed yet.");
         if (step == Step.Travel) travel.Cancel();
         if (actor != 0 && Ready) Interact.StopApproach(actor);
-        if (step == Step.Talk && Ready && !Scene.Busy && spoke && Services.Targets.Target?.GameObjectId == actor
+        if (step is Step.Talk or Step.Reopen && Ready && !Scene.Busy && spoke && Services.Targets.Target?.GameObjectId == actor
             && vendor != null && !LogbookShop.AnyDialog && Interact.Menu() is { } menu
             && menu.Any(entry => vendor.MenuLabels.Any(label => MenuText.Same(entry.Text, label))))
             Interact.Close(Interact.IsOpen("SelectIconString") ? "SelectIconString" : "SelectString");

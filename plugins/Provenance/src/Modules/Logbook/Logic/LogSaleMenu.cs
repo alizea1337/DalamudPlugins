@@ -2,11 +2,21 @@ using System;
 
 namespace Provenance.Modules.Logbook.Logic;
 
+/// <summary>How the talk goes on after the shop was closed to be opened again: click its line on, pick the shop in the menu, or talk to the merchant afresh.</summary>
+internal enum LogSaleReturn { Wait, Line, Menu, Merchant }
+
 /// <summary>The gil shop a visit opened, by what the game says about it.</summary>
 internal static class LogSaleShop
 {
-    /// <summary>The game's modes: 1 the goods, 2 the buyback list, which can come up by itself after a sale. Both buy the player's stacks.</summary>
+    /// <summary>
+    /// The game's modes (FFXIVClientStructs): 1 the goods, 2 the buyback list. Assumed, not seen in game: the list can come up by itself
+    /// after a sale (the report of 24 Dec 2026), and the shop still buys then. The debug log names the mode of a shop that was lost.
+    /// </summary>
     public static bool TakesStacks(int mode, bool retainer) => mode is 1 or 2 && !retainer;
+
+    /// <param name="held">The game still holds the character: the merchant's menu may be on its way.</param>
+    public static LogSaleReturn Return(bool shop, bool talk, bool menu, bool held)
+        => shop ? LogSaleReturn.Wait : talk ? LogSaleReturn.Line : menu ? LogSaleReturn.Menu : held ? LogSaleReturn.Wait : LogSaleReturn.Merchant;
 
     /// <summary>A shop lost during the visit may be opened again: each opening has to sell a stack, so a visit always ends.</summary>
     public static bool MayReopen(int soldHere, bool dialogue, bool anotherShop) => soldHere > 0 && !dialogue && !anotherShop;

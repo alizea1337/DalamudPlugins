@@ -305,7 +305,7 @@ public class LogbookSaleIntegrationTests
     [Fact]
     public void The_shop_still_takes_stacks_once_it_shows_its_buyback_list()
     {
-        // The game's own modes: 0 no shop, 1 the goods, 2 the buyback list.
+        // The modes as FFXIVClientStructs names them: 0 none, 1 normal, 2 buyback. That a shop changes to 2 after a sale is assumed, not seen.
         Assert.True(LogSaleShop.TakesStacks(mode: 1, retainer: false));
         Assert.True(LogSaleShop.TakesStacks(mode: 2, retainer: false));
         Assert.False(LogSaleShop.TakesStacks(mode: 0, retainer: false));
@@ -320,6 +320,18 @@ public class LogbookSaleIntegrationTests
         Assert.False(LogSaleShop.MayReopen(soldHere: 0, dialogue: false, anotherShop: false)); // or it would be opened for ever
         Assert.False(LogSaleShop.MayReopen(soldHere: 1, dialogue: true, anotherShop: false));
         Assert.False(LogSaleShop.MayReopen(soldHere: 1, dialogue: false, anotherShop: true));
+    }
+
+    [Fact]
+    public void A_shop_closed_to_be_opened_again_is_left_the_way_the_merchant_ends_the_talk()
+    {
+        // Nothing is decided while the shop closes, or while the game still holds the character: the merchant's menu may be on its way.
+        Assert.Equal(LogSaleReturn.Wait, LogSaleShop.Return(shop: true, talk: false, menu: false, held: true));
+        Assert.Equal(LogSaleReturn.Wait, LogSaleShop.Return(shop: false, talk: false, menu: false, held: true));
+        // A closing line is clicked on, and what follows it looked at again: it may be the end of the talk.
+        Assert.Equal(LogSaleReturn.Line, LogSaleShop.Return(shop: false, talk: true, menu: false, held: true));
+        Assert.Equal(LogSaleReturn.Menu, LogSaleShop.Return(shop: false, talk: false, menu: true, held: true));
+        Assert.Equal(LogSaleReturn.Merchant, LogSaleShop.Return(shop: false, talk: false, menu: false, held: false));
     }
 
     [Fact]
