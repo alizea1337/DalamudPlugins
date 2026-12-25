@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.58.5
+
+**Changed**
+
+- Changed the text while an expedition waits for a timed node or fish: it now says what it is waiting for and when it opens, instead of "Waiting here with the expedition."
+- Changed how Provenance leaves Moonshade Isle and the ships in the Sahagin dailies: it takes the free way back to Novv's Nursery there instead of a flight or a paid teleport to Aleport. The teleport is only used when that way back doesn't work.
+
+**Bugs Fixed**
+
+- Fixed a bug that stopped the Sahagin dailies on Moonshade Isle and the ships. When one began while you were still on another ship, Provenance went straight for a crate or enemy it could see there but not reach. It now takes the ride from the elbst tamer first.
+- Fixed a bug that could send you back to the elbst tamer when everything the quest needs on the isle or ship was gone for the moment. Provenance now waits there for it to come back, and asks you after five minutes without progress.
+- Fixed a bug that made a trip fly back and forth over a zone border. It now teleports back once, or stops and says why.
+- Fixed a bug that set off the Tripwire when Provenance itself flew across a zone border.
+- Fixed a bug that broke off a Logbook visit to a merchant after the first stack was sold. If the shop closes after a sale, Provenance now opens it again and goes on selling.
+
 ## 0.58.4
 
 **Changed**
