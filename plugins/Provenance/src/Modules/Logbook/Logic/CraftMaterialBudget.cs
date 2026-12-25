@@ -35,7 +35,7 @@ internal sealed class CraftMaterialBudget
         // An imported order can exceed the planner's integer quantities. Such a plan cannot authorise a sale.
         var demand = new Dictionary<uint, int>();
         foreach (var target in order.Lines)
-            if (target.Quantity > 0 && !AddDemand(target.ItemId, target.Quantity)) return null;
+            if (target.Open && !AddDemand(target.ItemId, target.Quantity)) return null;
         var physical = options with
         {
             HqOwned = id => hq.GetValueOrDefault(id),
@@ -91,7 +91,7 @@ internal sealed class CraftMaterialBudget
         // HQ demands have first claim on HQ stock; ordinary demands may use either quality.
         foreach (var line in order.Lines.OrderByDescending(l => l.Hq))
         {
-            if (line.ItemId == 0 || line.Quantity <= 0) continue;
+            if (line.ItemId == 0 || !line.Open) continue;
             var recipe = line.RecipeId == 0 ? RecipeFor(line.ItemId) : (exactRecipe ?? catalog.Recipe)(line.RecipeId);
             if (line.RecipeId != 0 && recipe?.ItemId != line.ItemId) return null;
             Request(line.ItemId, line.Quantity, recipe, line.Hq, options.CountOwnedTargets || line.Mode == OrderMode.RestockTo, useSurplus: line.RecipeId == 0);

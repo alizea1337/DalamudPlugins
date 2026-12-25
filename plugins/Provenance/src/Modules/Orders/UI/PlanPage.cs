@@ -62,6 +62,7 @@ internal sealed partial class PlanPage : Page
             var plan = Plans.Plan;
             if (Takeover is { } lead) return lead.Status;
             if (Config.Order.IsEmpty) return (L("The order is empty"), Palette.TextFaint);
+            if (Config.Order.AllDone) return (L("Everything on this order is done"), Palette.Accent);
             if (plan.Missing.Count > 0) return (plan.Missing.Count == 1 ? L("1 item to get yourself before starting") : L($"{plan.Missing.Count} items to get yourself before starting"), Palette.Danger);
             var blocking = Plans.Readiness.Count(i => i.Blocking);
             if (blocking > 0) return (blocking == 1 ? L("1 thing your character can't do yet") : L($"{blocking} things your character can't do yet"), Palette.Danger);
@@ -294,7 +295,7 @@ internal sealed partial class PlanPage : Page
                 }
             }
         }
-        if (queue.Pending.Count > 0 && (Config.Order.IsEmpty || module.Runs.Phase == Run.RunPhase.Finished)
+        if (queue.Pending.Count > 0 && (Config.Order.IsEmpty || Config.Order.AllDone || module.Runs.Phase == Run.RunPhase.Finished)
             && !module.Runs.Active && Ui.Button(L("Load next order"), Ui.Kind.Secondary, FontAwesomeIcon.FolderOpen,
                 tooltip: L("Put the next queued order on Plan so you can check and start it.")))
         {
@@ -783,7 +784,7 @@ internal sealed partial class PlanPage : Page
     {
         var s = Ui.S;
         Ui.BeginCard();
-        SectionHeader(L("Making"), FontAwesomeIcon.Box, Palette.Accent, Config.Order.Lines.Count == 1 ? L("1 item") : L($"{Config.Order.Lines.Count} items"));
+        SectionHeader(L("Making"), FontAwesomeIcon.Box, Palette.Accent, MakingCount(Config.Order.Lines));
         var inner = Ui.CardInnerWidth;
 
         EnsureTexts();
@@ -796,6 +797,11 @@ internal sealed partial class PlanPage : Page
         for (var index = 0; index < orderBuffer.Count; index++)
         {
             var orderLine = orderBuffer[index];
+            if (orderLine.Done)
+            {
+                DrawDoneTarget(orderLine, catalog, index, inner);
+                continue;
+            }
             var line = plan[orderLine.ItemId];
             var mt = MakingTextsFor(orderLine, line, index);
             var start = ImGui.GetCursorScreenPos();
@@ -877,6 +883,44 @@ internal sealed partial class PlanPage : Page
         }
         DrawCraftPlace(plan);
         Ui.EndCard();
+    }
+
+    private static string MakingCount(List<OrderLine> lines)
+    {
+        var done = lines.Count(l => l.Done);
+        return done > 0 ? L($"{done} of {lines.Count} done") : lines.Count == 1 ? L("1 item") : L($"{lines.Count} items");
+    }
+
+    /// <summary>An item a run made already: how many, and the way back onto the plan.</summary>
+    private void DrawDoneTarget(OrderLine line, GameCatalog catalog, int index, float inner)
+    {
+        var s = Ui.S;
+        var start = ImGui.GetCursorScreenPos();
+        var h = 44 * s;
+        Ui.DrawItemIcon(ImGui.GetWindowDrawList(), catalog.ItemIcon(line.ItemId), start + new Vector2(0, (h - 32 * s) / 2), 32 * s);
+        var tx = start.X + 44 * s;
+        var removeX = start.X + inner - 30 * s;
+        var againX = removeX - 10 * s - Ui.ButtonWidth(L("Make again"), FontAwesomeIcon.Redo);
+        using (Ui.F.Strong.Push())
+            PlanItemNameAt(catalog.ItemName(line.ItemId), new Vector2(tx, start.Y + 4 * s), againX - 6 * s, Palette.TextMuted);
+        ImGui.SetCursorScreenPos(new Vector2(tx, start.Y + 24 * s));
+        Ui.Chip(L($"Done: {line.Quantity:N0}"), Palette.Good, FontAwesomeIcon.Check);
+        // The run reads the order as it goes.
+        var free = !module.Runs.Active;
+        ImGui.SetCursorScreenPos(new Vector2(againX, start.Y + (h - 34 * s) / 2));
+        if (Ui.Button(L("Make again"), Ui.Kind.Secondary, FontAwesomeIcon.Redo, enabled: free, id: "##again" + index,
+                tooltip: free ? L("Puts this item back on the plan, on top of what you already made.") : L("An order run is going; stop it first.")))
+        {
+            line.MakeAgain();
+            Changed();
+        }
+        ImGui.SetCursorScreenPos(new Vector2(removeX, start.Y + (h - 30 * s) / 2));
+        if (Ui.IconButton("##rmdone" + index, FontAwesomeIcon.TrashAlt, L("Remove from the order"), Ui.Kind.Danger))
+        {
+            Config.Order.Lines.Remove(line);
+            Changed();
+        }
+        ImGui.SetCursorScreenPos(new Vector2(start.X, start.Y + h + 4 * s));
     }
 
     private static float SourceChipWidth => Math.Max(Math.Max(

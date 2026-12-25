@@ -26,7 +26,7 @@ public sealed class PreparedOrders
 
     public Order? Undo(Order current, OrderQueue queue)
     {
-        if (queue.Prepared != this || !Matches(current) || current.Lines.Any(l => l.TimedGathered is { Count: > 0 })) return null;
+        if (queue.Prepared != this || !Matches(current) || current.Lines.Any(l => l.Done || l.TimedGathered is { Count: > 0 })) return null;
         queue.Pending.InsertRange(0, Originals.Skip(1));
         queue.Prepared = null;
         return Originals[0];
@@ -73,13 +73,19 @@ internal sealed record QueuePrep(Order Current, Order Next, Order Combined, IRea
     private static bool Compatible(OrderLine a, OrderLine b)
         => a.ItemId == b.ItemId && a.Mode == b.Mode && a.RecipeId == b.RecipeId && a.Source == b.Source && a.Hq == b.Hq;
 
-    internal static Order Copy(Order order) => new() { Name = order.Name, PreparationId = order.PreparationId, Lines = Favourites.CopyLines(order.Lines) };
+    /// <summary>The same order, with what is done on it still done.</summary>
+    internal static Order Copy(Order order)
+    {
+        var lines = Favourites.CopyLines(order.Lines);
+        foreach (var (copy, line) in lines.Zip(order.Lines.Where(l => l.Quantity > 0))) copy.Done = line.Done;
+        return new() { Name = order.Name, PreparationId = order.PreparationId, Lines = lines };
+    }
 
     public static QueuePrep? Preview(Order current, OrderQueue queue, bool countFinished, Func<Order, Plan> build)
     {
         if (countFinished || current.IsEmpty || queue.Pending.FirstOrDefault() is not { IsEmpty: false } next) return null;
         var lines = current.Lines.Concat(next.Lines).ToList();
-        if (lines.Any(l => l.ItemId == 0 || l.TimedGathered is { Count: > 0 } || l.Mode != OrderMode.MakeMore || l.Quantity <= 0)) return null;
+        if (lines.Any(l => l.ItemId == 0 || l.Done || l.TimedGathered is { Count: > 0 } || l.Mode != OrderMode.MakeMore || l.Quantity <= 0)) return null;
         foreach (var group in lines.GroupBy(l => l.ItemId))
             if (group.Sum(l => (long)l.Quantity) > 9999 || !group.All(l => Compatible(group.First(), l))) return null;
 

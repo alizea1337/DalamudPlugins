@@ -106,7 +106,7 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
         var firstSeen = KnownRetainers == null || byRetainer == null ? null : StockGains.FirstSeen(byRetainer, KnownRetainers);
         var seen = KnownRetainers == null || byRetainer == null ? null : StockGains.SeenTotals(SeenNewRetainers, byRetainer, KnownRetainers);
         var gains = new StockGains(All, Hq, all, hq, Retainers, retainers, Exchanged, firstSeen, seen);
-        return Original.Lines.GroupBy(l => l.ItemId).Select(group => new RecoveredStock(group.Key,
+        return Original.Lines.Where(l => l.Open).GroupBy(l => l.ItemId).Select(group => new RecoveredStock(group.Key,
             group.Sum(l => (long)l.Quantity), all.GetValueOrDefault(group.Key), hq.GetValueOrDefault(group.Key),
             gains.Of(group.Key, false), gains.Of(group.Key, true),
             counted.GetValueOrDefault(group.Key), countedHigh.GetValueOrDefault(group.Key),

@@ -36,7 +36,7 @@ internal sealed class GatheringTally
         batch = order.Lines.Select(l => (l, l.Quantity)).ToArray();
         foreach (var target in targets.Where(t => t.Supply == Supply.GatherTimed))
         {
-            var lines = order.Lines.Where(l => l.ItemId == target.ItemId && l.Quantity > 0).ToArray();
+            var lines = order.Lines.Where(l => l.ItemId == target.ItemId && l.Open).ToArray();
             if (lines.Length > 0) tracked[target.ItemId] = new(target, lines, character);
         }
     }

@@ -421,7 +421,7 @@ internal sealed partial class BrowsePage : Page
 
         // Right side: amount + add
         // Both modes counted: the note says the item is on the order, and the plan page shows which kind each line is.
-        var inOrder = Config.Order.Lines.Where(l => l.ItemId == e.ItemId).Sum(l => l.Quantity);
+        var inOrder = Config.Order.Lines.Where(l => l.ItemId == e.ItemId && l.Open).Sum(l => l.Quantity);
         var addW = Ui.ButtonWidth(L("Add"), FontAwesomeIcon.Plus);
         var qtyW = 96 * s;
         var hqW = e.CanHq ? 62 * s : 0;

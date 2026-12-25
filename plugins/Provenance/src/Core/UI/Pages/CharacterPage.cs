@@ -188,7 +188,7 @@ internal sealed partial class CharacterPage : Page
     }
 
     /// <summary>The order lines that are books (by item id), so rows can say what's already on it.</summary>
-    private HashSet<uint> Ordered() => Config.Order.Lines.Where(l => l.Quantity > 0).Select(l => l.ItemId).ToHashSet();
+    private HashSet<uint> Ordered() => Config.Order.Lines.Where(l => l.Open).Select(l => l.ItemId).ToHashSet();
 
     /// <summary>
     /// A book section's heading with a quiet "Add all missing" on the right, lined up with the rows' round add

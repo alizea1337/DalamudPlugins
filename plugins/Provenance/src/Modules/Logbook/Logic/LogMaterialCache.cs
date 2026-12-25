@@ -34,7 +34,7 @@ internal sealed class LogMaterialCache
         previousBags = new(bags);
         previousHq = new(hq);
         previousUses = uses;
-        previousOrder = order.Lines.Select(l => (l.ItemId, l.Quantity, l.RecipeId, l.Hq, l.Mode, l.Source)).ToArray();
+        previousOrder = order.Lines.Select(l => (l.ItemId, l.Open ? l.Quantity : 0, l.RecipeId, l.Hq, l.Mode, l.Source)).ToArray();
         return last;
     }
 
@@ -44,7 +44,7 @@ internal sealed class LogMaterialCache
         for (int i = 0; i < order.Lines.Count; i++)
         {
             var line = order.Lines[i];
-            if (previousOrder[i] != (line.ItemId, line.Quantity, line.RecipeId, line.Hq, line.Mode, line.Source)) return false;
+            if (previousOrder[i] != (line.ItemId, line.Open ? line.Quantity : 0, line.RecipeId, line.Hq, line.Mode, line.Source)) return false;
         }
         return true;
     }

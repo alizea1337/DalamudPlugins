@@ -55,7 +55,7 @@ public static class Planner
     private static Plan Build(Order order, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options,
         IReadOnlyDictionary<uint, RecipeInfo>? exact, bool includeTree = true)
     {
-        var ordered = order.Lines.Where(l => l.Quantity > 0).ToList();
+        var ordered = order.Lines.Where(l => l.Open).ToList();
         // Master books and folklore tomes on the order are read, not made: they become book lines below (one
         // copy each, nothing when already learned) and stay out of the material tree.
         var orderedBooks = ordered.Where(l => options.BookLearned?.Invoke(l.ItemId) is not null).ToList();

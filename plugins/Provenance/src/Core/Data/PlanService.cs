@@ -335,7 +335,7 @@ internal sealed class PlanService : IDisposable
         {
             nextEstimate = DateTime.UtcNow.AddSeconds(1);
             var cfg = config();
-            var hqItems = cfg.Order.Lines.Where(o => o.Hq).Select(o => o.ItemId).ToHashSet();
+            var hqItems = cfg.Order.Lines.Where(o => o.Hq && o.Open).Select(o => o.ItemId).ToHashSet();
             Estimate = Estimator.Estimate(Plan, cfg.Timings, Steps, hqItems.Contains, CollectableInputsFor(cfg), FishInputsFor());
             Readiness = Data.Readiness.Check(Plan, catalog, Profile, cfg, RotationProblem, Outlook, QualityNote);
         }
@@ -531,7 +531,8 @@ internal sealed class PlanService : IDisposable
     public bool LeftOutOfScrips(uint itemId) => ProtectedFromAppraisal(itemId) || ScripStock.KeptOut(itemId);
 
     /// <summary>Check the current order even during a visit. A hosted run also leaves the ordinary order's stock alone.</summary>
-    public bool ProtectedFromAppraisal(uint itemId) => Order.Wants(itemId) || stockSource?.NeedsCollectable(itemId) == true;
+    public bool ProtectedFromAppraisal(uint itemId) => Order.Lines.Exists(l => l.ItemId == itemId && l.Quantity > 0)
+        || stockSource is { } source && (source.ProtectedFromAppraisal(itemId) || source.NeedsCollectable(itemId));
 
     /// <summary>Collectables the player has ordered or expects to hand in for that order's scrips.</summary>
     public bool NeedsCollectable(uint itemId) => Order.Wants(itemId) || ScripTasks.Any(t => t.Option.ItemId == itemId);

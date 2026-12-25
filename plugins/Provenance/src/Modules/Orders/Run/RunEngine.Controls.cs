@@ -287,7 +287,11 @@ internal sealed partial class RunEngine
         var headline = skipped.Count > 0 ? L("Order not finished") : L("Order done");
         var running = Phase == RunPhase.Running;
         // A crash on the optional journey home must not revive a completed order.
-        if (!hosted && skipped.Count == 0) EndCheckpoint(false);
+        if (!hosted && skipped.Count == 0)
+        {
+            MarkDone(complete: true);
+            EndCheckpoint(false);
+        }
         var advance = !recovered && core.Config.OrderQueue.ShouldContinue(running, hosted, skipped.Count > 0);
         if (!advance && running && !hosted && ReturnAfterOrder(RunPhase.Finished, headline, detail, skipped.Count > 0)) return;
         End(RunPhase.Finished, headline, detail, skipped.Count > 0);
@@ -359,8 +363,20 @@ internal sealed partial class RunEngine
         End(end.Phase, end.Headline, end.Detail, end.Problem);
     }
 
+    /// <summary>What this run made stays on the order as done, so the next start doesn't make it again.</summary>
+    private void MarkDone(bool complete)
+    {
+        // After a change of character or a logout the bags are no longer the run's.
+        var gains = !Stock.BagsReady() || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != startedBy ? null : GainsWithGear();
+        if (!plans.Order.MarkDone(complete, gains == null ? null : item => gains.Of(item, plans.Plan[item]?.HqTarget > 0),
+                item => plans.Plan[item]?.Needed ?? 0, openAtRunStart)) return;
+        core.Config.Save();
+        plans.Invalidate();
+    }
+
     private void End(RunPhase phase, string headline, string detail, bool problem, bool log = true)
     {
+        if (!hosted) MarkDone(complete: false);
         // Raphael's serve process (re-planning while crafting) goes with the run, not a few minutes later.
         Crafter.Release("the run ended");
         // The next run plans the order from scratch again.
@@ -371,7 +387,7 @@ internal sealed partial class RunEngine
             plans.Invalidate();
         }
         Phase = phase;
-        if (!hosted) EndCheckpoint(problem);
+        if (!hosted) EndCheckpoint(problem && !plans.Order.AllDone);
         continueQueueFor = null;
         EndedAt = DateTime.Now;
         Headline = headline;

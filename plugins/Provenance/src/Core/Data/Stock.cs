@@ -14,6 +14,13 @@ internal static unsafe class Stock
         InventoryType.Crystals,
     };
 
+    private static readonly InventoryType[] GearBags =
+    {
+        InventoryType.EquippedItems, InventoryType.ArmoryMainHand, InventoryType.ArmoryOffHand, InventoryType.ArmoryHead, InventoryType.ArmoryBody,
+        InventoryType.ArmoryHands, InventoryType.ArmoryLegs, InventoryType.ArmoryFeets, InventoryType.ArmoryEar, InventoryType.ArmoryNeck,
+        InventoryType.ArmoryWrist, InventoryType.ArmoryRings,
+    };
+
     private static readonly InventoryType[] Saddlebags =
     {
         InventoryType.SaddleBag1, InventoryType.SaddleBag2,
@@ -64,6 +71,31 @@ internal static unsafe class Stock
         {
             counts[id] = counts.GetValueOrDefault(id) + n;
             retainers[id] = n;
+        }
+        return counts;
+    }
+
+    /// <summary>
+    /// Gear in the Armoury Chest and worn, by item: all copies under false, the high-quality ones also under true. Both together, so a
+    /// change of job is no gain.
+    /// </summary>
+    public static Dictionary<(uint Item, bool Hq), int> Gear()
+    {
+        var counts = new Dictionary<(uint, bool), int>();
+        var manager = InventoryManager.Instance();
+        if (manager == null) return counts;
+        foreach (var type in GearBags)
+        {
+            var bag = manager->GetInventoryContainer(type);
+            if (bag == null || !bag->IsLoaded || bag->Items == null) continue;
+            for (var i = 0; i < bag->Size; i++)
+            {
+                var slot = bag->Items + i;
+                if (slot->ItemId == 0) continue;
+                counts[(slot->ItemId, false)] = counts.GetValueOrDefault((slot->ItemId, false)) + 1;
+                if ((slot->Flags & InventoryItem.ItemFlags.HighQuality) != 0)
+                    counts[(slot->ItemId, true)] = counts.GetValueOrDefault((slot->ItemId, true)) + 1;
+            }
         }
         return counts;
     }

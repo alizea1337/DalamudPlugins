@@ -44,7 +44,7 @@ internal sealed class RunCompact : ICompactView
             {
                 var order = core.Config.Order;
                 return new(Palette.TextFaint, L("Not running"), order.IsEmpty ? L("the order is empty") : order.Name,
-                    null, order.IsEmpty ? "" : plan.Missing.Count > 0 ? L($"{plan.Missing.Count} items to get yourself first")
+                    null, order.IsEmpty ? "" : order.AllDone ? L("Everything on this order is done") : plan.Missing.Count > 0 ? L($"{plan.Missing.Count} items to get yourself first")
                         : L($"{plan.CraftSteps.Sum(l => l.Crafts)} crafts planned, {Estimator.Describe(core.Plans.Estimate.Total)}"));
             }
 

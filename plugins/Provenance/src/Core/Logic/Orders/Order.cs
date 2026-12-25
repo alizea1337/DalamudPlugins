@@ -61,6 +61,20 @@ public sealed class OrderLine
         _ => "",
     };
 
+    /// <summary>A run made all of it: it stays on the order, and no run makes it again until <see cref="MakeAgain"/>.</summary>
+    public bool Done { get; set; }
+    public bool ShouldSerializeDone() => Done;
+
+    /// <summary>Still to be made.</summary>
+    public bool Open => Quantity > 0 && !Done;
+    public bool ShouldSerializeOpen() => false;
+
+    public void MakeAgain()
+    {
+        Done = false;
+        TimedGathered = null;
+    }
+
     public OrderLine() { }
 
     public OrderLine(uint itemId, int quantity, uint recipeId = 0, bool hq = true, OrderMode mode = OrderMode.MakeMore, SourcePreference source = SourcePreference.Auto)
@@ -86,14 +100,47 @@ public sealed class Order
 
     public bool IsEmpty => Lines.Count == 0 || Lines.All(l => l.Quantity <= 0);
 
-    public bool Wants(uint itemId) => Lines.Any(l => l.ItemId == itemId && l.Quantity > 0);
+    /// <summary>The order has items and every one of them is done.</summary>
+    public bool AllDone => !IsEmpty && !Lines.Any(l => l.Open);
+    public bool ShouldSerializeAllDone() => false;
 
-    /// <summary>Adds to an existing line for the same item, recipe and quality, or appends a new one.</summary>
+    /// <summary>How many of each item are still to be made.</summary>
+    public Dictionary<uint, long> OpenAmounts() => Lines.Where(l => l.Open).GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => g.Sum(l => (long)l.Quantity));
+
+    public bool Wants(uint itemId) => Lines.Any(l => l.ItemId == itemId && l.Open);
+
+    /// <summary>
+    /// Marks what a run made as done; true when something new was marked. Restock lines go by what is held and never are.
+    /// </summary>
+    /// <param name="complete">The run finished the whole order; otherwise only items it gained in full count.</param>
+    /// <param name="gained">What the run gained of an item. Its lines are done together, as the gain doesn't say whose it is.</param>
+    /// <param name="needed">All the order needs of an item: one that also goes into another item is done only when there is enough for both.</param>
+    /// <param name="planned">What was still to be made of each item when the run began: a line added or raised since goes by the gain, finished run or not.</param>
+    public bool MarkDone(bool complete, Func<uint, int>? gained = null, Func<uint, int>? needed = null, IReadOnlyDictionary<uint, long>? planned = null)
+    {
+        var changed = false;
+        foreach (var item in Lines.Where(l => l.Open).GroupBy(l => l.ItemId).ToList())
+        {
+            // Timed gathering keeps its own progress per character, which already stops it from being gathered twice.
+            var asPlanned = planned == null || planned.GetValueOrDefault(item.Key) >= item.Sum(l => (long)l.Quantity);
+            if (!(complete && asPlanned) && (gained == null || item.Any(l => l.Mode == OrderMode.RestockTo || l.TimedGathered is { Count: > 0 })
+                || gained(item.Key) < Math.Max(item.Sum(l => (long)l.Quantity), needed?.Invoke(item.Key) ?? 0))) continue;
+            foreach (var line in item.Where(l => l.Mode == OrderMode.MakeMore)) line.Done = changed = true;
+        }
+        return changed;
+    }
+
+    /// <summary>Adds to an existing line for the same item, recipe and quality (one that is done starts over with this amount), or appends a new one.</summary>
     public void Add(uint itemId, int quantity, uint recipeId = 0, bool hq = true, OrderMode mode = OrderMode.MakeMore, SourcePreference source = SourcePreference.Auto)
     {
         if (quantity <= 0) return;
         var existing = Lines.FirstOrDefault(l => l.ItemId == itemId && l.RecipeId == recipeId && l.Hq == hq && l.Mode == mode && l.Source == source);
-        if (existing != null) existing.Quantity += quantity;
+        if (existing is { Done: true })
+        {
+            existing.MakeAgain();
+            existing.Quantity = quantity;
+        }
+        else if (existing != null) existing.Quantity += quantity;
         else Lines.Add(new OrderLine(itemId, quantity, recipeId, hq, mode, source));
     }
 

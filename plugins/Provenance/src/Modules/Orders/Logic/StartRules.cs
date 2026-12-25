@@ -24,10 +24,12 @@ public static class StartRules
     /// need items the player has to get.
     /// </summary>
     /// <param name="scripTasks">How many kinds of collectables the run would earn scrips with (0: none are needed).</param>
-    public static string? OrderBlocker(bool gameDataRead, bool orderEmpty, bool planCanStart, bool characterReady, bool scripPlanCanStart, int scripTasks)
+    public static string? OrderBlocker(bool gameDataRead, bool orderEmpty, bool planCanStart, bool characterReady, bool scripPlanCanStart, int scripTasks,
+        bool allDone = false)
     {
         if (!gameDataRead) return L("Still reading game data.");
         if (orderEmpty) return L("Add items to the order first.");
+        if (allDone) return L("Everything on this order is done. Choose Make again on Plan for what you want more of.");
         if (!planCanStart) return MissingItems;
         if (!characterReady) return L("Your character can't do everything in this order yet; the plan lists what's in the way.");
         if (!scripPlanCanStart && scripTasks > 0) return L("The collectables for scrips need items you have to get yourself; they are listed in the plan.");

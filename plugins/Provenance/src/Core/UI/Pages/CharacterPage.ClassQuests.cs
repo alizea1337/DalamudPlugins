@@ -109,7 +109,7 @@ internal sealed partial class CharacterPage
         Ui.Wrapped(next, Palette.TextMuted);
         if (entry.Progress.State != GuildQuestState.Accepted || quest.StarterItem == 0 || entry.HasItem) return;
         var recipe = catalog.RecipesFor(quest.StarterItem).FirstOrDefault(r => r.Job.ClassJobId() == entry.Job);
-        if (recipe != null && !Config.Order.Lines.Any(l => l.ItemId == quest.StarterItem && l.Quantity > 0)
+        if (recipe != null && !Config.Order.Lines.Any(l => l.ItemId == quest.StarterItem && l.Open)
             && Ui.LinkButton(L("Add to the order"), Palette.Accent, FontAwesomeIcon.Plus))
         {
             Config.Order.Add(quest.StarterItem, 1, recipe.RecipeId, false);

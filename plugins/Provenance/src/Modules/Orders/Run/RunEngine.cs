@@ -368,6 +368,9 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         {
             if (recovery == null && plans.StockAtRunStart != null) plans.StockAtRunStart = null;
             stockAtRunStart = recovery == null ? plans.StockEverywhere() : plans.StockAtRunStart;
+            gearAtRunStart = recovery == null ? Stock.Gear() : null;
+            startedBy = Services.PlayerState.ContentId;
+            openAtRunStart = plans.Order.OpenAmounts();
             if (SaveCheckpoint(recovery) is { } problem) return problem;
             core.Config.LastLoop = "order";
             if (!queued) DebugLog.BeginSession("order");

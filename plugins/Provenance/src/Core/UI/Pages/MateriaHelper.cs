@@ -546,7 +546,7 @@ internal sealed class MateriaHelper
     {
         var owned = plans.Owned;
         var onOrder = new Dictionary<uint, int>();
-        foreach (var line in config.Order.Lines.Where(l => l.Quantity > 0))
+        foreach (var line in config.Order.Lines.Where(l => l.Open))
             onOrder[line.ItemId] = onOrder.GetValueOrDefault(line.ItemId) + (line.Mode == OrderMode.RestockTo
                 ? Math.Max(0, line.Quantity - owned.GetValueOrDefault(line.ItemId)) : line.Quantity);
         var added = 0;

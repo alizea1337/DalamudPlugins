@@ -72,7 +72,7 @@ internal sealed partial class PlanPage
                     value: shownProgress ? L($"{progress![i].Have:N0} of {progress[i].Want:N0} gained") : null,
                     valueColor: shownProgress && progress![i].Have >= progress[i].Want ? Palette.Accent : Palette.TextMuted);
             }
-            if (!active && !current.Lines.Any(l => l.TimedGathered is { Count: > 0 })
+            if (!active && !current.Lines.Any(l => l.Done || l.TimedGathered is { Count: > 0 })
                 && Ui.Button(L("Split orders"), Ui.Kind.Secondary, FontAwesomeIcon.Undo, id: "##splitPlan",
                     tooltip: L("Restore the full quantities and put the other orders back at the front of the queue. Items made before stopping may be made again.")))
             {

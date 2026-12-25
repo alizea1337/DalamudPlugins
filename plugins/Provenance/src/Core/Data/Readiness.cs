@@ -33,7 +33,7 @@ internal static class Readiness
     {
         var issues = new List<ReadinessIssue>();
         if (plan.Lines.Count == 0) return issues;
-        var hqItems = (order ?? cfg.Order).Lines.Where(o => o.Hq).Select(o => o.ItemId).ToHashSet();
+        var hqItems = (order ?? cfg.Order).Lines.Where(o => o.Hq && o.Open).Select(o => o.ItemId).ToHashSet();
 
         // Crafting: the game's minimum stats, specialist recipes, and whether any rotation finishes the craft.
         foreach (var line in plan.CraftSteps.Where(l => l.Recipe != null && l.Crafts > 0))
