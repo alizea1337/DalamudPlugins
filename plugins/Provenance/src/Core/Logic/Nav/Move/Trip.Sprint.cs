@@ -85,6 +85,8 @@ public sealed partial class Trip
             if (EndsSprint(ahead)) return (left + Along(ahead.Points, 0, ahead.Drop), true);
             left += ahead.Length;
         }
+        // Out of a cave without the mount: what follows is planned there, a jump perhaps.
+        if (next < legs.Count && legs[next].Kind == LegKind.Fly) return (left, true);
         if (next == legs.Count && request.PreciseEnd) return (MathF.Max(0, left - SprintNotNear), true);
         return (left, false);
     }

@@ -440,7 +440,7 @@ internal sealed class SettingsPage : Page
         // Owned items
         Ui.BeginCard(width: w);
         using (Ui.F.Strong.Push()) Ui.Text(L("Items you already have"));
-        Ui.Wrapped(L("Owned items are used before anything is gathered, bought or crafted. The armoury chest is never counted."));
+        Ui.Wrapped(L("Owned items are used before anything is gathered, bought or crafted. Gear you wear or keep in the Armoury Chest only counts for ordered items, and only with the last box below ticked."));
         ImGui.Dummy(new Vector2(0, 2 * s));
         var st = Config.Stock;
         var v = st.Inventory;

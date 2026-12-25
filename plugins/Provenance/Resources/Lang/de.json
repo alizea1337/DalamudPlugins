@@ -2152,7 +2152,7 @@
  "Out of {0}; it's sold for scrips, so the run goes and buys more.": "{0} ist ausgegangen; er wird für Scheine verkauft, daher kauft der Lauf mehr davon.",
  "Overwrite it with the current order": "Mit dem aktuellen Auftrag überschreiben",
  "Overwrite?": "Überschreiben?",
- "Owned items are used before anything is gathered, bought or crafted. The armoury chest is never counted.": "Vorhandene Gegenstände werden verwendet, bevor etwas gesammelt, gekauft oder hergestellt wird. Die Rüstkammer wird nie mitgezählt.",
+ "Owned items are used before anything is gathered, bought or crafted. Gear you wear or keep in the Armoury Chest only counts for ordered items, and only with the last box below ticked.": "Vorhandene Gegenstände werden verwendet, bevor etwas gesammelt, gekauft oder hergestellt wird. Ausrüstung, die du trägst oder im Arsenal hast, zählt nur bei bestellten Gegenständen, und nur, wenn unten das letzte Kästchen angehakt ist.",
  "Pages, the sidebar and switches change in place instead of sliding. Fades stay, shorter.": "Seiten, die Seitenleiste und Schalter wechseln an Ort und Stelle, statt zu gleiten. Überblendungen bleiben, nur kürzer.",
  "Paste a Teamcraft link, import string or copied list first.": "Füge zuerst einen Teamcraft-Link, einen Importtext oder eine kopierte Liste ein.",
  "Paste a list link, an import string, or the text Teamcraft gives you under Copy as text.": "Füge einen Listenlink, einen Importtext oder den Text ein, den Teamcraft dir unter „Als Text kopieren“ gibt.",

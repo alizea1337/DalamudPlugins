@@ -90,7 +90,7 @@ internal sealed class PlanService : IDisposable
     /// How many of an ordered item the run put in the Armoury Chest, or, when ordered items at hand count, how many are there or worn: the
     /// plan counts them, though they are in neither the bags nor the saddlebag. Never more than are ordered (<see cref="Logic.Orders.Order.CoveredByGear"/>).
     /// </summary>
-    public int InArmoury(uint itemId, bool hq = false) => gearGained is { } gained ? Order.CoveredByGear(itemId, gained(itemId, hq), hq) : 0;
+    public int InArmoury(uint itemId, bool hq = false) => gearGained is { } gained ? Order.CoveredByGear(itemId, gained(itemId, hq)) : 0;
 
     /// <param name="moduleData">The modules' own game data, read along with the catalogue (which starts being read right here).</param>
     public PlanService(Func<Configuration> config, Raphael raphael, IReadOnlyList<CatalogPart> moduleData)

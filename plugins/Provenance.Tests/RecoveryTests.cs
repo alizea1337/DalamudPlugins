@@ -131,6 +131,9 @@ public sealed class RecoveryTests
         Assert.Equal(6, saved.Original.Lines[0].Quantity);
         saved.Timed[Bow] = 3;
         Assert.Null(saved.LoadOrder(queue));
+        // The run had finished it: it is loaded as done, so its credit isn't missed.
+        saved.NoteFinished([Bow], new Order());
+        Assert.True(saved.LoadOrder(queue)!.Lines[0].Done);
     }
 
     [Theory]

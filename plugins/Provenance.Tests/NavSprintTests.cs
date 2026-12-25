@@ -127,11 +127,13 @@ public class NavSprintTests
         Assert.Equal(0, sim.Sprints);
     }
 
-    [Fact]
-    public void AWalkOutWithoutTheMountSprintsOnceTheFightIsOver()
+    [Theory]
+    [InlineData(220, 1)]
+    [InlineData(150, 0)] // it would still run at the exit, and nobody knows yet whether a jump follows there
+    public void AWalkOutWithoutTheMountSprintsOnceTheFightIsOver(float way, int sprints)
     {
         // No mount in a fight: the way out is walked, and the flight from there is off.
-        var exit = new Vector3(0, 0, 150);
+        var exit = new Vector3(0, 0, way);
         var plan = new TripPlan([
             new TripLeg(LegKind.Walk, [Vector3.Zero, exit]),
             new TripLeg(LegKind.Fly, [exit, new Vector3(0, 20, 200), new Vector3(0, 1, 400)], AirMode.Fly, Land: true),
@@ -143,7 +145,7 @@ public class NavSprintTests
         Assert.Equal(0, sim.Sprints);
         sim.InCombat = false;
         sim.Run(trip, 20, s => s.Walked > 100);
-        Assert.Equal(1, sim.Sprints);
+        Assert.Equal(sprints, sim.Sprints);
     }
 
     [Fact]

@@ -110,8 +110,7 @@ public sealed class Order
     public bool Wants(uint itemId) => Lines.Any(l => l.ItemId == itemId && l.Open);
 
     /// <summary>How much of what is ordered the copies worn or in the Armoury Chest cover. No recipe takes them from there, so any more don't count.</summary>
-    public int CoveredByGear(uint itemId, int there, bool hq = false)
-        => (int)Math.Min(there, Lines.Where(l => l.Open && l.ItemId == itemId && (l.Hq || !hq)).Sum(l => (long)l.Quantity));
+    public int CoveredByGear(uint itemId, int there) => (int)Math.Min(there, Lines.Where(l => l.Open && l.ItemId == itemId).Sum(l => (long)l.Quantity));
 
     /// <summary>
     /// Marks what a run made as done; true when something new was marked. Restock lines go by what is held and never are.

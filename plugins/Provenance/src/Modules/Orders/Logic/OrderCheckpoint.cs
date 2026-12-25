@@ -128,8 +128,8 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     // Restock lines are never done.
     private static bool IsOpenMakeMore(OrderLine line) => line.Open && line.Mode == OrderMode.MakeMore;
 
-    // The checkpoint knows totals, not which lines earned them. Never invent missing slot credit.
-    internal bool CanLoadOrder => Timed.Values.All(n => n == 0);
+    // The checkpoint knows totals, not which lines earned them. Never invent missing slot credit. What was finished is loaded as done.
+    internal bool CanLoadOrder => Timed.All(t => t.Value == 0 || Finished?.Contains(t.Key) == true);
 
     internal Order? LoadOrder(OrderQueue queue)
     {

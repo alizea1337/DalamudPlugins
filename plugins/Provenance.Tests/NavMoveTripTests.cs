@@ -118,6 +118,28 @@ public class NavMoveTripTests
         Assert.True(again.TakeOffRefused);
     }
 
+    /// <summary>Flown from the exit and come down beside its spot: a take-off refused there is one like any other, and travel looks for open ground.</summary>
+    [Fact]
+    public void ATakeOffRefusedAfterTheFlightFromTheExitIsNotTheExitsAnyMore()
+    {
+        Vector3 exit = new(0, 0, 10), goal = new(0, 0, 200);
+        var sim = new Sim { Mounted = true, LandDrift = new Vector3(0, 0, 9) };
+        var trip = new Trip(Request(goal, mayFly: true, mounted: true), 0, openAhead: null);
+        TripLeg Fly() => new(LegKind.Fly, [sim.At, new Vector3(0, 30, 100), goal], AirMode.Fly, Land: true);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, exit]), Fly() with { Points = [exit, new Vector3(0, 30, 100), goal] }], false, "", null), 0);
+        sim.Run(trip, 20, t => t.Phase == TripPhase.Replanning);
+        trip.Planned(new TripPlan([Fly()], false, "", null), sim.T);
+        sim.Run(trip, 60, t => t.Phase == TripPhase.Replanning);
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.False(sim.Flying);
+
+        sim.TakeOffWorks = false;
+        trip.Planned(new TripPlan([Fly()], false, "", null), sim.T);
+        sim.Run(trip, 40);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.True(trip.TakeOffRefused);
+    }
+
     /// <summary>A character that does what it is told: moves along the heading when told to, mounts, takes off, lands.</summary>
     private sealed class Sim
     {

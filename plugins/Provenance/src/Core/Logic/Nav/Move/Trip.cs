@@ -1345,7 +1345,7 @@ public sealed partial class Trip
         if (press == null)
         {
             // Ridden out to here only to fly: the rest is ridden too then, once, as it would have been without the flight.
-            if (rodeOut)
+            if (rodeOut && landedAway == 0)
             {
                 rodeOut = false;
                 return PlanFromLaunch(s, reached: false);

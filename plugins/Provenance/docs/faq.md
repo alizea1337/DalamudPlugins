@@ -220,9 +220,9 @@ Expand a piece to see which jobs may wear it. Food and medicine are excluded.
 ### Which of my items count, and why does it make more of an item I already have?
 
 Materials count from your inventory, crystals and saddlebag, and from your retainers with *Retainers* ticked
-(Provenance remembers what each one holds whenever you open it at a summoning bell); the armoury chest never
-counts. Ordered items themselves are made on top of what you own: 1,000 owned and 2,000 ordered means 2,000
-more. *Count ordered items I already have* (Settings, General) changes that.
+(Provenance remembers what each one holds whenever you open it at a summoning bell); the Armoury Chest never
+counts for materials. Ordered items themselves are made on top of what you own: 1,000 owned and 2,000 ordered
+means 2,000 more. *Count ordered items I already have* (Settings, General) changes that.
 
 A retainer that can't be called at the bell, for example after its subscription ended, stops counting once the
 run is over. The Retainers setting names it. Open it at a summoning bell to count its items again.

@@ -75,7 +75,7 @@ internal sealed partial class RunEngine
     private void AfterRetainers()
     {
         if (!Retainers.Skipped || plans.LogStock != null) { StartLearning(); return; }
-        if (!scripPhase && !hosted)
+        if (!hosted)
         {
             // Planned again without the skipped one. An ordered item only it held may have no other source.
             plans.RefreshForHunt();

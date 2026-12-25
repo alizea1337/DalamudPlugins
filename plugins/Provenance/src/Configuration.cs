@@ -286,7 +286,7 @@ public sealed class Configuration : IPluginConfiguration
     }
 }
 
-/// <summary>Which owned items count against the order. The armoury chest never does.</summary>
+/// <summary>Which owned items count against the order. Worn gear and the Armoury Chest only do for ordered items, with <see cref="CountFinishedItems"/>.</summary>
 [Serializable]
 public sealed class StockSettings
 {

@@ -92,7 +92,6 @@ public sealed class OrderDoneTests
     {
         var order = new Order { Lines = [new OrderLine(Bow, 1, hq: true), new OrderLine(Bow, 1, hq: false), new OrderLine(Lumber, 3)] };
         Assert.Equal(2, order.CoveredByGear(Bow, 5));
-        Assert.Equal(1, order.CoveredByGear(Bow, 5, hq: true));
         Assert.Equal(1, order.CoveredByGear(Bow, 1));
         order.Lines[1].Done = true;
         Assert.Equal(1, order.CoveredByGear(Bow, 5));
