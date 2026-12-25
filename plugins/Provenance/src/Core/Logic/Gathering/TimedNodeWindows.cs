@@ -60,7 +60,8 @@ internal sealed class TimedNodeWindows
         if (closed.Where(c => c.Opens != null).OrderBy(c => c.Opens).FirstOrDefault() is not { Opens: { } opens, Item: var item })
             return retry ?? L("No node is up right now");
         var wait = L($"Waiting for {name(item)}: its node opens in {(opens.TotalSeconds < 60 ? L("under a minute") : CompactText.Span(opens))}");
-        return retry == null ? wait : $"{wait}. {retry}";
+        // German minutes end in a full stop of their own ("7 Min.").
+        return retry == null ? wait : $"{wait.TrimEnd('.')}. {retry}";
     }
 
     // At the end of this opening the sheet supplies the next opening, including windows across midnight.

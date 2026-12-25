@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Text;
 using static Provenance.Core.Logic.Text.Loc;
 using Xunit;
@@ -57,6 +58,19 @@ public class LocTests : IDisposable
     {
         Loc.Use(UiLanguage.German, new Dictionary<string, string> { ["{0} items"] = "{1} Gegenstände" });
         Assert.Equal("4 items", L($"{4} items"));
+    }
+
+    [Fact]
+    public void The_German_countdown_ends_in_one_full_stop_before_the_next_sentence()
+    {
+        Loc.Use(UiLanguage.German, new Dictionary<string, string>
+        {
+            ["{0} min"] = "{0} Min.",
+            ["Waiting for {0}: its node opens in {1}"] = "Warte auf {0}: Der Sammelpunkt öffnet in {1}",
+            ["Gave up on a node for a while; trying it again soon"] = "Einen Sammelplatz aufgegeben",
+        });
+        Assert.Equal("Warte auf Birkenholz: Der Sammelpunkt öffnet in 7 Min. Einen Sammelplatz aufgegeben",
+            TimedNodeWindows.WaitingText([(2, TimeSpan.FromMinutes(7))], _ => "Birkenholz", gaveUp: true));
     }
 
     [Fact]
