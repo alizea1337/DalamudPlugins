@@ -73,7 +73,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Changed**\n\n- Changed the debug log for Logbook sales: it now says why a visit to a merchant was broken off, so a bug report shows the cause.\n\n**Bugs Fixed**\n\n- Fixed a bug that left cutscenes after a quest's hand-in unskipped in allied society quests, class unlocks at the guilds and sightseeing unlock quests: the run had already moved on or ended by then. Stop or `/prov stop` ends the skipping. In allied society quests Pause does too, and with *Pause for cutscenes* on nothing is skipped there, as before.\n- Fixed a bug that could pause Logbook with \"Check your bags and the merchant's shop\" moments after it sold an item. It now gives the sale up to 12 seconds to show in your bags and gil, and waits a moment when the shop's window is updating. A sale is still never sent twice.\r\n",
+    "Changelog": "**Changed**\n\n- Changed the text while an expedition waits for a timed node or fish: it now says what it is waiting for and when it opens, instead of \"Waiting here with the expedition.\"\n- Changed how Provenance leaves Moonshade Isle and the ships in the Sahagin dailies: it takes the free way back to Novv's Nursery there instead of a flight or a paid teleport to Aleport. The teleport is only used when that way back doesn't work.\n\n**Bugs Fixed**\n\n- Fixed a bug that stopped the Sahagin dailies on Moonshade Isle and the ships. When one began while you were still on another ship, Provenance went straight for a crate or enemy it could see there but not reach. It now takes the ride from the elbst tamer first.\n- Fixed a bug that could send you back to the elbst tamer when everything the quest needs on the isle or ship was gone for the moment. Provenance now waits there for it to come back, and asks you after five minutes without progress.\n- Fixed a bug that made a trip fly back and forth over a zone border. It now teleports back once, or stops and says why.\n- Fixed a bug that set off the Tripwire when Provenance itself flew across a zone border.\n- Fixed a bug that broke off a Logbook visit to a merchant after the first stack was sold. If the shop closes after a sale, Provenance now opens it again and goes on selling.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -95,13 +95,13 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.58.4.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.58.4/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.58.4/latest.zip",
+    "AssemblyVersion": "0.58.5.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.58.5/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.58.5/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1798046197
+    "LastUpdate": 1798216857
   },
   {
     "Author": "alizea1337",
