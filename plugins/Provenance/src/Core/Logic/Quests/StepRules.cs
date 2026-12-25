@@ -1129,12 +1129,10 @@ public static class StepRules
         // the marked area for field mobs.
         if (fights && EnemyRules.Search(q, s, m) is { } look) return look with { OnFoot = carrying };
         if (AwaitReturn(q, s, m, now) is { } wait) return wait;
-        // Its target was there but out of reach: that is the reason, not a guess at what the step wants.
-        if (s.Objects.FirstOrDefault(o => m.Unreached.ContainsKey(o.Key)) is { } unreached)
-            return Ask(L($"Couldn't reach {unreached.Name}: {m.Unreached[unreached.Key]} Do it yourself, then resume."));
-        if (fights) return NoEnemiesFound();
+        if (fights) return NoEnemiesFound(s, m);
         if (craftShort)
             return Ask(L("Out of the materials for the quest's item, and nobody marked hands out more; get them from the quest's NPC, then resume."));
+        if (OutOfReach(s, m) is { } unreached) return unreached;
         return Ask(L("Can't tell what this step wants (nothing marked nearby, no map marker); do it yourself, then resume."));
     }
 
@@ -1578,8 +1576,13 @@ public static class StepRules
 
     private static StepPlan Ask(string text) => new(StepKind.AskUser, text);
 
-    internal static StepPlan NoEnemiesFound()
-        => Ask(L("Couldn't find the quest's enemies (none in view that the quest marks, and nowhere left to look); do this step yourself, then resume."));
+    /// <summary>The step's target was there but out of reach: that is the reason, not a guess at what the step wants.</summary>
+    private static StepPlan? OutOfReach(StepSnapshot s, StepMemory m)
+        => s.Objects.FirstOrDefault(o => m.Unreached.ContainsKey(o.Key)) is { } o
+            ? Ask(L($"Couldn't reach {o.Name}: {m.Unreached[o.Key]} Do it yourself, then resume.")) : null;
+
+    internal static StepPlan NoEnemiesFound(StepSnapshot s, StepMemory m)
+        => OutOfReach(s, m) ?? Ask(L("Couldn't find the quest's enemies (none in view that the quest marks, and nowhere left to look); do this step yourself, then resume."));
 
     // The trigger rows can be present even when the enemy rows are missing.
     internal static bool StartSpawnWait(QuestScript q, StepSnapshot s, StepPlan plan)

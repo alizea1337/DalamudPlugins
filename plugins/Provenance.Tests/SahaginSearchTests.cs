@@ -543,6 +543,25 @@ public class SahaginSearchTests
         Assert.True(there.OnFoot);
     }
 
+    [Theory]
+    [InlineData(true)] // the tamer, before the crossing
+    [InlineData(false)] // a sentry, with every place looked at
+    public void SomeoneOutOfReachIsNamedAsTheReasonInsteadOfMissingEnemies(bool ferry)
+    {
+        var q = ferry ? Shadow() : Salvation();
+        var who = ferry ? new StepObject(1, Ferry.Object, StepObjectKind.Npc, "Pahh", Ferry.Position, 71026, true, true)
+            : new StepObject(1, 1008816, StepObjectKind.Npc, "Sahagin sentry", Sentries[0].Position, 71026, true, true);
+        var m = new StepMemory();
+        m.Looked.UnionWith(ferry ? [Ferry.Level] : Sentries.Select(p => p.Level));
+        m.Tried.Add(who.Key);
+        var s = Journal(q, who.Position, 0, who);
+        Assert.StartsWith("Couldn't find the quest's enemies", StepRules.Decide(q, s, m, DateTime.UnixEpoch).What);
+        m.Unreached[who.Key] = "No way there.";
+        var plan = StepRules.Decide(q, s, m, DateTime.UnixEpoch);
+        Assert.Equal(StepKind.AskUser, plan.Kind);
+        Assert.StartsWith($"Couldn't reach {who.Name}: No way there.", plan.What);
+    }
+
     [Fact]
     public void AGapInTheRangeTableDoesNotShiftTheJournalBitsOrSendUsBackToTheFerry()
     {

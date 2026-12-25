@@ -201,7 +201,7 @@ internal sealed class SahaginSearch
         {
             var shore = q.TodosAt(1).SelectMany(t => t.Spots)
                 .FirstOrDefault(p => p.Object == ferry && ferry != 0 && p.Territory == WesternLaNoscea);
-            return (shore == null ? null : SahaginFerry.Board(q, s, memory, shore)) ?? StepRules.NoEnemiesFound();
+            return (shore == null ? null : SahaginFerry.Board(q, s, memory, shore)) ?? StepRules.NoEnemiesFound(s, memory);
         }
 
         if (q.Quest == Shadow && s.Swimming)
@@ -240,7 +240,7 @@ internal sealed class SahaginSearch
             var talk = StepRules.Talk(sentry, L("the step's marked target"));
             if (LocalSearch(talk, s)) return talk with { Marked = true, MayStepCloser = false };
         }
-        return StepRules.NoEnemiesFound();
+        return StepRules.NoEnemiesFound(s, memory);
     }
 
     // A marked sentry can appear after a visit. A checked spot can still offer a talk.
