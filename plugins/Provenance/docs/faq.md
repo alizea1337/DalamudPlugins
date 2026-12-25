@@ -638,23 +638,25 @@ for it. Recipes above your level, without a gearset or whose master book you hav
 ### What does Logbook sell when my bags are nearly full?
 
 With fewer than 10 bag slots free, Logbook visits an NPC vendor to sell spare items it crafted, gathered or
-caught. Gear the game put in your Armoury Chest is sold along with them; on its own it causes no visit. Logbook
-remembers these items when a run is paused or stopped, until you log out or take them out of your bags. On all three tabs it keeps ingredients for unfinished Crafting Log recipes
-and your current order, including materials used to make other ingredients. It also keeps your selected
-crafting food and medicine. Logbook checks again at the shop in case you changed your order. If a sale
-would take items you already had or leave you short for a craft, the whole stack stays in your bags.
-Your minimum free-slot setting still applies when there is nothing spare to sell.
+caught. Gear the game put in your Armoury Chest is sold along with them; on its own it causes no visit.
+Logbook remembers these items when a run is paused or stopped, until you log out or take them out of your
+bags. On all three tabs it keeps ingredients for unfinished Crafting Log recipes and your current order,
+including materials used to make other ingredients. It also keeps your selected crafting food and medicine.
+Logbook checks again at the shop in case you changed your order. If a sale would take items you already had or
+leave you short for a craft, the whole stack stays in your bags. Your minimum free-slot setting still applies
+when there is nothing spare to sell.
 
-Logbook can teleport to the merchant's town and walks to the shop without using the local aethernet.
-If it can't get to a merchant or talk to them, it tries up to two others before it pauses for you.
-It waits for the shop to finish updating between stacks, and opens it again if it closes after a sale. If an inventory menu never appears, Logbook
-can ask for that menu once more before selling. If payment is uncertain, it pauses for you to check
-your bags and gil. It won't send the sale again.
+Logbook can teleport to the merchant's town and walks to the shop without using the local aethernet. If it
+can't get to a merchant or talk to them, it tries up to two others before it pauses for you. It waits for the
+shop to finish updating between stacks, and opens it again if it closes after a sale. If an inventory menu
+never appears, Logbook can ask for that menu once more before selling. If payment is uncertain, it pauses for
+you to check your bags and gil. It won't send the sale again.
 
-**Sell spare Logbook items** is on by default. Untick it on the crafting, gathering or fishing tab to keep all your items. Hunting trips never sell anything.
-The same setting applies to the Crafting Log, Gathering Log and Fish Guide.
-On a voyage started from the Fish Guide, Logbook sells spare catches after you disembark.
-If you reach your free-slot limit at sea, it puts the rod away and waits for any remaining catches to reach your bags.
+**Sell spare Logbook items** is on by default. Untick it on the crafting, gathering or fishing tab to keep all
+your items. Hunting trips never sell anything. The same setting applies to the Crafting Log, Gathering Log and
+Fish Guide. On a voyage started from the Fish Guide, Logbook sells spare catches after you disembark. If you
+reach your free-slot limit at sea, it puts the rod away and waits for any remaining catches to reach your
+bags.
 
 ### What happens when only timed entries or voyage fish are left?
 

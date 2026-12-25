@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.58.6
+
+**New**
+
+- Added a list to the Logbook's *Crafting* tab: the ingredients a run can't get by itself, how many you are short of and how many entries need them. You see it before you start.
+- Added a *Make again* button to finished items on Plan.
+
+**Changed**
+
+- Changed what happens to an order's items once they are made: they stay on Plan as done and aren't made again by the next run. With *Count ordered items I already have* on, a run tops them up as before, and now counts ordered gear in your Armoury Chest too.
+- Changed the end of an order when something had to be left out: it now names it and says "Order not finished" instead of "Order done".
+- Changed the Logbook's sales: they now include spare gear from the Armoury Chest, and the Logbook still knows which gear it made after a pause or a stop, until you log out.
+- Changed the way home for runs that start near your own house: up to 60 yalms away, or in its ward with no door in sight, your character walks there instead of teleporting.
+- Changed trips that start in a cave, a hall or under a dome: they ride out to the open and fly from there when that is quicker.
+- Changed fights in quests and hunts: at level 100 your character no longer waits for health before enemies below level 85.
+- Changed the text while a run waits for timed nodes: it names the item that comes up first and when.
+- Changed what a run does when a retainer can't be called: it asks your other retainers that hold the item, and stops counting on the one it skipped.
+
+**Bugs Fixed**
+
+- Fixed a bug that made a run wait for gear it had just bought or made, because the game had put it in the Armoury Chest. Such gear could also be made or bought a second time.
+- Fixed a bug that ended the Logbook's whole sale when one stack couldn't be sold.
+- Fixed a bug that left out Crafting Log entries whose materials or folklore tomes can be bought with scrips. The Logbook now makes them after the others and earns missing scrips first when *Earn scrips when short* is on. Scrips the order on Plan is about to spend are kept for it.
+- Fixed a bug in the Sahagin dailies on Moonshade Isle and the ships: when something there did nothing, the run no longer passes over what has come back, and the reason it gives for stopping is the right one.
+
 ## 0.58.5
 
 **Changed**
