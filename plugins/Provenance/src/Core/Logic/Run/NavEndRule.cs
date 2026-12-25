@@ -16,8 +16,8 @@ internal enum NavEndStep { StoppedByPlayer, AskAgain, Unstick, UnstickPastNewWay
 /// from a few yalms away gets the same answer, so jumping and side-stepping only walk the character to and fro (0.37.0
 /// report, Mists biast). Such a trip starts over from the zone's aetheryte once, where a new start can change the way, or
 /// gives up at once when its caller has other places to go to (a hunt's next spawn area). Once the unsticking has begun (the
-/// character got stuck on the way), a subsequent map answer continues the recovery. A link that failed where only a link leads
-/// away (a Sahagin ship) counts like a map answer. Other terminal failures stop at once.
+/// character got stuck on the way), a subsequent map answer continues the recovery. Where only a link leads away (a Sahagin
+/// ship), one that failed starts over from the aetheryte too, also once the unsticking has begun. Other terminal failures stop at once.
 /// A trip whose own guard already stepped aside and worked out a new way before it stopped skips the unsticking's first step (another way): it would only ask
 /// the same again (6 Dec 2026 log, Limsa's aethernet: the whole ladder seven times). So does one that stopped at an edge, stepped aside or not.
 /// A bare spot another plugin named, off the ground in a trip that can't fly, is given up at once: no start gets there.
