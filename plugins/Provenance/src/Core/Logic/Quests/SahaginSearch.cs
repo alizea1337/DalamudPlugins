@@ -201,11 +201,7 @@ internal sealed class SahaginSearch
         {
             var shore = q.TodosAt(1).SelectMany(t => t.Spots)
                 .FirstOrDefault(p => p.Object == ferry && ferry != 0 && p.Territory == WesternLaNoscea);
-            if (shore == null) return StepRules.NoEnemiesFound();
-            if (StepRules.Pick(q, s, memory, o => o.Kind == StepObjectKind.Npc && o.BaseId == ferry) is { } boat)
-                return StepRules.Talk(boat, L("the step's marked target")) with { Marked = true };
-            if (memory.Looked.Contains(shore.Level)) return StepRules.NoEnemiesFound();
-            return new(StepKind.Go, L("the marked spot")) { Territory = shore.Territory, Spot = shore.Position, Level = shore.Level, Within = 6 };
+            return (shore == null ? null : SahaginFerry.Board(q, s, memory, shore)) ?? StepRules.NoEnemiesFound();
         }
 
         if (q.Quest == Shadow && s.Swimming)

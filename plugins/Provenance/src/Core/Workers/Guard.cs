@@ -88,7 +88,8 @@ internal sealed unsafe class Guard
                         || c[ConditionFlag.BoundByDuty] || c[ConditionFlag.BoundByDuty56] || c[ConditionFlag.BoundByDuty95];
 
         if (sec.StopWhenMoved
-            && moves.Feed(new MoveSample(now, Services.ClientState.TerritoryType, me?.Position ?? default, loading, explained)) is { } move)
+            && moves.Feed(new MoveSample(now, Services.ClientState.TerritoryType, me?.Position ?? default, loading, explained)) is { } move
+            && !(move.ZoneChanged && me != null && Borders.Table.Crossed(move.From, move.To, me.Position)))
         {
             var what = move.ZoneChanged
                 ? L($"the character was moved to {ZoneName(move.To)}")

@@ -144,4 +144,21 @@ public class ZoneBorderTests
             new BorderStart(Thal, null, ZoneReach.AethernetHopYalms)], fromHere);
         Assert.Equal([new BorderStart(Nald, NaldAetheryte, BorderRoutes.TeleportExtra), new BorderStart(341, null, BorderRoutes.TeleportExtra)], check);
     }
+
+    [Fact]
+    public void Coming_out_where_a_zone_line_lands_is_a_walk_across_it_and_anywhere_else_is_not()
+    {
+        // The lines between Western La Noscea and Middle La Noscea (borders.json), flown across in the report of 24 Dec 2026.
+        const uint western = 138, middle = 134;
+        var lines = new ZoneBorders([
+            new(western, middle, new Vector3(820.14f, 61.62f, 405.97f), new Vector3(-361.8f, 32.38f, -587.33f)),
+            new(middle, western, new Vector3(-388.1f, 83.37f, -607.24f), new Vector3(804.67f, 50.54f, 376.29f)),
+        ]);
+        Assert.True(lines.Crossed(western, middle, new Vector3(-361.3f, 51.1f, -586.7f)));
+        Assert.True(lines.Crossed(middle, western, new Vector3(807.2f, 53.9f, 378.3f)));
+        // Summoned elsewhere in the same zone, into another one, or by a line that leads the other way.
+        Assert.False(lines.Crossed(western, middle, new Vector3(-300f, 51.1f, -586.7f)));
+        Assert.False(lines.Crossed(western, 130, new Vector3(-361.3f, 51.1f, -586.7f)));
+        Assert.False(lines.Crossed(western, middle, new Vector3(807.2f, 53.9f, 378.3f)));
+    }
 }

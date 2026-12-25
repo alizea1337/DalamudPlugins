@@ -714,6 +714,8 @@ public static class StepRules
         }
         var attacked = enemy != null && (riding ? enemy.AttacksMe : why.Verdict == EnemyVerdict.Attacker);
         if (attacked) return riding ? MountAttack(q.Mount!, s, m, enemy!) : Fight(s, enemy!, why);
+        // Its own enemies in view across the water: the ferry comes first (Step).
+        if (q.Ferry?.Needed(q, s) == true) enemy = null;
 
         if (stale) return Ask(Stale());
         if (m.GiveUps >= MaxGiveUps)
@@ -745,7 +747,7 @@ public static class StepRules
             // else on to the next marked place, away from whatever attacks.
             if (!s.ScriptRead)
             {
-                var away = SahaginStep(q, s, m) ?? Where(q, s, m);
+                var away = SahaginStep(q, s, m) ?? q.Ferry?.Next(q, s, m) ?? Where(q, s, m);
                 return away is { Kind: StepKind.Go } on
                     ? on with { What = L($"carry on while attacked: {on.What}"), NoFly = riding && !q.Mount!.CanFly }
                     : new StepPlan(StepKind.Wait, L("in combat"));
@@ -1004,6 +1006,7 @@ public static class StepRules
         if (q.Workshop is { } workshop && workshop.Active(s.Sequence))
             return workshop.Next(q, s, m, now);
         if (SahaginStep(q, s, m) is { } search) return search;
+        if (q.Ferry?.Next(q, s, m) is { } across) return across;
 
         // Crafting: the to-do line is about the product, or (older quests) the materials are in the bags and products
         // are still short. Short of both: talk to whoever the step marks (a crate, the materials NPC hands more out).

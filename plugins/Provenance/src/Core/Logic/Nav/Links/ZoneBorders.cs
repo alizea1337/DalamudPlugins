@@ -42,6 +42,10 @@ public sealed class ZoneBorders
     /// <summary>The lines that lead out of a zone.</summary>
     public IEnumerable<ZoneBorder> From(uint zone) => from[zone];
 
+    /// <summary>The character walked or flew across a line: it came out (a few frames ago at most) where one from the zone it left lands.</summary>
+    public bool Crossed(uint left, uint entered, Vector3 at)
+        => From(left).Any(b => b.To == entered && Vector2.Distance(new(b.Arrival.X, b.Arrival.Z), new(at.X, at.Z)) <= 10f);
+
     public static ZoneBorders Read(Stream stream)
     {
         JsonDocument doc;

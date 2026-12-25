@@ -784,6 +784,7 @@ internal sealed unsafe class QuestStepper
             travel.NoFly = noFly;
             travel.KeepMount = ridingOwn;
             travel.FailFast = enemy != null;
+            travel.StayHere = script!.Ferry is { } ferry && ferry.Across(snap.Territory, snap.Player) && ferry.Across(zone, to);
             travel.GoTo(Describe(p), zone, to, within, seen, knownHeight: knownHeight, giver: giver, step: p);
         }
         else travel.FailFast = enemy != null;

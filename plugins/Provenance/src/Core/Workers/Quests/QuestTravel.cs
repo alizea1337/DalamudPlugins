@@ -82,6 +82,8 @@ internal sealed class QuestTravel
     public bool KeepMount { get => travel.KeepMount; set => travel.KeepMount = value; }
     /// <summary>An enemy can be left for another without restarting from the aetheryte.</summary>
     public bool FailFast { get => travel.FailFast; set => travel.FailFast = value; }
+    /// <summary>The goal is only reached from where the character is (<see cref="SahaginFerry"/>): no teleport to the zone's aetheryte on the way.</summary>
+    public bool StayHere { get; set; }
 
     /// <summary>The question the portal being taken asks (answered Yes), while at it; null otherwise.</summary>
     public string? ExpectedQuestion => Current == State.AtPortal && leg != null ? Portals.Question(leg.Portal.Warp) : null;
@@ -374,7 +376,7 @@ internal sealed class QuestTravel
         if (leg != null && leg.Portal.Territory == here
             && PortalRoute.First(here, me.Value, here, leg.Portal.At, Portals.List, CanTeleport, broken) is { } inner && inner.Portal != leg.Portal)
             leg = inner;
-        travel.AllowInZoneTeleport = !paidIn.Contains(leg?.Portal.Territory ?? territory);
+        travel.AllowInZoneTeleport = !StayHere && !paidIn.Contains(leg?.Portal.Territory ?? territory);
 
         if (leg == null)
         {

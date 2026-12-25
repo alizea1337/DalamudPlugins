@@ -1006,8 +1006,8 @@ once you've opened the Tribes page.
 While a run, the Cosmic loop, the delivery run or the Tribes run works, it stops everything at once, even a
 craft under way, and the chat says why. It goes off when the character is moved with nothing to explain it (a
 game master can summon a character, for example) or a game master is around, and, if you turn them on, when a
-player appears close by or a hidden player is close by. Your own teleports, Provenance's own trips and your
-party never count; it's under Settings, Security.
+player appears close by or a hidden player is close by. Your own teleports, Provenance's own trips, walking or
+flying across the border into the next zone and your party never count; it's under Settings, Security.
 
 ### What does a Tripwire stop record?
 

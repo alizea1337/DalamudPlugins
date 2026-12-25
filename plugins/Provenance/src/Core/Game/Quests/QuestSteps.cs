@@ -199,6 +199,7 @@ internal static unsafe class QuestSteps
                 : KoboldWorkshop.ReadDaily(row, todos, facts.Arg, QuestFacts.LevelSpot, Text),
             Sahagin = SahaginSearch.Read(row, facts.Arg, facts.Listeners, QuestFacts.LevelSpot,
                 id => DebugLog.Write("steps", $"[!] Sahagin search rows missing for quest {id}")),
+            Ferry = SahaginFerry.Read(facts.Arg, QuestFacts.LevelSpot),
             Mount = mount,
             Say = say,
             Emotes = emotes,

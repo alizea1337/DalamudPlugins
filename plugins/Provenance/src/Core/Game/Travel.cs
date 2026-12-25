@@ -1417,6 +1417,15 @@ internal sealed unsafe partial class Travel
             walkLeg.ResetIdle();
             return;
         }
+        // Flown across a zone line: the goal's place means nothing on this zone's map. Back once by teleport, else that's the answer.
+        if (Services.ClientState.TerritoryType != territory && Navigator.Failure?.ByPlayer != true)
+        {
+            Note($"{what}: the way led out of zone {territory} into zone {Services.ClientState.TerritoryType}");
+            if (CanRecoverByTeleport) { TeleportInZone(); return; }
+            Navigator.Stop();
+            FailToReach(L("The way there led out of the zone."));
+            return;
+        }
         var seen = exact?.Invoke();
         if (seen is { } own) approxHeight.Seen(own.Y);
         var active = Navigator.ActiveRequest;

@@ -201,6 +201,8 @@ public sealed class QuestScript
     public IReadOnlyList<KeyItemFact> KeyItems { get; init; } = Array.Empty<KeyItemFact>();
     public KoboldWorkshop? Workshop { get; init; }
     internal SahaginSearch? Sahagin { get; init; }
+    /// <summary>The isle or ship the quest is played on, when only the Sahagin's elbst tamer leads there.</summary>
+    internal SahaginFerry? Ferry { get; init; }
     public MountFact? Mount { get; init; }
     /// <summary>The phrase to /say, by to-do line (the line's text names the phrase).</summary>
     public IReadOnlyDictionary<int, string> Say { get; init; } = new Dictionary<int, string>();
