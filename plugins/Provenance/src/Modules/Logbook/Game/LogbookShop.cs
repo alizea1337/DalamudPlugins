@@ -55,8 +55,21 @@ internal static unsafe class LogbookShop
     {
         var addon = Interact.Ready("Shop");
         var handler = Handler();
-        if (addon == null || handler == null || handler->IsTradingWithRetainer || handler->CurrentMode != 1) return null;
+        if (addon == null || handler == null || !LogSaleShop.TakesStacks((int)handler->CurrentMode, handler->IsTradingWithRetainer)) return null;
         return (handler->Info.EventId.Id, addon->Id);
+    }
+
+    /// <summary>The shop whose window is up, whatever state it is in; 0 for none.</summary>
+    public static uint Shown => Interact.IsOpen("Shop") && Handler() is var handler && handler != null ? handler->Info.EventId.Id : 0;
+
+    /// <summary>For the debug log: why <see cref="Open"/> doesn't give the shop a visit opened.</summary>
+    public static string Describe()
+    {
+        var window = $"window {Interact.VisibleWindow("Shop")} {(Interact.Ready("Shop") != null ? "ready" : "not ready")}";
+        var handler = Handler();
+        return handler == null ? window + ", no shop"
+            : $"{window}, shop {handler->Info.EventId.Id}, mode {handler->CurrentMode}, retainer {handler->IsTradingWithRetainer}, buyback {handler->BuybackTabActive}, "
+              + $"selling {handler->StartingSell}/{handler->WaitingForSellConfirm}/{handler->WaitingForTransactionToFinish}, updating {handler->UpdatingBuybackItems}";
     }
 
     public static bool Idle

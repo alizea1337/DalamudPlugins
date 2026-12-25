@@ -303,6 +303,26 @@ public class LogbookSaleIntegrationTests
     }
 
     [Fact]
+    public void The_shop_still_takes_stacks_once_it_shows_its_buyback_list()
+    {
+        // The game's own modes: 0 no shop, 1 the goods, 2 the buyback list.
+        Assert.True(LogSaleShop.TakesStacks(mode: 1, retainer: false));
+        Assert.True(LogSaleShop.TakesStacks(mode: 2, retainer: false));
+        Assert.False(LogSaleShop.TakesStacks(mode: 0, retainer: false));
+        Assert.False(LogSaleShop.TakesStacks(mode: 3, retainer: false));
+        Assert.False(LogSaleShop.TakesStacks(mode: 1, retainer: true));
+    }
+
+    [Fact]
+    public void A_shop_lost_after_a_sale_is_opened_again_and_one_that_sold_nothing_is_not()
+    {
+        Assert.True(LogSaleShop.MayReopen(soldHere: 1, dialogue: false, anotherShop: false));
+        Assert.False(LogSaleShop.MayReopen(soldHere: 0, dialogue: false, anotherShop: false)); // or it would be opened for ever
+        Assert.False(LogSaleShop.MayReopen(soldHere: 1, dialogue: true, anotherShop: false));
+        Assert.False(LogSaleShop.MayReopen(soldHere: 1, dialogue: false, anotherShop: true));
+    }
+
+    [Fact]
     public void Unreadable_open_sale_prompt_is_declined_at_the_deadline_and_review_clears_the_receipt()
     {
         var now = DateTime.UnixEpoch;

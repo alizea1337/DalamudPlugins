@@ -2,6 +2,16 @@ using System;
 
 namespace Provenance.Modules.Logbook.Logic;
 
+/// <summary>The gil shop a visit opened, by what the game says about it.</summary>
+internal static class LogSaleShop
+{
+    /// <summary>The game's modes: 1 the goods, 2 the buyback list, which can come up by itself after a sale. Both buy the player's stacks.</summary>
+    public static bool TakesStacks(int mode, bool retainer) => mode is 1 or 2 && !retainer;
+
+    /// <summary>A shop lost during the visit may be opened again: each opening has to sell a stack, so a visit always ends.</summary>
+    public static bool MayReopen(int soldHere, bool dialogue, bool anotherShop) => soldHere > 0 && !dialogue && !anotherShop;
+}
+
 /// <summary>One stack's preparation. Payment can arrive before the previous menu and the buyback list settle.</summary>
 internal sealed class LogSaleMenu
 {

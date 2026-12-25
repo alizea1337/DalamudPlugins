@@ -624,7 +624,7 @@ Your minimum free-slot setting still applies when there is nothing spare to sell
 
 Logbook can teleport to the merchant's town and walks to the shop without using the local aethernet.
 If it can't get to a merchant or talk to them, it tries up to two others before it pauses for you.
-It waits for the shop to finish updating between stacks. If an inventory menu never appears, Logbook
+It waits for the shop to finish updating between stacks, and opens it again if it closes after a sale. If an inventory menu never appears, Logbook
 can ask for that menu once more before selling. If payment is uncertain, it pauses for you to check
 your bags and gil. It won't send the sale again.
 
