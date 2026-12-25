@@ -28,6 +28,22 @@ public sealed class HostedWaitTests
         Assert.Equal(reason, HostedWait.Detail(false, waiting, reason));
     }
 
+    /// <summary>The countdown comes before these (<see cref="HostedWait.Detail"/>): saying "waiting" again only pushes the reason off the line.</summary>
+    [Theory]
+    [InlineData(false, 1, false)] // travelling ahead is off
+    [InlineData(true, null, false)] // no way back known
+    [InlineData(true, 9, true)] // at the crafting place, no time to craft
+    [InlineData(true, 9, false)] // no time to get there and back
+    public void Why_the_Logbook_does_not_craft_meanwhile_starts_with_the_reason(bool travelAhead, int? back, bool atPlace)
+    {
+        var wait = new GatheringWait();
+        var trip = new LogWindowTrip(TimeSpan.FromMinutes(9), back is { } b ? TimeSpan.FromMinutes(b) : null, travelAhead);
+        Assert.Equal(WaitAction.Stand, wait.Next(new(GatherMode.CraftMeanwhile, TimeSpan.FromMinutes(12)), false, false, Now, Lead,
+            hosted: true, trip, atPlace));
+        Assert.NotEmpty(wait.Status);
+        Assert.DoesNotContain("Waiting", wait.Status);
+    }
+
     [Fact]
     public void An_expedition_run_hands_back_when_only_closed_timed_nodes_remain_for_long()
     {

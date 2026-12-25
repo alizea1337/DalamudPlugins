@@ -836,13 +836,24 @@ public class GatheringTallyTests
     {
         static string Name(uint item) => item == 1 ? "Levin Quartz" : "Birch Log";
         Assert.Equal("Waiting for Birch Log: its node opens in 7 min", TimedNodeWindows.WaitingText(
-            [(1, TimeSpan.FromMinutes(12)), (2, TimeSpan.FromMinutes(7)), (1, null)], Name));
+            [(1, TimeSpan.FromMinutes(12)), (2, TimeSpan.FromMinutes(7)), (1, null)], Name, gaveUp: false));
+        Assert.Equal("Waiting for Birch Log: its node opens in under a minute",
+            TimedNodeWindows.WaitingText([(2, TimeSpan.FromSeconds(20))], Name, gaveUp: false));
         // No window ahead for anything left: nothing to count down to.
-        Assert.Equal("No node is up right now", TimedNodeWindows.WaitingText([(1, null)], Name));
-        Assert.Equal("No node is up right now", TimedNodeWindows.WaitingText([], Name));
+        Assert.Equal("No node is up right now", TimedNodeWindows.WaitingText([(1, null)], Name, gaveUp: false));
+        Assert.Equal("No node is up right now", TimedNodeWindows.WaitingText([], Name, gaveUp: false));
     }
 
-    /// <summary>An expedition shows the status in place of the headline, and only the headline says what it waits for and how long.</summary>
+    [Fact]
+    public void A_node_given_up_for_a_while_does_not_hide_when_the_next_one_opens()
+    {
+        static string Name(uint item) => "Birch Log";
+        Assert.Equal("Waiting for Birch Log: its node opens in 7 min. Gave up on a node for a while; trying it again soon",
+            TimedNodeWindows.WaitingText([(2, TimeSpan.FromMinutes(7))], Name, gaveUp: true));
+        Assert.Equal("Gave up on a node for a while; trying it again soon", TimedNodeWindows.WaitingText([], Name, gaveUp: true));
+    }
+
+    /// <summary>A plain wait has no reason to add to the headline, which says what it waits for and how long.</summary>
     [Fact]
     public void A_hosted_wait_leaves_the_countdown_in_the_headline_to_be_read()
     {

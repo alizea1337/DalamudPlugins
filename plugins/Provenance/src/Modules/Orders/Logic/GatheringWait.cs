@@ -49,7 +49,7 @@ internal sealed class GatheringWait
         if (failures >= 2 || now < retryAt) return WaitAction.Stand;
         if (hosted && decision.Mode == GatherMode.Wait)
         {
-            // Left empty: expeditions show this in place of the headline, which names what is waited for and when it opens.
+            // Left empty: no reason to add to the headline, which names what is waited for and when it opens.
             Status = "";
             return WaitAction.Stand;
         }
@@ -59,12 +59,12 @@ internal sealed class GatheringWait
         {
             if (!trip.TravelAhead)
             {
-                Status = L("Waiting here. Travelling to timed nodes before they open is turned off.");
+                Status = L("Travelling to timed nodes before they open is turned off.");
                 return WaitAction.Stand;
             }
             if (trip.Return is not { } journey)
             {
-                Status = L("Waiting here. Couldn't confirm a route back from the saved crafting place.");
+                Status = L("Couldn't confirm a route back from the saved crafting place.");
                 return WaitAction.Stand;
             }
             if (beforeDeparture is not { } gap || (atPlace
@@ -72,8 +72,8 @@ internal sealed class GatheringWait
                 : gap < SavedPlaceTrip || gap <= journey + trip.Outbound))
             {
                 Status = atPlace
-                    ? L("Waiting for the next gathering window. There isn't time to craft before heading back.")
-                    : L("Waiting for the next gathering window. There isn't time to get to the saved crafting place and back.");
+                    ? L("There isn't time to craft before heading back.")
+                    : L("There isn't time to get to the saved crafting place and back.");
                 return WaitAction.Stand;
             }
             opens = now + gap + lead;

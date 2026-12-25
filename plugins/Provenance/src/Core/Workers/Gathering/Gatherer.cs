@@ -557,7 +557,7 @@ internal sealed unsafe class Gatherer
             Waiting = true;
             WaitingToRetry = skipped;
             lastVisitEnd = null;
-            Status = skipped ? L("Gave up on a node for a while; trying it again soon") : TimedNodeWindows.WaitingText(closed, Catalog.ItemName);
+            Status = TimedNodeWindows.WaitingText(closed, Catalog.ItemName, gaveUp: skipped);
             Wait(3);
             return;
         }

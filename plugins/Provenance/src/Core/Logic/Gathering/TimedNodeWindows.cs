@@ -53,9 +53,15 @@ internal sealed class TimedNodeWindows
 
     /// <summary>What the gatherer waits for with every node closed: the one that opens first, and when.</summary>
     /// <param name="closed">Each closed node still needed, and how long until it opens (null: not at all).</param>
-    public static string WaitingText(IEnumerable<(uint Item, TimeSpan? Opens)> closed, Func<uint, string> name)
-        => closed.Where(c => c.Opens != null).OrderBy(c => c.Opens).FirstOrDefault() is { Opens: { } opens, Item: var item }
-            ? L($"Waiting for {name(item)}: its node opens in {CompactText.Span(opens)}") : L("No node is up right now");
+    /// <param name="gaveUp">Another node was given up on for a while: said after the countdown, not in place of it.</param>
+    public static string WaitingText(IEnumerable<(uint Item, TimeSpan? Opens)> closed, Func<uint, string> name, bool gaveUp)
+    {
+        var retry = gaveUp ? L("Gave up on a node for a while; trying it again soon") : null;
+        if (closed.Where(c => c.Opens != null).OrderBy(c => c.Opens).FirstOrDefault() is not { Opens: { } opens, Item: var item })
+            return retry ?? L("No node is up right now");
+        var wait = L($"Waiting for {name(item)}: its node opens in {(opens.TotalSeconds < 60 ? L("under a minute") : CompactText.Span(opens))}");
+        return retry == null ? wait : $"{wait}. {retry}";
+    }
 
     // At the end of this opening the sheet supplies the next opening, including windows across midnight.
     public void Harvested(uint territory, uint group, uint mask, DateTimeOffset opened)
