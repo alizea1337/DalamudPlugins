@@ -984,7 +984,8 @@ public static class TripPlanner
             {
                 var (flown, flightWhy, made) = await Flown(maps, r, r.From, cancel, turns, variation, model).ConfigureAwait(false);
                 // Shut in where it stands (a cave, a hall, a town under a dome): ridden out on foot's own way, and flown from there.
-                if (onFoot && drop < 0 && !r.LandOnGoal && (flown == null || flown.Failure == null && WalkAfterFlight(flown) >= FlyFrom)
+                // Not across a spot the walk failed at again and again while links may lead round it.
+                if (onFoot && drop < 0 && !r.LandOnGoal && !(crossesRepeatedSpot && links is { Count: > 0 }) && (flown == null || flown.Failure == null && WalkAfterFlight(flown) >= FlyFrom)
                     && await Extra(maps, ways, RouteKind.Flight, budget => RideOut(maps, r, ground, budget, turns, variation, model), cancel).ConfigureAwait(false) is { } rideOut)
                 {
                     primary ??= PrimaryWalk();

@@ -283,7 +283,8 @@ internal sealed class LogOutputLedger
             if (saleable != null && !saleable(sale)) continue;
             var need = reserve(item.ItemId);
             var needHq = item.HighQuality ? hqReserve?.Invoke(item.ItemId) ?? 0 : 0;
-            for (var j = 0; j < Slots && (need > 0 || needHq > 0); j++)
+            // Only what lies in the bags covers a need: crafting, orders and hand-ins don't take from the Armoury Chest.
+            for (var j = 0; j < MainSlots && (need > 0 || needHq > 0); j++)
             {
                 var other = last[j];
                 if (j == i || other.ItemId != item.ItemId || saleable?.Invoke(At(j, other)) == false) continue;

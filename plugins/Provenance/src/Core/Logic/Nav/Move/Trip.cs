@@ -563,6 +563,8 @@ public sealed partial class Trip
     internal bool SteppingOffShortcut => Phase == TripPhase.StepAside && asideForShortcut;
     internal bool WaitingForTransfer { get; private set; }
     private bool mountDeclined;
+    /// <summary>The trip rode out of a shut-in place to fly on from there: without a mount the rest is walked.</summary>
+    private bool rodeOut;
     private bool ClimbingRamp => Phase == TripPhase.Cruise && legs[leg].Ramp is { } ramp && follower?.Next == ramp.End;
     /// <summary>The steps aside so far (with those of earlier trips handed in): exact mode takes them left and right by turns.</summary>
     internal int Asides => asides;
@@ -1218,7 +1220,7 @@ public sealed partial class Trip
             StartLeg(s.Time);
             return TripOrder.Still();
         }
-        if (s.InCombat && StartOnFoot(s.Time)) return TripOrder.Still();
+        if (s.InCombat && (StartOnFoot(s.Time) || WalkOnAfterRide(s.Time))) return TripOrder.Still();
         if (WaitingForTransfer && s.Time - triedAt >= MountTry)
         {
             if (!StartOnFoot(s.Time)) ReplanAfterTransfer(s.Time);
@@ -1238,7 +1240,7 @@ public sealed partial class Trip
         var press = Try(s, MountTry, TripPress.Mount);
         if (press == null)
         {
-            if (!StartOnFoot(s.Time)) Fail(L("Couldn't mount up to fly there."));
+            if (!StartOnFoot(s.Time) && !WalkOnAfterRide(s.Time)) Fail(L("Couldn't mount up to fly there."));
             return TripOrder.Still();
         }
         if (press == TripPress.Mount)
@@ -1247,6 +1249,16 @@ public sealed partial class Trip
             MountPressed(s.Time);
         }
         return TripOrder.Still(press.Value);
+    }
+
+    /// <summary>The mount was lost on the ride out (a fight) or is refused at its end: the rest is planned again on foot, once.</summary>
+    private bool WalkOnAfterRide(double now)
+    {
+        if (!rodeOut || mountDeclined || legs[leg].Kind != LegKind.Fly) return false;
+        mountDeclined = true;
+        Note = L("Continuing on foot.");
+        Enter(TripPhase.Replanning, now);
+        return true;
     }
 
     private bool StartOnFoot(double now)
@@ -2649,6 +2661,7 @@ public sealed partial class Trip
         // Ridden out to the open: the take-off is planned and checked from where the character really stands.
         if (legs[leg].Kind == LegKind.Fly && legs[leg - 1].Kind == LegKind.Walk)
         {
+            rodeOut = true;
             Enter(TripPhase.Replanning, now, keepQuery: QueryPending);
             return;
         }

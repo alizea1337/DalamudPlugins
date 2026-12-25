@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Logbook.Logic;
 using Xunit;
 
@@ -25,6 +26,28 @@ public sealed class LogNeedsTests
         for (var i = 0; i < 4; i++) Assert.Null(scan.Step());
         list = scan.Step();
         Assert.Equal([new LogNeed(Hide, 5, 2, "Only dropped in a duty"), new LogNeed(Dye, 1, 1, "Bought with tomestones")], list!);
+    }
+
+    [Fact]
+    public void ABookIsReadOnceHoweverManyEntriesNeedIt()
+    {
+        var scan = new LogNeedScan([Entry(1), Entry(2)], _ => [new(Dye, 1, 0, "Not learned", Once: true)]);
+        Assert.Null(scan.Step());
+        Assert.Null(scan.Step());
+        Assert.Equal([new LogNeed(Dye, 1, 2, "Not learned", Once: true)], scan.Step()!);
+    }
+
+    [Fact]
+    public void WhatGoesIntoAPartAlreadyMadeIsNotAskedFor()
+    {
+        // A robe from one cloth, and the cloth from two hides.
+        const uint cloth = 81;
+        static Plan With(IReadOnlyDictionary<uint, int> held) => held.GetValueOrDefault(cloth) > 0 ? Plan.Empty
+            : new Plan(new() { [Hide] = new PlanLine { ItemId = Hide, Supply = Supply.Manual, Needed = 2 } }, [], []);
+        Assert.Equal(Hide, Assert.Single(LogNeed.Of(With, new Dictionary<uint, int>(), "")).ItemId);
+        Assert.Empty(LogNeed.Of(With, new Dictionary<uint, int> { [cloth] = 1 }, ""));
+        // Copies of the item itself don't drop it here: they are shared by all entries and taken off once, later.
+        Assert.Equal(2, Assert.Single(LogNeed.Of(With, new Dictionary<uint, int> { [Hide] = 5 }, "")).Amount);
     }
 
     [Theory]

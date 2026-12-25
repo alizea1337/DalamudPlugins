@@ -116,8 +116,9 @@ internal static unsafe class RetainerCache
     public static bool WouldNotOpen(ulong retainer) => NotOpened.Contains(retainer);
 
     /// <summary>The remembered retainers whose items count.</summary>
-    public static Dictionary<ulong, RetainerStock>? Counted(Configuration config, ulong contentId)
-        => For(config, contentId)?.Where(r => r.Value.Usable).ToDictionary(r => r.Key, r => r.Value);
+    /// <param name="known">Retainers that count whatever became of them since: a run's gains are measured against what they held at its start.</param>
+    public static Dictionary<ulong, RetainerStock>? Counted(Configuration config, ulong contentId, IReadOnlyCollection<ulong>? known = null)
+        => For(config, contentId)?.Where(r => r.Value.Usable || known?.Contains(r.Key) == true).ToDictionary(r => r.Key, r => r.Value);
 
     public static Dictionary<ulong, RetainerStock>? For(Configuration config, ulong contentId, bool create = false)
     {
@@ -126,22 +127,26 @@ internal static unsafe class RetainerCache
         return config.Retainers[contentId] = new Dictionary<ulong, RetainerStock>();
     }
 
-    /// <summary>Total of an item across the current character's remembered retainers.</summary>
-    public static Dictionary<uint, int> Totals(Configuration config)
+    /// <summary>
+    /// Total of an item across the current character's remembered retainers, without those that couldn't be called during this run: a plan
+    /// gets what they hold some other way. With <paramref name="skippedToo"/> they stay in (a run's gains: nothing was lost).
+    /// </summary>
+    public static Dictionary<uint, int> Totals(Configuration config, IReadOnlyCollection<ulong>? known = null, bool skippedToo = false)
     {
         var totals = new Dictionary<uint, int>();
-        if (!Services.PlayerState.IsLoaded || Counted(config, Services.PlayerState.ContentId) is not { } mine) return totals;
-        foreach (var r in mine.Values)
+        if (!Services.PlayerState.IsLoaded || Counted(config, Services.PlayerState.ContentId, known) is not { } mine) return totals;
+        foreach (var (retainer, r) in mine)
         foreach (var (id, n) in r.Items)
+            if (skippedToo || !WouldNotOpen(retainer))
             totals[id] = totals.GetValueOrDefault(id) + n;
         return totals;
     }
 
     /// <summary>Each remembered retainer's items, by retainer ID. Capture replaces a retainer's item table, never edits it.</summary>
-    public static Dictionary<ulong, IReadOnlyDictionary<uint, int>> ByRetainer(Configuration config)
+    public static Dictionary<ulong, IReadOnlyDictionary<uint, int>> ByRetainer(Configuration config, IReadOnlyCollection<ulong>? known = null)
     {
         var all = new Dictionary<ulong, IReadOnlyDictionary<uint, int>>();
-        if (!Services.PlayerState.IsLoaded || Counted(config, Services.PlayerState.ContentId) is not { } mine) return all;
+        if (!Services.PlayerState.IsLoaded || Counted(config, Services.PlayerState.ContentId, known) is not { } mine) return all;
         foreach (var (id, r) in mine) all[id] = r.Items;
         return all;
     }

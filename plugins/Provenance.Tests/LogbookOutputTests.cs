@@ -425,6 +425,18 @@ public sealed class LogbookOutputTests
         Assert.Null(book.Next(_ => 0));
     }
 
+    [Fact]
+    public void ANeededPieceIsKeptAndACopyInTheArmouryChestIsNoReplacementForIt()
+    {
+        var chest = LogOutputLedger.Index(bag: 5, slot: 0);
+        Assert.Null(Crafted(chest).Book.Next(_ => 1));
+        // The one in the bags is the one that can be used: only the other goes.
+        var (book, _) = Crafted(3, chest);
+        Assert.Equal(new LogSaleSlot(5, 0, 7, false, 1, 81), book.Next(_ => 1));
+        book.Forget(new(5, 0, 7, false, 1, 81));
+        Assert.Null(book.Next(_ => 1));
+    }
+
     [Theory]
     [InlineData(0, 34, 34)]
     [InlineData(3, 34, 139)]

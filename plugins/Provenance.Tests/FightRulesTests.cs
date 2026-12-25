@@ -430,6 +430,16 @@ public class FightRulesTests
     }
 
     [Fact]
+    public void TheNextEnemyOfAFightUnderWayIsRestedForByTheSameRule()
+    {
+        // The stepper picks it itself, without going through Decide.
+        var weak = Mob(6, 5550, 4100, 297, 176, drawn: 71224) with { Level = 84 };
+        var hurt = Snap(Shaft(), 1, Forelands, AtSurvey, new[] { weak }, hp: 40, level: 100);
+        Assert.Null(StepRules.RestBefore(weak, hurt, new StepMemory(), T0));
+        Assert.NotNull(StepRules.RestBefore(weak with { Level = 85 }, hurt, new StepMemory(), T0));
+    }
+
+    [Fact]
     public void NothingThatCallsTheQuestsEnemiesIsDoneOnLowHealthWhenItsCloseBy()
     {
         var q = Shaft();

@@ -378,6 +378,11 @@ internal sealed class Preparation
         var plan = production.Plan;
         keep = order.Select(o => o.ItemId).Concat(plan.Lines.Select(l => l.ItemId)).ToHashSet();
 
+        if (plan.Lines.FirstOrDefault(l => l.Supply == Supply.Vendor && l.Remaining > 0 && shopper.WentToArmoury(l.ItemId)) is { } waiting)
+        {
+            End(Shopper.InArmoury(core.Plans.Catalog!.ItemName(waiting.ItemId)));
+            return;
+        }
         var purchases = MaterialStops.Purchases(core, plan, Log, shopper.TurnedAway);
         if (purchases.Count > 0 && Round(Step.Shop))
         {

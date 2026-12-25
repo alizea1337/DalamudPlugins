@@ -56,7 +56,13 @@ internal sealed class LogbookSales : ILogSaleVisit
         return !start.Finished || visiting || Failure != null;
     }
 
-    private LogSaleSelection InitialSelection() => !materials.Ready || outputs.HasPendingOutputs ? default : NextSpareStack();
+    private LogSaleSelection InitialSelection()
+    {
+        if (!materials.Ready || outputs.HasPendingOutputs) return default;
+        var next = NextSpareStack();
+        // The bags come first: with only the Armoury Chest left to sell from, a visit would free no bag slot.
+        return next.Stack is { Bag: >= LogOutputLedger.MainBags } ? new(true, null) : next;
+    }
 
     private void Visit(LogSaleSlot first)
     {
@@ -90,6 +96,9 @@ internal sealed class LogbookSales : ILogSaleVisit
         if (seller.UnconfirmedSale) problem = LogbookSeller.CheckLastSale;
         visiting = false;
     }
+
+    /// <summary>The run is over: a stack whose sale couldn't be confirmed is the player's from now on.</summary>
+    public void GiveUpUnconfirmed() => seller.GiveUpUnconfirmed();
 
     public string? ResumeBlocker() => seller.ReviewReceipt();
 }

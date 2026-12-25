@@ -35,6 +35,30 @@ public class NavMoveTripTests
         Assert.Equal(TripPhase.Replanning, trip.Phase);
     }
 
+    [Theory]
+    [InlineData(true)] // still fighting: no mount to be had
+    [InlineData(false)] // the game just refuses it
+    public void AMountLostOnTheRideOutLeavesTheRestToBeWalked(bool inCombat)
+    {
+        Vector3 exit = new(0, 0, 10), goal = new(0, 0, 300);
+        var asked = new TripRequest(Vector3.Zero, goal, 1.5f, true, true, true, false, false);
+        var trip = new Trip(asked, 0, openAhead: null);
+        var fly = new TripLeg(LegKind.Fly, [exit, new(0, 5, 10), new(0, 1, 300)], AirMode.Fly, Land: true);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, exit]), fly], false, "", null), 0);
+        var t = 0.0;
+        for (var z = 0f; trip.Phase == TripPhase.Walk && t < 10; t += 0.05)
+        {
+            z = MathF.Min(exit.Z, z + 0.5f);
+            trip.Tick(new TripSense { Position = new(0, 0, z), Time = t, Mounted = z < 5, InCombat = inCombat });
+        }
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        trip.Planned(new TripPlan([fly], true, "", null), t);
+        for (var end = t + 30; trip.Phase == TripPhase.Mount && t < end; t += 0.05)
+            trip.Tick(new TripSense { Position = exit, Time = t, InCombat = inCombat });
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.False(trip.Departing(asked, exit, mounted: false, flying: false, diving: false).MayMount);
+    }
+
     /// <summary>A character that does what it is told: moves along the heading when told to, mounts, takes off, lands.</summary>
     private sealed class Sim
     {

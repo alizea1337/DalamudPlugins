@@ -2,25 +2,29 @@ using System;
 using System.Collections.Generic;
 using Provenance.Core;
 using Provenance.Core.Data;
+using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Orders;
+using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Logbook.Logic;
 
 namespace Provenance.Modules.Logbook.Game;
 
 internal sealed class LogbookCraftReserves(CoreContext core, Func<LogEntry, bool?> recorded)
 {
-    private readonly LogMaterialCache cache = new();
+    private readonly LogMaterialCache cache = new(), gearCache = new();
     private LogRecipeNeeds? book;
-    private CraftMaterialBudget? current;
+    private CraftMaterialBudget? current, withGear;
     private DateTimeOffset checkAgain;
 
     public bool Ready => book?.Ready == true;
     public int Needed(uint id)
     {
         var supplies = core.Config.Consumables;
-        return current?.NeededForSale(id, supplies.CraftFood.ItemId, supplies.CraftMedicine.ItemId) ?? int.MaxValue;
+        if (current == null || withGear == null) return int.MaxValue;
+        // A piece in the Armoury Chest is needed too, but can't be crafted with there: what it would replace stays as well.
+        return Math.Max(current.NeededForSale(id, supplies.CraftFood.ItemId, supplies.CraftMedicine.ItemId), withGear.Needed(id));
     }
-    public int NeededHq(uint id) => current?.NeededHq(id) ?? int.MaxValue;
+    public int NeededHq(uint id) => current == null || withGear == null ? int.MaxValue : Math.Max(current.NeededHq(id), withGear.NeededHq(id));
 
     public void Completed(uint recipeId)
     {
@@ -52,7 +56,11 @@ internal sealed class LogbookCraftReserves(CoreContext core, Func<LogEntry, bool
                     combined.Lines.Add(new(task.Option.ItemId, task.Count, core.Plans.ScripPlan[task.Option.ItemId]?.Recipe?.RecipeId ?? 0, false));
             order = combined;
         }
-        current = cache.Refresh(catalog, book, order, bags, hq, core.Plans.OptionsFor(catalog), id => catalog.Recipe(id) ?? catalog.CosmicRecipe(id));
-        return current != null;
+        var options = core.Plans.OptionsFor(catalog);
+        RecipeInfo? Exact(uint id) => catalog.Recipe(id) ?? catalog.CosmicRecipe(id);
+        var gear = Stock.Gear();
+        current = cache.Refresh(catalog, book, order, bags, hq, options, Exact);
+        withGear = gearCache.Refresh(catalog, book, order, StockGains.WithGear(bags, gear, false), StockGains.WithGear(hq, gear, true), options, Exact);
+        return current != null && withGear != null;
     }
 }

@@ -758,7 +758,7 @@ public static class StepRules
             if (riding) return MountAttack(q.Mount!, s, m, enemy);
             if (s.Statuses.Overlaps(KnockOutStatuses))
                 return new StepPlan(StepKind.Wait, L("weak from a knock-out: no fight is started until that wears off"));
-            return (Outmatched(s.Level, enemy.Level) ? null : Rest(s, m, now)) ?? Fight(s, enemy, why);
+            return RestBefore(enemy, s, m, now) ?? Fight(s, enemy, why);
         }
         if (s.InCombat)
         {
@@ -1009,6 +1009,10 @@ public static class StepRules
         if (m.RestSince == default) m.RestSince = now;
         return now - m.RestSince > RestFor ? null : new StepPlan(StepKind.Wait, L($"getting your health back before the next fight ({s.Hp}%)"));
     }
+
+    /// <summary>The <see cref="Rest"/> before fighting this enemy: none before one that is <see cref="Outmatched"/>.</summary>
+    public static StepPlan? RestBefore(StepEnemy enemy, StepSnapshot s, StepMemory m, DateTime now)
+        => Outmatched(s.Level, enemy.Level) ? null : Rest(s, m, now);
 
     // In combat even a missing search table mustn't send a non-fighter to a submerged marker.
     private static StepPlan? SahaginStep(QuestScript q, StepSnapshot s, StepMemory m)

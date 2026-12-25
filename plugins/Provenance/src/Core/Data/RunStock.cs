@@ -26,8 +26,21 @@ internal sealed record RunStock(IReadOnlyDictionary<uint, int> All, IReadOnlyDic
         if (KnownRetainers != null && !KnownRetainers.Contains(retainer)) StockGains.Observe(SeenNewRetainers, retainer, items);
     }
 
+    /// <summary>
+    /// Gear in the Armoury Chest and worn then (<see cref="Stock.Gear"/>): new gear goes there, so a gain counts it, while the counts
+    /// above leave it out. Null: not known (a run resumed from an older checkpoint), and then it isn't counted.
+    /// </summary>
+    public IReadOnlyDictionary<(uint Item, bool Hq), int>? Gear { get; init; }
+
+    /// <summary>How many more of an item are in the Armoury Chest or worn than when the run began.</summary>
+    public int GearGained(RunStock now, uint item, bool hq)
+        => Gear == null || now.Gear == null ? 0 : System.Math.Max(0, now.Gear.GetValueOrDefault((item, hq)) - Gear.GetValueOrDefault((item, hq)));
+
     public StockGains Gains(RunStock? now)
     {
+        if (now is { Gear: { } gearNow } && Gear is { } gear)
+            return (this with { All = StockGains.WithGear(All, gear, false), Hq = StockGains.WithGear(Hq, gear, true), Gear = null })
+                .Gains(now with { All = StockGains.WithGear(now.All, gearNow, false), Hq = StockGains.WithGear(now.Hq, gearNow, true), Gear = null });
         if (KnownRetainers == null || now == null) return new(All, Hq, now?.All, now?.Hq, Retainers, now?.Retainers, Exchanged);
         foreach (var (retainer, items) in now.ByRetainer) Observe(retainer, items);
         return new(All, Hq, now.All, now.Hq, Retainers, now.Retainers, Exchanged, StockGains.FirstSeen(now.ByRetainer, KnownRetainers),

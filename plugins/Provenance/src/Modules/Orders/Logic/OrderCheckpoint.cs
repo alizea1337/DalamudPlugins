@@ -51,6 +51,10 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     public List<ulong>? KnownRetainers { get; set; }
     // The most each retainer not known at the start was seen holding of each item (StockGains.Observe). Null in older checkpoints.
     public Dictionary<ulong, Dictionary<uint, int>>? SeenNewRetainers { get; set; }
+    // The order's items in the Armoury Chest and worn when the run began, all of them and the high-quality ones: new gear goes there.
+    // Null in older checkpoints, and then gear there isn't counted.
+    public Dictionary<uint, int>? Gear { get; set; }
+    public Dictionary<uint, int>? GearHq { get; set; }
     public PreparedOrders? Prepared { get; set; }
     // Older checkpoints have only the preparation ID. Editing a batch keeps that ID but releases its stock rule.
     public bool? Combined { get; set; }
@@ -62,7 +66,7 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
 
     internal static OrderCheckpoint Capture(Order order, IReadOnlyDictionary<uint, int> all, IReadOnlyDictionary<uint, int> hq,
         IReadOnlyDictionary<uint, int> retainers, bool saddlebag, uint job, DateTime startedUtc, PreparedOrders? prepared = null,
-        IEnumerable<ulong>? knownRetainers = null)
+        IEnumerable<ulong>? knownRetainers = null, IReadOnlyDictionary<(uint Item, bool Hq), int>? gear = null)
     {
         var original = QueuePrep.Copy(order);
         var targets = original.Lines.Select(l => l.ItemId).Distinct().ToArray();
@@ -75,8 +79,15 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
             Combined = batch != null,
             KnownRetainers = knownRetainers?.ToList(),
             SeenNewRetainers = knownRetainers == null ? null : new(),
+            Gear = gear == null ? null : targets.ToDictionary(id => id, id => gear.GetValueOrDefault((id, false))),
+            GearHq = gear == null ? null : targets.ToDictionary(id => id, id => gear.GetValueOrDefault((id, true))),
         };
     }
+
+    /// <summary>The gear at the start as a run counts it; null: not known.</summary>
+    internal Dictionary<(uint Item, bool Hq), int>? GearAtStart()
+        => Gear == null || GearHq == null ? null
+            : Gear.Select(g => ((g.Key, false), g.Value)).Concat(GearHq.Select(g => ((g.Key, true), g.Value))).ToDictionary(g => g.Item1, g => g.Value);
 
     /// <summary>A retainer's inventory as just read: one not known at the start keeps the most it held (<see cref="StockGains.Observe"/>).</summary>
     internal void Observe(ulong retainer, IReadOnlyDictionary<uint, int> items)
@@ -101,15 +112,22 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
 
     internal RecoveredStock[] Compare(IReadOnlyDictionary<uint, int> all, IReadOnlyDictionary<uint, int> hq,
         IReadOnlyDictionary<uint, int> retainers, IReadOnlyDictionary<uint, int> counted, IReadOnlyDictionary<uint, int> countedHigh,
-        IReadOnlyDictionary<ulong, IReadOnlyDictionary<uint, int>>? byRetainer = null)
+        IReadOnlyDictionary<ulong, IReadOnlyDictionary<uint, int>>? byRetainer = null, IReadOnlyDictionary<(uint Item, bool Hq), int>? gear = null)
     {
+        var gearBefore = gear == null ? null : GearAtStart();
+        // What came to the Armoury Chest since is held, though the bags and the stock settings don't show it.
+        int InChest(uint item, bool high) => gearBefore == null ? 0
+            : Math.Max(0, gear!.GetValueOrDefault((item, high)) - gearBefore.GetValueOrDefault((item, high)));
         var firstSeen = KnownRetainers == null || byRetainer == null ? null : StockGains.FirstSeen(byRetainer, KnownRetainers);
         var seen = KnownRetainers == null || byRetainer == null ? null : StockGains.SeenTotals(SeenNewRetainers, byRetainer, KnownRetainers);
-        var gains = new StockGains(All, Hq, all, hq, Retainers, retainers, Exchanged, firstSeen, seen);
+        var gains = gearBefore == null ? new StockGains(All, Hq, all, hq, Retainers, retainers, Exchanged, firstSeen, seen)
+            : new StockGains(StockGains.WithGear(All, gearBefore, false), StockGains.WithGear(Hq, gearBefore, true),
+                StockGains.WithGear(all, gear!, false), StockGains.WithGear(hq, gear!, true), Retainers, retainers, Exchanged, firstSeen, seen);
         return Original.Lines.Where(l => l.Open).GroupBy(l => l.ItemId).Select(group => new RecoveredStock(group.Key,
-            group.Sum(l => (long)l.Quantity), all.GetValueOrDefault(group.Key), hq.GetValueOrDefault(group.Key),
+            group.Sum(l => (long)l.Quantity), all.GetValueOrDefault(group.Key) + InChest(group.Key, false),
+            hq.GetValueOrDefault(group.Key) + InChest(group.Key, true),
             gains.Of(group.Key, false), gains.Of(group.Key, true),
-            counted.GetValueOrDefault(group.Key), countedHigh.GetValueOrDefault(group.Key),
+            counted.GetValueOrDefault(group.Key) + InChest(group.Key, false), countedHigh.GetValueOrDefault(group.Key) + InChest(group.Key, true),
             group.Any(l => l.Hq) && group.Any(l => !l.Hq))).ToArray();
     }
 }

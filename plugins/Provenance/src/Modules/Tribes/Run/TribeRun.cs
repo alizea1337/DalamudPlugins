@@ -940,7 +940,7 @@ internal sealed unsafe partial class TribeRun : IActivity
         foreach (var n in needs)
         {
             var need = n.Short;
-            foreach (var (id, stock) in all.OrderByDescending(r => r.Value.Items.GetValueOrDefault(n.ItemId)))
+            foreach (var (id, stock) in all.Where(r => !RetainerCache.WouldNotOpen(r.Key)).OrderByDescending(r => r.Value.Items.GetValueOrDefault(n.ItemId)))
             {
                 if (need <= 0) break;
                 var have = stock.Items.GetValueOrDefault(n.ItemId);

@@ -3530,7 +3530,6 @@
  "While a run or the Cosmic loop works, any of these stops it at once. Your own teleports and your party never count.": "Solange ein Lauf oder die Kosmo-Schleife arbeitet, hält jedes davon sie sofort an. Deine eigenen Teleports und deine Gruppe zählen nie.",
  "While custom deliveries are handed in.": "Solange Sonderaufträge abgegeben werden.",
  "Why not the others ({0})": "Warum nicht die anderen ({0})",
- "With fewer than 10 bag slots free, sell items from this run to a vendor. Materials for future crafts are kept.": "Sind weniger als 10 Taschenplätze frei, werden Items aus diesem Lauf an einen Händler verkauft. Materialien für künftige Herstellungen bleiben erhalten.",
  "With the full set of changes, {0} {1} could fall as low as {2:N0}, below its target of {3:N0}.": "Mit allen Änderungen könnte {0} {1} bis auf {2:N0} fallen, unter sein Ziel von {3:N0}.",
  "With the full set of changes, {0} {1} would fall to {2:N0}, below its target of {3:N0}.": "Mit allen Änderungen würde {0} {1} auf {2:N0} fallen, unter sein Ziel von {3:N0}.",
  "With {0}, {1} reliably reaches {2} on {3} instead of {4}: {5}. When they run out, it goes back to the missions it reaches without them.": "Mit {0} erreicht {1} zuverlässig {2} bei {3} statt bei {4}: {5}. Wenn sie ausgehen, kehrt sie zu den Missionen zurück, die sie ohne sie erreicht.",
@@ -6255,5 +6254,8 @@
  "Show fewer": "Weniger anzeigen",
  "Show all {0:N0}": "Alle {0:N0} anzeigen",
  "Retainer {0} couldn't be called, so it was skipped. Its items don't count until you open it at a summoning bell.": "Gehilfe {0} konnte nicht gerufen werden und wurde übersprungen. Seine Gegenstände zählen erst wieder, wenn du ihn an einer Rufglocke öffnest.",
- "{0}: can't be called, so its items don't count. Open it at a summoning bell to count them again.": "{0}: kann nicht gerufen werden, darum zählen seine Gegenstände nicht. Öffne ihn an einer Rufglocke, damit sie wieder zählen."
+ "{0}: can't be called, so its items don't count. Open it at a summoning bell to count them again.": "{0}: kann nicht gerufen werden, darum zählen seine Gegenstände nicht. Öffne ihn an einer Rufglocke, damit sie wieder zählen.",
+ "With fewer than 10 bag slots free, sell what Logbook made or collected since you logged in to a vendor, crafted gear in the Armoury Chest included. Materials for future crafts are kept.": "Sind weniger als 10 Taschenplätze frei, wird an einen Händler verkauft, was das Logbuch seit dem Einloggen hergestellt oder gesammelt hat, auch hergestellte Ausrüstung im Arsenal. Materialien für künftige Herstellungen bleiben erhalten.",
+ "{0} is in your Armoury Chest. Move it to your bags, then start again.": "{0} liegt in deinem Arsenal. Lege es in deine Taschen und starte dann erneut.",
+ "it is in your Armoury Chest. Move it to your bags, then start again.": "es liegt in deinem Arsenal. Lege es in deine Taschen und starte dann erneut."
 }

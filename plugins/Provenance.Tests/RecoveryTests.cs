@@ -199,6 +199,30 @@ public sealed class RecoveryTests
     }
 
     [Fact]
+    public void After_a_reload_gear_the_run_put_in_the_armoury_chest_still_counts()
+    {
+        var order = new Order { Lines = [new OrderLine(Bow, 2)] };
+        var none = new Dictionary<uint, int>();
+        static Dictionary<(uint, bool), int> Chest(int all, int hq) => new() { [(Bow, false)] = all, [(Bow, true)] = hq };
+        var saved = DalamudConfigJson.Reload(OrderCheckpoint.Capture(order, none, none, none, false, 8, DateTime.UnixEpoch, gear: Chest(1, 0)));
+
+        // One was there before the run; one more came since.
+        var found = saved.Compare(none, none, none, none, none, gear: Chest(2, 1));
+        var item = Assert.Single(found);
+        Assert.Equal((1, 1, 1, 1), (item.Gain, item.HighGain, item.Counted, item.CountedHigh));
+        Assert.True(new RecoveryPreview(saved, found, 8, 0, new() { StockInventory = true }, new()).CanResume);
+        // The player's own piece, only moved from the bags into the chest, is no gain.
+        var held = new Dictionary<uint, int> { [Bow] = 1 };
+        var moved = OrderCheckpoint.Capture(order, held, none, none, false, 8, DateTime.UnixEpoch, gear: Chest(0, 0));
+        Assert.Equal(0, Assert.Single(moved.Compare(none, none, none, none, none, gear: Chest(1, 0))).Gain);
+
+        // One saved before the chest was noted counts the bags alone, as it did.
+        var older = DalamudConfigJson.Reload(OrderCheckpoint.Capture(order, none, none, none, false, 8, DateTime.UnixEpoch));
+        Assert.Null(older.GearAtStart());
+        Assert.Equal(0, Assert.Single(older.Compare(none, none, none, none, none, gear: Chest(2, 1))).Gain);
+    }
+
+    [Fact]
     public void The_checkpoint_keeps_only_ordered_items_and_cannot_replay_an_edited_recipe()
     {
         var order = new Order { Name = "Example" };

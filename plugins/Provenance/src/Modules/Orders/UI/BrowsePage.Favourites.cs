@@ -106,7 +106,8 @@ internal sealed partial class BrowsePage
         DrawCover(dl, f, catalog, coverPos, cover);
 
         // The actions, laid out from the right edge.
-        var onOrder = Favourites.SameLines(f.Lines, Config.Order.Lines);
+        // One with lines already made can be loaded again, to make it all once more.
+        var onOrder = Favourites.SameLines(f.Lines, Config.Order.Lines) && !Config.Order.Lines.Any(l => l.Done);
         // A run reads the order on Plan as it goes, so while something runs loading another one queues it.
         var running = Context.Activities.AnyActive;
         var justQueued = queued is { } q && q.Id == f.Id && DateTime.UtcNow < q.Until;

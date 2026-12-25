@@ -92,14 +92,11 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
         return null;
     }
 
-    private static readonly Dictionary<uint, int> NothingHeld = [];
-
-    /// <summary>What the run couldn't get for this entry with empty bags; null when the entry can't be worked on yet anyway.</summary>
-    public IReadOnlyList<LogNeed>? CannotGet(LogEntry entry, PlannerOptions options)
+    /// <summary>What the run couldn't get for this entry (<see cref="LogNeed.Of"/>); null when the entry can't be worked on yet anyway.</summary>
+    public IReadOnlyList<LogNeed>? CannotGet(LogEntry entry, PlannerOptions options, IReadOnlyDictionary<uint, int> held)
     {
         if (core.Plans.Catalog is not { } catalog || RecipeOf(entry) is not { } recipe || Inspect(entry, DateTimeOffset.UtcNow).Blocked != null) return null;
-        return Planner.CraftOnce(recipe, catalog, NothingHeld, options).Missing
-            .Select(l => new LogNeed(l.ItemId, l.MissingBait > 0 ? l.MissingBait : l.Remaining, 1, l.ManualReason ?? L("get this material first"))).ToList();
+        return LogNeed.Of(stock => Planner.CraftOnce(recipe, catalog, stock, options), held, L("get this material first"));
     }
 
     public LogBatchFacts Probe(LogEntry entry) => ProbeTogether([entry]);

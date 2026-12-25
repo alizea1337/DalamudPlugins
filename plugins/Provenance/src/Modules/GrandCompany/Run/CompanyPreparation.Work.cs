@@ -74,6 +74,11 @@ internal sealed partial class CompanyPreparation
             return;
         }
 
+        if (plan.Lines.FirstOrDefault(l => l.Supply == Supply.Vendor && l.Remaining > 0 && shopper.WentToArmoury(l.ItemId)) is { } waiting)
+        {
+            Block(waiting.ItemId, L("it is in your Armoury Chest. Move it to your bags, then start again."));
+            return;
+        }
         var purchases = sourceRetries.Select(MaterialStops.Purchases(core, plan, Log, shopper.TurnedAway), p => p.ItemId);
         if (purchases.Count > 0)
         {

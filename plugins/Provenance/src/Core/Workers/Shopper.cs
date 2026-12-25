@@ -143,6 +143,7 @@ internal sealed unsafe class Shopper
         IsPaused = false;
         pauseRequested = pauseBeforeNext = false;
         startCounts = stops.SelectMany(g => g).Select(p => p.ItemId).Distinct().ToDictionary(id => id, GameState.ReceivedCount);
+        foreach (var id in startCounts.Keys) armouryBefore[id] = GameState.ArmouryCount(id);
         if (stops.Count == 0) { step = Step.Done; return; }
         if (core.Recovery.Blocker is { } blocked) { Failure = Status = blocked; step = Step.Failed; return; }
         StartStop();
@@ -182,6 +183,17 @@ internal sealed unsafe class Shopper
         StopTalkApproach();
         step = Step.Travel;
     }
+
+    private readonly Dictionary<uint, int> armouryBefore = new();
+
+    /// <summary>
+    /// The game put what was last bought of this item in the Armoury Chest, and it is still there. A plan that goes by the bags still
+    /// misses it: bought again, it would go the same way.
+    /// </summary>
+    public bool WentToArmoury(uint item) => armouryBefore.TryGetValue(item, out var before) && GameState.ArmouryCount(item) > before;
+
+    /// <summary>What to tell the player about <see cref="WentToArmoury"/>.</summary>
+    public static string InArmoury(string name) => L($"{name} is in your Armoury Chest. Move it to your bags, then start again.");
 
     private int Bought(uint item) => GameState.ReceivedCount(item) - startCounts.GetValueOrDefault(item);
 

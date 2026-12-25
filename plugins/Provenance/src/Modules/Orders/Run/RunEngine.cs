@@ -368,10 +368,10 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         {
             if (recovery == null && plans.StockAtRunStart != null) plans.StockAtRunStart = null;
             stockAtRunStart = recovery == null ? plans.StockEverywhere() : plans.StockAtRunStart;
-            gearAtRunStart = recovery == null ? Stock.Gear() : null;
             startedBy = Services.PlayerState.ContentId;
             openAtRunStart = plans.Order.OpenAmounts();
             if (SaveCheckpoint(recovery) is { } problem) return problem;
+            doneMarked = false;
             core.Config.LastLoop = "order";
             if (!queued) DebugLog.BeginSession("order");
         }
@@ -579,7 +579,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
                     else if (Phase == RunPhase.Pausing) PauseErrand();
                 }
                 // A visit that finished counts as the pause point too: a pause asked for at its last retainer pauses here.
-                else TickErrand(Retainers.Finished, Retainers.Failure, Retainers.IsPaused || Retainers.Finished, Retainers.Status, StartLearning);
+                else TickErrand(Retainers.Finished, Retainers.Failure, Retainers.IsPaused || Retainers.Finished, Retainers.Status, AfterRetainers);
                 break;
             case RunStage.Vendors:
                 if (Shopper.Failure != null) FailedItems = Shopper.FailedItems;

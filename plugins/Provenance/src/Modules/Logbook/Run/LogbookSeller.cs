@@ -420,6 +420,11 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         Status = Failure = CheckLastSale;
     }
 
+    public void GiveUpUnconfirmed()
+    {
+        if (UnconfirmedSale) forgetStack(selected);
+    }
+
     /// <summary>On explicit Resume, retire a proven sale or a recognised, dismissed sale prompt. No uncertain request is repeated.</summary>
     public string? ReviewReceipt()
     {

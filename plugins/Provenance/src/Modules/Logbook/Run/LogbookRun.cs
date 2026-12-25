@@ -149,7 +149,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         foreach (var note in run.TakeNotes()) Note(note);
         if (run.Current != previous && run.Current is { } next) Note(L($"Working on {next.Name} (log entry {next.Id})."));
         if (!run.Active || run.Paused) Note(run.Status);
-        if (!run.Active) sales = null;
+        if (!run.Active) DropSales();
     }
 
     /// <summary>Paused from outside (the character didn't stand up): as the Pause button, with the reason in the log.</summary>
@@ -199,7 +199,13 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         if (!Active) return;
         DebugLog.Write(Key, $"stop requested ({reason ?? "stop command"}, problem {problem}, immediate {now})");
         session!.Stop(reason ?? L("Stopped."), problem, now, DateTimeOffset.UtcNow);
-        if (!Active) { sales = null; Note(Status); }
+        if (!Active) { DropSales(); Note(Status); }
+    }
+
+    private void DropSales()
+    {
+        sales?.GiveUpUnconfirmed();
+        sales = null;
     }
 
     private readonly RunLog log = new();

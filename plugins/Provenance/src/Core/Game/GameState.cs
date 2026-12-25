@@ -256,6 +256,9 @@ internal static unsafe class GameState
         return inv == null ? 0 : inv->GetInventoryItemCount(itemId, false, false, true, 0) + inv->GetInventoryItemCount(itemId, true, false, true, 0) + PouchCount(itemId);
     }
 
+    /// <summary>How many of an item lie in the Armoury Chest, where crafting and hand-ins don't take them from.</summary>
+    public static int ArmouryCount(uint itemId) => ReceivedCount(itemId) - BagCount(itemId);
+
     /// <summary>How many of an item the Cosmopouch holds (Cosmic Exploration missions keep their items there; empty otherwise).</summary>
     public static int PouchCount(uint itemId)
     {

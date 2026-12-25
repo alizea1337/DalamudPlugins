@@ -75,11 +75,14 @@ internal sealed unsafe class RetainerRun
     public string? Failure { get; private set; }
     public bool NeedsReview { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
+    /// <summary>A retainer of this visit couldn't be called: another one may hold what was asked of it.</summary>
+    public bool Skipped { get; private set; }
     public bool IsPaused { get; private set; }
 
     public void Begin(IEnumerable<(ulong Retainer, string Name, List<(uint Item, int Amount)> Items)> retainers)
     {
         listRetried = false;
+        Skipped = false;
         work.Clear();
         foreach (var r in retainers.Where(r => r.Items.Count > 0 && !Data.RetainerCache.WouldNotOpen(r.Retainer))) work.Enqueue(r);
         current = null;
@@ -379,6 +382,7 @@ internal sealed unsafe class RetainerRun
             Wait(1);
             return;
         }
+        Skipped = true;
         Data.RetainerCache.DidNotOpen(current.Value.Retainer);
         log(L("One of the retainers wasn't found at the bell; skipped."), true);
         current = null;
@@ -392,6 +396,7 @@ internal sealed unsafe class RetainerRun
         {
             // A menu that is up but has no known entry is Provenance's trouble, not the retainer's.
             if (Interact.Menu() != null) { Fail(L($"Retainer {number}'s menu didn't open.")); return; }
+            Skipped = true;
             Data.RetainerCache.DidNotOpen(current!.Value.Retainer);
             log(L($"Retainer {number} couldn't be called, so it was skipped. Its items don't count until you open it at a summoning bell."), true);
             current = null;

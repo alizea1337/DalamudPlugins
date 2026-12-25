@@ -287,11 +287,8 @@ internal sealed partial class RunEngine
         var headline = skipped.Count > 0 ? L("Order not finished") : L("Order done");
         var running = Phase == RunPhase.Running;
         // A crash on the optional journey home must not revive a completed order.
-        if (!hosted && skipped.Count == 0)
-        {
-            MarkDone(complete: true);
-            EndCheckpoint(false);
-        }
+        if (!hosted) MarkDone(complete: skipped.Count == 0);
+        if (!hosted && skipped.Count == 0) EndCheckpoint(false);
         var advance = !recovered && core.Config.OrderQueue.ShouldContinue(running, hosted, skipped.Count > 0);
         if (!advance && running && !hosted && ReturnAfterOrder(RunPhase.Finished, headline, detail, skipped.Count > 0)) return;
         End(RunPhase.Finished, headline, detail, skipped.Count > 0);
@@ -366,8 +363,10 @@ internal sealed partial class RunEngine
     /// <summary>What this run made stays on the order as done, so the next start doesn't make it again.</summary>
     private void MarkDone(bool complete)
     {
+        if (doneMarked) return;
+        doneMarked = true;
         // After a change of character or a logout the bags are no longer the run's.
-        var gains = !Stock.BagsReady() || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != startedBy ? null : GainsWithGear();
+        var gains = !Stock.BagsReady() || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != startedBy ? null : PreparedGains();
         if (!plans.Order.MarkDone(complete, gains == null ? null : item => gains.Of(item, plans.Plan[item]?.HqTarget > 0),
                 item => plans.Plan[item]?.Needed ?? 0, openAtRunStart)) return;
         core.Config.Save();

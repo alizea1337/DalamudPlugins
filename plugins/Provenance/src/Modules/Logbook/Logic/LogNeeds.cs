@@ -1,11 +1,26 @@
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Planning;
 
 namespace Provenance.Modules.Logbook.Logic;
 
 /// <summary>An item the run can't get by itself: how many the missing entries need together, how many entries that is, and why.</summary>
-internal sealed record LogNeed(uint ItemId, int Amount, int Entries, string Reason)
+/// <param name="Once">One copy serves every entry (a book is read once).</param>
+internal sealed record LogNeed(uint ItemId, int Amount, int Entries, string Reason, bool Once = false)
 {
+    /// <summary>
+    /// What an entry needs that the run can't get. Planned with empty bags; then a need is dropped that what is at hand makes unnecessary
+    /// (the finished part it would go into). What is at hand of the item itself is taken off later, once for all entries.
+    /// </summary>
+    public static IReadOnlyList<LogNeed> Of(System.Func<IReadOnlyDictionary<uint, int>, Plan> plan, IReadOnlyDictionary<uint, int> held, string noReason)
+    {
+        var missing = plan(new Dictionary<uint, int>()).Missing.ToList();
+        if (missing.Count == 0) return [];
+        var others = held.Where(h => missing.All(l => l.ItemId != h.Key)).ToDictionary(h => h.Key, h => h.Value);
+        return plan(others).Missing.Select(l => new LogNeed(l.ItemId, l.MissingBait > 0 ? l.MissingBait : l.Remaining, 1,
+            l.ManualReason ?? noReason, l.Supply == Supply.Learn)).ToList();
+    }
+
     /// <summary>What the player still has to get, with this many at hand.</summary>
     public int Short(int held) => Amount > held ? Amount - held : 0;
 }
@@ -26,7 +41,7 @@ internal sealed class LogNeedScan(IReadOnlyList<LogEntry> entries, System.Func<L
         if (index >= entries.Count) return found.Values.OrderByDescending(n => n.Entries).ThenBy(n => n.ItemId).ToList();
         foreach (var need in missing(entries[index++]) ?? [])
             found[need.ItemId] = found.TryGetValue(need.ItemId, out var before)
-                ? before with { Amount = before.Amount + need.Amount, Entries = before.Entries + 1 } : need with { Entries = 1 };
+                ? before with { Amount = need.Once ? System.Math.Max(before.Amount, need.Amount) : before.Amount + need.Amount, Entries = before.Entries + 1 } : need with { Entries = 1 };
         return null;
     }
 }

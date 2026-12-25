@@ -59,6 +59,13 @@ internal sealed partial class RunEngine
         Add(work.Count == 1 ? L($"Taking items from {work.Count} retainer.") : L($"Taking items from {work.Count} retainers."), false);
     }
 
+    /// <summary>What a skipped retainer held is asked of the others that hold it. It ends: each round needs a retainer skipped for the first time.</summary>
+    private void AfterRetainers()
+    {
+        if (Retainers.Skipped && plans.LogStock == null && RetainerWork().Count > 0) StartRetainers();
+        else StartLearning();
+    }
+
     private void StartVendors()
     {
         if (!LogMaterialsReady()) return;
@@ -107,8 +114,8 @@ internal sealed partial class RunEngine
         var onHand = logStock == null ? Stock.OnHand(core.Config, plans.NeedsCollectable) : null;
         foreach (var line in ActivePlan.Lines)
         {
-            var need = logStock?.ToWithdraw(line) ?? (Math.Min(line.Needed, line.FromStock) - onHand!.GetValueOrDefault(line.ItemId));
-            foreach (var (id, stock) in retainers.OrderByDescending(r => r.Value.Items.GetValueOrDefault(line.ItemId)))
+            var need = logStock?.ToWithdraw(line) ?? (Math.Min(line.Needed, line.FromStock) - onHand!.GetValueOrDefault(line.ItemId) - plans.InArmoury(line.ItemId));
+            foreach (var (id, stock) in retainers.Where(r => !RetainerCache.WouldNotOpen(r.Key)).OrderByDescending(r => r.Value.Items.GetValueOrDefault(line.ItemId)))
             {
                 if (need <= 0) break;
                 var have = stock.Items.GetValueOrDefault(line.ItemId);
@@ -122,5 +129,15 @@ internal sealed partial class RunEngine
         return result.Select(kv => (kv.Key, kv.Value.Name, kv.Value.Items)).ToList();
     }
 
-    private List<Purchase> Purchases() => MaterialStops.Purchases(core, ActivePlan, Add, Shopper.TurnedAway);
+    /// <summary>Ordered gear in the Armoury Chest counts as had (<see cref="PlanService.InArmoury"/>); a material there isn't bought again.</summary>
+    private List<Purchase> Purchases()
+    {
+        var purchases = MaterialStops.Purchases(core, ActivePlan, Add, Shopper.TurnedAway);
+        foreach (var p in purchases.Where(WaitsInArmoury)) Add(Shopper.InArmoury(core.Plans.Catalog!.ItemName(p.ItemId)), true);
+        return purchases.Where(p => !WaitsInArmoury(p)).ToList();
+
+        // A line that makes more is a new wish each time; one that restocks would find the piece missing from the bags at every start.
+        bool WaitsInArmoury(Purchase p) => Shopper.WentToArmoury(p.ItemId)
+            && !(ActivePlan[p.ItemId]?.IsTarget == true && plans.Order.Lines.Any(l => l.ItemId == p.ItemId && l.Open && l.Mode == Provenance.Core.Logic.Orders.OrderMode.MakeMore));
+    }
 }

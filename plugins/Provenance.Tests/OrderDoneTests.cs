@@ -78,6 +78,21 @@ public sealed class OrderDoneTests
         Assert.True(order.Lines[2].Done);
     }
 
+    [Theory]
+    [InlineData(0, 0, 0, 1, 1)] // made or bought: straight into the Armoury Chest
+    [InlineData(1, 0, 0, 1, 0)] // the player's own, moved there from the bags
+    [InlineData(0, 1, 1, 0, 0)] // and back
+    [InlineData(0, 1, 1, 1, 1)] // one there before, a new one in the bags
+    public void New_gear_in_the_armoury_chest_is_a_gain_and_moving_a_piece_is_not(int bagsBefore, int gearBefore, int bagsNow, int gearNow, int gained)
+    {
+        static Dictionary<uint, int> Bags(int n) => new() { [Bow] = n };
+        static Dictionary<(uint, bool), int> Gear(int n) => new() { [(Bow, false)] = n, [(Bow, true)] = n };
+        var gains = new StockGains(StockGains.WithGear(Bags(bagsBefore), Gear(gearBefore), false), StockGains.WithGear(Bags(bagsBefore), Gear(gearBefore), true),
+            StockGains.WithGear(Bags(bagsNow), Gear(gearNow), false), StockGains.WithGear(Bags(bagsNow), Gear(gearNow), true));
+        Assert.Equal(gained, gains.Of(Bow, hqOnly: false));
+        Assert.Equal(gained, gains.Of(Bow, hqOnly: true));
+    }
+
     [Fact]
     public void A_restock_line_goes_by_what_is_held_and_is_never_done()
     {

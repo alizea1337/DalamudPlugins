@@ -1525,7 +1525,7 @@ internal sealed unsafe class QuestStepper
                 }
                 // One that isn't attacking is the run's choice: once the health is back, and a breath after the last
                 // one (not the same every time). Whatever attacks meanwhile is fought at once.
-                if (StepRules.Rest(snap, memory, now) is { } rest)
+                if (StepRules.RestBefore(next, snap, memory, now) is { } rest)
                 {
                     Status = Capital(rest.What);
                     return;

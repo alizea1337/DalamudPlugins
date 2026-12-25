@@ -66,6 +66,15 @@ public sealed record StockGains(IReadOnlyDictionary<uint, int> StartAll, IReadOn
         return fresh;
     }
 
+    /// <summary>The counts with gear in the Armoury Chest and worn added, so moving a piece between them and the bags is no gain.</summary>
+    public static Dictionary<uint, int> WithGear(IReadOnlyDictionary<uint, int> counts, IReadOnlyDictionary<(uint Item, bool Hq), int> gear, bool hq)
+    {
+        var all = new Dictionary<uint, int>(counts);
+        foreach (var ((item, high), n) in gear)
+            if (high == hq) all[item] = all.GetValueOrDefault(item) + n;
+        return all;
+    }
+
     internal static void CreditExchange(Dictionary<uint, int> received, uint item, long units)
     {
         if (units is > 0 and <= int.MaxValue)

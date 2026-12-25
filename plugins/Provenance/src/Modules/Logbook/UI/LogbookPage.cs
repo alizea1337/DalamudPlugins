@@ -459,7 +459,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         using (Ui.F.Strong.Push()) Ui.Text(L("Options"));
         var sell = Config.LogbookSellWhenLow;
         if (Ui.Checkbox(L("Sell spare Logbook items"), ref sell,
-                L("With fewer than 10 bag slots free, sell items from this run to a vendor. Materials for future crafts are kept.")))
+                L("With fewer than 10 bag slots free, sell what Logbook made or collected since you logged in to a vendor, crafted gear in the Armoury Chest included. Materials for future crafts are kept.")))
         {
             Config.LogbookSellWhenLow = sell;
             Config.Save();

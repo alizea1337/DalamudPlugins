@@ -84,6 +84,10 @@ internal sealed class PlanService : IDisposable
     private readonly PlanningSettingsWatch settingsWatch = new();
     /// <summary>What a run gained since it began, worked out at each rebuild while <see cref="StockAtRunStart"/> is set.</summary>
     private Logic.Planning.StockGains? runGains;
+    private Func<uint, bool, int>? gearGained;
+
+    /// <summary>How many of an ordered item the run put in the Armoury Chest: the plan counts them, though they are in neither the bags nor the saddlebag.</summary>
+    public int InArmoury(uint itemId, bool hq = false) => gearGained is { } gained && Order.Wants(itemId) ? gained(itemId, hq) : 0;
 
     /// <param name="moduleData">The modules' own game data, read along with the catalogue (which starts being read right here).</param>
     public PlanService(Func<Configuration> config, Raphael raphael, IReadOnlyList<CatalogPart> moduleData)
@@ -255,14 +259,14 @@ internal sealed class PlanService : IDisposable
     /// thread). The saddlebag only when <paramref name="withSaddlebag"/> says (null: when the game has it now), so a
     /// saddlebag the game only loads later in the run doesn't count as gained. Null when the inventory can't be read.
     /// </summary>
-    public RunStock? StockEverywhere(bool? withSaddlebag = null)
+    public RunStock? StockEverywhere(bool? withSaddlebag = null, IReadOnlyCollection<ulong>? knownRetainers = null)
     {
         var saddlebag = withSaddlebag ?? Stock.SaddlebagLoaded();
         var hq = new Dictionary<uint, int>();
         var retainers = new Dictionary<uint, int>();
-        if (Stock.Everywhere(config(), hq, retainers, saddlebag) is not { } all) return null;
-        var byRetainer = RetainerCache.ByRetainer(config());
-        return new RunStock(all, hq, retainers, saddlebag) { ByRetainer = byRetainer, KnownRetainers = byRetainer.Keys.ToArray() };
+        if (Stock.Everywhere(config(), hq, retainers, saddlebag, knownRetainers) is not { } all) return null;
+        var byRetainer = RetainerCache.ByRetainer(config(), knownRetainers);
+        return new RunStock(all, hq, retainers, saddlebag) { ByRetainer = byRetainer, KnownRetainers = byRetainer.Keys.ToArray(), Gear = Stock.Gear() };
     }
 
     /// <summary>
@@ -392,10 +396,12 @@ internal sealed class PlanService : IDisposable
         reachable.Clear();
         earning.Clear();
         runGains = null;
+        gearGained = null;
         if (temporaryOrder == null && stockAtRunStart is { } start)
         {
-            var now = StockEverywhere(start.Saddlebag);
+            var now = StockEverywhere(start.Saddlebag, start.KnownRetainers);
             runGains = start.Gains(now);
+            if (now != null) gearGained = (item, hq) => start.GearGained(now, item, hq);
         }
         // A run in the middle of earning scrips keeps its rounds (see KeepScripTasks).
         var held = KeepScripTasks?.Invoke() == true ? ScripPools : Array.Empty<Logic.Scrips.ScripPool>();
@@ -546,10 +552,22 @@ internal sealed class PlanService : IDisposable
             if (Services.PlayerState.IsLoaded)
                 options = options with { TimedGatheringCharacter = Services.PlayerState.ContentId };
         }
-        if (runGains is { } gains) options = options with { TargetGained = gains.Of };
+        var held = owned;
+        if (runGains is { } gains)
+        {
+            options = options with { TargetGained = gains.Of };
+            // A gain counts only as far as it is held: ordered gear the run put in the Armoury Chest is.
+            var chest = order.Lines.Where(l => l.Open).Select(l => l.ItemId).Distinct().Where(id => InArmoury(id) > 0).ToList();
+            if (chest.Count > 0)
+            {
+                held = new Dictionary<uint, int>(owned);
+                foreach (var id in chest) held[id] = held.GetValueOrDefault(id) + InArmoury(id);
+                options = options with { HqOwned = id => ownedHq.GetValueOrDefault(id) + InArmoury(id, hq: true) };
+            }
+        }
         var plan = exactRecipes != null && order == temporaryOrder
             ? Planner.CraftEachOnce(exactRecipes, catalog, RecipeMaterials, options, LogStock?.Completed)
-            : Planner.Build(order, catalog, owned, options);
+            : Planner.Build(order, catalog, held, options);
         // Plans rebuild every few seconds: log only when the set of HQ crafts from NQ materials changes.
         var nqMaterials = string.Join(",", plan.CraftSteps.Where(l => l.HqFromNqMaterials).Select(l => l.ItemId));
         if (nqMaterials != nqMaterialsLogged)
