@@ -133,7 +133,7 @@ internal sealed unsafe class BookBuyer
         IsPaused = false;
         var left = orders.Select(b => b with
         {
-            Amount = ExchangeVisits.LeftAfterPause(b.Amount, heldAtPause.GetValueOrDefault(b.ItemId), GameState.BagCount(b.ItemId),
+            Amount = ExchangeVisits.LeftAfterPause(b.Amount, heldAtPause.GetValueOrDefault(b.ItemId), GameState.ReceivedCount(b.ItemId),
                 PlanService.BookLearned(b.ItemId, core.Plans.Catalog!) == true),
         }).Where(b => b.Amount > 0).ToList();
         orders.Clear();
@@ -154,7 +154,7 @@ internal sealed unsafe class BookBuyer
     {
         pauseRequested = false;
         IsPaused = true;
-        heldAtPause = orders.Select(b => b.ItemId).Distinct().ToDictionary(id => id, GameState.BagCount);
+        heldAtPause = orders.Select(b => b.ItemId).Distinct().ToDictionary(id => id, GameState.ReceivedCount);
         step = Step.Travel; // this exchange is behind: a window opened during the pause is the player's
         Status = L("Paused");
     }
@@ -190,7 +190,7 @@ internal sealed unsafe class BookBuyer
         windowOpened = false;
         purchase = null;
         search = null;
-        startCount = GameState.BagCount(Current.ItemId);
+        startCount = GameState.ReceivedCount(Current.ItemId);
         spent = 0;
         step = Step.Travel;
     }
@@ -328,7 +328,7 @@ internal sealed unsafe class BookBuyer
         var o = order.Offer;
         var name = Name(order.ItemId);
 
-        var owned = GameState.BagCount(order.ItemId);
+        var owned = GameState.ReceivedCount(order.ItemId);
         var state = purchase?.Read(owned, DateTime.UtcNow);
         if (Interact.IsOpen("SelectYesno") || Dialogs.All(Interact.IsOpen)) { LeaveConfirmation(Interact.IsOpen("SelectYesno") ? "a Yes/No question is open" : "both confirmations are open"); return; }
         foreach (var d in Dialogs)
@@ -462,7 +462,7 @@ internal sealed unsafe class BookBuyer
         Trace($"staying in the window for item {Current.ItemId} (shop {o.InclusionShopId}, category {o.CategoryId}, subpage {o.SubPage}, special shop {o.SpecialShopId})");
         purchase = null;
         search = o.InclusionShopId != 0 ? InclusionSearch.InSameVisit(new(o.InclusionShopId, o.CategoryId, o.SubPage)) : null;
-        startCount = GameState.BagCount(Current.ItemId);
+        startCount = GameState.ReceivedCount(Current.ItemId);
         spent = 0;
         deadline = DateTime.UtcNow.AddSeconds(60);
         // The window redraws its list after a purchase: a moment before reading it for the next one.
@@ -473,7 +473,8 @@ internal sealed unsafe class BookBuyer
     {
         if (Scene.Busy) return;
         var transactions = ((long)Current.Amount - got + row.Units - 1) / row.Units;
-        var amount = (int)Math.Min(Math.Min(transactions, MaxPerExchange), have / row.Price);
+        var perStack = Math.Max(1, GameState.StackSize(row.Item) / Math.Max(1, (int)row.Units));
+        var amount = (int)Math.Min(Math.Min(transactions, Math.Min(MaxPerExchange, perStack)), have / row.Price);
         if (amount <= 0) return;
         bool Record()
         {

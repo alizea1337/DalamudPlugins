@@ -245,6 +245,17 @@ internal static unsafe class GameState
         return inv == null ? 0 : inv->GetInventoryItemCount(itemId, false, false, false, 0) + inv->GetInventoryItemCount(itemId, true, false, false, 0) + PouchCount(itemId);
     }
 
+    /// <summary>How many of an item fit in one bag slot; 1 for gear and for an item that can't be read.</summary>
+    public static int StackSize(uint itemId)
+        => (int)Math.Max(1, Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(itemId)?.StackSize ?? 1);
+
+    /// <summary>As <see cref="BagCount(uint)"/> with the Armoury Chest: where the game puts newly bought gear unless the player changed its setting.</summary>
+    public static int ReceivedCount(uint itemId)
+    {
+        var inv = InventoryManager.Instance();
+        return inv == null ? 0 : inv->GetInventoryItemCount(itemId, false, false, true, 0) + inv->GetInventoryItemCount(itemId, true, false, true, 0) + PouchCount(itemId);
+    }
+
     /// <summary>How many of an item the Cosmopouch holds (Cosmic Exploration missions keep their items there; empty otherwise).</summary>
     public static int PouchCount(uint itemId)
     {

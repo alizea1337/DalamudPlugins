@@ -77,7 +77,7 @@ internal sealed partial class RelicRun
         if (review.Order is not RelicPending)
             return review with
             {
-                Held = Stock.BagsReady() ? GameState.BagCount(review.Item) : null,
+                Held = Stock.BagsReady() ? GameState.ReceivedCount(review.Item) : null,
                 Balance = Stock.CurrencyReady() ? GameState.BagCount(1) : null,
             };
         if (state == null || Selected is not { } data) return review;

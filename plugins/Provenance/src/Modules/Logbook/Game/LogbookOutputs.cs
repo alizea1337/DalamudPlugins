@@ -12,15 +12,28 @@ using Provenance.Modules.Logbook.Run;
 
 namespace Provenance.Modules.Logbook.Game;
 
-/// <summary>Tracks the ordinary bag slots filled by this character's active Logbook worker.</summary>
+/// <summary>
+/// Tracks the bag and Armoury Chest slots filled by this character's active Logbook worker. What it made stays known after a stop, as
+/// long as every change of the bags since was seen: until it is sold, moved out of them, or the character logs out.
+/// </summary>
 internal sealed unsafe class LogbookOutputs
 {
+    /// <summary>The containers behind the ledger's bags, in its order. New gear lands in the Armoury Chest unless the player changed the game's setting.</summary>
+    internal static readonly InventoryType[] Containers =
+    [
+        InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
+        InventoryType.ArmoryMainHand, InventoryType.ArmoryOffHand, InventoryType.ArmoryHead, InventoryType.ArmoryBody, InventoryType.ArmoryHands,
+        InventoryType.ArmoryLegs, InventoryType.ArmoryFeets, InventoryType.ArmoryEar, InventoryType.ArmoryNeck, InventoryType.ArmoryWrist, InventoryType.ArmoryRings,
+    ];
+
     private readonly LogOutputLedger ledger = new();
     private readonly LogBagItem[] scratch = new LogBagItem[LogOutputLedger.Slots];
     private readonly Func<uint, LogOutputAction?> workingOn;
     private Func<LogOutputAction, uint, bool>? ownsOutput;
     private ulong character;
     private uint territory;
+    /// <summary>The run works. Otherwise (paused, stopped) the bags are only watched: nothing new counts as the run's.</summary>
+    private bool working;
     public bool HasOutputs => ledger.HasOutputs;
     public bool HasPendingOutputs => ledger.HasPendingOutputs;
     public bool InventoryReady => Ready && territory == Services.ClientState.TerritoryType && ledger.InventoryReady;
@@ -29,7 +42,7 @@ internal sealed unsafe class LogbookOutputs
 
     private LogOutputAction? WorkingOn(uint item)
     {
-        if (ownsOutput is not { } owns) return null;
+        if (!working || ownsOutput is not { } owns) return null;
         if (owns(LogOutputAction.Craft, item)) return LogOutputAction.Craft;
         if (owns(LogOutputAction.Gather, item)) return LogOutputAction.Gather;
         if (owns(LogOutputAction.Rod, item)) return LogOutputAction.Rod;
@@ -40,23 +53,56 @@ internal sealed unsafe class LogbookOutputs
 
     public void Start(Func<LogOutputAction, uint, bool> owns)
     {
-        Clear();
+        // Still watched since the last run: what that one made is known. Else a fresh start.
+        if (ownsOutput == null || character != Services.PlayerState.ContentId)
+        {
+            Clear();
+            territory = Services.ClientState.TerritoryType;
+            Services.Chat.LogMessage += OnResult;
+            Services.GameInventory.InventoryChangedRaw += OnInventory;
+        }
         character = Services.PlayerState.ContentId;
-        territory = Services.ClientState.TerritoryType;
         ownsOutput = owns;
         Tick();
-        Services.Chat.LogMessage += OnResult;
-        Services.GameInventory.InventoryChangedRaw += OnInventory;
     }
 
-    public void Tick() => Refresh(DateTimeOffset.UtcNow);
+    public void Tick()
+    {
+        working = true;
+        Refresh(DateTimeOffset.UtcNow);
+    }
 
     public LogSaleSelection Next(Func<uint, int> reserve, Func<uint, int>? hqReserve = null)
         => LogSaleSelection.Read(Refresh(DateTimeOffset.UtcNow), () => ledger.Next(reserve, hqReserve, CanSell));
 
     public void Forget(LogSaleSlot sale) => ledger.Forget(sale);
 
+    /// <summary>After a stop: the bags stay watched while something the run made is in them, until the character logs out.</summary>
+    public void WindDown()
+    {
+        if (ownsOutput == null) return;
+        if (!Services.ClientState.IsLoggedIn || Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != character || !ledger.Remembers) Clear();
+        else Hold();
+    }
+
+    /// <summary>
+    /// While paused or stopped: what was just made is still waited for, then the bags are only watched, so a stack the player takes out
+    /// is given up at once and an equal one that comes in is never taken for the run's.
+    /// </summary>
+    public void Hold()
+    {
+        working &= ledger.HasPendingOutputs;
+        Refresh(DateTimeOffset.UtcNow);
+    }
+
     public void Clear()
+    {
+        Unsubscribe();
+        character = 0;
+        ledger.Clear();
+    }
+
+    private void Unsubscribe()
     {
         if (ownsOutput != null)
         {
@@ -64,15 +110,13 @@ internal sealed unsafe class LogbookOutputs
             Services.GameInventory.InventoryChangedRaw -= OnInventory;
         }
         ownsOutput = null;
-        character = 0;
-        ledger.Clear();
     }
 
     private bool Ready => ownsOutput != null && LogbookCharacter.Ready && Services.PlayerState.ContentId == character;
 
     private void OnResult(ILogMessage message)
     {
-        if (!Ready || message.Address == 0) return;
+        if (!Ready || !working || message.Address == 0) return;
         bool? localSource = ((LogMessageQueueItem*)message.Address)->SourceKind switch
         {
             EntityRelationKind.LocalPlayer => true,
@@ -97,6 +141,8 @@ internal sealed unsafe class LogbookOutputs
     {
         if (!Ready) return;
         var now = DateTimeOffset.UtcNow;
+        // The bags first: a stack that only moved is known in its new slot before its old one is reported empty.
+        Refresh(now);
         foreach (var entry in changes)
         {
             var item = entry.Item;
@@ -121,11 +167,10 @@ internal sealed unsafe class LogbookOutputs
     private void InventoryDelta(GameInventoryItem item, int delta, DateTimeOffset now)
     {
         if (item.BaseItemId == 0) return;
-        var bag = (uint)item.ContainerType;
-        if (bag >= 4) { ledger.ExternalChange(item.BaseItemId, item.IsHq, now); return; }
-        var index = item.InventorySlot;
-        if (index >= LogOutputLedger.SlotsPerBag) return;
-        var slot = (int)(bag * LogOutputLedger.SlotsPerBag + index);
+        var bag = Array.IndexOf(Containers, (InventoryType)(uint)item.ContainerType);
+        if (bag < 0) { ledger.ExternalChange(item.BaseItemId, item.IsHq, now); return; }
+        var slot = LogOutputLedger.Index(bag, (int)item.InventorySlot);
+        if (slot < 0) return;
         if (delta <= 0) ledger.BagDebit(slot, item.BaseItemId, item.IsHq, now);
         else ledger.BagIncrease(slot, item.BaseItemId, item.IsHq, delta, now, WorkingOn(item.BaseItemId));
     }
@@ -137,15 +182,16 @@ internal sealed unsafe class LogbookOutputs
         if (territory != here) { ledger.MissedObservation(); territory = here; }
         var inventory = InventoryManager.Instance();
         if (inventory == null) return InventoryUnavailable();
-        for (var bag = 0; bag < 4; bag++)
+        for (var bag = 0; bag < Containers.Length; bag++)
         {
-            var container = inventory->GetInventoryContainer((InventoryType)bag);
-            if (container == null || !container->IsLoaded || container->Items == null || container->Size != LogOutputLedger.SlotsPerBag)
+            var container = inventory->GetInventoryContainer(Containers[bag]);
+            if (container == null || !container->IsLoaded || container->Items == null
+                || bag < LogOutputLedger.MainBags && container->Size != LogOutputLedger.SlotsPerBag)
                 return InventoryUnavailable();
-            for (var i = 0; i < LogOutputLedger.SlotsPerBag; i++)
+            for (var i = 0; i < container->Size && LogOutputLedger.Index(bag, i) is >= 0 and var index; i++)
             {
                 var slot = container->Items + i;
-                scratch[bag * LogOutputLedger.SlotsPerBag + i] = Ordinary(slot)
+                scratch[index] = Ordinary(slot)
                     ? new(slot->ItemId, slot->Flags == InventoryItem.ItemFlags.HighQuality, slot->Quantity, slot->CrafterContentId)
                     : default;
             }
@@ -170,9 +216,7 @@ internal sealed unsafe class LogbookOutputs
     {
         if (Services.Data.GetExcelSheet<Item>().GetRowOrDefault(sale.ItemId) is not { PriceLow: > 0, IsIndisposable: false, AlwaysCollectable: false } item)
             return false;
-        var inventory = InventoryManager.Instance();
-        var container = inventory == null ? null : inventory->GetInventoryContainer((InventoryType)sale.Bag);
-        var slot = container == null || !container->IsLoaded ? null : container->GetInventorySlot(sale.Slot);
+        var slot = LogbookShop.PhysicalSlot(sale);
         if (slot == null || !Ordinary(slot) || slot->ItemId != sale.ItemId || slot->Quantity != sale.Quantity || slot->CrafterContentId != sale.Crafter ||
             (slot->Flags == InventoryItem.ItemFlags.HighQuality) != sale.HighQuality) return false;
         if (item.EquipSlotCategory.RowId == 0) return true;

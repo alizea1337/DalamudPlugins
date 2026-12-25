@@ -314,12 +314,16 @@ public class LogbookSaleIntegrationTests
     }
 
     [Fact]
-    public void A_shop_lost_after_a_sale_is_opened_again_and_one_that_sold_nothing_is_not()
+    public void A_lost_shop_is_opened_again_and_only_a_visit_that_sold_nothing_holds_the_run()
     {
-        Assert.True(LogSaleShop.MayReopen(soldHere: 1, dialogue: false, anotherShop: false));
-        Assert.False(LogSaleShop.MayReopen(soldHere: 0, dialogue: false, anotherShop: false)); // or it would be opened for ever
-        Assert.False(LogSaleShop.MayReopen(soldHere: 1, dialogue: true, anotherShop: false));
-        Assert.False(LogSaleShop.MayReopen(soldHere: 1, dialogue: false, anotherShop: true));
+        Assert.Equal(LogSaleLoss.Reopen, LogSaleShop.Lost(sold: 1, soldHere: 1, inVain: 0, dialogue: false, anotherShop: false));
+        Assert.Equal(LogSaleLoss.Reopen, LogSaleShop.Lost(sold: 0, soldHere: 0, inVain: 0, dialogue: false, anotherShop: false));
+        // Opened again and lost again without a sale: once is enough, or it would be opened for ever.
+        Assert.Equal(LogSaleLoss.Hold, LogSaleShop.Lost(sold: 0, soldHere: 0, inVain: 1, dialogue: false, anotherShop: false));
+        Assert.Equal(LogSaleLoss.EndVisit, LogSaleShop.Lost(sold: 3, soldHere: 0, inVain: 1, dialogue: false, anotherShop: false));
+        // Something the player opened is the player's to close.
+        Assert.Equal(LogSaleLoss.Hold, LogSaleShop.Lost(sold: 1, soldHere: 1, inVain: 0, dialogue: true, anotherShop: false));
+        Assert.Equal(LogSaleLoss.Hold, LogSaleShop.Lost(sold: 1, soldHere: 1, inVain: 0, dialogue: false, anotherShop: true));
     }
 
     [Fact]

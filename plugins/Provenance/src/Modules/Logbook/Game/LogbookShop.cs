@@ -15,7 +15,7 @@ using Provenance.Modules.Logbook.Logic;
 
 namespace Provenance.Modules.Logbook.Game;
 
-/// <summary>Reads the ordinary gil shop and clicks the game's Sell entry for one verified stack in the main bags.</summary>
+/// <summary>Reads the ordinary gil shop and clicks the game's Sell entry for one verified stack in the main bags or the Armoury Chest.</summary>
 internal static unsafe class LogbookShop
 {
     private static readonly Lazy<string> SellLabel = new(() =>
@@ -92,11 +92,13 @@ internal static unsafe class LogbookShop
         return handler == null || handler->CurrentMode == 0 && IsIdle(handler);
     }
 
-    private static InventoryItem* PhysicalSlot(LogSaleSlot sale)
+    private static InventoryType Container(LogSaleSlot sale) => LogbookOutputs.Containers[sale.Bag];
+
+    internal static InventoryItem* PhysicalSlot(LogSaleSlot sale)
     {
-        if (sale.Bag is < 0 or > 3 || sale.Slot < 0 || sale.Quantity <= 0 || sale.ItemId == 0) return null;
+        if (LogOutputLedger.Index(sale.Bag, sale.Slot) < 0 || sale.Quantity <= 0 || sale.ItemId == 0) return null;
         var inv = InventoryManager.Instance();
-        var container = inv == null ? null : inv->GetInventoryContainer((InventoryType)sale.Bag);
+        var container = inv == null ? null : inv->GetInventoryContainer(Container(sale));
         return container == null || !container->IsLoaded || sale.Slot >= container->Size ? null : container->GetInventorySlot(sale.Slot);
     }
 
@@ -109,16 +111,17 @@ internal static unsafe class LogbookShop
 
     public static bool Matches(LogSaleSlot sale) => SameStack(PhysicalSlot(sale), sale);
 
-    // Sorting the bags can move a stack. Count this item's quality and crafter across all four loaded bags.
+    // Sorting the bags can move a stack. Count this item's quality and crafter across every bag a sale can come from.
     public static int? Count(LogSaleSlot sale)
     {
         var inv = InventoryManager.Instance();
         if (inv == null) return null;
         var count = 0;
-        for (var bag = InventoryType.Inventory1; bag <= InventoryType.Inventory4; bag++)
+        foreach (var bag in LogbookOutputs.Containers)
         {
             var container = inv->GetInventoryContainer(bag);
-            if (container == null || !container->IsLoaded || container->Items == null || container->Size != LogOutputLedger.SlotsPerBag) return null;
+            if (container == null || !container->IsLoaded || container->Items == null
+                || bag <= InventoryType.Inventory4 && container->Size != LogOutputLedger.SlotsPerBag) return null;
             foreach (ref var item in new Span<InventoryItem>(container->Items, (int)container->Size))
                 if (!item.IsSymbolic && item.ItemId == sale.ItemId && item.IsHighQuality() == sale.HighQuality && item.CrafterContentId == sale.Crafter)
                     count += item.Quantity;
@@ -167,7 +170,7 @@ internal static unsafe class LogbookShop
         if (context == null || inventory == null) return false;
         owner = InventoryWindow;
         if (owner == 0) return false;
-        context->OpenForItemSlot((InventoryType)sale.Bag, sale.Slot, 0, owner);
+        context->OpenForItemSlot(Container(sale), sale.Slot, 0, owner);
         return true;
     }
 
@@ -176,7 +179,7 @@ internal static unsafe class LogbookShop
         var context = AgentInventoryContext.Instance();
         var menu = Interact.Ready("ContextMenu");
         return menu != null && context != null && owner != 0 && context->GetAddonId() == menu->Id && context->OwnerAddonId == owner
-            && context->TargetInventoryId == (InventoryType)sale.Bag && context->TargetInventorySlotId == sale.Slot
+            && context->TargetInventoryId == Container(sale) && context->TargetInventorySlotId == sale.Slot
             && SameStack(context->TargetInventorySlot, sale) && Matches(sale);
     }
 
@@ -263,5 +266,5 @@ internal static unsafe class LogbookShop
 
     private static bool IsSale(ShopEventHandler* handler, LogSaleSlot sale)
         => handler != null && handler->TransactionType == 2 && handler->TransactionItemId == sale.ItemId
-            && handler->SellInventoryType == (InventoryType)sale.Bag && handler->SellInventorySlot == sale.Slot;
+            && handler->SellInventoryType == Container(sale) && handler->SellInventorySlot == sale.Slot;
 }

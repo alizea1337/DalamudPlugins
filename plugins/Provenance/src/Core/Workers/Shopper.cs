@@ -142,7 +142,7 @@ internal sealed unsafe class Shopper
         again.Reset();
         IsPaused = false;
         pauseRequested = pauseBeforeNext = false;
-        startCounts = stops.SelectMany(g => g).Select(p => p.ItemId).Distinct().ToDictionary(id => id, GameState.BagCount);
+        startCounts = stops.SelectMany(g => g).Select(p => p.ItemId).Distinct().ToDictionary(id => id, GameState.ReceivedCount);
         if (stops.Count == 0) { step = Step.Done; return; }
         if (core.Recovery.Blocker is { } blocked) { Failure = Status = blocked; step = Step.Failed; return; }
         StartStop();
@@ -183,7 +183,7 @@ internal sealed unsafe class Shopper
         step = Step.Travel;
     }
 
-    private int Bought(uint item) => GameState.BagCount(item) - startCounts.GetValueOrDefault(item);
+    private int Bought(uint item) => GameState.ReceivedCount(item) - startCounts.GetValueOrDefault(item);
 
     private Purchase? NextToBuy() => Stop.FirstOrDefault(p => Bought(p.ItemId) < p.Amount);
 
@@ -399,7 +399,7 @@ internal sealed unsafe class Shopper
         var dialog = Interact.Ready("SelectYesno");
         if (dialog == null) return QuestionAnswer.None;
         if (order == null || Scene.Busy || !order.CanDecline(FailureWindow.CurrentActor(), Interact.VisibleWindow("Shop"),
-            GameState.BagCount(order.Item), dialog->Id)) return QuestionAnswer.NotOurs;
+            GameState.ReceivedCount(order.Item), dialog->Id)) return QuestionAnswer.NotOurs;
         order.Dialog = dialog->Id;
         var exact = order.Bind(bind);
         var prompt = Questions.Prompt();
@@ -542,8 +542,8 @@ internal sealed unsafe class Shopper
         if (OtherPurchasePending) { Fail(L("Another vendor purchase is still pending.")); return; }
         if (spending?.PendingFor(this) is > 0 and var item)
         {
-            var receipt = boundPurchase == null ? spending.Read(GameState.BagCount(item), DateTime.UtcNow, this)
-                : spending.ReadBound(boundPurchase, Stock.BagsReady() ? GameState.BagCount(item) : null,
+            var receipt = boundPurchase == null ? spending.Read(GameState.ReceivedCount(item), DateTime.UtcNow, this)
+                : spending.ReadBound(boundPurchase, Stock.BagsReady() ? GameState.ReceivedCount(item) : null,
                     Stock.CurrencyReady() ? GameState.BagCount(1) : null, DateTime.UtcNow, this);
             if (receipt == ExchangeState.TimedOut)
             {
@@ -608,7 +608,7 @@ internal sealed unsafe class Shopper
         }
 
         var left = next.Amount - Bought(next.ItemId);
-        var amount = Math.Min(99, left);
+        var amount = VendorPurchase.AtOnce(left, GameState.StackSize(next.ItemId));
         if (spending != null && core.Config.Buying.VendorMaxPrice is var cap and > 0 && items[index].CostAmount > cap)
         {
             Fail(L($"The price of {core.Plans.Catalog!.ItemName(next.ItemId)} exceeds your vendor price cap."));
@@ -634,7 +634,7 @@ internal sealed unsafe class Shopper
             }
         }
         Status = L($"Buying {amount}× {core.Plans.Catalog!.ItemName(next.ItemId)}");
-        var held = GameState.BagCount(next.ItemId);
+        var held = GameState.ReceivedCount(next.ItemId);
         VendorPurchase? order = null;
         // The purchase is a callback: never while the game has scene tasks pending, and not for longer than the wait allows.
         var now = Environment.TickCount64;

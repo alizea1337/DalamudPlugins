@@ -51,7 +51,7 @@ internal sealed class RestorationBuyer
         if (Settings.PendingPurchase is not { } receipt) return null;
         if (!Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != Settings.PurchaseOwner)
             return L("The character who started the exchange must check its receipt.");
-        if (receipt.Check(GameState.BagCount(receipt.Item), GameState.CurrencyCount(RestorationShop.Scrip)) != PurchaseEvidence.Received)
+        if (receipt.Check(GameState.ReceivedCount(receipt.Item), GameState.CurrencyCount(RestorationShop.Scrip)) != PurchaseEvidence.Received)
             return L("Check your bags and scrip balance before clearing the pending exchange.");
         if (Settings.Shopping.FirstOrDefault(w => w.ItemId == receipt.Item) is { } wish)
         {

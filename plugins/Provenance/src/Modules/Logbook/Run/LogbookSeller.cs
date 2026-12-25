@@ -31,7 +31,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
     private ulong character, actor;
     private bool spoke, requestedBags;
     private readonly ArrivalLook arrival = new();
-    private int sold, soldHere;
+    private int sold, soldHere, reopenedInVain;
     private uint shopWindow, contextOwner, openedBags;
     private DateTime deadline, nextAction;
     private LogSaleMenu preparation = new();
@@ -50,7 +50,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         Failure = null;
         nextAction = default;
         again.Reset();
-        sold = 0;
+        sold = reopenedInVain = 0;
         character = Services.PlayerState.ContentId;
         if (!CheckGil(LogbookShop.Gil, first)) return;
         if (UnexpectedWindow(null))
@@ -78,7 +78,8 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
     private void TryAnother(string reason)
     {
         var missed = vendor!.NpcId;
-        if (sold > 0 || merchants.Next(missed, Merchants(), m => m.NpcId) is not { } merchant) { Fail(reason); return; }
+        if (sold > 0) { EndEarly(reason); return; }
+        if (merchants.Next(missed, Merchants(), m => m.NpcId) is not { } merchant) { Fail(reason); return; }
         DebugLog.Write("logbook", $"Merchant {missed} left out ({reason}); trying merchant {merchant.NpcId} in zone {merchant.TerritoryId}.");
         Cancel();
         Visit(merchant);
@@ -139,6 +140,9 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
         {
             if (transaction != null) { TickReceipt(now); return; }
             TraceTimeout();
+            if (Ready && !Scene.Busy && step == Step.Context && MenuGivenUp) { Keep("its menu didn't open or never filled"); return; }
+            if (Ready && step == Step.Talk) { TryAnother(L("The merchant visit took too long.")); return; }
+            if (Ready && step == Step.Reopen && sold > 0) { EndEarly(L("The merchant visit took too long.")); return; }
             if (Ready && step == Step.Choose && LogbookShop.AnyDialog) Fail(L("Another inventory menu or dialogue opened at the merchant."));
             else if (Ready && step == Step.Choose && !Scene.Busy) ShopGone(now, L("The merchant visit took too long."));
             else Fail(L("The merchant visit took too long."));
@@ -208,7 +212,12 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
     private void ShopGone(DateTime now, string reason)
     {
         DebugLog.Write("logbook", $"[!] {reason} Opened as shop {vendor!.ShopId} in window {shopWindow}, {soldHere} stacks sold in it; now {LogbookShop.Describe()}.");
-        if (!LogSaleShop.MayReopen(soldHere, LogbookShop.AnyDialog, LogbookShop.Shown is var shown && shown != 0 && shown != vendor.ShopId)) { Fail(reason); return; }
+        switch (LogSaleShop.Lost(sold, soldHere, reopenedInVain, LogbookShop.AnyDialog, LogbookShop.Shown is var shown && shown != 0 && shown != vendor.ShopId))
+        {
+            case LogSaleLoss.Hold: Fail(reason); return;
+            case LogSaleLoss.EndVisit: EndEarly(reason); return;
+        }
+        if (soldHere == 0) reopenedInVain++;
         Interact.Close("Shop");
         contextOwner = 0;
         Move(Step.Reopen, L($"Opening the shop at {vendor.NpcName}"), 8);
@@ -313,8 +322,23 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
             Move(Step.Receipt, L("Waiting for the merchant to pay for the stack"), 12);
             transaction = new(new LogSaleReceipt(before, selected.Quantity, gil.GetValueOrDefault()), deadline);
             DebugLog.Write("logbook", $"Merchant sale clicked, item {selected.ItemId} x{selected.Quantity}.");
-        }) == false)
-            Fail(UnconfirmedSale ? CheckLastSale : L("This merchant did not offer to buy the selected stack."));
+        }) != false) return;
+        if (UnconfirmedSale) Fail(CheckLastSale);
+        else if (MenuGivenUp) Keep("the merchant didn't offer to buy it");
+        else Fail(L("This merchant did not offer to buy the selected stack."));
+    }
+
+    // No question or quantity window, and an open menu is the one this visit asked for.
+    private bool MenuGivenUp => !Interact.IsOpen("SelectYesno") && !Interact.IsOpen("InputNumeric")
+        && (!Interact.IsOpen("ContextMenu") || LogbookShop.OwnsContext(selected, contextOwner));
+
+    /// <summary>One stack that can't be sold doesn't hold up the others: it stays in the bags for good.</summary>
+    private void Keep(string why)
+    {
+        DebugLog.Write("logbook", $"[!] Item {selected.ItemId} x{selected.Quantity} from bag {selected.Bag} is kept: {why}.");
+        forgetStack(selected);
+        if (Interact.IsOpen("ContextMenu")) Interact.Close("ContextMenu");
+        Move(Step.DismissContext, L("Keeping the stack and checking the remaining Logbook items"), 8);
     }
 
     // A stack no longer to be sold is kept without a menu to close; otherwise asks for the menu again under the same owner rules.
@@ -354,7 +378,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
             return;
         }
         transaction = null;
-        if (progress == LogSaleProgress.Sold) { sold++; soldHere++; }
+        if (progress == LogSaleProgress.Sold) { sold++; soldHere++; reopenedInVain = 0; }
         DebugLog.Write("logbook", $"Merchant {progress}, item {selected.ItemId} x{selected.Quantity}, {sold} stacks sold this visit.");
         if (progress == LogSaleProgress.Sold || sale.ProtectedStack) forgetStack(selected);
         Move(Step.Choose, L("Checking the next Logbook stack"), 12);
@@ -456,6 +480,14 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
     }
 
     private void Finish() { Cancel(); step = Step.Done; Status = L("Finished selling Logbook items"); }
+
+    /// <summary>The visit can't go on but sold something, so the bags have room again: the run goes on, and sells the rest on its next visit.</summary>
+    private void EndEarly(string reason)
+    {
+        DebugLog.Write("logbook", $"[!] Merchant visit ended at {step} after {sold} stacks: {reason}");
+        Finish();
+    }
+
     private void Fail(string reason)
     {
         // An open sale puts its own message in this one's place: the reason is kept here.

@@ -14,7 +14,8 @@ namespace Provenance.Modules.Logbook.Run;
 internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, ILogDiscipline> disciplines) : IActivity
 {
     private LogSession? session;
-    private LogbookOutputs? outputs;
+    /// <summary>What the runs made and haven't sold yet; it outlives a stop.</summary>
+    private readonly LogbookOutputs outputs = new();
     private LogbookSales? sales;
     private ulong character;
     private DateTimeOffset started, loadingBy;
@@ -70,7 +71,6 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         Kind = kind;
         var gil = GameState.BagCount(1);
         discipline.StartSession(gil);
-        outputs = new LogbookOutputs();
         outputs.Start(discipline);
         sales = new LogbookSales(core, outputs, disciplines[LogKind.Crafting].Recorded, GearBlocker);
         session = new LogSession(discipline, entries, gil, kind != LogKind.Crafting, GearBlocker, sales);
@@ -101,7 +101,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
 
     public void Tick()
     {
-        if (session is not { Active: true } run) return;
+        if (session is not { Active: true } run) { outputs.WindDown(); return; }
         var now = DateTimeOffset.UtcNow;
         var who = Services.PlayerState.IsLoaded ? Services.PlayerState.ContentId : 0;
         if (!Services.ClientState.IsLoggedIn || Services.Condition[ConditionFlag.LoggingOut] || who != 0 && who != character)
@@ -112,7 +112,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         if (who == 0 || Services.Objects.LocalPlayer is not { } player ||
             Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51])
         {
-            outputs?.Tick();
+            outputs.Tick();
             if (Kind == LogKind.Crafting) core.RecipeProduction.InterruptHuntCheck();
             if (loadingBy == default) loadingBy = now.AddMinutes(2);
             if (now >= loadingBy) Stop(L("The area did not finish loading."), true, true);
@@ -126,7 +126,8 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
             Stop(L("Your character can no longer work on this log."), true, true);
             return;
         }
-        outputs!.Tick();
+        if (run.Paused) { outputs.Hold(); loadingBy = default; return; }
+        outputs.Tick();
         if (!outputs.InventoryReady)
         {
             if (Kind == LogKind.Crafting) core.RecipeProduction.InterruptHuntCheck();
@@ -135,7 +136,6 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
             return;
         }
         loadingBy = default;
-        if (run.Paused) return;
         var sellOutputs = Kind != LogKind.Hunting && core.Config.LogbookSellWhenLow;
         var free = Stock.FreeSlots();
         if (sellOutputs) sales!.ScanRecipes(free);
@@ -149,7 +149,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         foreach (var note in run.TakeNotes()) Note(note);
         if (run.Current != previous && run.Current is { } next) Note(L($"Working on {next.Name} (log entry {next.Id})."));
         if (!run.Active || run.Paused) Note(run.Status);
-        if (!run.Active) ClearOutputs();
+        if (!run.Active) sales = null;
     }
 
     /// <summary>Paused from outside (the character didn't stand up): as the Pause button, with the reason in the log.</summary>
@@ -183,12 +183,13 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     public void Resume()
     {
         if (!Paused) return;
-        if (outputs?.InventoryReady != true) { Services.Chat.PrintError("[Provenance] " + L("Wait for your bags to finish loading.")); return; }
+        outputs.Tick();
+        if (!outputs.InventoryReady) { Services.Chat.PrintError("[Provenance] " + L("Wait for your bags to finish loading.")); return; }
         if (sales?.ResumeBlocker() is { } saleProblem) { Services.Chat.PrintError("[Provenance] " + saleProblem); return; }
         if (OtherPlugins.StartBlocker(WorkOf(Kind), lookFirst: true) is { } conflict) { Note(conflict); Services.Chat.PrintError("[Provenance] " + conflict); return; }
         var free = Stock.FreeSlots();
         if (LogSession.InventoryBlocker(free, core.Config.Security.MinFreeSlots) is { } inventory &&
-            !(core.Config.LogbookSellWhenLow && free < LogSession.SellBelowFreeSlots && (outputs?.HasOutputs == true || outputs?.HasPendingOutputs == true)))
+            !(core.Config.LogbookSellWhenLow && free < LogSession.SellBelowFreeSlots && (outputs.HasOutputs || outputs.HasPendingOutputs)))
         { Services.Chat.PrintError("[Provenance] " + inventory); return; }
         session!.Resume(DateTimeOffset.UtcNow);
     }
@@ -198,14 +199,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         if (!Active) return;
         DebugLog.Write(Key, $"stop requested ({reason ?? "stop command"}, problem {problem}, immediate {now})");
         session!.Stop(reason ?? L("Stopped."), problem, now, DateTimeOffset.UtcNow);
-        if (!Active) { ClearOutputs(); Note(Status); }
-    }
-
-    private void ClearOutputs()
-    {
-        outputs?.Clear();
-        outputs = null;
-        sales = null;
+        if (!Active) { sales = null; Note(Status); }
     }
 
     private readonly RunLog log = new();
@@ -222,7 +216,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     public void Unload()
     {
         Stop(L("Provenance was unloaded."), true, true);
-        ClearOutputs();
+        outputs.Clear();
         foreach (var discipline in disciplines.Values) discipline.Reset();
     }
 }

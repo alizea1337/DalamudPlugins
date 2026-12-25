@@ -17,7 +17,7 @@ public sealed class LogbookOutputTests
     {
         var action = (LogOutputAction)kind;
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         book.Observe(bags, Now);
         var crafter = action == LogOutputAction.Craft ? 81ul : 0;
         bags[0] = new(7, true, 1, crafter);
@@ -42,7 +42,7 @@ public sealed class LogbookOutputTests
     public void ALateCatchMustMatchTheOwnedActionQualityItemQuantityAndWindow(object lateAction, bool hq, uint fish, int number, int delay)
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         book.Observe(bags, Now);
         bags[0] = new(7, true, 1);
         book.Observe(bags, Now, _ => LogOutputAction.Rod);
@@ -57,7 +57,7 @@ public sealed class LogbookOutputTests
     public void AnIdleGainCannotIncreaseTheQuantityCoveredByTheWorkersEarlierAction()
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         book.Observe(bags, Now);
         bags[0] = new(7, true, 1);
         book.Observe(bags, Now, _ => LogOutputAction.Rod);
@@ -74,7 +74,7 @@ public sealed class LogbookOutputTests
     public void IdlePurchasesAndPreloadingGainsCannotAdoptAManualReceipt()
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         Assert.False(book.InventoryReady);
         book.Observe(bags, Now);
         Assert.True(book.InventoryReady);
@@ -101,7 +101,7 @@ public sealed class LogbookOutputTests
     public void CompetingBagGainsWaitForBothSlotsAndTheCorrectCrafter(int transferredCrafter, int expectedCrafter, bool distinct)
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         book.Observe(bags, Now);
         bags[0] = new(7, false, 1, (ulong)transferredCrafter);
         book.Observe(bags, Now, _ => LogOutputAction.Craft);
@@ -124,7 +124,7 @@ public sealed class LogbookOutputTests
     public void AnExternalInventoryChangeCanDisqualifyEvenAnExactBagGain(int crafter)
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         book.Observe(bags, Now);
         bags[1] = new(7, false, 1, (ulong)crafter);
         book.Observe(bags, Now, _ => LogOutputAction.Craft);
@@ -143,7 +143,7 @@ public sealed class LogbookOutputTests
     public void TheLocalCraftCannotClaimUnsignedOrForeignGearWhenItsOutputLandsOutsideTheBags(int transferredCrafter)
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         book.Observe(bags, Now);
         bags[0] = new(7, false, 1, (ulong)transferredCrafter);
         book.Observe(bags, Now, _ => LogOutputAction.Craft);
@@ -158,7 +158,7 @@ public sealed class LogbookOutputTests
     public void ReceiptAndBagChangeWithoutMatchingInventoryEvidenceExpire()
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         book.Observe(bags, Now);
         book.Produced(7, false, 1, Now);
         bags[1] = new(7, false, 1);
@@ -173,7 +173,7 @@ public sealed class LogbookOutputTests
     public void ANativeRemovalBetweenBagPollsDropsOnlyTheRemovedStack()
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         book.Observe(bags, Now);
         bags[0] = bags[1] = new(7, false, 1);
         book.Observe(bags, Now, _ => LogOutputAction.Craft);
@@ -189,7 +189,7 @@ public sealed class LogbookOutputTests
     public void OnlyTheFreshStackOfAConfirmedOutputCanGoToTheShop()
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         bags[0] = new(7, false, 5);
         book.Observe(bags, Now);
         bags[0] = new(7, false, 7);
@@ -237,7 +237,7 @@ public sealed class LogbookOutputTests
     public void SortingAndAReplacedPieceOfGearCannotInheritSaleCredit()
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         book.Observe(bags, Now);
         bags[0] = new(7, true, 1, Crafter: 24);
         book.Observe(bags, Now, _ => LogOutputAction.Craft);
@@ -258,7 +258,7 @@ public sealed class LogbookOutputTests
     public void DebitsExhaustCreditsAndLaterBagContentsNeedTheirOwnAward()
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         book.Observe(bags, Now);
         book.Produced(5, false, 3, Now);
         bags[2] = new(5, false, 3);
@@ -280,7 +280,7 @@ public sealed class LogbookOutputTests
     public void SaleRespectsCombinedStockHqReserveAndProtectedIngredients()
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         bags[1] = new(41, false, 4);
         book.Observe(bags, Now);
         bags[2] = new(41, true, 2);
@@ -298,7 +298,7 @@ public sealed class LogbookOutputTests
     public void ASaleAcknowledgementCannotConsumeAReplacementOrAnotherQuality()
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         book.Observe(bags, Now);
         bags[0] = new(53, true, 1);
         book.Observe(bags, Now, _ => LogOutputAction.Craft);
@@ -316,7 +316,7 @@ public sealed class LogbookOutputTests
     public void ALateAwardDuringABagSortCannotAuthorizeTheNextUnrelatedDeposit()
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         bags[0] = new(32, false, 1);
         book.Observe(bags, Now);
         bags[1] = bags[0];
@@ -334,7 +334,7 @@ public sealed class LogbookOutputTests
     public void TheFirstPersonAndPublicPresentationOfOneAwardCanOnlyCreditItOnce()
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         book.Observe(bags, Now);
         book.Produced(32, false, 1, Now);
         bags[0] = new(32, false, 1);
@@ -352,7 +352,7 @@ public sealed class LogbookOutputTests
     public void ItemsAddedOutsideTheOwnedActionCannotBePairedWithALaterResult()
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         book.Observe(bags, Now);
         bags[0] = new(39, false, 1);
         book.Observe(bags, Now.AddMilliseconds(10), workingOn: _ => null);
@@ -371,7 +371,7 @@ public sealed class LogbookOutputTests
     public void LoadingAnAreaKeepsUnchangedOwnedStacksAndDropsUnsettledAwardsAndChangedSlots()
     {
         var book = new LogOutputLedger();
-        var bags = new LogBagItem[140];
+        var bags = new LogBagItem[LogOutputLedger.Slots];
         book.Observe(bags, Now);
         bags[0] = new(7, false, 1);
         bags[1] = new(8, false, 2);
@@ -397,6 +397,99 @@ public sealed class LogbookOutputTests
         book.Observe(bags, loading.AddSeconds(3));
         Assert.Equal(new LogSaleSlot(0, 0, 7, false, 1), book.Next(_ => 0));
         book.Forget(new(0, 0, 7, false, 1));
+        Assert.Null(book.Next(_ => 0));
+    }
+
+    /// <summary>A ledger with one crafted piece in the given slots, all awarded and settled.</summary>
+    private static (LogOutputLedger Book, LogBagItem[] Bags) Crafted(params int[] slots)
+    {
+        var book = new LogOutputLedger();
+        var bags = new LogBagItem[LogOutputLedger.Slots];
+        book.Observe(bags, Now);
+        foreach (var slot in slots) bags[slot] = new(7, false, 1, Crafter: 81);
+        book.Observe(bags, Now, _ => LogOutputAction.Craft);
+        foreach (var slot in slots) book.BagIncrease(slot, 7, false, 1, Now, LogOutputAction.Craft);
+        book.Produced(7, false, slots.Length, Now, crafter: 81);
+        book.Observe(bags, Now.AddSeconds(3));
+        return (book, bags);
+    }
+
+    [Fact]
+    public void GearTheGamePutStraightIntoTheArmouryChestIsSoldToo()
+    {
+        // The game's own setting, on by default: new gear goes to the Armoury Chest, not the bags.
+        var (book, _) = Crafted(LogOutputLedger.Index(bag: 5, slot: 49));
+        Assert.True(book.HasOutputs);
+        Assert.Equal(new LogSaleSlot(5, 49, 7, false, 1, 81), book.Next(_ => 0));
+        book.Forget(new(5, 49, 7, false, 1, 81));
+        Assert.Null(book.Next(_ => 0));
+    }
+
+    [Theory]
+    [InlineData(0, 34, 34)]
+    [InlineData(3, 34, 139)]
+    [InlineData(4, 0, 140)]
+    [InlineData(4, 49, 189)]
+    [InlineData(0, 35, -1)]
+    [InlineData(4, 50, -1)]
+    [InlineData(-1, 0, -1)]
+    [InlineData(15, 0, -1)]
+    public void EveryBagSlotHasItsOwnPlaceInTheLedger(int bag, int slot, int index)
+        => Assert.Equal(index, LogOutputLedger.Index(bag, slot));
+
+    [Fact]
+    public void WhatTheRunMadeIsStillKnownWhenTheBagsAreSorted()
+    {
+        var (book, bags) = Crafted(0, 1);
+        bags[0] = new(9, false, 3);
+        bags[1] = default;
+        bags[20] = bags[LogOutputLedger.Index(4, 2)] = new(7, false, 1, Crafter: 81);
+        book.Observe(bags, Now.AddMinutes(5));
+        Assert.Equal(new LogSaleSlot(0, 20, 7, false, 1, 81), book.Next(_ => 0));
+        book.Forget(new(0, 20, 7, false, 1, 81));
+        Assert.Equal(new LogSaleSlot(4, 2, 7, false, 1, 81), book.Next(_ => 0));
+        book.Forget(new(4, 2, 7, false, 1, 81));
+        Assert.Null(book.Next(_ => 0));
+    }
+
+    [Theory]
+    [InlineData(0)]  // back into the very slot the run's stack was in
+    [InlineData(20)]
+    public void AnEqualStackThatComesInAfterTheRunsOwnLeftIsThePlayers(int slot)
+    {
+        var (book, bags) = Crafted(0);
+        bags[0] = default; // sold, used up or given to a retainer while the run was paused or stopped
+        book.Observe(bags, Now.AddMinutes(1));
+        Assert.False(book.Remembers);
+        bags[slot] = new(7, false, 1, Crafter: 81); // an older one of the player's, out of a retainer
+        book.Observe(bags, Now.AddMinutes(2));
+        book.Observe(bags, Now.AddMinutes(3));
+        Assert.Null(book.Next(_ => 0));
+    }
+
+    [Fact]
+    public void WhenThePlayersEqualStackMovesWithTheRunsNeitherIsSold()
+    {
+        var (book, bags) = Crafted(0);
+        bags[5] = new(7, false, 1, Crafter: 81); // the player's own
+        book.Observe(bags, Now.AddMinutes(1));
+        (bags[0], bags[5]) = (default, default);
+        bags[10] = bags[11] = new(7, false, 1, Crafter: 81);
+        book.Observe(bags, Now.AddMinutes(2));
+        Assert.Null(book.Next(_ => 0));
+    }
+
+    [Fact]
+    public void AStackThatChangedWhileNothingWasWatchedIsGivenUp()
+    {
+        var (book, bags) = Crafted(0, 1);
+        book.MissedObservation();
+        Assert.True(book.Remembers);
+        bags[0] = default;
+        bags[20] = new(7, false, 1, Crafter: 81);
+        book.Observe(bags, Now.AddMinutes(5));
+        Assert.Equal(new LogSaleSlot(0, 1, 7, false, 1, 81), book.Next(_ => 0));
+        book.Forget(new(0, 1, 7, false, 1, 81));
         Assert.Null(book.Next(_ => 0));
     }
 }

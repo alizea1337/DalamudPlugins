@@ -23,7 +23,7 @@ internal sealed partial class RelicRun
     {
         if (Active || Character == 0 || Who != Character || State is not { PendingVendor: { } order } state
             || core.Activities.AnyActive || QuestSteps.Loading || Scene.Busy || !Stock.BagsReady()) return;
-        var held = GameState.BagCount(order.Item);
+        var held = GameState.ReceivedCount(order.Item);
         var limited = RelicRunState.VendorProblem(state.GilSpent, Settings.MaxGilPerRun, core.Config.Security.MaxGilPerRun);
         var closed = !GameState.Occupied && RelicWindows.Unexpected() == null;
         var gil = Stock.CurrencyReady() ? GameState.BagCount(1) : (int?)null;

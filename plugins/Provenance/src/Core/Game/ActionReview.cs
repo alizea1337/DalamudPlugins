@@ -81,7 +81,7 @@ internal sealed class ActionReview(CoreContext core) : IFrameObserver
         {
             ActionKind.Company => GameState.BagCount(action.Item, action.HighQuality),
             ActionKind.Delivery or ActionKind.Appraisal => GameState.Collectables(action.Item).Count,
-            _ => GameState.BagCount(action.Item),
+            _ => GameState.ReceivedCount(action.Item),
         };
         var request = RequestEvidence.Unknown;
         if (readers.TryGetValue(action.Kind, out var read))

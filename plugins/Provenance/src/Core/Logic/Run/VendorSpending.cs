@@ -25,6 +25,9 @@ public sealed record VendorPurchase(uint Item, int Count, uint Price, int Before
     public ushort Dialog { get; set; }
     internal long Cost => (long)Count * Price;
 
+    /// <summary>How many to ask a shop for in one go: its window takes 99, and what doesn't stack (gear) comes one at a time.</summary>
+    internal static int AtOnce(int left, int stackSize) => Math.Min(Math.Min(99, left), Math.Max(1, stackSize));
+
     internal QuestionShape? Bind(Func<uint, int, uint, QuestionShape?> render) =>
         Item != 0 && Count is > 0 and <= 99 && Cost is > 0 and <= uint.MaxValue ? render(Item, Count, Price) : null;
 

@@ -1918,7 +1918,7 @@ internal sealed unsafe class CosmicRun : IActivity
         if (Settings.PendingPurchase is not { } receipt) return null;
         if (!Services.PlayerState.IsLoaded || Settings.PurchaseOwner != Services.PlayerState.ContentId)
             return L("The character who started the exchange must check its receipt.");
-        if (!receipt.Received(GameState.BagCount(receipt.Item), GameState.CurrencyCount(receipt.Currency)))
+        if (!receipt.Received(GameState.ReceivedCount(receipt.Item), GameState.CurrencyCount(receipt.Currency)))
             return L("Check the last planetary exchange in your bags before starting another run.");
         var list = capMateria.Count > 0 ? capMateria : Settings.Shopping;
         if (!ArtifactRun.RecordPurchased(Settings, receipt) && list.FirstOrDefault(w => w.ItemId == receipt.Item) is { } wish)

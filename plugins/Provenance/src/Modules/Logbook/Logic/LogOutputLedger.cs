@@ -5,7 +5,7 @@ namespace Provenance.Modules.Logbook.Logic;
 
 internal readonly record struct LogBagItem(uint ItemId, bool HighQuality, int Quantity, ulong Crafter = 0);
 
-/// <summary>One whole stack in a character bag. Bag 0 is Inventory1.</summary>
+/// <summary>One whole stack in a character bag. Bag 0 is Inventory1; from <see cref="LogOutputLedger.MainBags"/> on they are the Armoury Chest's parts.</summary>
 internal readonly record struct LogSaleSlot(int Bag, int Slot, uint ItemId, bool HighQuality, int Quantity, ulong Crafter = 0);
 
 /// <summary>A stock read can be unavailable, readable with no eligible stack, or ready to sell a selected stack.</summary>
@@ -18,7 +18,9 @@ internal readonly record struct LogSaleSelection(bool Readable, LogSaleSlot? Sta
 /// <summary>Pairs an owned action's result with the matching bag increase, whichever arrived first.</summary>
 internal sealed class LogOutputLedger
 {
-    public const int SlotsPerBag = 35, Slots = 4 * SlotsPerBag;
+    public const int MainBags = 4, SlotsPerBag = 35, ArmouryBags = 11, ArmourySlots = 50;
+    private const int MainSlots = MainBags * SlotsPerBag;
+    public const int Slots = MainSlots + ArmouryBags * ArmourySlots;
     private static readonly TimeSpan ResultWindow = TimeSpan.FromSeconds(2);
     private readonly LogBagItem[] last = new LogBagItem[Slots];
     private readonly Dictionary<int, int> owned = [];
@@ -44,7 +46,14 @@ internal sealed class LogOutputLedger
         public int SeenWhileOwned => Math.Max(OwnedPhysical, OwnedInventory);
     }
 
+    /// <summary>A slot's place in the observed list, or -1 for one that isn't watched.</summary>
+    public static int Index(int bag, int slot) => bag is < 0 or >= MainBags + ArmouryBags || slot < 0 || slot >= (bag < MainBags ? SlotsPerBag : ArmourySlots) ? -1
+        : bag < MainBags ? bag * SlotsPerBag + slot : MainSlots + (bag - MainBags) * ArmourySlots + slot;
+
     public bool InventoryReady => initialised && !missedObservation;
+
+    /// <summary>Something of the run's is still known, or its receipt is awaited (true during an area load too).</summary>
+    public bool Remembers => owned.Count > 0 || HasPendingOutputs;
 
     public bool HasOutputs
     {
@@ -69,7 +78,7 @@ internal sealed class LogOutputLedger
 
     public void Observe(ReadOnlySpan<LogBagItem> bags, DateTimeOffset now, Func<uint, LogOutputAction?>? workingOn = null)
     {
-        if (bags.Length != Slots) throw new ArgumentException("Expected all four main bags.", nameof(bags));
+        if (bags.Length != Slots) throw new ArgumentException("Expected the four main bags and the Armoury Chest.", nameof(bags));
         if (!initialised || missedObservation)
         {
             if (missedObservation)
@@ -81,6 +90,7 @@ internal sealed class LogOutputLedger
             return;
         }
         if (bags.SequenceEqual(last)) { Settle(now); return; }
+        var moved = Moved(bags);
         // A move, a split or a sort can look like an acquisition at its destination. Discard simultaneous
         // increases of the same kind whenever units left a slot. Debits use the run's units first.
         for (var i = 0; i < Slots; i++)
@@ -104,8 +114,36 @@ internal sealed class LogOutputLedger
             if (gain <= 0) continue;
             RecordGain((next.ItemId, next.HighQuality), i, gain, now, workingOn?.Invoke(next.ItemId), physical: true);
         }
+        foreach (var (slot, amount) in moved) owned[slot] = amount;
         bags.CopyTo(last);
         Settle(now);
+    }
+
+    /// <summary>
+    /// Whole stacks of the run's that only changed their place in this look (sorted, or moved between the bags and the Armoury Chest): as
+    /// many exactly alike appeared elsewhere as left their slots, and every one that left was the run's. Anything else is given up:
+    /// an equal stack that turns up later can be the player's own.
+    /// </summary>
+    private List<(int Slot, int Amount)> Moved(ReadOnlySpan<LogBagItem> bags)
+    {
+        var left = new Dictionary<LogBagItem, int>();
+        foreach (var (slot, amount) in owned)
+            if (last[slot] != bags[slot] && amount == last[slot].Quantity) left[last[slot]] = left.GetValueOrDefault(last[slot]) + 1;
+        var moved = new List<(int, int)>();
+        foreach (var (stack, count) in left)
+        {
+            var gone = 0;
+            var places = new List<int>();
+            for (var i = 0; i < Slots; i++)
+            {
+                if (last[i] == bags[i]) continue;
+                if (last[i] == stack) gone++;
+                if (bags[i] == stack) places.Add(i);
+            }
+            if (gone == count && places.Count == count)
+                foreach (var i in places) moved.Add((i, stack.Quantity));
+        }
+        return moved;
     }
 
     private static int SameQuantity(LogBagItem item, LogBagItem other)
@@ -258,12 +296,13 @@ internal sealed class LogOutputLedger
     }
 
     private static LogSaleSlot At(int i, LogBagItem item)
-        => new(i / SlotsPerBag, i % SlotsPerBag, item.ItemId, item.HighQuality, item.Quantity, item.Crafter);
+        => i < MainSlots ? new(i / SlotsPerBag, i % SlotsPerBag, item.ItemId, item.HighQuality, item.Quantity, item.Crafter)
+            : new(MainBags + (i - MainSlots) / ArmourySlots, (i - MainSlots) % ArmourySlots, item.ItemId, item.HighQuality, item.Quantity, item.Crafter);
 
     public void Forget(LogSaleSlot sale)
     {
-        var i = sale.Bag * SlotsPerBag + sale.Slot;
-        if (sale.Bag is >= 0 and < 4 && sale.Slot is >= 0 and < SlotsPerBag && At(i, last[i]) == sale) owned.Remove(i);
+        var i = Index(sale.Bag, sale.Slot);
+        if (i >= 0 && At(i, last[i]) == sale) owned.Remove(i);
     }
 
     public void MissedObservation()

@@ -24,6 +24,15 @@ public sealed class RecipeVendorSpendingTests
         Assert.Equal(1500L, budget.Remaining(1500));
     }
 
+    [Theory]
+    [InlineData(150, 999, 99)]
+    [InlineData(40, 999, 40)]
+    [InlineData(3, 1, 1)] // gear is handed over one at a time
+    [InlineData(30, 12, 12)]
+    [InlineData(5, 0, 1)] // a stack size that can't be read
+    public void One_purchase_never_asks_for_more_than_a_stack(int left, int stackSize, int amount)
+        => Assert.Equal(amount, VendorPurchase.AtOnce(left, stackSize));
+
     [Fact]
     public void A_lingering_question_after_yes_cannot_refund_the_budget_before_a_late_receipt()
     {

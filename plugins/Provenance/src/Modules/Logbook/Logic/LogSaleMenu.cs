@@ -5,6 +5,9 @@ namespace Provenance.Modules.Logbook.Logic;
 /// <summary>How the talk goes on after the shop was closed to be opened again: click its line on, pick the shop in the menu, or talk to the merchant afresh.</summary>
 internal enum LogSaleReturn { Wait, Line, Menu, Merchant }
 
+/// <summary>What to do about a shop lost during a visit.</summary>
+internal enum LogSaleLoss { Reopen, EndVisit, Hold }
+
 /// <summary>The gil shop a visit opened, by what the game says about it.</summary>
 internal static class LogSaleShop
 {
@@ -18,8 +21,14 @@ internal static class LogSaleShop
     public static LogSaleReturn Return(bool shop, bool talk, bool menu, bool held)
         => shop ? LogSaleReturn.Wait : talk ? LogSaleReturn.Line : menu ? LogSaleReturn.Menu : held ? LogSaleReturn.Wait : LogSaleReturn.Merchant;
 
-    /// <summary>A shop lost during the visit may be opened again: each opening has to sell a stack, so a visit always ends.</summary>
-    public static bool MayReopen(int soldHere, bool dialogue, bool anotherShop) => soldHere > 0 && !dialogue && !anotherShop;
+    /// <summary>
+    /// A shop lost during the visit is opened again: after a sale in it always, without one once, so a visit always ends. After that a
+    /// visit that sold something is over (the bags have room again); only one that sold nothing is the player's to look at.
+    /// </summary>
+    public static LogSaleLoss Lost(int sold, int soldHere, int inVain, bool dialogue, bool anotherShop)
+        => dialogue || anotherShop ? LogSaleLoss.Hold
+            : soldHere > 0 || inVain == 0 ? LogSaleLoss.Reopen
+            : sold > 0 ? LogSaleLoss.EndVisit : LogSaleLoss.Hold;
 }
 
 /// <summary>One stack's preparation. Payment can arrive before the previous menu and the buyback list settle.</summary>
