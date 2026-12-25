@@ -47,6 +47,11 @@ internal static class NavEndRule
     /// <summary>A bare spot with no ground near it, on foot: a teleport to the zone's aetheryte would only be paid for the same answer.</summary>
     public static bool OutOfReach(NavFailure failure, bool bareSpotOnFoot) => bareSpotOnFoot && failure.GoalOffGround;
 
+    /// <summary>The trip ended for a reason that a start from the zone's aetheryte is meant for: given up all the same, its price may be why.</summary>
+    /// <param name="onlyByLink">Only a link leads away from where the trip started (<c>Travel.LeaveByLink</c>).</param>
+    public static bool WouldStartOver(NavFailure failure, bool bareSpotOnFoot, bool onlyByLink)
+        => (failure.MapAnswer || onlyByLink && failure.LinkFailed) && !OutOfReach(failure, bareSpotOnFoot);
+
     /// <param name="steppedAside">The trip stepped aside and planned again on its own before it stopped (<see cref="Nav.Move.NavFailure.SteppedAside"/>).</param>
     public static NavEndStep After(bool byPlayer, bool retryable, bool mapAnswer, bool giveUpOnMapAnswer, bool canTeleport, bool unsticking = false,
         bool steppedAside = false, bool noHeadway = false, bool teleportHeld = false)

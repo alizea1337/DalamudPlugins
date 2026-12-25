@@ -70,6 +70,19 @@ public sealed class NavEndRuleTests
     }
 
     [Fact]
+    public void Given_up_where_only_the_price_kept_the_trip_from_starting_over_the_message_may_say_so()
+    {
+        var lost = new NavFailure("the lever opened nothing") { LinkFailed = true };
+        var noWay = new NavFailure("no way", MapAnswer: true);
+        Assert.True(NavEndRule.WouldStartOver(noWay, bareSpotOnFoot: false, onlyByLink: false));
+        Assert.True(NavEndRule.WouldStartOver(lost, bareSpotOnFoot: false, onlyByLink: true));
+        // No start would have been tried for these.
+        Assert.False(NavEndRule.WouldStartOver(lost, bareSpotOnFoot: false, onlyByLink: false));
+        Assert.False(NavEndRule.WouldStartOver(new("knocked out"), bareSpotOnFoot: false, onlyByLink: true));
+        Assert.False(NavEndRule.WouldStartOver(noWay with { GoalOffGround = true }, bareSpotOnFoot: true, onlyByLink: false));
+    }
+
+    [Fact]
     public void No_way_to_a_height_that_may_be_wrong_is_asked_again_without_it_before_anything_else()
     {
         static NavEndStep Next(NavFailure failure, bool heightInDoubt, bool unsticking = false)

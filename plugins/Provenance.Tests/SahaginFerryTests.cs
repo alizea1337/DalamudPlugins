@@ -134,7 +134,9 @@ public class SahaginFerryTests
         // A fight with something passing by keeps the quest's clock going, not this wait's.
         var late = DateTime.UnixEpoch + StepRules.NoProgressLimit + TimeSpan.FromSeconds(1);
         m.Touch(late);
-        Assert.Equal(StepKind.AskUser, StepRules.Decide(q, s, m, late).Kind);
+        var over = StepRules.Decide(q, s, m, late);
+        Assert.Equal(StepKind.AskUser, over.Kind);
+        Assert.StartsWith("Nothing has changed for 5 minutes", over.What); // the wait's own reason, not "couldn't find the enemies"
     }
 
     [Fact]
@@ -152,6 +154,38 @@ public class SahaginFerryTests
         Assert.Equal((StepKind.Talk, Crate), (Plan(back).Kind, Plan(back).Target!.BaseId));
 
         StepPlan Plan(StepSnapshot s) => StepRules.Decide(q, s, m, DateTime.UnixEpoch.AddSeconds(5));
+    }
+
+    [Fact]
+    public void A_crate_that_is_back_is_taken_though_another_one_did_nothing()
+    {
+        var q = Crates();
+        var (m, crate) = (new StepMemory(), CrateAt(new(-882.8f, -20.7f, 874.7f)));
+        var dud = crate with { Id = 8, Position = new(-850.4f, -31.5f, 886.2f) };
+        var s = At(q, Landings[2].Position, crate, dud);
+        m.Observe(s.Signature(), DateTime.UnixEpoch);
+        m.Looked.Add(4664424);
+        m.Tried.Add(dud.Key);
+        m.WasGone(crate.Key);
+        Assert.Equal(StepKind.Wait, Plan().Kind);
+        Assert.Equal((StepKind.Talk, crate.Key), (Plan().Kind, Plan().Target!.Key));
+
+        StepPlan Plan() => StepRules.Decide(q, s, m, DateTime.UnixEpoch);
+    }
+
+    [Fact]
+    public void One_out_of_reach_is_named_as_the_reason_though_the_step_has_enemies_too()
+    {
+        var q = Crates();
+        var (m, crate) = (new StepMemory(), CrateAt(new(-882.8f, -20.7f, 874.7f)));
+        var s = At(q, Landings[2].Position, crate);
+        m.Observe(s.Signature(), DateTime.UnixEpoch);
+        m.Looked.Add(4664424);
+        m.Tried.Add(crate.Key);
+        m.Unreached[crate.Key] = "No way there.";
+        var plan = StepRules.Decide(q, s, m, DateTime.UnixEpoch);
+        Assert.Equal(StepKind.AskUser, plan.Kind);
+        Assert.StartsWith("Couldn't reach Cargo Crate: No way there.", plan.What);
     }
 
     [Fact]

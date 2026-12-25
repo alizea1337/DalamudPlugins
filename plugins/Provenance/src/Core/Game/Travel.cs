@@ -1678,7 +1678,7 @@ internal sealed unsafe partial class Travel
                     case NavEndStep.GiveUp:
                         Note($"{what}: {Navigator.Name}: {ended.Text} (giving up without unsticking)");
                         RouteRefusal = walkLeg.DestinationRefusal(ended, exactLanding);
-                        FailToReach(ended.Text + (ended.MapAnswer && !NavEndRule.OutOfReach(ended, bareSpotOnFoot) ? RescueTooDear() : ""));
+                        FailToReach(ended.Text + (NavEndRule.WouldStartOver(ended, bareSpotOnFoot, LeaveByLink) ? RescueTooDear() : ""));
                         return;
                     case NavEndStep.GiveUpForNow:
                         Note($"{what}: {Navigator.Name}: {ended.Text} (giving up for now: the game's ticket question holds back the start from the zone's aetheryte)");

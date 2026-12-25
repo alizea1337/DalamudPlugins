@@ -195,11 +195,8 @@ public sealed class StepMemory
         gone.Add(key);
     }
 
-    /// <summary>An object that was gone stands there again: one to act on again.</summary>
-    internal void Back(StepObject o)
-    {
-        if (gone.Remove(o.Key)) Tried.Remove(o.Key);
-    }
+    /// <summary>An object that was gone stands there again: one to act on again. False for one that wasn't gone.</summary>
+    internal bool Back(StepObject o) => gone.Remove(o.Key) && Tried.Remove(o.Key);
 
     /// <summary>Skipped sites and spent manual triggers. Keep them through progress and temporary gaps in the journal.</summary>
     internal HashSet<uint> RefusedSites { get; } = [];
@@ -1132,30 +1129,30 @@ public static class StepRules
         // the marked area for field mobs.
         if (fights && EnemyRules.Search(q, s, m) is { } look) return look with { OnFoot = carrying };
         if (AwaitReturn(q, s, m, now) is { } wait) return wait;
-        if (fights) return NoEnemiesFound();
-        if (craftShort)
-            return Ask(L("Out of the materials for the quest's item, and nobody marked hands out more; get them from the quest's NPC, then resume."));
         // Its target was there but out of reach: that is the reason, not a guess at what the step wants.
         if (s.Objects.FirstOrDefault(o => m.Unreached.ContainsKey(o.Key)) is { } unreached)
             return Ask(L($"Couldn't reach {unreached.Name}: {m.Unreached[unreached.Key]} Do it yourself, then resume."));
+        if (fights) return NoEnemiesFound();
+        if (craftShort)
+            return Ask(L("Out of the materials for the quest's item, and nobody marked hands out more; get them from the quest's NPC, then resume."));
         return Ask(L("Can't tell what this step wants (nothing marked nearby, no map marker); do it yourself, then resume."));
     }
 
     /// <summary>
     /// On an isle or a ship (<see cref="SahaginFerry"/>) all of it is in view: what's gone comes back there. The wait for it, for
-    /// <see cref="NoProgressLimit"/> in all, whatever is fought meanwhile; null elsewhere, after that, and with something of the quest's
-    /// in view that was tried without effect.
+    /// <see cref="NoProgressLimit"/> in all, whatever is fought meanwhile, then the player's; null elsewhere, and with something of the
+    /// quest's in view that was tried without effect, unless another is just back: the next decision takes that one.
     /// </summary>
     private static StepPlan? AwaitReturn(QuestScript q, StepSnapshot s, StepMemory m, DateTime now)
     {
         if (q.Ferry?.Behind(q, s) == null) return null;
+        var wait = new StepPlan(StepKind.Wait, L("nothing of the quest's is left here just now: waiting for it to come back"));
         var offered = Offered(s).ToList();
-        offered.ForEach(m.Back);
+        if (offered.FindAll(m.Back).Count > 0) return wait;
         var lines = LineKey(q, s);
         if (offered.Any(o => m.Tried.Contains(o.Key) || m.IsDecoy(lines, o.Key, s))) return null;
         if (m.ReturnSince == default) m.ReturnSince = now;
-        return now - m.ReturnSince > NoProgressLimit ? null
-            : new StepPlan(StepKind.Wait, L("nothing of the quest's is left here just now: waiting for it to come back"));
+        return now - m.ReturnSince > NoProgressLimit ? Ask(Stale()) : wait;
     }
 
     /// <summary>A fight with an enemy the filter allows: the trip gets near it, the fight closes in and does the rest.</summary>
