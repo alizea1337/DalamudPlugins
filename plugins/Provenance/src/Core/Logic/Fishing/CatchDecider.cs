@@ -76,6 +76,12 @@ public readonly record struct RodMove(RodMoveKind Kind, uint Id = 0, uint Fish =
     public static RodMove Use(uint action, uint fish = 0) => new(RodMoveKind.Use, action, fish);
     public static RodMove RestNow(CatchEnd end = CatchEnd.None) => new(RodMoveKind.Rest, FishingIds.Rest, End: end);
     public static RodMove RestBite() => new(RodMoveKind.Rest, FishingIds.Rest, AfterBite: true);
+
+    /// <summary>
+    /// The move can put the player in the fishing stance, so the rod that is out afterwards is the session's own. A buff
+    /// before the first cast (Chum, Patience) does it as well as the cast.
+    /// </summary>
+    public bool TakesRodOut => Kind is RodMoveKind.Use or RodMoveKind.Cast or RodMoveKind.Mooch;
 }
 
 /// <summary>The cast in the water: its context, and what was up when it went out.</summary>

@@ -1,6 +1,7 @@
 using System;
 using Provenance.Core.Logic.Fishing;
 using Xunit;
+using static Provenance.Tests.FishCases;
 
 namespace Provenance.Tests;
 
@@ -84,5 +85,22 @@ public class FishingGearTests
         Assert.Equal(FishingGear.None, claim.Owned);
         claim.Observe(Now.AddSeconds(2), rod: true, spear: false, gathering: true);
         Assert.True(claim.Foreign);
+    }
+
+    [Fact]
+    public void Chum_before_the_first_cast_takes_out_the_sessions_own_rod()
+    {
+        var claim = new FishingGearOwnership();
+        claim.Observe(Now, rod: false, spear: false, gathering: false);
+        var move = CatchDecider.Next(Plan(Straight), Ready() with { Phase = RodPhase.Idle, RodOut = false, Gp = 1032 });
+        Assert.Equal(FishingIds.Chum, move.Id);
+        if (move.TakesRodOut) claim.Issued(FishingGear.Rod, Now);
+
+        // The game counts the player as gathering from here on, though no line has gone out yet (bug report of 2026-12-26).
+        claim.Observe(Now.AddSeconds(1), rod: false, spear: false, gathering: true);
+        Assert.False(claim.Foreign);
+        Assert.True(claim.MayRelease(FishingGear.Rod));
+        claim.Observe(Now.AddMinutes(1), rod: false, spear: false, gathering: true);
+        Assert.False(claim.Foreign);
     }
 }

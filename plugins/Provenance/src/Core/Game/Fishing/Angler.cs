@@ -80,7 +80,7 @@ internal sealed record AnglerJob(
     /// <summary>The fish is wanted as a collectable (reduction, scrips): Collector's Glove stays on between casts.</summary>
     public bool KeepCollect { get; init; }
 
-    /// <summary>A worker that protects manual casts records each accepted cast before waiting for the game's stance.</summary>
+    /// <summary>A worker that protects manual casts records each accepted cast or buff before waiting for the game's stance.</summary>
     public FishingGearOwnership? Ownership { get; init; }
 
     public ICatchStrategy? Strategy { get; init; }
@@ -701,6 +701,7 @@ internal sealed unsafe class Angler : IDisposable
                     nextDecision = now + LineOutThrottle;
                     return;
                 }
+                ClaimRod(move, now);
                 Status = L($"Using {FishAccess.ActionName(move.Id)}");
                 Services.Log.Debug($"[Angler] {FishAccess.ActionName(move.Id)} (GP {s.Gp})");
                 if (move.Id is FishingIds.AmbitiousLure or FishingIds.ModestLure) lureAt = now;
@@ -748,7 +749,7 @@ internal sealed unsafe class Angler : IDisposable
                     return;
                 }
                 castSentUntil ??= now + CastConfirm;
-                job?.Ownership?.Issued(FishingGear.Rod, now);
+                ClaimRod(move, now);
                 Status = move.Kind == RodMoveKind.Mooch ? L($"Mooching for {Name(move.Fish)}") : CastStatus(move.Fish, s);
                 return;
             case RodMoveKind.Hook:
@@ -885,6 +886,12 @@ internal sealed unsafe class Angler : IDisposable
         castSentUntil = null;
         castFromAction = false;
         moochedFish = 0;
+    }
+
+    /// <summary>Tells a worker that protects the player's own rod that this one is the session's, before the stance shows.</summary>
+    private void ClaimRod(RodMove move, DateTime now)
+    {
+        if (move.TakesRodOut) job?.Ownership?.Issued(FishingGear.Rod, now);
     }
 
     private void Lock(DateTime now) => lockUntil = now + TimeSpan.FromMilliseconds(rng.Next(LockMin, LockMax + 1));
