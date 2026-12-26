@@ -234,6 +234,46 @@ public partial class LogbookBatchSessionTests
         Frames(run, Now.AddMinutes(3), sell: true, free: 100);
         Assert.Equal(2, seller.Visits); // also with nothing left to do but wait
         Assert.Equal(Ids(Club, Ring), seller.Asked[1].KeepFor);
+
+        // The node opens after the last section's sale: both go to it, and nothing is sold before both are made.
+        EndVisit(seller);
+        worker.Room = new LogBatchLimits(100, 5, null);
+        Frames(run, Now.AddMinutes(56), sell: true, free: 100);
+        Assert.Equal(Ids(Club, Ring).Order(), worker.Batches[2].Ids.Order());
+        worker.Credit[Ring.Id] = worker.Finished = true;
+        worker.Left[Club.Id] = "missing log";
+        worker.ShortAfterCraft = Ids(Club);
+        Frames(run, Now.AddMinutes(62), sell: true, free: 100);
+        Assert.Equal(2, seller.Visits);
+        Assert.Equal(Ids(Club), worker.Batches[3].Ids);
+    }
+
+    [Fact]
+    public void An_entry_that_did_not_fit_the_trip_to_the_node_is_made_before_the_next_sale()
+    {
+        var worker = new Worker { Room = new LogBatchLimits(100, 5, null) };
+        worker.Facts[Club.Id] = Needs([], [TimedLog], stack: 901);
+        worker.Facts[Ring.Id] = Needs([], [TimedLog], stack: 902);
+        var seller = new SaleVisit();
+        var run = Selling(worker, seller, Club, Ring, Axe);
+        Frames(run, Now, sell: true, free: 100);
+        worker.HandBack = (Now.AddMinutes(61), new[] { TimedLog });
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1), sell: true, free: 100);
+        EndVisit(seller);
+        Frames(run, Now.AddMinutes(2), sell: true, free: 100);
+        Complete(worker);
+        Frames(run, Now.AddMinutes(3), sell: true, free: 100);
+        EndVisit(seller);
+        Assert.Equal(2, seller.Visits);
+
+        worker.Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null); // room for one of the two
+        Frames(run, Now.AddMinutes(56), sell: true, free: 100);
+        Assert.Equal(Ids(Club), worker.Batches[2].Ids);
+        Complete(worker);
+        Frames(run, Now.AddMinutes(62), sell: true, free: 100);
+        Assert.Equal(2, seller.Visits);
+        Assert.Equal(Ids(Ring), worker.Batches[3].Ids);
     }
 
     [Theory]

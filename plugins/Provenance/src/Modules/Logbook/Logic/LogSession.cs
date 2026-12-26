@@ -82,9 +82,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// <summary>What each entry of the running batch takes and where it ranked, to put back the ones a hand-back doesn't concern.</summary>
     private readonly Dictionary<LogEntry, (LogBatchFacts Facts, Rank Rank)> batchFacts = [];
     private bool stoppingForWindow;
-    /// <summary>The highest section begun since the last sale after one, and whether a batch ran since then.</summary>
-    private int? section;
-    private bool leftovers, selling;
+    /// <summary>The highest section begun so far and the highest reported as done (-1: none yet).</summary>
+    private int begun = -1, reported = -1;
+    /// <summary>A batch ran since the last finished sale after a section; the sale under way is one of those.</summary>
+    private bool leftovers, sectionSale;
+    private bool selling;
     /// <summary>Entries this survey left out of every batch because they need a node others are parked for: they join that group later.</summary>
     private readonly List<LogEntry> heldBack = [];
     /// <summary>The worker's <see cref="ILogBatchWorker.Progress"/> when the batch last got its time.</summary>
@@ -173,7 +175,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 else if (sales.Finished)
                 {
                     // Only a finished sale after a section counts: a paused or failed one starts again after a resume.
-                    if (section == null) leftovers = false;
+                    if (sectionSale) leftovers = false;
                     NewSurvey();
                 }
                 break;
@@ -208,7 +210,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             if (securityStop != null || now >= checkSalesAt)
             {
                 checkSalesAt = now.AddSeconds(1);
-                if (sales.TryBegin(StillNeeded(section ?? NextSection))) { phase = Phase.Selling; return; }
+                if (TrySell()) return;
             }
         }
         if (securityStop != null) Stop(securityStop, true, false, now);
@@ -410,11 +412,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 if (seen.Add(waiting.Entry) && worker.Recorded(waiting.Entry) == false) picked.Add(waiting);
             dueReady.Clear();
             // Only one section's entries are planned together: the queue is in the order of the sections. A group going back for its
-            // node takes entries of the section under way along, but never begins the next one.
+            // node takes entries of the sections begun along, but never begins the next one.
             var forNode = picked.Count > 0;
             int? from = null;
             while (picked.Count < BatchCandidates && ready.TryPeek(out var entry, out var rank)
-                && (from ?? rank.Section) == rank.Section && (!forNode || rank.Section <= section))
+                && (from ?? rank.Section) == rank.Section && (!forNode || rank.Section <= begun))
             {
                 ready.Dequeue();
                 from = rank.Section;
@@ -492,43 +494,50 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         // Every due entry has had its turn now: the ones the batch couldn't take (bags, gil, batch limit) are ordinary
         // candidates again, so they never stop this batch for a window that is already being worked on.
         foreach (var entry in due) parked.Remove(entry);
-        // A group that goes back for its node belongs to a section already begun; the one under way goes on after it.
-        if (forWindow.Count == 0) section = Math.Max(section ?? 0, LogSection.Of(entries[0].Level));
+        begun = Math.Max(begun, entries.Max(e => LogSection.Of(e.Level)));
         // Handing back only pays when there is other work to turn to meanwhile. A group going back before its node opens
         // goes ahead (its run starts within the lead and the margin, and must not hand back again); one that only got
         // there after the opening may have missed the window, and may hand back rather than stand by the node again.
         StartBatch(batcher, startWith, ranks, now, handBack: !(now < opensAt) && ready.Count > 0);
     }
 
-    private int? NextSection => ready.TryPeek(out _, out var rank) ? rank.Section : null;
+    /// <summary>Goes to sell in the middle of the work: for bag space, or after a hunt that gave way.</summary>
+    private bool TrySell()
+    {
+        // Before the first batch, the section about to begin counts too.
+        var next = ready.TryPeek(out _, out var rank) ? rank.Section : -1;
+        if (sales?.TryBegin(StillNeeded(next)) != true) return false;
+        sectionSale = false;
+        phase = Phase.Selling;
+        return true;
+    }
 
     /// <summary>
     /// After the last entry of a section that can go now: what is left over is sold before the next one starts. True when a visit began.
     /// </summary>
     private bool SectionDone()
     {
-        if (!leftovers || ready.UnorderedItems.Any(r => r.Priority.Section <= section)) return false;
-        if (section is { } done)
+        if (!leftovers || ready.UnorderedItems.Any(r => r.Priority.Section <= begun)) return false;
+        if (begun > reported)
         {
-            var (from, to) = LogSection.Levels(done);
+            var (from, to) = LogSection.Levels(reported = begun);
             notes.Add(L($"Levels {from} to {to} are done for now."));
         }
-        section = null;
-        leftovers = selling && sales!.TryBegin(StillNeeded(null), everything: true);
+        leftovers = sectionSale = selling && sales!.TryBegin(StillNeeded(), everything: true);
         if (leftovers) phase = Phase.Selling;
         return leftovers;
     }
 
     /// <summary>
-    /// The recipes whose materials a sale leaves in the bags: the rest up to section <paramref name="current"/>, the entries that wait for a
-    /// timed node and those still to be tried alone. Null outside the crafting log: everything unrecorded counts.
+    /// The recipes whose materials a sale leaves in the bags: the rest of the sections begun and, with <paramref name="next"/>, of the one
+    /// about to begin, the entries that wait for a timed node and those still to be tried alone. Null outside the crafting log: everything unrecorded counts.
     /// </summary>
-    private HashSet<uint>? StillNeeded(int? current)
+    private HashSet<uint>? StillNeeded(int next = -1)
     {
         if (batcher == null) return null;
         var needed = batch.Where(e => !recordedInBatch.Contains(e) && !failed.ContainsKey(e))
             .Concat(retryAlone).Concat(parked.Keys).Concat(heldBack).Concat(dueReady.Concat(picked).Select(p => p.Entry));
-        return needed.Concat(ready.UnorderedItems.Where(r => r.Priority.Section <= current).Select(r => r.Element)).Select(e => e.Id).ToHashSet();
+        return needed.Concat(ready.UnorderedItems.Where(r => r.Priority.Section <= Math.Max(begun, next)).Select(r => r.Element)).Select(e => e.Id).ToHashSet();
     }
 
     /// <summary>
@@ -643,11 +652,10 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         worker.Cancel();
         if (requestedStop is { } stop) { End(stop, stopProblem); return; }
         if (requestedPause != null) { Hold(L("Paused")); return; }
-        if (yieldedHunt && saleDue && (stoppingForBags || resurveyAfterHunt) && sales?.TryBegin(StillNeeded(section)) == true)
+        if (yieldedHunt && saleDue && (stoppingForBags || resurveyAfterHunt) && TrySell())
         {
             Current = null;
             resurveyAfterHunt = false;
-            phase = Phase.Selling;
             return;
         }
         if (resurveyAfterHunt)
@@ -812,11 +820,10 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (requestedStop is { } stop) { End(stop, stopProblem); return; }
         if (requestedPause != null) { Hold(L("Paused")); return; }
         if (worker.SingleTarget) { End(failure ?? Status, failure != null); return; }
-        if (yieldedHunt && saleDue && (stoppingForBags || resurveyAfterHunt) && sales?.TryBegin(StillNeeded(section)) == true)
+        if (yieldedHunt && saleDue && (stoppingForBags || resurveyAfterHunt) && TrySell())
         {
             Current = null;
             resurveyAfterHunt = false;
-            phase = Phase.Selling;
             return;
         }
         if (resurveyAfterHunt)
