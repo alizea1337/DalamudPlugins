@@ -228,11 +228,14 @@ internal sealed class LogOutputLedger
             if (last[slot].ItemId == itemId && last[slot].HighQuality == hq) owned.Remove(slot);
     }
 
-    public void BagDebit(int slot, uint itemId, bool hq, DateTimeOffset now)
+    /// <param name="left">What the game says stays in the slot. A stack that was all the run's and only shrank (a craft used some) stays
+    /// the run's; anything less clear gives it up.</param>
+    public void BagDebit(int slot, uint itemId, bool hq, DateTimeOffset now, int left = 0)
     {
         if (!initialised || missedObservation || slot is < 0 or >= Slots || itemId == 0) return;
         pending[(itemId, hq)] = new(now + ResultWindow) { Debited = true };
-        if (last[slot].ItemId == itemId && last[slot].HighQuality == hq) owned.Remove(slot);
+        if (last[slot].ItemId != itemId || last[slot].HighQuality != hq) return;
+        if (left <= 0 || last[slot].Quantity != left || owned.GetValueOrDefault(slot) != left) owned.Remove(slot);
     }
 
     private Award Pending((uint Id, bool Hq) key, DateTimeOffset now)

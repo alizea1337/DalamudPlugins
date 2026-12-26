@@ -44,6 +44,7 @@ internal sealed unsafe class Shopper
     private bool pauseBeforeNext;
     /// <summary>The run-log line of the purchase sent, written once the shop's receipt arrives.</summary>
     private string? receiptLine;
+    private int orderedAmount;
     /// <summary>The can't-equip warning of the purchase under way got its Yes, which may have sent the purchase already.</summary>
     private bool warningAccepted;
     /// <summary>Leaving a vendor (its list is bought, it turned the shopper away, or a pause holds before the next purchase): its windows must be gone in time, else the shopper fails.</summary>
@@ -93,6 +94,10 @@ internal sealed unsafe class Shopper
     public Func<VendorPurchase, string?>? Ordered { get; set; }
     public string? RecoveryOwner { get; set; }
     public Action<bool>? Settled { get; set; }
+    /// <summary>The game confirmed a purchase: the item and how many were ordered.</summary>
+    public Action<uint, int>? Received { get; set; }
+    /// <summary>The item of the purchase waiting for the game's confirmation, or 0.</summary>
+    public uint OrderedItem => spending?.PendingFor(this) ?? 0;
     public Func<uint, int, uint, Logic.Text.QuestionShape?>? BindPurchase { get; set; }
     private VendorPurchase? boundPurchase;
     private VendorBuyWait buyWait = new();
@@ -570,6 +575,7 @@ internal sealed unsafe class Shopper
                 if (receiptLine != null) log(receiptLine, false);
                 receiptLine = null;
                 Settle(refunded: false);
+                Received?.Invoke(item, orderedAmount);
             }
         }
         if (AnswerPurchase()) return;
@@ -680,6 +686,7 @@ internal sealed unsafe class Shopper
             return;
         }
         boundPurchase = order;
+        orderedAmount = amount;
         warningAccepted = false;
         spending?.Order(next.ItemId, held, amount, items[index].CostAmount, DateTime.UtcNow, this);
         if (boundPurchase != null && buyWait.Busy(Environment.TickCount64, Scene.Busy))

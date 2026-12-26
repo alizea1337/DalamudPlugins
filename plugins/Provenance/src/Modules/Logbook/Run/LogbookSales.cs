@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Provenance.Core;
 using Provenance.Modules.Logbook.Game;
 using Provenance.Modules.Logbook.Logic;
@@ -15,7 +16,7 @@ internal sealed class LogbookSales : ILogSaleVisit
     private readonly LogbookSeller seller;
     private readonly Func<string?> gearBlocker;
     private readonly LogSaleStart start = new();
-    private bool visiting;
+    private bool visiting, armouryAlone;
     private string? problem;
 
     public LogbookSales(CoreContext core, LogbookOutputs outputs, Func<LogEntry, bool?> recorded, Func<string?> gearBlocker)
@@ -45,11 +46,13 @@ internal sealed class LogbookSales : ILogSaleVisit
     }
     public void RecipeCompleted(uint recipeId) => materials.Completed(recipeId);
 
-    public bool TryBegin()
+    public bool TryBegin(IReadOnlySet<uint>? keepFor = null, bool everything = false)
     {
         if (!outputs.HasOutputs && !outputs.HasPendingOutputs) return false;
         problem = null;
         visiting = false;
+        materials.KeepFor = keepFor;
+        armouryAlone = everything;
         var now = DateTimeOffset.UtcNow;
         start.Begin(now);
         start.Tick(now, InitialSelection, Visit);
@@ -60,8 +63,8 @@ internal sealed class LogbookSales : ILogSaleVisit
     {
         if (!materials.Ready || outputs.HasPendingOutputs) return default;
         var next = NextSpareStack();
-        // The bags come first: with only the Armoury Chest left to sell from, a visit would free no bag slot.
-        return next.Stack is { Bag: >= LogOutputLedger.MainBags } ? new(true, null) : next;
+        // With low bags they come first: with only the Armoury Chest left to sell from, a visit would free no bag slot.
+        return !armouryAlone && next.Stack is { Bag: >= LogOutputLedger.MainBags } ? new(true, null) : next;
     }
 
     private void Visit(LogSaleSlot first)

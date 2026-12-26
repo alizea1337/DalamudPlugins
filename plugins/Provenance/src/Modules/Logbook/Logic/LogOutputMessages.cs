@@ -1,6 +1,6 @@
 namespace Provenance.Modules.Logbook.Logic;
 
-internal enum LogOutputAction { Craft, Gather, Rod, Spear }
+internal enum LogOutputAction { Craft, Gather, Rod, Spear, Buy }
 
 internal static class LogOutputMessages
 {

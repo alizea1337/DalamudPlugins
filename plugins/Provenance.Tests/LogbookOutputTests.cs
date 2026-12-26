@@ -185,6 +185,68 @@ public sealed class LogbookOutputTests
         Assert.Equal(new LogSaleSlot(0, 1, 7, false, 1), book.Next(_ => 0));
     }
 
+    [Theory]
+    [InlineData(LogOutputAction.Gather)]
+    [InlineData(LogOutputAction.Buy)]
+    public void WhatACraftLeavesOfTheRunsOwnStackIsStillTheRuns(object kind)
+    {
+        var book = OwnStack((LogOutputAction)kind, 30, out var bags);
+        bags[0] = new(7, false, 27);
+        book.Observe(bags, Now.AddSeconds(4));
+        book.BagDebit(0, 7, false, Now.AddSeconds(4), left: 27);
+        book.Observe(bags, Now.AddSeconds(8));
+        Assert.Equal(new LogSaleSlot(0, 0, 7, false, 27), book.Next(_ => 0));
+    }
+
+    [Theory]
+    [InlineData(27, 0)] // the stack was swapped, not used up
+    [InlineData(27, 26)] // the game reports another count than the one seen
+    public void AnUnclearChangeOfTheRunsStackGivesItUp(int seen, int reported)
+    {
+        var book = OwnStack(LogOutputAction.Gather, 30, out var bags);
+        bags[0] = new(7, false, seen);
+        book.Observe(bags, Now.AddSeconds(4));
+        book.BagDebit(0, 7, false, Now.AddSeconds(4), reported);
+        book.Observe(bags, Now.AddSeconds(8));
+        Assert.Null(book.Next(_ => 0));
+    }
+
+    [Fact]
+    public void APurchaseThatJoinsThePlayersOwnStackIsNeverSold()
+    {
+        var book = new LogOutputLedger();
+        var bags = new LogBagItem[LogOutputLedger.Slots];
+        bags[0] = new(7, false, 5);
+        book.Observe(bags, Now);
+        bags[0] = new(7, false, 15);
+        book.Observe(bags, Now, _ => LogOutputAction.Buy);
+        book.BagIncrease(0, 7, false, 10, Now, LogOutputAction.Buy);
+        book.Produced(7, false, 10, Now.AddMilliseconds(300), action: LogOutputAction.Buy);
+        book.Observe(bags, Now.AddSeconds(3));
+        Assert.Null(book.Next(_ => 0));
+        // Crafting uses the run's units first: what stays is the player's.
+        bags[0] = new(7, false, 5);
+        book.Observe(bags, Now.AddSeconds(4));
+        book.BagDebit(0, 7, false, Now.AddSeconds(4), left: 5);
+        book.Observe(bags, Now.AddSeconds(8));
+        Assert.Null(book.Next(_ => 0));
+    }
+
+    /// <summary>A ledger that knows one stack in the first slot as the run's.</summary>
+    private static LogOutputLedger OwnStack(LogOutputAction action, int amount, out LogBagItem[] bags)
+    {
+        var book = new LogOutputLedger();
+        bags = new LogBagItem[LogOutputLedger.Slots];
+        book.Observe(bags, Now);
+        bags[0] = new(7, false, amount);
+        book.Observe(bags, Now, _ => action);
+        book.BagIncrease(0, 7, false, amount, Now, action);
+        book.Produced(7, false, amount, Now.AddMilliseconds(300), action: action);
+        book.Observe(bags, Now.AddSeconds(3));
+        Assert.Equal(new LogSaleSlot(0, 0, 7, false, amount), book.Next(_ => 0));
+        return book;
+    }
+
     [Fact]
     public void OnlyTheFreshStackOfAConfirmedOutputCanGoToTheShop()
     {

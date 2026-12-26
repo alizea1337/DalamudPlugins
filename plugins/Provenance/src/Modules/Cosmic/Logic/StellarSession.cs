@@ -24,7 +24,8 @@ internal readonly record struct StellarSession(ulong Character, uint Territory, 
         return phase switch
         {
             RodPhase.LineOut or RodPhase.Bite => FishingIds.Rest,
-            RodPhase.Ready => FishingIds.Quit,
+            // Idle: a buff before the first cast raised the stance, and there is no line to take in.
+            RodPhase.Ready or RodPhase.Idle => FishingIds.Quit,
             _ => 0,
         };
     }

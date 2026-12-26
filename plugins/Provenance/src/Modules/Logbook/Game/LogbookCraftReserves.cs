@@ -15,6 +15,8 @@ internal sealed class LogbookCraftReserves(CoreContext core, Func<LogEntry, bool
     private LogRecipeNeeds? book;
     private CraftMaterialBudget? current, withGear;
     private DateTimeOffset checkAgain;
+    /// <summary>The recipes a sale keeps materials for; null keeps those of every unrecorded one.</summary>
+    public IReadOnlySet<uint>? KeepFor { get; set; }
 
     public bool Ready => book?.Ready == true;
     public int Needed(uint id)
@@ -44,6 +46,7 @@ internal sealed class LogbookCraftReserves(CoreContext core, Func<LogEntry, bool
     {
         current = null;
         if (!LogbookCharacter.Ready || book is not { Ready: true } || core.Plans.Catalog is not { } catalog) return false;
+        book.Limit(KeepFor);
         var hq = new Dictionary<uint, int>();
         if (Stock.InBags(hq) is not { } bags) return false;
         var order = core.Config.Order;

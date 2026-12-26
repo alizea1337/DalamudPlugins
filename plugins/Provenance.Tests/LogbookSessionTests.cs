@@ -148,7 +148,7 @@ public class LogbookSessionTests
         public int Visits, Ticks, Cancels;
         public string? Failure { get; set; }
         public string Status => "Selling Logbook items";
-        public bool TryBegin()
+        public bool TryBegin(IReadOnlySet<uint>? keepFor, bool everything)
         {
             if (!Available) return false;
             Visits++;

@@ -143,6 +143,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         DateTimeOffset? limit = minutes > 0 ? started.AddMinutes(minutes) : null;
         var previous = run.Current;
         run.Tick(now, Services.ClientState.TerritoryType, limit, LogSession.InventoryBlocker(free, core.Config.Security.MinFreeSlots), sellOutputs, free);
+        if (disciplines[Kind].TakePurchase() is { } bought) outputs.Bought(bought.Item, bought.Amount);
         var recordedNow = run.TakeRecorded();
         if (Kind == LogKind.Crafting)
             foreach (var entry in recordedNow) sales!.RecipeCompleted(entry.Id);

@@ -7,6 +7,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Logbook.Data;
 using Provenance.Modules.Logbook.Game;
@@ -165,8 +166,16 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
     public Func<LogEntry, IReadOnlyCollection<uint>>? Zones => entry => zonesOf.GetValueOrDefault(entry.Id) ?? [];
 
     public void Tick() => core.RecipeProduction.Tick();
-    public bool OwnsOutput(LogOutputAction action, uint itemId)
-        => action == LogOutputAction.Craft && core.RecipeProduction.OwnsSynthesis(itemId);
+    public bool OwnsOutput(LogOutputAction action, uint itemId) => action switch
+    {
+        LogOutputAction.Craft => core.RecipeProduction.OwnsSynthesis(itemId),
+        LogOutputAction.Gather => core.RecipeProduction.OwnsGather(itemId),
+        LogOutputAction.Rod => core.RecipeProduction.OwnsCatch(FishingGear.Rod),
+        LogOutputAction.Spear => core.RecipeProduction.OwnsCatch(FishingGear.Spear),
+        LogOutputAction.Buy => core.RecipeProduction.OwnsPurchase(itemId),
+        _ => false,
+    };
+    public (uint Item, int Amount)? TakePurchase() => core.RecipeProduction.TakePurchase();
     public string Status => failure ?? core.RecipeProduction.Status;
     public bool Finished => failure != null || core.RecipeProduction.Finished;
     public string? Failure => failure ?? core.RecipeProduction.Failure;

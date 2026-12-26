@@ -37,6 +37,21 @@ public sealed class StellarReleaseTests
     }
 
     [Fact]
+    public void A_stop_between_a_buff_and_the_first_cast_still_puts_the_rod_away()
+    {
+        // Chum raises the stance without a line: the game reports no fishing yet, only the gathering stance.
+        var mission = new StellarSession(36, 1319, 800, 18);
+        var now = DateTime.UnixEpoch;
+        var gear = new FishingGearOwnership();
+        Assert.Equal(0u, mission.StowRod(mission, gear, false, RodPhase.Idle));
+        gear.Issued(FishingGear.Rod, now);
+        gear.Observe(now.AddSeconds(1), rod: false, spear: false, gathering: true);
+        Assert.Equal(FishingIds.Quit, mission.StowRod(mission, gear, false, RodPhase.Idle));
+        gear.Observe(now.AddSeconds(3), rod: false, spear: false, gathering: false);
+        Assert.Equal(0u, mission.StowRod(mission, gear, false, RodPhase.Idle));
+    }
+
+    [Fact]
     public void Missing_mission_data_waits_at_start_and_during_work_but_a_loaded_zero_is_expired()
     {
         var original = new StellarSession(36, 1319, 800, 18);

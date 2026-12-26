@@ -217,6 +217,44 @@ public sealed class LogbookCraftReservesTests
     }
 
     [Fact]
+    public void Only_the_picked_recipes_and_the_order_hold_materials_back_after_a_section()
+    {
+        var catalog = new FakeCatalog();
+        var stew = catalog.RecipesFor(TroutStew).Single();
+        var rivets = catalog.RecipesFor(Rivets).Single();
+        var pages = new LogRecipeNeeds(new[] { Page(stew), Page(rivets) });
+        pages.Scan(catalog.Recipe, _ => false, 2);
+        var cache = new LogMaterialCache();
+        var order = new Order();
+        var bags = new Dictionary<uint, int> { [Trout] = 9, [Ingot] = 9, [Lumber] = 9 };
+        CraftMaterialBudget Budget() => cache.Refresh(catalog, pages, order, bags, new(), new())!;
+        var whole = Budget();
+        Assert.True(whole.Needed(Trout) > 0);
+        Assert.True(whole.Needed(Ingot) > 0);
+
+        pages.Limit(new HashSet<uint> { stew.RecipeId });
+        Assert.Equal(whole.Needed(Trout), Budget().Needed(Trout));
+        Assert.Equal(0, Budget().Needed(Ingot));
+
+        pages.Limit(new HashSet<uint>());
+        Assert.Equal(0, Budget().Needed(Trout));
+        order.Add(Bow, 1, hq: false);
+        Assert.True(Budget().Needed(Lumber) > 0); // the order's materials always stay
+        order.Lines.Clear();
+
+        pages.Limit(null);
+        Assert.Equal(whole.Needed(Trout), Budget().Needed(Trout));
+        Assert.Equal(whole.Needed(Ingot), Budget().Needed(Ingot));
+
+        // A recipe recorded while another set counts is gone from every later one.
+        pages.Limit(new HashSet<uint>());
+        pages.Completed(stew.RecipeId);
+        pages.Limit(null);
+        Assert.Equal(0, Budget().Needed(Trout));
+        Assert.Equal(whole.Needed(Ingot), Budget().Needed(Ingot));
+    }
+
+    [Fact]
     public void RecipeChoiceChangesAndUnknownOrderRecipesCannotReuseASaleDecision()
     {
         var catalog = new FakeCatalog();

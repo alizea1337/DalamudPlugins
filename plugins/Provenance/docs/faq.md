@@ -582,7 +582,9 @@ timers pause during a stun, and so do the short waits while searching.
 
 ### Does Logbook craft one recipe at a time?
 
-The Crafting Log plans up to ten missing recipes together and counts each as soon as the game records it.
+The Crafting Log works through ten levels at a time: first levels 1 to 10 for all the jobs you picked, then 11 to 20
+and so on. A recipe that waits for a closed timed node doesn't hold the next levels up; Logbook goes back for it.
+Within those levels it plans up to ten missing recipes together and counts each as soon as the game records it.
 It groups recipes that need the same materials or different items from the same gathering point. Among equally
 convenient points, it prefers the one with more items still needed. Limited gathering attempts can mean a return
 visit. The log explains when bag space or the gil limit in Security calls for a smaller batch. A batch crafts
@@ -635,13 +637,21 @@ Settings, General. Materials and folklore tomes sold for scrips are listed when 
 or when you're short of scrips and the run can't earn them. Scrips the order on Plan is about to spend are kept
 for it. Recipes above your level, without a gearset or whose master book you haven't read are not looked at.
 
-### What does Logbook sell when my bags are nearly full?
+### What does Logbook sell, and when?
 
-With fewer than 10 bag slots free, Logbook visits an NPC vendor to sell spare items it crafted, gathered or
-caught. Gear the game put in your Armoury Chest is sold along with them; on its own it causes no visit.
+The Crafting Log visits an NPC vendor after every ten levels and sells what is left over: what it crafted,
+gathered, caught or bought from a vendor for gil. It also does so with fewer than 10 bag slots free. It keeps
+materials for the levels it is working on, for recipes waiting for a timed node and for your current order, including
+materials used to make other ingredients. Materials that only a later level needs are sold too, and gathered or bought
+again when their turn comes.
+It doesn't sell bait it bought, items bought with scrips or items fetched from retainers.
+
+The Gathering Log and the Fish Guide sell only with fewer than 10 bag slots free, and keep the ingredients of every
+unfinished Crafting Log recipe.
+
+Gear the game put in your Armoury Chest is sold along with the rest; with low bags it causes no visit on its own.
 Logbook remembers these items when a run is paused or stopped, until you log out or take them out of your
-bags. On all three tabs it keeps ingredients for unfinished Crafting Log recipes and your current order,
-including materials used to make other ingredients. It also keeps your selected crafting food and medicine.
+bags. It always keeps your selected crafting food and medicine.
 Logbook checks again at the shop in case you changed your order. If a sale would take items you already had or
 leave you short for a craft, the whole stack stays in your bags. Your minimum free-slot setting still applies
 when there is nothing spare to sell.

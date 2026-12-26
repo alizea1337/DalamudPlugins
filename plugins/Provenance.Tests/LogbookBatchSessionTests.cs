@@ -10,14 +10,14 @@ using Xunit;
 namespace Provenance.Tests;
 
 /// <summary>The crafting log's session with a worker that plans several entries together (LogSession batch mode).</summary>
-public class LogbookBatchSessionTests
+public partial class LogbookBatchSessionTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
     private const uint Ore = 1, Log = 2, TimedLog = 3;
-    private static readonly LogEntry File = new(11, 300, 9, 20, "Iron File");
-    private static readonly LogEntry Saw = new(12, 301, 9, 21, "Iron Saw");
-    private static readonly LogEntry Pick = new(13, 302, 9, 22, "Iron Pick");
-    private static readonly LogEntry Cane = new(5, 303, 9, 50, "Elder Cane");
+    private static readonly LogEntry File = new(11, 300, 9, 21, "Iron File");
+    private static readonly LogEntry Saw = new(12, 301, 9, 22, "Iron Saw");
+    private static readonly LogEntry Pick = new(13, 302, 9, 23, "Iron Pick");
+    private static readonly LogEntry Cane = new(5, 303, 9, 30, "Elder Cane");
 
     private static LogBatchFacts Needs(uint[] obtain, uint[]? timed = null, uint stack = 0) => new(null,
         obtain.Concat(timed ?? []).ToHashSet(), (timed ?? []).ToHashSet(), stack == 0 ? new HashSet<uint>() : new HashSet<uint> { stack }, 0);
@@ -115,9 +115,9 @@ public class LogbookBatchSessionTests
     [Fact]
     public void A_batch_crafts_by_job_then_from_low_to_high_level_whatever_ranked_its_entries()
     {
-        // The level-50 cane ranks first (cheapest), yet it is crafted after the level 20-22 tools of the same job; a
+        // The level-30 cane ranks first (cheapest), yet it is crafted after the level 21-23 tools of the same job; a
         // carpenter entry goes after the blacksmith ones.
-        var bowl = new LogEntry(4, 304, 8, 10, "Maple Bowl");
+        var bowl = new LogEntry(4, 304, 8, 21, "Maple Bowl");
         var worker = new Worker();
         var run = Make(worker, Cane, Pick, bowl, File, Saw);
         Frames(run, Now);
@@ -127,7 +127,7 @@ public class LogbookBatchSessionTests
     [Fact]
     public void Upcoming_lists_the_rest_of_the_batch_then_the_solo_retries()
     {
-        var bowl = new LogEntry(4, 304, 8, 10, "Maple Bowl");
+        var bowl = new LogEntry(4, 304, 8, 21, "Maple Bowl");
         var worker = new Worker();
         var run = Make(worker, Cane, Pick, bowl, File, Saw);
         Frames(run, Now);
@@ -1053,7 +1053,7 @@ public class LogbookBatchSessionTests
     public void A_due_entry_ranked_past_the_first_candidates_still_goes_back_for_its_window()
     {
         var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null) };
-        var fillers = Enumerable.Range(20, 30).Select(i => new LogEntry((uint)i, (uint)(1000 + i), 9, 10, $"Filler {i}")).ToList();
+        var fillers = Enumerable.Range(20, 30).Select(i => new LogEntry((uint)i, (uint)(1000 + i), 9, 21, $"Filler {i}")).ToList();
         worker.Facts[Cane.Id] = Needs([], [TimedLog], stack: 900);
         foreach (var f in fillers) worker.Facts[f.Id] = Needs([Ore], stack: f.ItemId);
         worker.Cost[Cane.Id] = 0;
@@ -1098,7 +1098,7 @@ public class LogbookBatchSessionTests
     public void Due_entries_turned_away_by_the_bags_do_not_stop_the_batch_that_went_back()
     {
         var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 8, Reserve: 5, GilLeft: null) };
-        var saplings = new LogEntry(6, 304, 9, 50, "Elder Saplings");
+        var saplings = new LogEntry(6, 304, 9, 30, "Elder Saplings");
         worker.Facts[Cane.Id] = Needs([], [TimedLog], stack: 900);
         worker.Facts[saplings.Id] = Needs([], [TimedLog], stack: 902);
         worker.Facts[File.Id] = Needs([Ore], stack: 901);
@@ -1151,9 +1151,11 @@ public class LogbookBatchSessionTests
         public int Visits;
         public string? Failure { get; set; }
         public string Status => "Selling Logbook items";
-        public bool TryBegin()
+        public readonly List<(uint[]? KeepFor, bool Everything)> Asked = [];
+        public bool TryBegin(IReadOnlySet<uint>? keepFor, bool everything)
         {
             if (!Available) return false;
+            Asked.Add((keepFor?.Order().ToArray(), everything));
             Visits++;
             Available = false;
             return true;

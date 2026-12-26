@@ -11,13 +11,25 @@ internal sealed class LogRecipeNeeds(IReadOnlyList<LogEntry> pages)
     private readonly HashSet<uint> completed = new();
     private readonly HashSet<uint> unreadRecipes = new();
     private readonly Dictionary<uint, int> ingredients = new();
+    private IReadOnlySet<uint>? counted;
     private int cursor;
     private bool completedPass;
 
     public bool Ready => completedPass && unreadRecipes.Count == 0;
     public int Revision { get; private set; }
     public IReadOnlyDictionary<uint, int> Ingredients => ingredients;
-    public bool IsMissing(uint recipeId) => missing.ContainsKey(recipeId);
+    public bool IsMissing(uint recipeId) => missing.ContainsKey(recipeId) && Counts(recipeId);
+    private bool Counts(uint recipeId) => counted?.Contains(recipeId) != false;
+
+    /// <summary>Only these recipes hold materials back from now on; null counts every missing one again.</summary>
+    public void Limit(IReadOnlySet<uint>? recipes)
+    {
+        if (ReferenceEquals(recipes, counted)) return;
+        counted = recipes;
+        ingredients.Clear();
+        foreach (var recipe in missing.Values) Count(recipe, 1);
+        Revision++;
+    }
 
     public void Completed(uint recipeId)
     {
@@ -57,6 +69,7 @@ internal sealed class LogRecipeNeeds(IReadOnlyList<LogEntry> pages)
 
     private void Count(RecipeInfo recipe, int sign)
     {
+        if (!Counts(recipe.RecipeId)) return;
         foreach (var ingredient in recipe.Ingredients) Add(ingredients, ingredient.ItemId, sign * ingredient.Amount);
         Revision++;
     }

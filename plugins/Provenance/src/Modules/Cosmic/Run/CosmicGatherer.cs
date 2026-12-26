@@ -148,7 +148,7 @@ internal sealed unsafe class CosmicGatherer
         if (gear.Foreign || rod.Active && !OurRod) { Release(); return; }
         if (OurRod && DateTime.UtcNow < windDownUntil) { rod.Tick(); return; }
         if (OurRod) rod.Stop(now: true);
-        if (gear.MayRelease(FishingGear.Rod) && rod.RodOut && DateTime.UtcNow < windDownUntil.AddSeconds(5))
+        if (gear.MayRelease(FishingGear.Rod) && RodGame.StanceUp && DateTime.UtcNow < windDownUntil.AddSeconds(5))
         {
             if (!Scene.Busy && DateTime.UtcNow >= waitUntil) { RodGame.Use(FishingIds.Quit); Wait(1); }
             return;
@@ -440,7 +440,7 @@ internal sealed unsafe class CosmicGatherer
         if (gathering.Opening.Confirmed && GatheringWindow.Open() != null) Interact.Close("Gathering");
         if (OurRod && DateTime.UtcNow < deadline) { rod.Tick(); Wait(0.2); return; }
         if (OurRod) rod.Stop(now: true);
-        if (gear.MayRelease(FishingGear.Rod) && c[ConditionFlag.Fishing] && DateTime.UtcNow < deadline && !Scene.Busy)
+        if (gear.MayRelease(FishingGear.Rod) && RodGame.StanceUp && DateTime.UtcNow < deadline && !Scene.Busy)
         { RodGame.Use(FishingIds.Quit); Wait(1); return; }
         if ((c[ConditionFlag.Gathering] || c[ConditionFlag.ExecutingGatheringAction] || c[ConditionFlag.Fishing]) && DateTime.UtcNow < deadline) { Wait(0.3); return; }
         Status = L("Gathered");

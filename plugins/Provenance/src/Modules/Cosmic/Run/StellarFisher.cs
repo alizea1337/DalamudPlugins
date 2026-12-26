@@ -237,7 +237,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
             DebugLog.Write("stellar", $"the rod didn't come in within {WindDownSeconds:0} s of stopping; stowing it");
             rod.Stop(now: true);
         }
-        if (gear.MayRelease(FishingGear.Rod) && rod.RodOut && DateTime.UtcNow < windDownUntil.AddSeconds(5))
+        if (gear.MayRelease(FishingGear.Rod) && RodGame.StanceUp && DateTime.UtcNow < windDownUntil.AddSeconds(5))
         {
             if (!Scene.Busy && DateTime.UtcNow >= waitUntil) { RodGame.Use(FishingIds.Quit); Wait(1); }
             return;
@@ -255,7 +255,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
         if (!gear.MayRelease(FishingGear.Rod)) { Release(); return Stowing.Done; }
         if (now >= until)
         {
-            var stillOut = rod.RodOut;
+            var stillOut = RodGame.StanceUp;
             Release();
             if (stillOut) log(L("The rod is still out. Put it away before starting another run."), true);
             return stillOut ? Stowing.NeedsReview : Stowing.Done;
@@ -756,7 +756,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
             DebugLog.Write("stellar", $"the rod didn't come in within {WindDownSeconds:0} s; stopping it");
             rod.Stop(now: true);
         }
-        if (gear.MayRelease(FishingGear.Rod) && rod.RodOut && DateTime.UtcNow < deadline.AddSeconds(5))
+        if (gear.MayRelease(FishingGear.Rod) && RodGame.StanceUp && DateTime.UtcNow < deadline.AddSeconds(5))
         {
             if (!Scene.Busy && DateTime.UtcNow >= waitUntil)
             {
@@ -765,7 +765,7 @@ internal sealed unsafe class StellarFisher : IStellarWorker
             }
             return;
         }
-        if (Services.Condition[ConditionFlag.Fishing]) DebugLog.Write("stellar", "the rod was still out when the mission ended");
+        if (RodGame.StanceUp) DebugLog.Write("stellar", "the rod was still out when the mission ended");
         Finish(pending, pendingReason);
     }
 

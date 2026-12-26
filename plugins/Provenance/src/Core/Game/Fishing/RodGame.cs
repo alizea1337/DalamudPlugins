@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
+using Provenance.Core.Data;
 using Provenance.Core.Logic.Fishing;
 using GamePlayerState = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState;
 
@@ -25,6 +27,13 @@ internal static unsafe class RodGame
 {
     /// <summary>ExecuteCommand 701 ("fishing bait"), sub-command 4 equips a bait by item id (AutoHook's BaitComponent).</summary>
     private const int BaitCommand = 701, EquipBait = 4;
+
+    /// <summary>
+    /// The fishing stance is up: the rod is out, or (as Fisher, no spearfishing window) the game still counts the
+    /// player as gathering, which GBR reads as a rod session being open. Either one refuses a teleport.
+    /// </summary>
+    public static bool StanceUp => Services.Condition[ConditionFlag.Fishing]
+        || Services.Condition[ConditionFlag.Gathering] && GameState.CurrentJob == FishAccess.Fisher && !SpearGame.WindowOpen;
 
     /// <summary>The fishing state now; a missing handler reads as state None.</summary>
     public static RodRead Read()

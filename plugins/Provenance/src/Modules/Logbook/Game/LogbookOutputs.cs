@@ -44,6 +44,7 @@ internal sealed unsafe class LogbookOutputs
     {
         if (!working || ownsOutput is not { } owns) return null;
         if (owns(LogOutputAction.Craft, item)) return LogOutputAction.Craft;
+        if (owns(LogOutputAction.Buy, item)) return LogOutputAction.Buy;
         if (owns(LogOutputAction.Gather, item)) return LogOutputAction.Gather;
         if (owns(LogOutputAction.Rod, item)) return LogOutputAction.Rod;
         return owns(LogOutputAction.Spear, item) ? LogOutputAction.Spear : null;
@@ -137,6 +138,13 @@ internal sealed unsafe class LogbookOutputs
         if (Refresh(now)) ledger.Produced(item, kind == ItemKind.Hq, count, now, crafter, row.Action, owns);
     }
 
+    /// <summary>A vendor purchase of the run's that the shop has confirmed (no message names it).</summary>
+    public void Bought(uint item, int amount)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (Ready && working && Refresh(now)) ledger.Produced(item, false, amount, now, action: LogOutputAction.Buy);
+    }
+
     private void OnInventory(IReadOnlyCollection<InventoryEventArgs> changes)
     {
         if (!Ready) return;
@@ -154,7 +162,7 @@ internal sealed unsafe class LogbookOutputs
                 if (previous.BaseItemId == item.BaseItemId && previous.IsHq == item.IsHq)
                     // A change with the same count can be a replacement with an identically sized
                     // stack or a modified piece of gear. Treat it as lost evidence for that slot.
-                    InventoryDelta(item, item.Quantity - previous.Quantity, now);
+                    InventoryDelta(item, item.Quantity - previous.Quantity, now, item.Quantity < previous.Quantity ? item.Quantity : 0);
                 else
                 {
                     InventoryDelta(previous, -previous.Quantity, now);
@@ -164,14 +172,14 @@ internal sealed unsafe class LogbookOutputs
         }
     }
 
-    private void InventoryDelta(GameInventoryItem item, int delta, DateTimeOffset now)
+    private void InventoryDelta(GameInventoryItem item, int delta, DateTimeOffset now, int left = 0)
     {
         if (item.BaseItemId == 0) return;
         var bag = Array.IndexOf(Containers, (InventoryType)(uint)item.ContainerType);
         if (bag < 0) { ledger.ExternalChange(item.BaseItemId, item.IsHq, now); return; }
         var slot = LogOutputLedger.Index(bag, (int)item.InventorySlot);
         if (slot < 0) return;
-        if (delta <= 0) ledger.BagDebit(slot, item.BaseItemId, item.IsHq, now);
+        if (delta <= 0) ledger.BagDebit(slot, item.BaseItemId, item.IsHq, now, left);
         else ledger.BagIncrease(slot, item.BaseItemId, item.IsHq, delta, now, WorkingOn(item.BaseItemId));
     }
 

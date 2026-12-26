@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Fishing;
 
 namespace Provenance.Core.Workers;
 
@@ -56,6 +57,14 @@ internal interface IRecipeProduction
     void RequestStop(bool resumeAfterHunt = false, bool closeCraftingLog = false);
     void Cancel();
     bool OwnsSynthesis(uint itemId);
+    /// <summary>This production clicked the item at its own node just now.</summary>
+    bool OwnsGather(uint itemId) => false;
+    /// <summary>This production is fishing with the gear it took out itself.</summary>
+    bool OwnsCatch(FishingGear kind) => false;
+    /// <summary>A vendor purchase of this item is waiting for the game's confirmation (never one for scrips).</summary>
+    bool OwnsPurchase(uint itemId) => false;
+    /// <summary>A vendor purchase the game confirmed since the last call; null when there is none.</summary>
+    (uint Item, int Amount)? TakePurchase() => null;
     bool Finished { get; }
     bool FishingNow { get; }
     string Status { get; }

@@ -6,6 +6,7 @@ using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Combat;
+using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
@@ -64,6 +65,7 @@ internal sealed partial class RunEngine
             this.owner = owner;
             plans = core.Plans.ForRecipeProduction();
             run = new RunEngine(core, core.Angler, plans, owner, spending);
+            run.Shopper.Received = (item, amount) => purchase = (item, amount);
             plans.KeepScripTasks = () => run.EarningScrips;
             plans.RunActive = () => run.Active;
             plans.RunCrafting = () => run.Active && run.Crafting;
@@ -76,6 +78,16 @@ internal sealed partial class RunEngine
         public string? Failure { get; private set; }
         public bool OwnsSynthesis(uint itemId) => !Finished && run.Crafting && run.Crafter.SynthesisUnderWay
             && run.Crafter.Current?.Recipe.ItemId == itemId;
+        public bool OwnsGather(uint itemId) => !Finished && run.Active && itemId != 0 && run.Gather.SelectedVisitItem == itemId;
+        public bool OwnsCatch(FishingGear kind) => !Finished && run.Active && run.Fish.OwnsCatch(kind);
+        public bool OwnsPurchase(uint itemId) => !Finished && run.Active && itemId != 0 && run.Shopper.OrderedItem == itemId;
+        private (uint Item, int Amount)? purchase;
+        public (uint Item, int Amount)? TakePurchase()
+        {
+            var taken = purchase;
+            purchase = null;
+            return taken;
+        }
         public IReadOnlyDictionary<uint, string> LeftOut => leftOut;
         public IReadOnlyCollection<uint> FailedFor => failedFor;
         public IReadOnlyCollection<uint> FailedItems => failedFor.Count > 0 ? run.FailedItems : [];
@@ -224,6 +236,7 @@ internal sealed partial class RunEngine
         private bool Reset(bool isBatch, bool handBack, bool strictPlace)
         {
             Cancel();
+            purchase = null;
             batch = false;
             bagsWaitSince = null;
             Failure = null;

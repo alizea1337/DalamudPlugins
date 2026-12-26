@@ -265,12 +265,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     private bool CanSubstituteBait => allowBaitSubstitution && Settings.VersatileLureFallback;
     private static bool RodOut => Services.Condition[ConditionFlag.Fishing];
 
-    /// <summary>
-    /// The fishing stance is up: the rod is out, or (as Fisher, no spearfishing window) the game still counts the
-    /// player as gathering, which GBR reads as a rod session being open. Either one refuses a teleport.
-    /// </summary>
-    private static bool StanceUp
-        => RodOut || Services.Condition[ConditionFlag.Gathering] && GameState.CurrentJob == FishAccess.Fisher && !SpearGame.WindowOpen;
+    private static bool StanceUp => RodGame.StanceUp;
 
     /// <summary>Something to reel in or close first: the rod (or the stance), a session, a spearfishing window or its abandon question.</summary>
     private bool SomethingOut => angler.Active || spear.Active || GearInUse;

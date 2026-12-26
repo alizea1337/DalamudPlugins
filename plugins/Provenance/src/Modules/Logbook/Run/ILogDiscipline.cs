@@ -10,6 +10,8 @@ internal interface ILogDiscipline : ILogWorker
     string? StartBlocker() => null;
     void StartSession(int startingGil) => Reset();
     bool OwnsOutput(LogOutputAction action, uint itemId);
+    /// <summary>A vendor purchase confirmed since the last call; null when there is none.</summary>
+    (uint Item, int Amount)? TakePurchase() => null;
     /// <summary>Release character-specific caches or subscriptions, even when the discipline is idle.</summary>
     void Reset() { }
 }
