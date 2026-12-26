@@ -161,8 +161,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   It checks the spot before it starts crafting and when it resumes. Between timed nodes, it allows for
   the return trip and, if you're elsewhere, the trip to the crafting place.
   With no *Craft here* place selected, it can work on other recipes while a timed node is closed.
-  It works through ten levels at a time for all the jobs you picked and sells what is left over to an NPC vendor after
-  each. With fewer than 10 bag slots free, all three logs can sell spare items they made or gathered.
+  The Crafting Log, Gathering Log and Fish Guide each go ten levels at a time, the Crafting Log for all the jobs you
+  picked together, and sell what is left over to an NPC vendor after each ten, or with fewer than 10 bag slots free.
   *Sell spare Logbook items* is on by default for crafting, gathering and fishing. *Start a Fish Guide voyage* chooses a
   sailing where you can catch a missing fish. The fourth tab, *Hunting Log*, groups remaining targets by area
   for each class and your Grand Company. Pick a target to travel there or hunt it with the displayed job.

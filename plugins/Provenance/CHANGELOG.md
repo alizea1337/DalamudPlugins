@@ -4,9 +4,9 @@
 
 **Changed**
 
-- Changed the order in which the Logbook works through the Crafting Log: ten levels at a time, first levels 1 to 10 for all the jobs you picked, then 11 to 20 and so on. A recipe that waits for a timed node doesn't hold up the next levels, unless you picked a *Craft here* place.
-- Changed when the Crafting Log sells: after every ten levels, not only with fewer than 10 bag slots free. It sells what is left of the things it made, gathered, caught or bought from a vendor for gil. What you already had stays. *Sell spare Logbook items* still turns all selling off.
-- Changed what the Crafting Log keeps when it sells: materials for the levels it is working on, for recipes waiting for a timed node and for your order on Plan. Materials only later levels need are sold too, and gathered or bought again when their turn comes.
+- Changed the order in which the Logbook works through the Crafting Log, the Gathering Log and the Fish Guide: ten levels at a time, first levels 1 to 10, then 11 to 20 and so on. The Crafting Log does them for all the jobs you picked together. What waits for a timed node, a time or a weather doesn't hold up the next levels, unless you picked a *Craft here* place for the Crafting Log.
+- Changed when the Logbook sells: after every ten levels, not only with fewer than 10 bag slots free. It sells what is left of the things it made, gathered, caught or bought from a vendor for gil. What you already had stays. *Sell spare Logbook items* still turns all selling off.
+- Changed what the Logbook keeps when it sells: materials for your order on Plan and, in the Crafting Log, for the levels it is working on and for recipes waiting for a timed node. Materials only later levels need are sold too, and gathered or bought again when their turn comes. The Gathering Log and the Fish Guide no longer keep materials for the Crafting Log.
 
 **Bugs Fixed**
 

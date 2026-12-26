@@ -647,8 +647,11 @@ materials used to make other ingredients. Materials that only a later level need
 again when their turn comes. So are the materials of a recipe Logbook had to leave out.
 It doesn't sell bait or gear it bought, items bought with scrips or items fetched from retainers.
 
-The Gathering Log and the Fish Guide sell only with fewer than 10 bag slots free, and keep the ingredients of every
-unfinished Crafting Log recipe and of your current order.
+The Gathering Log and the Fish Guide go ten levels at a time too: first what they can get now from levels 1 to 10, then
+11 to 20 and so on. They sell what they gathered or caught after every ten levels and with fewer than 10 bag slots free.
+They keep what your current order needs, but nothing for the Crafting Log, which gathers its materials itself. Items and
+fish waiting for their time or weather don't hold the next levels up. When Logbook goes back for one, it isn't sold on
+a trip of its own: it goes with the next sale, at the latest once nothing else is waiting.
 
 Gear the game put in your Armoury Chest is sold along with the rest; with low bags it causes no visit on its own.
 Logbook remembers these items when a run is paused or stopped, until you log out or take them out of your
@@ -665,7 +668,8 @@ you to check your bags and gil. It won't send the sale again.
 
 **Sell spare Logbook items** is on by default. Untick it on the crafting, gathering or fishing tab to keep all
 your items. Hunting trips never sell anything. The same setting applies to the Crafting Log, Gathering Log and
-Fish Guide. On a voyage started from the Fish Guide, Logbook sells spare catches after you disembark. If you
+Fish Guide. On a voyage started from the Fish Guide, Logbook sells spare catches after you disembark if fewer than
+10 bag slots are free, and keeps the ingredients of every unfinished Crafting Log recipe. If you
 reach your free-slot limit at sea, it puts the rod away and waits for any remaining catches to reach your
 bags.
 

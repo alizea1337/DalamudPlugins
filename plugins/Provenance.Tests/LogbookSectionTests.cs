@@ -88,6 +88,19 @@ public partial class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void Low_bags_between_two_sections_sell_without_the_next_ones_materials()
+    {
+        // Kept there, they would cause a second visit straight after this one.
+        var worker = new Worker();
+        var seller = new SaleVisit();
+        var run = Selling(worker, seller, Club, Axe);
+        Frames(run, Now, sell: true, free: 100);
+        Complete(worker);
+        Frames(run, Now.AddMinutes(1), sell: true, free: 5);
+        Assert.Empty(Assert.Single(seller.Asked).KeepFor!);
+    }
+
+    [Fact]
     public void The_materials_of_a_recipe_left_out_are_leftovers()
     {
         var worker = new Worker();

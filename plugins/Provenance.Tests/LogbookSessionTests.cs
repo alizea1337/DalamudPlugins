@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Provenance.Tests;
 
-public class LogbookSessionTests
+public partial class LogbookSessionTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
     private static readonly LogEntry Near = new(1, 200, 16, 5, "Copper Ore");
@@ -20,6 +20,7 @@ public class LogbookSessionTests
         public bool Stopping, Cancelled;
         public bool TrackKillCredit { get; init; }
         public bool SingleTarget { get; set; }
+        public bool InSections { get; init; }
         public bool PausedAfterHunt { get; set; }
         public void ResumeHuntCheck() { PausedAfterHunt = Finished = false; }
         public bool Finished { get; set; }
@@ -148,9 +149,11 @@ public class LogbookSessionTests
         public int Visits, Ticks, Cancels;
         public string? Failure { get; set; }
         public string Status => "Selling Logbook items";
+        public readonly List<(int? KeptRecipes, bool Everything)> Asked = [];
         public bool TryBegin(IReadOnlySet<uint>? keepFor, bool everything)
         {
             if (!Available) return false;
+            Asked.Add((keepFor?.Count, everything));
             Visits++;
             Available = false;
             return true;

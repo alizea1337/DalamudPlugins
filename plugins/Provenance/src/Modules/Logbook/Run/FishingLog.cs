@@ -47,6 +47,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     public bool Finished => target == null;
     public string? Failure => Finished || NeedsReview ? failure : null;
     public bool NeedsReview { get; private set; }
+    public bool InSections => true;
     public bool WindowClosed => Finished && betweenWindows && failure == null;
     public string Status => failure ?? exchange?.Status ?? (stopping ? L("Putting the fishing gear away") : fisher?.Status) ?? "";
 

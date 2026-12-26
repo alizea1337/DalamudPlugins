@@ -60,6 +60,8 @@ internal interface ILogWorker
     string? Failure { get; }
     /// <summary>A player-picked target ends at its destination or final count. Nothing else is queued.</summary>
     bool SingleTarget => false;
+    /// <summary>The log is worked through ten levels at a time (<see cref="LogSection"/>), with a sale of what is left over after each.</summary>
+    bool InSections => false;
     /// <summary>A completed Hunting Log entry stays credited while fighting off further attackers.</summary>
     bool TrackKillCredit => false;
     /// <summary>The worker's own line when nothing is left to start (its entries may leave out what it can't do); null: the usual.</summary>
@@ -78,6 +80,7 @@ internal interface ILogWorker
 /// </summary>
 internal interface ILogBatchWorker : ILogWorker
 {
+    bool ILogWorker.InSections => true;
     /// <summary>Finish the current action and leave the crafting log before Logbook takes over again.</summary>
     void RequestHandoff();
     /// <summary>Take one fresh inventory snapshot for this round of probes, or give the reason to pause.</summary>

@@ -23,8 +23,8 @@ internal interface ILogSaleVisit
 /// <summary>
 /// Finds reachable missing records, lends the character to one worker, then checks the game's record again. With a
 /// <see cref="ILogBatchWorker"/> (the crafting log) it plans several entries together (<see cref="LogBatch"/>), counts
-/// each as soon as the game records it, and leaves out only the entries that can't go. It works through ten levels at a
-/// time (<see cref="LogSection"/>) and sells what is left over after each.
+/// each as soon as the game records it, and leaves out only the entries that can't go. Every log but the hunting log goes
+/// ten levels at a time (<see cref="LogSection"/>) and sells what is left over after each.
 /// </summary>
 internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entries, int startingGil,
     bool rankAfterTravel = false, Func<string?>? beforeEntry = null, ILogSaleVisit? sales = null)
@@ -84,7 +84,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private bool stoppingForWindow;
     /// <summary>The highest section begun so far and the highest reported as done (-1: none yet).</summary>
     private int begun = -1, reported = -1;
-    /// <summary>A batch ran since the last finished sale after a section; the sale under way is one of those.</summary>
+    /// <summary>A batch or an entry began since the last finished sale after a section; the sale under way is one of those.</summary>
     private bool leftovers, sectionSale;
     private bool selling;
     /// <summary>Entries this survey left out of every batch because they need a node others are parked for: they join that group later.</summary>
@@ -281,7 +281,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     }
 
     private Rank RankOf(LogEntry entry, LogOpportunity opportunity, DateTimeOffset now)
-        => (batcher == null ? 0 : LogSection.Of(entry.Level), opportunity.OpensAt > now, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+        => (worker.InSections ? LogSection.Of(entry.Level) : 0, opportunity.OpensAt > now, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
 
     /// <summary>Where an entry of the last batch goes back into the queue.</summary>
     private Rank RankAgain(LogEntry entry) => batchFacts.TryGetValue(entry, out var f) ? f.Rank : FirstOf(entry);
@@ -333,6 +333,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private void Choose(DateTimeOffset now, DateTimeOffset? runUntil)
     {
         if (batcher != null) { ChooseBatch(batcher, now, runUntil); return; }
+        if (SectionDone()) return;
         if (ready.TryDequeue(out var entry, out _))
         {
             consumed = true;
@@ -346,6 +347,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             workerStopping = stoppingForBags = false;
             confirmedKill = false;
             deadline = now.Add(ActionTime);
+            begun = Math.Max(begun, LogSection.Of(entry.Level));
+            leftovers = worker.InSections;
             worker.Begin(entry, startingGil);
             Status = worker.Status;
             return;
@@ -504,8 +507,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// <summary>Goes to sell in the middle of the work: for bag space, or after a hunt that gave way.</summary>
     private bool TrySell()
     {
-        // Before the first batch, the section about to begin counts too.
-        var next = ready.TryPeek(out _, out var rank) ? rank.Section : -1;
+        // The section about to begin counts too, unless the one before it has yet to be sold.
+        var next = !leftovers && ready.TryPeek(out _, out var rank) ? rank.Section : -1;
         if (sales?.TryBegin(StillNeeded(next)) != true) return false;
         sectionSale = false;
         phase = Phase.Selling;
@@ -518,6 +521,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private bool SectionDone()
     {
         if (!leftovers || ready.UnorderedItems.Any(r => r.Priority.Section <= begun)) return false;
+        // A single catch or gathered item isn't worth a trip of its own: while other windows are still to come, what a late
+        // one gave waits for the next section, for low bags or for the last of them.
+        if (batcher == null && begun == reported && NextWindow != null) return false;
         if (begun > reported)
         {
             var (from, to) = LogSection.Levels(reported = begun);
@@ -530,11 +536,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     /// <summary>
     /// The recipes whose materials a sale leaves in the bags: the rest of the sections begun and, with <paramref name="next"/>, of the one
-    /// about to begin, the entries that wait for a timed node and those still to be tried alone. Null outside the crafting log: everything unrecorded counts.
+    /// about to begin, the entries that wait for a timed node and those still to be tried alone. The other logs need none.
     /// </summary>
-    private HashSet<uint>? StillNeeded(int next = -1)
+    private HashSet<uint> StillNeeded(int next = -1)
     {
-        if (batcher == null) return null;
+        if (batcher == null) return [];
         var needed = batch.Where(e => !recordedInBatch.Contains(e) && !failed.ContainsKey(e))
             .Concat(retryAlone).Concat(parked.Keys).Concat(heldBack).Concat(dueReady.Concat(picked).Select(p => p.Entry));
         return needed.Concat(ready.UnorderedItems.Where(r => r.Priority.Section <= Math.Max(begun, next)).Select(r => r.Element)).Select(e => e.Id).ToHashSet();
