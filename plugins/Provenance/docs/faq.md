@@ -650,8 +650,9 @@ It doesn't sell bait or gear it bought, items bought with scrips or items fetche
 The Gathering Log and the Fish Guide go ten levels at a time too: first what they can get now from levels 1 to 10, then
 11 to 20 and so on. They sell what they gathered or caught after every ten levels and with fewer than 10 bag slots free.
 They keep what your current order needs, but nothing for the Crafting Log, which gathers its materials itself. Items and
-fish waiting for their time or weather don't hold the next levels up. When Logbook goes back for one, it isn't sold on
-a trip of its own: it goes with the next sale, at the latest once nothing else is waiting.
+fish waiting for their time or weather don't hold the next levels up. When Logbook goes back for one from levels it has
+already sold after, there is no trip to the shop just for that: it goes with the next sale, at the latest once there is
+nothing else to wait for.
 
 Gear the game put in your Armoury Chest is sold along with the rest; with low bags it causes no visit on its own.
 Logbook remembers these items when a run is paused or stopped, until you log out or take them out of your

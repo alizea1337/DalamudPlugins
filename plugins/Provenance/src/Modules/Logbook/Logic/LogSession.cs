@@ -84,7 +84,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private bool stoppingForWindow;
     /// <summary>The highest section begun so far and the highest reported as done (-1: none yet).</summary>
     private int begun = -1, reported = -1;
-    /// <summary>A batch or an entry began since the last finished sale after a section; the sale under way is one of those.</summary>
+    /// <summary>A batch or an entry began since the last finished sale after a section; one of those is under way, or was interrupted.</summary>
     private bool leftovers, sectionSale;
     private bool selling;
     /// <summary>Entries this survey left out of every batch because they need a node others are parked for: they join that group later.</summary>
@@ -175,7 +175,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 else if (sales.Finished)
                 {
                     // Only a finished sale after a section counts: a paused or failed one starts again after a resume.
-                    if (sectionSale) leftovers = false;
+                    if (sectionSale) leftovers = sectionSale = false;
                     NewSurvey();
                 }
                 break;
@@ -333,7 +333,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private void Choose(DateTimeOffset now, DateTimeOffset? runUntil)
     {
         if (batcher != null) { ChooseBatch(batcher, now, runUntil); return; }
-        if (SectionDone()) return;
+        if (SectionDone(runUntil)) return;
         if (ready.TryDequeue(out var entry, out _))
         {
             consumed = true;
@@ -379,7 +379,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     {
         // A parked group fell due since the last survey: survey again so it leads the next batch.
         if (picked.Count == 0 && dueReady.Count == 0 && parked.Values.Any(p => now >= p.Due)) { NewSurvey(); return; }
-        if (picked.Count == 0 && dueReady.Count == 0 && retryAlone.Count == 0 && SectionDone()) return;
+        if (picked.Count == 0 && dueReady.Count == 0 && retryAlone.Count == 0 && SectionDone(runUntil)) return;
         if (picked.Count == 0)
         {
             batchLimit = LogBatch.MaxEntries;
@@ -478,7 +478,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         probed.Clear();
         if (chosen.Count == 0)
         {
-            if (ready.Count > 0 || SectionDone()) return; // more candidates past the first few, or a sale before the wait
+            if (ready.Count > 0 || SectionDone(runUntil)) return; // more candidates past the first few, or a sale before the wait
             // What this survey found waits for a parked group or can't be made: wait for the group, or say why, rather
             // than survey again straight away.
             if (lookedAtSome) consumed = false;
@@ -518,12 +518,13 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// <summary>
     /// After the last entry of a section that can go now: what is left over is sold before the next one starts. True when a visit began.
     /// </summary>
-    private bool SectionDone()
+    private bool SectionDone(DateTimeOffset? runUntil)
     {
         if (!leftovers || ready.UnorderedItems.Any(r => r.Priority.Section <= begun)) return false;
-        // A single catch or gathered item isn't worth a trip of its own: while other windows are still to come, what a late
-        // one gave waits for the next section, for low bags or for the last of them.
-        if (batcher == null && begun == reported && NextWindow != null) return false;
+        // A single catch or gathered item isn't worth a trip of its own: what a late one gave waits for the next section, for low
+        // bags or for the last window this run can still reach. A sale that was interrupted is made up for all the same.
+        if (batcher == null && !sectionSale && begun == reported
+            && (ready.Count > 0 || NextWindow is { } next && !(next >= runUntil))) return false;
         if (begun > reported)
         {
             var (from, to) = LogSection.Levels(reported = begun);

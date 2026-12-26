@@ -14,9 +14,9 @@ public partial class LogbookSessionTests
     private static LogSession InSections(Worker worker, SaleVisit seller, params LogEntry[] entries)
         => new(worker, entries, 5000, rankAfterTravel: true, sales: seller);
 
-    private static void Go(LogSession run, DateTimeOffset now, bool sell = true, int free = 100)
+    private static void Go(LogSession run, DateTimeOffset now, bool sell = true, int free = 100, DateTimeOffset? until = null)
     {
-        for (var i = 0; i < 8; i++) run.Tick(now, 134, sellOutputs: sell, freeSlots: free);
+        for (var i = 0; i < 8; i++) run.Tick(now, 134, until, sellOutputs: sell, freeSlots: free);
     }
 
     private static void Complete(Worker worker) => worker.Credit[worker.Starts[^1].Id] = worker.Finished = true;
@@ -106,6 +106,33 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
+    public void A_window_beyond_the_run_time_limit_does_not_keep_the_last_catch_from_being_sold()
+    {
+        var worker = new Worker
+        {
+            InSections = true, Routes = { [Far.Id] = new(OpensAt: Now.AddHours(1)), [Quartz.Id] = new(OpensAt: Now.AddHours(9)) },
+        };
+        var seller = new SaleVisit();
+        var run = InSections(worker, seller, Near, Far, Quartz);
+        var until = Now.AddHours(3);
+        Go(run, Now, until: until);
+        Complete(worker);
+        Go(run, Now.AddMinutes(1), until: until);
+        Assert.Equal(1, seller.Visits);
+        EndVisit(seller);
+        Go(run, Now.AddMinutes(2), until: until);
+        Go(run, Now.AddHours(1), until: until);
+        Assert.Equal(Far.Id, worker.Starts[^1].Id);
+        Complete(worker);
+        Go(run, Now.AddHours(1).AddMinutes(1), until: until);
+        Assert.Equal(2, seller.Visits);
+        EndVisit(seller);
+        Go(run, Now.AddHours(1).AddMinutes(2), until: until);
+        Assert.True(run.Paused);
+        Assert.Equal(2, seller.Visits);
+    }
+
+    [Fact]
     public void An_interrupted_section_sale_of_single_entries_starts_again_after_a_resume()
     {
         var worker = new Worker { InSections = true };
@@ -119,6 +146,54 @@ public partial class LogbookSessionTests
         seller.Available = true;
         run.Resume(Now.AddMinutes(3));
         Go(run, Now.AddMinutes(3));
+        Assert.Equal(2, seller.Visits);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_interrupted_section_sale_is_made_up_for_while_a_window_is_pending(bool pause)
+    {
+        var worker = new Worker { InSections = true, Routes = { [Far.Id] = new(OpensAt: Now.AddHours(1)) } };
+        var seller = new SaleVisit();
+        var run = InSections(worker, seller, Near, Far, Quartz);
+        Go(run, Now);
+        Complete(worker);
+        Go(run, Now.AddMinutes(1));
+        if (pause) run.Pause(Now.AddMinutes(2));
+        else seller.Failure = "Could not reach a merchant.";
+        Go(run, Now.AddMinutes(2));
+        Assert.True(run.Paused);
+        seller.Failure = null;
+        seller.Available = true;
+        run.Resume(Now.AddMinutes(3));
+        Go(run, Now.AddMinutes(3));
+        Assert.Equal(2, seller.Visits);
+        Assert.Single(worker.Starts);
+        EndVisit(seller);
+        Go(run, Now.AddMinutes(4));
+        Assert.Equal(2, seller.Visits);
+        Assert.Equal(Quartz.Id, worker.Starts[^1].Id);
+    }
+
+    [Fact]
+    public void The_last_late_entry_is_sold_with_the_section_that_follows()
+    {
+        var worker = new Worker { InSections = true, Routes = { [Far.Id] = new(OpensAt: Now.AddMinutes(5)) } };
+        var seller = new SaleVisit();
+        var run = InSections(worker, seller, Near, Far, Quartz);
+        Go(run, Now);
+        Complete(worker);
+        Go(run, Now.AddMinutes(1));
+        EndVisit(seller);
+        Go(run, Now.AddMinutes(6)); // the window opened during the sale
+        Assert.Equal(Far.Id, worker.Starts[^1].Id);
+        Complete(worker);
+        Go(run, Now.AddMinutes(7));
+        Assert.Equal(Quartz.Id, worker.Starts[^1].Id);
+        Assert.Equal(1, seller.Visits);
+        Complete(worker);
+        Go(run, Now.AddMinutes(8));
         Assert.Equal(2, seller.Visits);
     }
 
