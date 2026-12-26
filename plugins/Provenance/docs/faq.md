@@ -584,6 +584,7 @@ timers pause during a stun, and so do the short waits while searching.
 
 The Crafting Log works through ten levels at a time: first levels 1 to 10 for all the jobs you picked, then 11 to 20
 and so on. A recipe that waits for a closed timed node doesn't hold the next levels up; Logbook goes back for it.
+With a *Craft here* place selected, it waits for the node with the recipe's group instead.
 Within those levels it plans up to ten missing recipes together and counts each as soon as the game records it.
 It groups recipes that need the same materials or different items from the same gathering point. Among equally
 convenient points, it prefers the one with more items still needed. Limited gathering attempts can mean a return
@@ -643,7 +644,7 @@ The Crafting Log visits an NPC vendor after every ten levels and sells what is l
 gathered, caught or bought from a vendor for gil. It also does so with fewer than 10 bag slots free. It keeps
 materials for the levels it is working on, for recipes waiting for a timed node and for your current order, including
 materials used to make other ingredients. Materials that only a later level needs are sold too, and gathered or bought
-again when their turn comes.
+again when their turn comes. So are the materials of a recipe Logbook had to leave out.
 It doesn't sell bait or gear it bought, items bought with scrips or items fetched from retainers.
 
 The Gathering Log and the Fish Guide sell only with fewer than 10 bag slots free, and keep the ingredients of every

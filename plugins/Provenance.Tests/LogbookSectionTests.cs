@@ -88,6 +88,19 @@ public partial class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void The_materials_of_a_recipe_left_out_are_leftovers()
+    {
+        var worker = new Worker();
+        var seller = new SaleVisit();
+        var run = Selling(worker, seller, Club, Ring, Axe);
+        Frames(run, Now, sell: true, free: 100);
+        worker.Left[Ring.Id] = "Not enough gil";
+        worker.Credit[Club.Id] = worker.Finished = true;
+        Frames(run, Now.AddMinutes(1), sell: true, free: 100);
+        Assert.Empty(Assert.Single(seller.Asked).KeepFor!);
+    }
+
+    [Fact]
     public void A_section_of_more_than_one_batch_is_sold_after_its_last()
     {
         var worker = new Worker();

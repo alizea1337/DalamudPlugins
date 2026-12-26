@@ -66,7 +66,7 @@ internal sealed partial class RunEngine
             plans = core.Plans.ForRecipeProduction();
             run = new RunEngine(core, core.Angler, plans, owner, spending);
             // Bait stays in the bags: the next fish may take the same.
-            run.Shopper.Received = (item, amount) => { if (plans.Plan[item] is not { NeededFor.Count: > 0 }) purchase = (item, amount); };
+            run.Shopper.Received = (item, amount) => { if (plans.Plan.BuysAsMaterial(item)) purchase = (item, amount); };
             plans.KeepScripTasks = () => run.EarningScrips;
             plans.RunActive = () => run.Active;
             plans.RunCrafting = () => run.Active && run.Crafting;

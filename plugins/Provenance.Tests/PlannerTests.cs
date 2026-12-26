@@ -496,6 +496,10 @@ public class PlannerTests
         Assert.True(bait.WillBuy);
         Assert.Equal(new[] { Trout }, bait.NeededFor);
         Assert.Null(plan[VersatileLure]);              // no stand-in needed
+        // Bait is no material that may be sold as left over, and neither is anything the plan no longer knows.
+        Assert.False(plan.BuysAsMaterial(Maggots));
+        Assert.True(plan.BuysAsMaterial(Trout));
+        Assert.False(plan.BuysAsMaterial(999_999));
 
         // Not affordable (no scrips, earning off): Versatile Lure stands in for all of it, as for other bait the run can't buy.
         options = new PlannerOptions

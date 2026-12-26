@@ -312,5 +312,8 @@ public sealed class Plan
 
     public PlanLine? this[uint itemId] => lines.GetValueOrDefault(itemId);
 
+    /// <summary>The plan wants the item for a recipe or the order itself: not bait, and nothing it no longer knows.</summary>
+    public bool BuysAsMaterial(uint itemId) => this[itemId] is { NeededFor.Count: 0 };
+
     public int Count(Supply supply) => lines.Values.Count(l => l.Supply == supply && l.Remaining > 0);
 }
