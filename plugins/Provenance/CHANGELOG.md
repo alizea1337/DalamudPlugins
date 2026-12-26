@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.59.0
+
+**Changed**
+
+- Changed the order in which the Logbook works through the Crafting Log: ten levels at a time, first levels 1 to 10 for all the jobs you picked, then 11 to 20 and so on. A recipe that waits for a timed node doesn't hold up the next levels, unless you picked a *Craft here* place.
+- Changed when the Crafting Log sells: after every ten levels, not only with fewer than 10 bag slots free. It sells what is left of the things it made, gathered, caught or bought from a vendor for gil. What you already had stays. *Sell spare Logbook items* still turns all selling off.
+- Changed what the Crafting Log keeps when it sells: materials for the levels it is working on, for recipes waiting for a timed node and for your order on Plan. Materials only later levels need are sold too, and gathered or bought again when their turn comes.
+
+**Bugs Fixed**
+
+- Fixed a bug that stopped the Logbook's fishing with the rod out when it used Chum before the first cast.
+- Fixed a bug that filled your bags during the Crafting Log: materials it had gathered, caught or bought were never sold.
+- Fixed a bug that kept the rest of a stack from being sold once the Logbook had used part of it.
+- Fixed a bug that left the rod out in Cosmic Exploration when you stopped between Chum and the first cast.
+
 ## 0.58.6
 
 **New**
