@@ -199,7 +199,7 @@ public sealed class LogbookOutputTests
     }
 
     [Theory]
-    [InlineData(27, 0)] // the stack was swapped, not used up
+    [InlineData(27, 0)] // the game reports the stack gone
     [InlineData(27, 26)] // the game reports another count than the one seen
     public void AnUnclearChangeOfTheRunsStackGivesItUp(int seen, int reported)
     {
@@ -208,6 +208,28 @@ public sealed class LogbookOutputTests
         book.Observe(bags, Now.AddSeconds(4));
         book.BagDebit(0, 7, false, Now.AddSeconds(4), reported);
         book.Observe(bags, Now.AddSeconds(8));
+        Assert.Null(book.Next(_ => 0));
+    }
+
+    [Fact]
+    public void WhenTheRunsStackSwapsPlacesWithThePlayersOnlyTheRunsIsSold()
+    {
+        var book = new LogOutputLedger();
+        var bags = new LogBagItem[LogOutputLedger.Slots];
+        bags[1] = new(7, false, 6);
+        book.Observe(bags, Now);
+        bags[0] = new(7, false, 10);
+        book.Observe(bags, Now, _ => LogOutputAction.Gather);
+        book.BagIncrease(0, 7, false, 10, Now, LogOutputAction.Gather);
+        book.Produced(7, false, 10, Now.AddMilliseconds(300), action: LogOutputAction.Gather);
+        book.Observe(bags, Now.AddSeconds(3));
+        (bags[0], bags[1]) = (bags[1], bags[0]);
+        book.Observe(bags, Now.AddSeconds(4));
+        book.BagDebit(0, 7, false, Now.AddSeconds(4), left: 6);
+        book.BagIncrease(1, 7, false, 4, Now.AddSeconds(4));
+        book.Observe(bags, Now.AddSeconds(8));
+        Assert.Equal(new LogSaleSlot(0, 1, 7, false, 10), book.Next(_ => 0));
+        book.Forget(new(0, 1, 7, false, 10));
         Assert.Null(book.Next(_ => 0));
     }
 

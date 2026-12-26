@@ -644,10 +644,10 @@ gathered, caught or bought from a vendor for gil. It also does so with fewer tha
 materials for the levels it is working on, for recipes waiting for a timed node and for your current order, including
 materials used to make other ingredients. Materials that only a later level needs are sold too, and gathered or bought
 again when their turn comes.
-It doesn't sell bait it bought, items bought with scrips or items fetched from retainers.
+It doesn't sell bait or gear it bought, items bought with scrips or items fetched from retainers.
 
 The Gathering Log and the Fish Guide sell only with fewer than 10 bag slots free, and keep the ingredients of every
-unfinished Crafting Log recipe.
+unfinished Crafting Log recipe and of your current order.
 
 Gear the game put in your Armoury Chest is sold along with the rest; with low bags it causes no visit on its own.
 Logbook remembers these items when a run is paused or stopped, until you log out or take them out of your

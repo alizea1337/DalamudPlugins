@@ -65,7 +65,8 @@ internal sealed partial class RunEngine
             this.owner = owner;
             plans = core.Plans.ForRecipeProduction();
             run = new RunEngine(core, core.Angler, plans, owner, spending);
-            run.Shopper.Received = (item, amount) => purchase = (item, amount);
+            // Bait stays in the bags: the next fish may take the same.
+            run.Shopper.Received = (item, amount) => { if (plans.Plan[item] is not { NeededFor.Count: > 0 }) purchase = (item, amount); };
             plans.KeepScripTasks = () => run.EarningScrips;
             plans.RunActive = () => run.Active;
             plans.RunCrafting = () => run.Active && run.Crafting;
@@ -78,7 +79,7 @@ internal sealed partial class RunEngine
         public string? Failure { get; private set; }
         public bool OwnsSynthesis(uint itemId) => !Finished && run.Crafting && run.Crafter.SynthesisUnderWay
             && run.Crafter.Current?.Recipe.ItemId == itemId;
-        public bool OwnsGather(uint itemId) => !Finished && run.Active && itemId != 0 && run.Gather.SelectedVisitItem == itemId;
+        public bool OwnsGather(uint itemId) => !Finished && run.Active && itemId != 0 && run.Gather.ClickedItem == itemId;
         public bool OwnsCatch(FishingGear kind) => !Finished && run.Active && run.Fish.OwnsCatch(kind);
         public bool OwnsPurchase(uint itemId) => !Finished && run.Active && itemId != 0 && run.Shopper.OrderedItem == itemId;
         private (uint Item, int Amount)? purchase;

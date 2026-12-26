@@ -103,7 +103,9 @@ internal sealed class LogOutputLedger
             var key = (old.ItemId, old.HighQuality);
             pending[key] = new(now + ResultWindow) { Debited = true };
             var remaining = owned.GetValueOrDefault(i) - left;
-            if (remaining > 0) owned[i] = remaining;
+            // Used up in place, the rest is still the run's. When the same item grew elsewhere in this look, stacks were moved,
+            // split or swapped, and what lies here now can be the player's.
+            if (remaining > 0 && !Grew(bags, key)) owned[i] = remaining;
             else owned.Remove(i);
         }
         for (var i = 0; i < Slots; i++)
@@ -117,6 +119,13 @@ internal sealed class LogOutputLedger
         foreach (var (slot, amount) in moved) owned[slot] = amount;
         bags.CopyTo(last);
         Settle(now);
+    }
+
+    private bool Grew(ReadOnlySpan<LogBagItem> bags, (uint Id, bool Hq) key)
+    {
+        for (var i = 0; i < Slots; i++)
+            if (bags[i].ItemId == key.Id && bags[i].HighQuality == key.Hq && bags[i].Quantity > SameQuantity(bags[i], last[i])) return true;
+        return false;
     }
 
     /// <summary>

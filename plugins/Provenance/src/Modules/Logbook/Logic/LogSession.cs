@@ -82,9 +82,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// <summary>What each entry of the running batch takes and where it ranked, to put back the ones a hand-back doesn't concern.</summary>
     private readonly Dictionary<LogEntry, (LogBatchFacts Facts, Rank Rank)> batchFacts = [];
     private bool stoppingForWindow;
-    /// <summary>The section worked on now, and whether a batch ran since the last sale after a section.</summary>
+    /// <summary>The highest section begun since the last sale after one, and whether a batch ran since then.</summary>
     private int? section;
     private bool leftovers, selling;
+    /// <summary>Entries this survey left out of every batch because they need a node others are parked for: they join that group later.</summary>
+    private readonly List<LogEntry> heldBack = [];
     /// <summary>The worker's <see cref="ILogBatchWorker.Progress"/> when the batch last got its time.</summary>
     private int progress;
 
@@ -168,7 +170,12 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 sales!.Tick();
                 Status = sales.Status;
                 if (sales.Failure is { } why) { sales.Cancel(); Hold(sales.Failure ?? why); }
-                else if (sales.Finished) NewSurvey();
+                else if (sales.Finished)
+                {
+                    // Only a finished sale after a section counts: a paused or failed one starts again after a resume.
+                    if (section == null) leftovers = false;
+                    NewSurvey();
+                }
                 break;
         }
     }
@@ -219,6 +226,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         picked.Clear();
         probed.Clear();
         dueReady.Clear();
+        heldBack.Clear();
         phase = Phase.Survey;
         Status = L("Checking missing entries");
     }
@@ -401,9 +409,12 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             foreach (var waiting in dueReady)
                 if (seen.Add(waiting.Entry) && worker.Recorded(waiting.Entry) == false) picked.Add(waiting);
             dueReady.Clear();
-            // Only one section's entries are planned together: the queue is in the order of the sections.
+            // Only one section's entries are planned together: the queue is in the order of the sections. A group going back for its
+            // node takes entries of the section under way along, but never begins the next one.
+            var forNode = picked.Count > 0;
             int? from = null;
-            while (picked.Count < BatchCandidates && ready.TryPeek(out var entry, out var rank) && (from ?? rank.Section) == rank.Section)
+            while (picked.Count < BatchCandidates && ready.TryPeek(out var entry, out var rank)
+                && (from ?? rank.Section) == rank.Section && (!forNode || rank.Section <= section))
             {
                 ready.Dequeue();
                 from = rank.Section;
@@ -457,11 +468,12 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             foreach (var (entry, rank) in picked)
                 if (!chosen.Contains(entry) && choice.Blocked.All(b => b.Entry != entry)) ready.Enqueue(entry, rank);
         var lookedAtSome = picked.Count > 0;
+        if (chosen.Count == 0) heldBack.AddRange(picked.Select(p => p.Entry).Where(e => !failed.ContainsKey(e)));
         picked.Clear();
         probed.Clear();
         if (chosen.Count == 0)
         {
-            if (ready.Count > 0) return; // more candidates past the first few
+            if (ready.Count > 0 || SectionDone()) return; // more candidates past the first few, or a sale before the wait
             // What this survey found waits for a parked group or can't be made: wait for the group, or say why, rather
             // than survey again straight away.
             if (lookedAtSome) consumed = false;
@@ -480,8 +492,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         // Every due entry has had its turn now: the ones the batch couldn't take (bags, gil, batch limit) are ordinary
         // candidates again, so they never stop this batch for a window that is already being worked on.
         foreach (var entry in due) parked.Remove(entry);
-        // A group that went back for its node may belong to an earlier section; the one under way goes on after it.
-        if (forWindow.Count == 0) section = LogSection.Of(entries[0].Level);
+        // A group that goes back for its node belongs to a section already begun; the one under way goes on after it.
+        if (forWindow.Count == 0) section = Math.Max(section ?? 0, LogSection.Of(entries[0].Level));
         // Handing back only pays when there is other work to turn to meanwhile. A group going back before its node opens
         // goes ahead (its run starts within the lead and the margin, and must not hand back again); one that only got
         // there after the opening may have missed the window, and may hand back rather than stand by the node again.
@@ -495,29 +507,28 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// </summary>
     private bool SectionDone()
     {
-        if (!leftovers || ready.UnorderedItems.Any(r => r.Priority.Section == section)) return false;
+        if (!leftovers || ready.UnorderedItems.Any(r => r.Priority.Section <= section)) return false;
         if (section is { } done)
         {
             var (from, to) = LogSection.Levels(done);
             notes.Add(L($"Levels {from} to {to} are done for now."));
         }
         section = null;
-        leftovers = false;
-        if (!selling || !sales!.TryBegin(StillNeeded(null), everything: true)) return false;
-        phase = Phase.Selling;
-        return true;
+        leftovers = selling && sales!.TryBegin(StillNeeded(null), everything: true);
+        if (leftovers) phase = Phase.Selling;
+        return leftovers;
     }
 
     /// <summary>
-    /// The recipes whose materials a sale leaves in the bags: the rest of <paramref name="current"/>, the entries that wait for a timed
-    /// node and those still to be tried alone. Null outside the crafting log: everything unrecorded counts.
+    /// The recipes whose materials a sale leaves in the bags: the rest up to section <paramref name="current"/>, the entries that wait for a
+    /// timed node and those still to be tried alone. Null outside the crafting log: everything unrecorded counts.
     /// </summary>
     private HashSet<uint>? StillNeeded(int? current)
     {
         if (batcher == null) return null;
         var needed = batch.Where(e => !recordedInBatch.Contains(e) && !failed.ContainsKey(e))
-            .Concat(retryAlone).Concat(parked.Keys).Concat(dueReady.Concat(picked).Select(p => p.Entry));
-        return needed.Concat(ready.UnorderedItems.Where(r => r.Priority.Section == current).Select(r => r.Element)).Select(e => e.Id).ToHashSet();
+            .Concat(retryAlone).Concat(parked.Keys).Concat(heldBack).Concat(dueReady.Concat(picked).Select(p => p.Entry));
+        return needed.Concat(ready.UnorderedItems.Where(r => r.Priority.Section <= current).Select(r => r.Element)).Select(e => e.Id).ToHashSet();
     }
 
     /// <summary>

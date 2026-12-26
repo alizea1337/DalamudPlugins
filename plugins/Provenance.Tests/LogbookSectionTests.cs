@@ -181,6 +181,111 @@ public partial class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void A_node_that_opens_between_two_sections_does_not_start_the_next_one()
+    {
+        // The ring's node falls due while the first section is being sold. What the next section gathers later must not
+        // go to the shop halfway through it.
+        var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null) }; // one new stack: one entry each
+        worker.Facts[Club.Id] = Needs([Ore], stack: 900);
+        worker.Facts[Ring.Id] = Needs([], [TimedLog], stack: 901);
+        worker.Facts[Axe.Id] = Needs([], stack: 902);
+        worker.Facts[Brush.Id] = Needs([Ore], stack: 903);
+        var seller = new SaleVisit();
+        var run = Selling(worker, seller, Club, Ring, Axe, Brush);
+        Frames(run, Now, sell: true, free: 100);
+        Complete(worker);
+        Frames(run, Now.AddMinutes(1), sell: true, free: 100);
+        Assert.Equal(Ids(Ring), worker.Batches[1].Ids);
+        worker.HandBack = (Now.AddMinutes(61), new[] { TimedLog });
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(2), sell: true, free: 100);
+        Assert.Equal(1, seller.Visits);
+        worker.Room = new LogBatchLimits(100, 5, null);
+        EndVisit(seller);
+        Frames(run, Now.AddMinutes(57), sell: true, free: 100);
+        Assert.Equal(Ids(Ring), worker.Batches[2].Ids); // alone, although the axe could be made at once
+        Complete(worker);
+        Frames(run, Now.AddMinutes(62), sell: true, free: 100);
+        EndVisit(seller);
+        Frames(run, Now.AddMinutes(63), sell: true, free: 100);
+        Assert.Equal(Ids(Brush, Axe), worker.Batches[3].Ids);
+        Assert.Equal(2, seller.Visits);
+    }
+
+    [Fact]
+    public void Entries_held_back_for_a_parked_node_keep_their_materials_too()
+    {
+        // The ring waits for the node; the club needs the same item and joins it later, so it is never parked itself.
+        var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null), Cost = { [Ring.Id] = 0 } };
+        worker.Facts[Ring.Id] = Needs([], [TimedLog], stack: 901);
+        worker.Facts[Club.Id] = Needs([], [TimedLog], stack: 902);
+        var seller = new SaleVisit();
+        var run = Selling(worker, seller, Club, Ring, Axe);
+        Frames(run, Now, sell: true, free: 100);
+        Assert.Equal(Ids(Ring), worker.Batches[0].Ids);
+        worker.HandBack = (Now.AddMinutes(61), new[] { TimedLog });
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1), sell: true, free: 100);
+        Assert.Equal(Ids(Club, Ring), Assert.Single(seller.Asked).KeepFor);
+        EndVisit(seller);
+        Frames(run, Now.AddMinutes(2), sell: true, free: 100);
+        Assert.Equal(Ids(Axe), worker.Batches[1].Ids);
+        Complete(worker);
+        Frames(run, Now.AddMinutes(3), sell: true, free: 100);
+        Assert.Equal(2, seller.Visits); // also with nothing left to do but wait
+        Assert.Equal(Ids(Club, Ring), seller.Asked[1].KeepFor);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_sale_that_was_paused_or_failed_starts_again_after_a_resume(bool pause)
+    {
+        var worker = new Worker();
+        var seller = new SaleVisit();
+        var run = Selling(worker, seller, Club);
+        Frames(run, Now, sell: true, free: 100);
+        Complete(worker);
+        Frames(run, Now.AddMinutes(1), sell: true, free: 100);
+        Assert.Equal(1, seller.Visits);
+        if (pause) run.Pause(Now.AddMinutes(2));
+        else seller.Failure = "Could not reach a merchant.";
+        Frames(run, Now.AddMinutes(2), sell: true, free: 100);
+        Assert.True(run.Paused);
+        seller.Failure = null;
+        seller.Available = true;
+        run.Resume(Now.AddMinutes(3));
+        Frames(run, Now.AddMinutes(3), sell: true, free: 100);
+        Assert.Equal(2, seller.Visits);
+        EndVisit(seller);
+        Frames(run, Now.AddMinutes(4), sell: true, free: 100);
+        Assert.False(run.Active);
+    }
+
+    [Fact]
+    public void Going_back_to_lower_levels_keeps_what_the_section_under_way_needs()
+    {
+        // The club could not be made at first. After a resume it goes before the higher levels already begun.
+        var worker = new Worker { Blocked = { [Club.Id] = "Needs BSM level 1." }, Room = new LogBatchLimits(7, 5, null) };
+        worker.Facts[Axe.Id] = Needs([Ore], stack: 900);
+        worker.Facts[Brush.Id] = Needs([Ore], stack: 901);
+        var seller = new SaleVisit();
+        var run = Selling(worker, seller, Club, Axe, Brush);
+        Frames(run, Now, sell: true, free: 100);
+        run.Pause(Now.AddMinutes(1));
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1), sell: true, free: 100);
+        worker.Blocked.Clear();
+        run.Resume(Now.AddMinutes(2));
+        Frames(run, Now.AddMinutes(2), sell: true, free: 100);
+        Assert.Equal(Ids(Club), worker.Batches[1].Ids);
+        Complete(worker);
+        Frames(run, Now.AddMinutes(3), sell: true, free: 100);
+        Assert.Equal(0, seller.Visits);
+        Assert.Equal(3, worker.Batches.Count);
+    }
+
+    [Fact]
     public void Low_bags_in_the_middle_of_a_section_keep_what_the_rest_of_it_needs()
     {
         var worker = new Worker();
@@ -203,6 +308,24 @@ public partial class LogbookBatchSessionTests
         var run = Selling(new Worker(), seller, Axe, Ring, Club);
         Frames(run, Now, sell: true, free: 5);
         Assert.Equal(Ids(Club, Ring), Assert.Single(seller.Asked).KeepFor);
+    }
+
+    [Fact]
+    public void A_failed_sale_before_the_first_section_still_keeps_its_materials_after_a_resume()
+    {
+        var seller = new SaleVisit();
+        var run = Selling(new Worker(), seller, Ring, Club);
+        Frames(run, Now, sell: true, free: 5);
+        seller.Failure = "Could not reach a merchant.";
+        Frames(run, Now.AddMinutes(1), sell: true, free: 5);
+        Assert.True(run.Paused);
+        seller.Failure = null;
+        seller.Available = true;
+        run.Resume(Now.AddMinutes(2));
+        Frames(run, Now.AddMinutes(2), sell: true, free: 5);
+        Assert.Equal(2, seller.Visits);
+        Assert.Equal(Ids(Club, Ring), seller.Asked[1].KeepFor);
+        Assert.False(seller.Asked[1].Everything);
     }
 
     [Fact]

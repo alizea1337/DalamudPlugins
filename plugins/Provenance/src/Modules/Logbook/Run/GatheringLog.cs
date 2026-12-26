@@ -46,7 +46,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     public bool OwnsOutput(LogOutputAction action, uint itemId)
     {
         if (action != LogOutputAction.Gather || current == null) return false;
-        var selected = gatherer.SelectedVisitItem;
+        var selected = gatherer.ClickedItem;
         return selected != 0 && (itemId == selected || (selected == nodeItem && itemId == current.ItemId));
     }
 

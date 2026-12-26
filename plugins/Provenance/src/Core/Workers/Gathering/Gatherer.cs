@@ -175,8 +175,9 @@ internal sealed unsafe class Gatherer
     public bool ProtectManualNodes { get; init; }
     public bool NeedsReview { get; private set; }
     public bool OwnsNode => interaction.Confirmed;
-    private (uint Item, DateTime Until) visitClick;
-    public uint SelectedVisitItem => OwnsNode && DateTime.UtcNow <= visitClick.Until ? visitClick.Item : 0;
+    private (uint Item, DateTime Until) lastClick;
+    /// <summary>The item clicked at the gatherer's own node a moment ago, or 0.</summary>
+    public uint ClickedItem => OwnsNode && DateTime.UtcNow <= lastClick.Until ? lastClick.Item : 0;
     /// <summary>The item the gatherer chose last (0 before its first choice), for the run to say why it gathers that one.</summary>
     public uint CurrentItem => current?.ItemId ?? 0;
     public bool OpeningNode => interaction.PendingUntil > DateTimeOffset.UtcNow || (OwnsNode && !OnNode && NodeWindowOpen);
@@ -236,7 +237,7 @@ internal sealed unsafe class Gatherer
     {
         instanceTrip.Cancel();
         this.visit = visit;
-        visitClick = default;
+        lastClick = default;
         targets = gatherTargets.Where(t => t.Supply != Supply.Fish).ToList();
         if (Services.Objects.LocalPlayer is { } player) TimedWindows.SetCharacter(Services.PlayerState.ContentId, player.CurrentWorld.RowId);
         ResetRareSwing();
@@ -1287,7 +1288,7 @@ internal sealed unsafe class Gatherer
 
     private void OnVisitStart()
     {
-        visitClick = default;
+        lastClick = default;
         nodeBusySince = default;
         rareOpenedAt = node is { OncePerWindow: true } ? GameState.ScheduleNow : null;
         lastRareSwing = false;
@@ -1399,12 +1400,12 @@ internal sealed unsafe class Gatherer
         void TakeSlot()
         {
             lastRareSwing = rareOpenedAt.HasValue && interaction.Confirmed && !slot.Collectable && window.Integrity == 1;
+            lastClick = (slot.ItemId, DateTime.UtcNow.AddSeconds(3));
             window.Gather(slot.Index);
             if (rareOpenedAt.HasValue) rareSlotsTried.Add(slot.ItemId);
         }
         if (visit != null || !useSkills || slot.Collectable)
         {
-            if (visit != null) visitClick = (slot.ItemId, DateTime.UtcNow.AddSeconds(3));
             TakeSlot();
             Wait(0.5);
             return;
