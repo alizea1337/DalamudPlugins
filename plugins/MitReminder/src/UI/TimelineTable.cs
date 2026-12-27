@@ -57,7 +57,7 @@ internal sealed partial class Window
         float typeWidth = ImGui.CalcTextSize("AoE · Spread").X + 10 * S;
         float countWidth = ImGui.CalcTextSize("Uses").X + 10 * S;
         float columns = timeWidth + typeWidth + countWidth;
-        float inner = Math.Max(Space - 13 * S, columns + 8 * roleWidth + 134 * S);
+        float inner = Math.Max(Space - 13 * S, columns + 8 * roleWidth + 104 * S);
         roleWidth = Math.Clamp((inner - columns) * 0.071f, roleWidth, MathF.Max(roleWidth, 47 * S));
         float eventWidth = inner - columns - 8 * roleWidth;
         ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, new Vector2(3, 4) * S);
@@ -263,7 +263,10 @@ internal sealed partial class Window
             key == "time" ? 6 * S : 0;
         dl.PushClipRect(p, p + size, true);
         if (text == "—")
-            dl.AddLine(p + new Vector2(0, size.Y / 2), p + new Vector2(13 * S, size.Y / 2), U(Muted), S);
+        {
+            float mid = MathF.Floor(p.Y + size.Y / 2);
+            dl.AddLine(new(p.X, mid), new(p.X + 13 * S, mid), U(Muted), S);
+        }
         else
             dl.AddText(p + new Vector2(offset, 4 * S), U(selected ? Ink : colour), text);
         dl.PopClipRect();

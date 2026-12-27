@@ -550,6 +550,13 @@ void Show(string name, int width, int height, float scale, bool sync = false,
             throw new InvalidOperationException("The event names are missing the lilac wand or the blue sword.");
         if (width != 1402)
         {
+            if (width == 920)
+            {
+                Click(152, 144);
+                Click(526, 241);
+                if (!Renderer.HasIcon("Tactician", 2))
+                    throw new InvalidOperationException("The R2 chip must be clickable without scrolling at the minimum width.");
+            }
             raid.Leave();
             playerJob = "GNB";
             playerLevel = 90;

@@ -142,7 +142,7 @@ internal sealed partial class Window
                 {
                     var a = ImGui.GetItemRectMin();
                     var b = ImGui.GetItemRectMax();
-                    ImGui.GetWindowDrawList().AddLine(new(a.X, b.Y), b, U(Accent), 2 * S);
+                    ImGui.GetWindowDrawList().AddRectFilled(new(a.X, b.Y - 2 * S), b, U(Accent));
                 }
             }
             if (ImGui.TabItemButton("+##use", ImGuiTabItemFlags.Trailing))
