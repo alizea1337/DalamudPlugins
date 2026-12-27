@@ -34,9 +34,9 @@
       },
       "ECommons": {
         "type": "Direct",
-        "requested": "[3.2.1.30, )",
-        "resolved": "3.2.1.30",
-        "contentHash": "ZtTw5M0iZafys+bHMT2x1MVOCPZNt5Q3xN9cD2SaLVagaEUge4HEvpA/fK9m4ByJoLg402U7fOEPlfIkb9cZ8Q=="
+        "requested": "[3.2.1.31, )",
+        "resolved": "3.2.1.31",
+        "contentHash": "WV7KKHls7YcXGjjI7Wa8JsaesWeLfBC/yQTvETQyiR6m50ekmB6UnD98BzCXXt0XpVRJoLctq4xcbchrgwVfng=="
       },
       "DotRecast.Core": {
         "type": "Transitive",
