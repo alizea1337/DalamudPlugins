@@ -8,7 +8,8 @@ internal static partial class Kit
 {
     internal const int Back = 0x10161E, Surface = 0x161F2B, Raised = 0x202C39, Hover = 0x304355,
         Text = 0xEDF4FA, Muted = 0xB0C2D5, Edge = 0x829CB4, Divider = 0x334657,
-        Accent = 0x76E0C8, Selected = 0x1B3B38, Ink = 0x092323, Warning = 0xFFCA85, Danger = 0xFFA496;
+        Accent = 0x76E0C8, Selected = 0x1B3B38, Ink = 0x092323, Warning = 0xFFCA85, Danger = 0xFFA496,
+        WarningTime = 0x9FCAFF;
 
     public static float S { get; set; } = 1;
     public static float Space => ImGui.GetContentRegionAvail().X;
@@ -38,6 +39,7 @@ internal static partial class Kit
     }
     public static string Quantity(int count, string noun) => $"{count} {noun}" + (count == 1 ? "" : "s");
     public static unsafe string Dash => ImGui.GetFont().FindGlyphNoFallback('—') == null ? "-" : "—";
+    public static unsafe string Ellipsis => ImGui.GetFont().FindGlyphNoFallback('…') == null ? "..." : "…";
     public static Vector4 Colour(int rgb, float alpha = 1) =>
         new((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, alpha);
     public static uint U(int rgb, float alpha = 1) => ImGui.ColorConvertFloat4ToU32(Colour(rgb, alpha));
@@ -71,10 +73,10 @@ internal static partial class Kit
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(8, 8) * S);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 11 * S);
         ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 8 * S);
-        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 6 * S);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 8 * S);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1 * S);
         ImGui.PushStyleVar(ImGuiStyleVar.ScrollbarSize, 12 * S);
-        ImGui.PushStyleVar(ImGuiStyleVar.PopupRounding, 8 * S);
+        ImGui.PushStyleVar(ImGuiStyleVar.PopupRounding, 12 * S);
     }
 
     public static void EndStyle()

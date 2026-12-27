@@ -500,6 +500,25 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
         Capture("Action-picker");
         if (!Renderer.HasIcon("Tactician", 3) || !Renderer.HasIcon("Dismantle") || Renderer.HasIcon("Feint"))
             throw new InvalidOperationException("The selected action, search and results must show the current job's icons.");
+        if (!Renderer.HasColour(Kit.Ink, 973, 987, 255, 269))
+            throw new InvalidOperationException("The active job needs a visible selection mark.");
+        playerLevel = 50;
+        Frame();
+        Frame();
+        Click(1090, 262);
+        if (!Renderer.HasIcon("Dismantle"))
+            throw new InvalidOperationException("The higher-level position must remain available for group planning.");
+        playerLevel = 100;
+        Frame();
+        Frame();
+        if (!Renderer.HasColour(Kit.Ink, 973, 987, 255, 269))
+            throw new InvalidOperationException("The job lock must be visible when the two scopes coincide.");
+        playerLevel = 50;
+        Frame();
+        if (Renderer.HasIcon("Dismantle"))
+            throw new InvalidOperationException("Lowering the level again must keep My job active.");
+        playerLevel = 100;
+        Frame();
         TypeText("Feint");
         Key(ImGuiKey.Enter);
         Capture("Action-empty");
@@ -541,6 +560,8 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
         Capture("Action-party");
         if (!Renderer.HasIcon("Dismantle") || Renderer.HasIcon("Nebula"))
             throw new InvalidOperationException("Choosing the assigned position should show the party member's actions.");
+        if (!Renderer.HasColour(Kit.Ink, 1070, 1095, 253, 270))
+            throw new InvalidOperationException("The selected scope mark must follow the position.");
         Click(1150, 250);
         Frame();
         for (int i = 0; i < 10; i++)

@@ -344,7 +344,7 @@ internal sealed partial class Window
             U(leadMs == null ? Divider : Accent), 1.6f * S);
         dl.AddLine(new(centre + gap, y), new(end - dot, y), U(Warning), 1.6f * S);
         if (leadMs != null)
-            dl.AddCircleFilled(new(p.X + dot, y), dot, U(0x9FCAFF));
+            dl.AddCircleFilled(new(p.X + dot, y), dot, U(WarningTime));
         dl.AddCircleFilled(new(end - dot, y), dot, U(Warning));
 
         var a = new Vector2(centre - half, y - half);
