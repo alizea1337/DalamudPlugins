@@ -114,4 +114,40 @@ public class RaidTests
         raid.WatchTimeline = true;
         Assert.False(raid.Tracking);
     }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Losing_combat_without_a_duty_reset_never_rearms_the_first_Fixer(bool alive, bool viaAct)
+    {
+        var raid = new Raid { WatchTimeline = true };
+        raid.Observe(1327, 1075, "DRG", 100);
+        raid.Confirm(new Saved(Guid.NewGuid(), Exchange.Read(ExchangeTests.Example())), "M1", false, 2000);
+        raid.Update(0, false, true, []);
+        raid.Update(1000, true, true, []);
+        Assert.NotNull(raid.Update(11200, true, true, [TimelineTests.Fixer]));
+        Assert.Null(raid.Update(16500, true, true, []));
+        raid.WatchTimeline = false;
+        Assert.False(raid.Tracking);
+
+        raid.Update(90000, false, alive, []);
+        raid.Update(92000, false, true, []);
+        Assert.False(raid.Tracking);
+        raid.WatchTimeline = true;
+        raid.Update(92900, true, true, []);
+        if (viaAct)
+            Assert.Null(raid.Update(103300, true, true, [], [new ActSignal(46295, 19195, 123, 200, 5000)]));
+        else
+            Assert.Null(raid.Update(103100, true, true, [TimelineTests.Fixer]));
+        Assert.Null(raid.Position);
+        // A distinct cast can recover the same pull. Only a duty reset may reopen its first use.
+        raid.Update(117500, true, true, [new BossCast(48830, 19195, 123, 0, 3000)]);
+        Assert.Equal(116500, raid.Position?.TimeMs);
+        raid.Wipe();
+        raid.Update(118000, false, true, []);
+        raid.Update(120000, true, true, []);
+        Assert.NotNull(raid.Update(130200, true, true, [TimelineTests.Fixer]));
+    }
 }

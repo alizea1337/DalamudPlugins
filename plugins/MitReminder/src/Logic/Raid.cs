@@ -4,9 +4,8 @@ internal sealed class Raid
 {
     private Timeline? clock;
     private ReminderQueue? queue;
-    private bool combat;
-    private bool sawIdle;
-    private bool waitForReset;
+    private enum Pull { Joining, Ready, Active, AfterWipe }
+    private Pull pull;
 
     public Visit Visit { get; } = new();
     public string? Job { get; private set; }
@@ -18,7 +17,7 @@ internal sealed class Raid
     public string? LastSignal => clock?.LastSignal;
     public bool FromAct => clock?.FromAct == true;
     public ActState ActStatus { get; set; }
-    public bool Tracking => queue != null && (queue.HasNext || WatchTimeline) && !waitForReset;
+    public bool Tracking => queue != null && (queue.HasNext || WatchTimeline) && pull != Pull.AfterWipe;
 
     public bool MatchesActor(uint actor, uint dataId) => Position?.ActorId == actor &&
         dataId != 0 && clock?.ActorBase == dataId;
@@ -58,7 +57,7 @@ internal sealed class Raid
         queue = next;
         Position = null;
         clock!.Stop();
-        if (combat && !waitForReset)
+        if (pull == Pull.Active)
             clock.Begin(0, late: true);
     }
 
@@ -83,7 +82,7 @@ internal sealed class Raid
         clock?.Stop();
         queue?.Reset();
         Position = null;
-        waitForReset = true;
+        pull = Pull.AfterWipe;
     }
 
     public void Leave()
@@ -101,25 +100,33 @@ internal sealed class Raid
         Data = null;
         ProfileId = null;
         Position = null;
-        waitForReset = sawIdle = combat = false;
+        pull = Pull.Joining;
     }
 
     public Notice? Update(long now, bool inCombat, bool alive, ReadOnlySpan<BossCast> casts,
         ReadOnlySpan<ActSignal> log = default, Func<Notice, Availability>? check = null)
     {
         Position = null;
-        if (!inCombat)
+        // A player can drop combat (including on death) while the party is still fighting.
+        // Only a duty wipe or recommence may rearm the queue for another pull in this visit.
+        if (!inCombat && alive && pull != Pull.Active)
         {
-            if (combat)
-                Wipe();
-            sawIdle = true;
-            combat = waitForReset = false;
+            pull = Pull.Ready;
             return null;
         }
-        if (!combat && !waitForReset)
-            clock?.Begin(now, late: !sawIdle);
-        combat = true;
-        if (queue == null || clock == null || waitForReset)
+        if (pull == Pull.AfterWipe)
+            return null;
+        if (pull != Pull.Active)
+        {
+            clock?.Begin(now, late: pull != Pull.Ready);
+            pull = Pull.Active;
+        }
+        if (!inCombat || !alive)
+        {
+            Suspend();
+            return null;
+        }
+        if (queue == null || clock == null)
             return null;
         if (!Tracking)
         {
@@ -127,10 +134,7 @@ internal sealed class Raid
                 clock.LoseSync();
             return null;
         }
-        if (!alive)
-            clock.LoseSync();
-        else
-            Position = clock.Update(now, casts, log);
+        Position = clock.Update(now, casts, log);
         return queue.Next(Position, check);
     }
 }

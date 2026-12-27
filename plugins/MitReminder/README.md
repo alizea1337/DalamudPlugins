@@ -25,7 +25,9 @@ After confirming a role, open the saved profile for the current duty. The editor
 boss cast, then displays the phase and elapsed time. The arrows mark all visible events at the next time.
 **Follow** keeps those rows in view. Scroll to pause following without changing your selection or
 stopping the clock. The footer names the last confirmed signal. A lost or ambiguous signal pauses
-reminders until the clock can match the fight again. A wipe starts a fresh clock.
+reminders until the clock can match the fight again. Losing combat during a pull, including on death, pauses
+the clock and keeps previous reminders spent. A confirmed duty wipe or restart followed by a living player
+out of combat prepares a fresh clock.
 
 Boss casts work independently. For a second timing source, turn on **Group → Use local ACT logs for sync**
 out of combat. It is off by default and stays on your machine. With ACT network logging active in the standard
