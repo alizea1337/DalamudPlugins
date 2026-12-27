@@ -62,6 +62,7 @@ try
     Show("M9S", 1440, 900, 1.25f);
     Show("M9S", 1402, 550, 1, newProfile: true);
     Show("M9S", 1280, 720, 1.25f, newProfile: true);
+    Show("TOP", 1402, 705, 1, deleteProfile: true);
 }
 finally
 {
@@ -72,7 +73,7 @@ finally
 Console.WriteLine("Previews in " + folder);
 
 void Show(string name, int width, int height, float scale, bool sync = false,
-    bool changeDuringPick = false, bool newProfile = false)
+    bool changeDuringPick = false, bool newProfile = false, bool deleteProfile = false)
 {
     using var renderer = new Renderer(width, height, scale);
     var raid = new Raid();
@@ -143,6 +144,48 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         return;
     }
     window.Open = true;
+    if (deleteProfile)
+    {
+        Frame();
+        Frame();
+        Click(730, 26);
+        Capture("Delete-group");
+        Click(1304, 185);
+        Capture("Delete-active");
+        if (!Renderer.HasColour(Kit.Danger, 881, 1112, 63, 103))
+            throw new InvalidOperationException("The selected saved profile needs an explicit delete confirmation.");
+        if (raid.ProfileId == null || !profiles.For(name).Any())
+            throw new InvalidOperationException("Opening the confirmation affected the active plan.");
+        var active = raid.ProfileId.Value;
+        Click(910, 190);
+        if (raid.ProfileId != active || profiles.Last(name)?.ProfileId != active)
+            throw new InvalidOperationException("Cancelling a deletion changed the selected profile.");
+        Click(1304, 185);
+        inCombat = true;
+        Click(989, 190);
+        inCombat = false;
+        Frame();
+        if (Renderer.HasColour(Kit.Danger, 881, 1112, 63, 103) || raid.ProfileId != active ||
+            new Profiles(temp).Last(name)?.ProfileId != active)
+            throw new InvalidOperationException("Combat must cancel an open deletion.");
+        Click(1110, 144);
+        TypeText(" draft");
+        Click(1304, 185);
+        Capture("Delete-edits");
+        if (!Renderer.HasColour(Kit.Warning, 880, 1190, 177, 194))
+            throw new InvalidOperationException("The delete confirmation must warn about the pending rename.");
+        Click(989, 214);
+        Capture("Deleted-last");
+        var reloaded = new Profiles(temp);
+        if (reloaded.ReadOnly || reloaded.For(name).Any() || reloaded.Last(name) != null ||
+            raid.ProfileId != null || raid.Tracking || raid.Visit.Slot != null || reloaded.Last("M9S")?.ProfileId != id)
+            throw new InvalidOperationException("Deleting an active profile should stop only that profile's reminders.");
+        Click(730, 26);
+        Click(1304, 185);
+        if (Renderer.HasColour(Kit.Danger, 881, 1112, 63, 103))
+            throw new InvalidOperationException("An unsaved timeline cannot be deleted.");
+        return;
+    }
     if (name == "TOP")
     {
         Frame();
@@ -233,6 +276,16 @@ void Show(string name, int width, int height, float scale, bool sync = false,
             Click(294, 522);
             if (profiles.For(name).Count() != count + 2 || raid.ProfileId != id)
                 throw new InvalidOperationException("Confirming the discard should create a separate profile.");
+            Click(1304, 185);
+            Capture("Delete-inactive");
+            if (!Renderer.HasColour(Kit.Danger, 881, 1112, 63, 103))
+                throw new InvalidOperationException("Missing profile delete confirmation.");
+            Click(989, 163);
+            var remaining = new Profiles(temp);
+            if (remaining.ReadOnly || remaining.For(name).Count() != count + 1 ||
+                !remaining.NameTaken(name, group) || remaining.Last(name)?.ProfileId != id ||
+                raid.ProfileId != id || Exchange.Write(remaining.Copy(id)) != original)
+                throw new InvalidOperationException("Deleting a different profile altered the active one.");
         }
         return;
     }

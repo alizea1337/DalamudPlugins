@@ -94,4 +94,68 @@ public sealed class ProfilesTests : IDisposable
         Assert.Equal(id, reloaded.Last("M12S")?.ProfileId);
         Assert.Equal(Exchange.Write(original), Exchange.Write(reloaded.Copy(id)));
     }
+
+    [Fact]
+    public void Delete_uses_the_saved_id_and_preserves_other_fights_and_preferences()
+    {
+        var store = new Profiles(dir);
+        var plan = Exchange.Read(ExchangeTests.Example());
+        var first = store.Add(plan);
+        var second = store.Add(plan);
+        var top = store.Create("TOP", plan.Profile);
+        store.Remember("M12S", first, "M1", true);
+        store.Remember("TOP", top.Id, "OT", false);
+        var display = new Display(UseAct: true, ButtonTime: true);
+        store.SetDisplay(display);
+
+        store.Delete(second);
+        Assert.Throws<InvalidDataException>(() => store.Delete(second));
+        var again = new Profiles(dir);
+        Assert.False(again.ReadOnly);
+        Assert.Equal(first, Assert.Single(again.For("M12S")).Id);
+        Assert.Equal(Exchange.Write(plan), Exchange.Write(again.Copy(first)));
+        Assert.Equal(new Choice(first, "M1", true), again.Last("M12S"));
+        Assert.Equal(top.Id, Assert.Single(again.For("TOP")).Id);
+        Assert.Equal(new Choice(top.Id, "OT", false), again.Last("TOP"));
+        Assert.Equal(display, again.Display);
+    }
+
+    [Fact]
+    public void Deleting_a_remembered_profile_clears_the_choice_without_promoting_a_replacement()
+    {
+        var store = new Profiles(dir);
+        var selected = store.Create("TOP", "Weekly");
+        var other = store.Create("TOP", "Weekend");
+        store.Remember("TOP", selected.Id, "OT", false);
+        store.Delete(selected.Id);
+        Assert.Null(store.Last("TOP"));
+        Assert.Throws<InvalidDataException>(() => store.Copy(selected.Id));
+        var again = new Profiles(dir);
+        Assert.False(again.ReadOnly);
+        Assert.Null(again.Last("TOP"));
+        Assert.Equal(other.Id, Assert.Single(again.For("TOP")).Id);
+        Assert.False(again.NameTaken("TOP", selected.Plan.Profile));
+        again.Delete(other.Id);
+        Assert.Empty(new Profiles(dir).For("TOP"));
+        Assert.False(new Profiles(dir).ReadOnly);
+    }
+
+    [Fact]
+    public void Failed_delete_preserves_the_saved_profile_and_choice()
+    {
+        var store = new Profiles(dir);
+        var entry = store.Create("TOP", "Weekly");
+        store.Remember("TOP", entry.Id, "MT", false);
+        var file = Path.Combine(dir, "plans-v1.json");
+        var before = File.ReadAllBytes(file);
+        // A directory in the backup location prevents atomic replacement.
+        File.Delete(file + ".bak");
+        Directory.CreateDirectory(file + ".bak");
+        var error = Record.Exception(() => store.Delete(entry.Id));
+        Assert.True(error is IOException or UnauthorizedAccessException);
+        Assert.Equal(entry.Id, Assert.Single(store.For("TOP")).Id);
+        Assert.Equal(entry.Id, store.Last("TOP")?.ProfileId);
+        Assert.Equal(before, File.ReadAllBytes(file));
+        Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
+    }
 }

@@ -7,7 +7,7 @@ namespace MitReminder.UI;
 
 internal sealed partial class Window : IDisposable
 {
-    private enum Pane { Assignment, Event, Group, NewProfile, Import, Review }
+    private enum Pane { Assignment, Event, Group, NewProfile, DeleteProfile, Import, Review }
 
     private readonly Profiles profiles;
     private readonly Raid raid;
@@ -38,7 +38,7 @@ internal sealed partial class Window : IDisposable
         Pane.Assignment => draft != null && (editing < 0 || draft != editor.SelectedUse),
         Pane.Event => true,
         Pane.Review => reviewUse != CurrentItem.Draft,
-        Pane.Group => groupName != Plan.Profile,
+        Pane.Group or Pane.DeleteProfile => groupName != Plan.Profile,
         Pane.NewProfile => !string.IsNullOrWhiteSpace(newName) || groupName != Plan.Profile,
         _ => false
     };
@@ -162,6 +162,8 @@ internal sealed partial class Window : IDisposable
             follow = true;
         if (!Open || combat)
         {
+            if (pane == Pane.DeleteProfile)
+                pane = Pane.Group;
             CancelPaste();
             overlay.Stop();
         }
@@ -223,6 +225,8 @@ internal sealed partial class Window : IDisposable
                 {
                     if (discard != null)
                         discard = null;
+                    else if (pane == Pane.DeleteProfile)
+                        pane = Pane.Group;
                     else
                         Navigate(() =>
                         {
@@ -271,6 +275,7 @@ internal sealed partial class Window : IDisposable
                 {
                     case Pane.Group: Group(); break;
                     case Pane.NewProfile: NewProfile(); break;
+                    case Pane.DeleteProfile: DeleteProfile(); break;
                     case Pane.Event: EditEvent(); break;
                     case Pane.Import: PreviewImport(); break;
                     case Pane.Review: Review(); break;
@@ -332,6 +337,7 @@ internal sealed partial class Window : IDisposable
             Navigate(OpenImport);
         ImGui.SameLine();
         string? blocked = pane == Pane.NewProfile ? "Create the new profile or cancel first." :
+            pane == Pane.DeleteProfile ? "Cancel the deletion first." :
             pane == Pane.Import ? "Finish the import first." :
             combat ? "Wait until combat ends." :
             Unapplied ? "Apply the current edit first." : null;

@@ -9,7 +9,7 @@ internal sealed partial class Window
 {
     private string groupName = "";
     private string newName = "";
-    private string? ProfileLock => combat ? "Profiles cannot be saved in combat." :
+    private string? ProfileLock => combat ? "Wait until combat ends to change saved profiles." :
         profiles.ReadOnly ? "Restore the profile backup first." : null;
     private static readonly string[] Jobs = ["Plan", .. PlanRules.Jobs];
     private static readonly string[] GroupJobs = ["Unassigned", .. PlanRules.Jobs];
@@ -63,6 +63,49 @@ internal sealed partial class Window
         });
     }
 
+    private static bool DeleteButton(string label, bool enabled = true)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, Colour(Danger));
+        bool clicked = Button(label, enabled: enabled);
+        ImGui.PopStyleColor();
+        return clicked;
+    }
+
+    private void DeleteProfile()
+    {
+        var entry = profiles.For(Plan.Fight).FirstOrDefault(p => p.Id == saved);
+        if (entry == null || ProfileLock != null || showRole)
+        {
+            pane = Pane.Group;
+            return;
+        }
+
+        Title("Delete profile?", Danger);
+        Label($"{entry.Plan.Fight}  ·  {entry.Plan.Profile}", Text, true);
+        Label("This removes the saved profile and its assignments from this device.", Muted, true);
+        bool active = raid.ProfileId == entry.Id;
+        if (active)
+            Label("Reminders will stop until you confirm another profile.", Warning, true);
+        if (editor.Dirty || Unapplied)
+            Label("This will also discard your unsaved edits.", Warning, true);
+        if (Button("Cancel"))
+            pane = Pane.Group;
+        ImGui.SameLine();
+        if (DeleteButton("Delete profile"))
+            Try(() =>
+            {
+                profiles.Delete(entry.Id);
+                if (active)
+                    Stop();
+                if (roleProfileId == entry.Id)
+                    roleProfileId = null;
+                var next = DefaultProfile(entry.Plan.Fight);
+                Load(entry.Plan.Fight, next);
+                Report("Profile deleted." + (active ? " Reminders are off." : "") +
+                    (next == null ? " No saved profiles left for this duty." : ""));
+            });
+    }
+
     private void Group()
     {
         var create = "Add profile";
@@ -102,6 +145,22 @@ internal sealed partial class Window
         ImGui.SameLine();
         if (Button("Back"))
             Navigate(ReturnToRow);
+        var deleteBlocked = blocked ?? (saved == null ? "Select a saved profile first." :
+            showRole ? "Finish choosing your position first." : null);
+        const string deleteLabel = "Delete profile...";
+        float deleteWidth = ImGui.CalcTextSize(deleteLabel).X + ImGui.GetStyle().FramePadding.X * 2;
+        if (right - ImGui.GetItemRectMax().X >= deleteWidth + ImGui.GetStyle().ItemSpacing.X)
+        {
+            ImGui.SameLine();
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - deleteWidth));
+        }
+        if (DeleteButton(deleteLabel, deleteBlocked == null))
+        {
+            Report("");
+            pane = Pane.DeleteProfile;
+            return;
+        }
+        Hint(deleteBlocked ?? "Check which saved profile will be deleted.");
 
         Label("Planned jobs", Muted);
         float width = LabelWidth(Visit.Slots);

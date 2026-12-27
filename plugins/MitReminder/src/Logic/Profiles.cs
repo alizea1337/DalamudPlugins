@@ -62,6 +62,15 @@ internal sealed class Profiles
         Commit(state with { Profiles = state.Profiles.Select(p => p.Id == id ? replacement : p).ToList() });
     }
 
+    public void Delete(Guid id)
+    {
+        var fight = Get(id).Plan.Fight;
+        var next = state with { Profiles = state.Profiles.Where(p => p.Id != id).ToList(), Last = new(state.Last) };
+        if (Last(fight)?.ProfileId == id)
+            next.Last.Remove(fight);
+        Commit(next);
+    }
+
     public void Remember(string fight, Guid id, string slot, bool fakeMelee)
     {
         if (Get(id).Plan.Fight != fight || !Visit.Slots.Contains(slot))
