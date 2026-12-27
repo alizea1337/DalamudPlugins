@@ -79,7 +79,7 @@ The game does not wait on disk reads.
 
 ## Actions
 
-The [action catalogue](src/Data/actions.json) contains 89 defensive and support actions with English and German names.
+The [action catalogue](src/Data/actions.json) contains 90 defensive and support actions with English and German names.
 Reference sheets include [Action](https://github.com/xivapi/ffxiv-datamining/blob/5d45773d35a859bf2ea25c20616554cb508bc5ae/csv/en/Action.csv),
 [AttackType](https://github.com/xivapi/ffxiv-datamining/blob/5d45773d35a859bf2ea25c20616554cb508bc5ae/csv/en/AttackType.csv)
 and [Status](https://github.com/xivapi/ffxiv-datamining/blob/5d45773d35a859bf2ea25c20616554cb508bc5ae/csv/en/Status.csv)
@@ -93,6 +93,8 @@ waits for the cast to finish. A missed first prompt or an expired use stays sile
 
 The TOP party plans include Liturgy of the Bell, Dissipation, Summon Seraph, Aspected Helios, Macrocosmos,
 Zoe and Physis II as planning entries. Track setup, healing, pet commands and placement yourself.
+At level 96, [Helios Conjunction](https://na.finalfantasyxiv.com/jobguide/astrologian/) replaces Aspected Helios.
+Both are planning entries. Their barrier requires Neutral Sect.
 Macrocosmos has a 180-second recast and also starts the shared 2.5-second spell recast. The planner checks both.
 Adloquium and Deployment Tactics can cover simultaneous hits on the same player if the cast finishes before
 Deployment Tactics. For a refreshed barrier, the planner compares when the spell lands with the earlier

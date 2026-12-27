@@ -3,6 +3,32 @@ namespace MitReminder.Tests;
 public class ActionFilterTests
 {
     [Theory]
+    [InlineData(90, "Aspected Helios")]
+    [InlineData(95, "Aspected Helios")]
+    [InlineData(96, "Helios Conjunction")]
+    [InlineData(100, "Helios Conjunction")]
+    public void Astrologian_has_one_level_appropriate_Helios(int level, string name)
+    {
+        var skill = Assert.Single(new ActionFilter("AST", level).Search("helios"));
+        Assert.Equal(name, skill.Name);
+        Assert.Equal("review", skill.Mode);
+        Assert.Equal(2500, skill.GlobalRecastMs);
+    }
+
+    [Fact]
+    public void The_upgraded_regen_imports_as_a_planning_entry()
+    {
+        var result = Import.Read("Time|H1|Offset\n0:15.2|Helios in Konjunktion|-3", "M12S", "P1");
+        var use = Assert.Single(result.Plan.Uses);
+        Assert.Equal("Helios Conjunction", use.Action);
+        var skill = Actions.Find(use.Action, 100)!;
+        Assert.Equal(37030u, skill.Id);
+        Assert.Equal(3601u, skill.AdjustedFrom);
+        Assert.Equal(1500, skill.CastMs);
+        Assert.Equal(15000, skill.DurationMs);
+    }
+
+    [Theory]
     [InlineData("GNB", 90, "M1", "Reprisal")]
     [InlineData("RDM", 90, "M1", "Addle")]
     [InlineData("MCH", 50, "R1", "")]
