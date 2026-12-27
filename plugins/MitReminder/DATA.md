@@ -90,9 +90,10 @@ and the visible direct button are checked again at runtime. A cooldown alone nev
 
 The TOP party plans include Liturgy of the Bell, Dissipation, Summon Seraph, Aspected Helios, Macrocosmos,
 Zoe and Physis II as planning entries. Track setup, healing, pet commands and placement yourself.
-The planner accepts Adloquium followed by Deployment Tactics on the same player after the cast finishes.
-It allows a new barrier after a planned hit that may consume the previous one. It cannot tell how much
-of a shield survived the hit.
+Macrocosmos has a 180-second recast and also starts the shared 2.5-second spell recast. The planner checks both.
+Adloquium and Deployment Tactics can cover simultaneous hits on the same player if the cast finishes before
+Deployment Tactics. For a refreshed barrier, the planner compares when the spell lands with the earlier
+hit that may consume the shield. It cannot tell how much of a shield survived a hit.
 
 ## Checks before release
 

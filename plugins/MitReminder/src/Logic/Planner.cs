@@ -3,6 +3,7 @@ namespace MitReminder.Logic;
 internal sealed record Planned(Assignment Use, Mechanic Hit, Skill? Skill, string? Job)
 {
     public int Press => Hit.AtMs + Use.OffsetMs;
+    public int AppliesAt => Press + (Skill?.CastMs ?? 0);
     public Mechanic[] LinkedHits { get; init; } = [];
     public string? Problem { get; set; }
     public bool CheckRecast { get; set; }
@@ -55,6 +56,10 @@ internal static class Planner
         foreach (var group in known.GroupBy(r => (r.Hit.Phase, r.Use.Slot, r.Skill!.CdGroup)))
             foreach (var path in Paths(group))
                 CheckRecasts(path);
+        if (known.Any(r => r.Skill!.SpellRecastMs > 0))
+            foreach (var group in known.Where(r => r.Skill!.GlobalRecastMs > 0).GroupBy(r => (r.Hit.Phase, r.Use.Slot)))
+                foreach (var path in Paths(group))
+                    CheckRecasts(path, sharedSpells: true);
         foreach (var group in known.Where(r => r.Skill!.Conflict != null).GroupBy(r => (r.Hit.Phase, r.Skill!.Conflict)))
             foreach (var path in Paths(group))
                 CheckOverlaps(path);
@@ -78,9 +83,9 @@ internal static class Planner
             return "This action protects against magic only.";
         if (use.Covers != null && (skill.OneHitOnly || skill.Effect == "shield"))
             return "A single hit may consume this effect.";
-        if (row.Hit.Kind is not ("custom" or "cast") && row.Press + skill.CastMs >= row.Hit.AtMs)
+        if (row.Hit.Kind is not ("custom" or "cast") && row.AppliesAt >= row.Hit.AtMs)
             return "Allow time for the action to take effect before the hit.";
-        var end = row.Press + skill.CastMs + skill.DurationMs;
+        var end = row.AppliesAt + skill.DurationMs;
         if ((skill.DurationMs > 0 && end <= row.Hit.AtMs) || row.LinkedHits.Any(hit => hit.AtMs >= end))
             return "The planned duration does not cover every hit.";
         return null;
@@ -95,8 +100,9 @@ internal static class Planner
             yield return group.Where(r => r.Hit.Branch == null || r.Hit.Branch == branch);
     }
 
-    private static void CheckRecasts(IEnumerable<Planned> rows)
+    private static void CheckRecasts(IEnumerable<Planned> rows, bool sharedSpells = false)
     {
+        int Recast(Skill skill) => sharedSpells ? skill.GlobalRecastMs : skill.RecastMs;
         // Charges replenish sequentially, even when two were spent almost together.
         var pending = new Queue<(int Ready, Planned Row)>();
         int ready = 0;
@@ -118,11 +124,11 @@ internal static class Planner
                 for (int i = pending.Count; i > 0; i--)
                 {
                     var held = pending.Dequeue().Row;
-                    ready = Math.Max(ready, held.Press) + held.Skill!.RecastMs;
+                    ready = Math.Max(ready, held.Press) + Recast(held.Skill!);
                     pending.Enqueue((ready, held));
                 }
             }
-            ready = Math.Max(ready, row.Press) + row.Skill.RecastMs;
+            ready = Math.Max(ready, row.Press) + Recast(row.Skill);
             pending.Enqueue((ready, row));
         }
     }
@@ -131,17 +137,18 @@ internal static class Planner
     {
         Planned? longest = null;
         int end = 0;
-        foreach (var row in rows)
+        foreach (var row in rows.OrderBy(r => r.AppliesAt))
         {
-            if (longest != null && end > row.Press && !Spreads(longest, row))
+            if (longest != null && end > row.AppliesAt && !Spreads(longest, row))
             {
                 longest.Problem ??= "These effects do not stack.";
                 row.Problem ??= "These effects do not stack.";
             }
             // A GCD barrier may be consumed on the planned hit. Its 30s expiry does not
             // prevent a new shield after that hit. A clock marker alone consumes nothing.
-            int until = row.Skill!.Conflict == "galvanize" && row.Hit.Kind is not ("cast" or "custom")
-                ? row.Hit.AtMs : row.Press + row.Skill.CastMs + row.Skill.DurationMs;
+            int until = row.Skill!.Conflict == "galvanize" && row.Hit.DamageType != "none" &&
+                row.Hit.Kind is not ("cast" or "custom")
+                ? row.Hit.AtMs : row.AppliesAt + row.Skill.DurationMs;
             if (until >= end)
             {
                 longest = row;
@@ -152,8 +159,8 @@ internal static class Planner
 
     private static bool Spreads(Planned prior, Planned next) =>
         prior.Skill!.Name == "Adloquium" && next.Skill!.Name == "Deployment Tactics" &&
-        prior.Hit.Id == next.Hit.Id && prior.Use.Slot == next.Use.Slot && prior.Use.Target == next.Use.Target &&
-        prior.Press + prior.Skill.CastMs < next.Press;
+        prior.Hit.AtMs == next.Hit.AtMs && prior.Use.Slot == next.Use.Slot && prior.Use.Target == next.Use.Target &&
+        prior.AppliesAt < next.Press;
 
     public static Skill? Suggest(Plan plan, int index, string job, int level)
     {

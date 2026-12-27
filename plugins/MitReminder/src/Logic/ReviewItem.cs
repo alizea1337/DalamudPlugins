@@ -38,12 +38,14 @@ internal sealed record ReviewItem(int Index, Question Question, ReviewKind Kind,
         if (q is { Event: "p6-7ba1-1" or "p6-7bb6-1" or "p6-7bb6-2", Ref: "P6!B2" or "P6!B9" or "P6!C10",
             Action: "Land Waker" or "Dark Force" or "Last Bastion" or "Gunmetal Soul" })
             return ReviewKind.LimitBreak;
-        if (q is { Event: "p2-f-autos", Ref: "P1/P2!G12", Slot: "M1", Action: "Feint" }
+        if (q is { OffsetMs: not null, Target: null } and (
+            { Event: "p2-f-autos", Ref: "P1/P2!G12", Slot: "M1", Action: "Feint" }
             or { Event: "p2-f-autos", Ref: "P1/P2!G12", Slot: "R2", Action: "Addle" }
             or { Event: "p4-7b7f-2", Ref: "P4!J5", Slot: "R1", Action: "Tactician" }
             or { Event: "p4-7b7f-2", Ref: "P4!K5", Slot: "R2", Action: "Magick Barrier" }
-            or { Event: "p5-blind-check", Ref: "P5!J12", Slot: "R1", Action: "Tactician" or "Troubadour" or "Shield Samba" }
-            or { Event: "p2-7b34-1", Ref: "General tank!B6" or "General tank!C6", Action: "Nebula" or "Sentinel" or "Shadow Wall" or "Vengeance" }
+            or { Event: "p5-blind-check", Ref: "P5!J12", Slot: "R1", Action: "Tactician" or "Troubadour" or "Shield Samba" }))
+            return ReviewKind.Optional;
+        if (q is { Event: "p2-7b34-1", Ref: "General tank!B6" or "General tank!C6", Action: "Nebula" or "Sentinel" or "Shadow Wall" or "Vengeance" }
             or { Event: "p5-blind-check", Ref: "P5!B12" or "P5!C12", Action: "Dark Missionary" or "Divine Veil" or "Heart of Light" or "Shake It Off" }
             or { Event: "p6-7baa-2" or "p6-7ba7-2", Ref: "DRK/GNB!B13" or "DRK/PLD!B13" or "WAR/DRK!C12",
                 Slot: "MT" or "OT", Target: "MT" or "OT", Action: "Oblation" or "The Blackest Night" })

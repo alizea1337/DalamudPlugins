@@ -8,8 +8,12 @@ internal sealed record Skill(
     uint Id, string Name, string De, string Jobs, int MinLevel, int MaxLevel, string Target, string Effect,
     string Mode, int CastMs, int RecastMs, int DurationMs, int Charges, int CdGroup, bool Direct,
     string? Conflict = null, uint? AdjustedFrom = null, bool OneHitOnly = false,
-    string? Cost = null, string? Requires = null, bool MagicOnly = false, Trait[]? Traits = null, uint StatusId = 0)
+    string? Cost = null, string? Requires = null, bool MagicOnly = false, Trait[]? Traits = null, uint StatusId = 0,
+    int SpellRecastMs = 0)
 {
+    // Group 58 is the shared spell recast. Some spells also have a longer personal cooldown.
+    public int GlobalRecastMs => CdGroup == 58 ? RecastMs : SpellRecastMs;
+
     public bool Available(string job, int level) =>
         level >= MinLevel && level <= MaxLevel && job.Length == 3 && Jobs.Contains(job, StringComparison.Ordinal);
 

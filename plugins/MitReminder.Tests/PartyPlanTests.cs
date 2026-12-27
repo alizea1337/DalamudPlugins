@@ -146,4 +146,64 @@ public sealed class PartyPlanTests
         Assert.False(Actions.Find("Aspected Helios", 96)!.Available("AST", 96));
         Assert.False(Actions.Find("Liturgy of the Bell", 80)!.Available("WHM", 80));
     }
+
+    [Fact]
+    public void The_shield_landing_time_decides_whether_a_refresh_follows_the_hit()
+    {
+        var plan = EncounterData.For("TOP").Template() with
+        {
+            Jobs = new() { ["H2"] = "SCH" },
+            Uses = [new("p6-7fbb-1", "H2", "Succor", -3700), new("p6-7fbb-3", "H2", "Succor", -6700)]
+        };
+        Assert.All(Planner.Check(plan), row => Assert.True(row.Active, row.Problem));
+        var index = plan.Events.FindIndex(e => e.Id == "p6-7fbb-1");
+        plan.Events[index] = plan.Events[index] with { Kind = "other", DamageType = "none", Area = "none" };
+        Assert.All(Planner.Check(plan), row => Assert.Contains("do not stack", row.Problem));
+    }
+
+    [Theory]
+    [InlineData(-4500, -4500, false)]
+    [InlineData(-6500, -4500, false)]
+    [InlineData(-4500, -6500, false)]
+    [InlineData(-7000, -4500, true)]
+    public void Macrocosmos_also_occupies_the_spell_recast(int macro, int helios, bool valid)
+    {
+        var plan = EncounterData.For("TOP").Template() with
+        {
+            Jobs = new() { ["H1"] = "AST" },
+            Uses = [new("p3-7b55-1", "H1", "Macrocosmos", macro), new("p3-7b55-1", "H1", "Aspected Helios", helios)]
+        };
+        Assert.All(Planner.Check(plan), row => Assert.Equal(valid, row.Active));
+        plan.Uses[1] = new("p3-7b64-1", "H1", "Macrocosmos", -4000);
+        Assert.All(Planner.Check(plan), row => Assert.Contains("recast", row.Problem));
+    }
+
+    [Fact]
+    public void A_party_option_without_a_proposed_time_or_with_an_unexpected_target_stays_in_review()
+    {
+        var row = new Question("P4!J5", "Check time.", "p4-7b7f-2", "R1", "Tactician");
+        var plan = EncounterData.For("TOP").Template() with
+        {
+            TimelineVersion = "7.58h1 · 2 / LPDU TOP · Tank timings v1",
+            Review = [row, row with { OffsetMs = -3500, Target = "OT" }]
+        };
+        Assert.Equal(2, new Editor(plan).Decisions);
+    }
+
+    [Fact]
+    public void Spreadlo_can_cover_simultaneous_tank_and_party_hits_with_different_event_ids()
+    {
+        var plan = EncounterData.For("TOP").Template() with
+        {
+            Jobs = new() { ["H2"] = "SCH" },
+            Uses =
+            [
+                new("p6-7ba7-1", "H2", "Adloquium", -5600, "MT"),
+                new("p6-7ba8-1", "H2", "Deployment Tactics", -2300, "MT")
+            ]
+        };
+        var preview = Import.Read(Exchange.Write(plan), "TOP", "P1");
+        Assert.Empty(preview.Plan.Review);
+        Assert.Equal(plan.Uses, preview.Plan.Uses);
+    }
 }
