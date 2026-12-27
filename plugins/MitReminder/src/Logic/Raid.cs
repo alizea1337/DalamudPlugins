@@ -114,10 +114,15 @@ internal sealed class Raid
         Position = null;
         // A player can drop combat (including on death) while the party is still fighting.
         // Only a duty wipe or recommence may rearm the queue for another pull in this visit.
-        if (!inCombat && alive && pull != Pull.Active)
+        if (!inCombat && pull != Pull.Active)
         {
-            lastIdle = now;
-            pull = Pull.Ready;
+            if (alive)
+            {
+                lastIdle = now;
+                pull = Pull.Ready;
+            }
+            else if (pull == Pull.Ready)
+                pull = Pull.Joining;
             return null;
         }
         if (pull == Pull.AfterWipe)

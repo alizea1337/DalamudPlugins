@@ -2,6 +2,36 @@ namespace MitReminder.Tests;
 
 public class RaidTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Dying_before_the_pull_still_allows_the_next_living_idle_frame_to_arm_the_opener(bool ready)
+    {
+        var raid = new Raid();
+        raid.Observe(1327, 1075, "DRG", 100);
+        raid.Confirm(new Saved(Guid.NewGuid(), Exchange.Read(ExchangeTests.Example())), "M1", false, 2000);
+        if (ready)
+            raid.Update(0, false, true, []);
+        raid.Update(1000, false, false, []);
+        raid.Update(5000, false, true, []);
+        raid.Update(6000, true, true, []);
+        var notice = raid.Update(16200, true, true, [TimelineTests.Fixer]);
+        Assert.Equal("Feint", notice?.Skill.Name);
+    }
+
+    [Fact]
+    public void Dying_while_idle_invalidates_a_ready_clock_until_a_living_idle_frame()
+    {
+        var raid = new Raid();
+        raid.Observe(1327, 1075, "DRG", 100);
+        raid.Confirm(new Saved(Guid.NewGuid(), Exchange.Read(ExchangeTests.Example())), "M1", false, 2000);
+        raid.Update(0, false, true, []);
+        raid.Update(500, false, false, []);
+        raid.Update(1000, true, true, []);
+        Assert.Null(raid.Update(11200, true, true, [TimelineTests.Fixer]));
+        Assert.Null(raid.Position);
+    }
+
     [Fact]
     public void Role_wipe_death_late_entry_and_departure_follow_separate_lifetimes()
     {
