@@ -143,6 +143,37 @@ public class ImportTests
     }
 
     [Fact]
+    public void Optional_assignments_survive_sharing_as_decisions_without_personal_notes()
+    {
+        var source = "Time,Event,M1,Offset,Notes\n0:15.2,The Fixer,Feint,-3,Optional for Player Name";
+        var plan = Import.Read(source, "M12S", "P1").Plan;
+        var json = Exchange.Write(plan);
+        Assert.DoesNotContain("Player Name", json);
+        var copy = Exchange.Read(json);
+        Assert.Empty(copy.Uses);
+        var question = Assert.Single(copy.Review);
+        Assert.Equal("Feint", question.Action);
+        Assert.Equal(-3000, question.OffsetMs);
+        Assert.Contains("optional", question.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("never use")]
+    [InlineData("don't use here")]
+    [InlineData("Don’t use Feint")]
+    [InlineData("do not use")]
+    [InlineData("skip this one")]
+    [InlineData("not on this stack")]
+    [InlineData("avoid this")]
+    public void Negative_instructions_in_a_note_cannot_enable_an_assignment(string note)
+    {
+        var source = "Time,Event,M1,Offset,Notes\n0:15.2,The Fixer,Feint,-3," + note;
+        var plan = Import.Read(source, "M12S", "P1").Plan;
+        Assert.Empty(plan.Uses);
+        Assert.Contains("skip", Assert.Single(plan.Review).Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void A_different_phase_origin_is_for_review_only()
     {
         var plan = Exchange.Read(ExchangeTests.Example());

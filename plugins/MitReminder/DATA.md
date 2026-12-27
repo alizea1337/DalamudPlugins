@@ -87,6 +87,9 @@ from the 7.58h1 data, with job behaviour checked against the [job guides](https:
 The planner checks job, level, target category, recast group, charges, duration and known effect conflicts.
 An active entry in the plan does not guarantee a live reminder. Action status, charges, the intended target
 and the visible direct button are checked again at runtime. A cooldown alone never confirms a successful use.
+The [action status check](https://github.com/aers/FFXIVClientStructs/blob/1f97c64bc2a89ffae4b64cb3eb19551c1b2a708e/FFXIVClientStructs/FFXIV/Client/Game/ActionManager.cs#L102)
+keeps recast checks on. During an active cast the countdown can continue, but the immediate press prompt
+waits for the cast to finish. A missed first prompt or an expired use stays silent.
 
 The TOP party plans include Liturgy of the Bell, Dissipation, Summon Seraph, Aspected Helios, Macrocosmos,
 Zoe and Physis II as planning entries. Track setup, healing, pet commands and placement yourself.

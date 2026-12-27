@@ -187,10 +187,9 @@ internal sealed class Import
         var notes = Field("NOTES", "NOTE", "COMMENT", "COMMENTS", "NOTIZ", "NOTIZEN", "KOMMENTAR");
         var role = Field("SLOT", "ROLE");
         var condition = Field("CONDITION", "BEDINGUNG", "BRANCH", "VARIANT", "VARIANTE");
+        var instruction = CheckNote(notes, condition);
         bool ambiguous = conflicting || header.Distinct().Count() != header.Length || cells.Length > header.Length ||
-            (press.Length != 0 && (time.Length != 0 || offset.Length != 0)) ||
-            Regex.IsMatch(notes, @"(?i)\b(if|when|unless|only|except|skip|not needed|do not|wenn|nur|falls|nicht|außer)\b") ||
-            condition.Length != 0;
+            (press.Length != 0 && (time.Length != 0 || offset.Length != 0));
         for (int i = 0; i < Math.Min(header.Length, cells.Length); i++)
         {
             var key = header[i];
@@ -214,6 +213,7 @@ internal sealed class Import
             {
                 _ when value.IndexOfAny(['→', '➔', '↓', '↳', '⇒']) >= 0 || value.Contains("->") =>
                     "Possible continuation. Link this hit to the original use, or leave it out.",
+                _ when instruction != null => instruction,
                 (true, _, _, _, _) => "Confirm the columns and time source.",
                 (_, null, _, _, _) => "Confirm the position. A job or an alias alone is ambiguous.",
                 (_, _, null, _, _) => "Choose one action and check any conditions.",
@@ -224,6 +224,17 @@ internal sealed class Import
             };
             Record(reference, original, reason, hit, slot, skill, delta, Position(target));
         }
+    }
+
+    private static string? CheckNote(string notes, string condition)
+    {
+        if (Regex.IsMatch(notes, @"(?i)\b(skip|avoid|never|not|don['’]?t|omit|nicht|nie|auslassen)\b"))
+            return "The sheet may say to skip this use. Check the original note before adding it.";
+        if (Regex.IsMatch(notes, @"(?i)\b(optional(?:ly|e)?|maybe|suggested|eventuell)\b"))
+            return "This use is optional. Does the group want to include it?";
+        if (condition.Length > 0 || Regex.IsMatch(notes, @"(?i)\b(if|when|unless|only|except|wenn|nur|falls|außer)\b"))
+            return "Check the condition in the sheet. Does it apply to your group?";
+        return null;
     }
 
     private Mechanic? Resolve(string name, string time)

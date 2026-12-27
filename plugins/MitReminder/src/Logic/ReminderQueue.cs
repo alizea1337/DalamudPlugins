@@ -1,6 +1,6 @@
 namespace MitReminder.Logic;
 
-internal enum Availability { Ready, Unavailable, Used }
+internal enum Availability { Ready, Unavailable, Used, Casting }
 
 internal readonly record struct Notice(Planned Row, uint Actor, int RemainingMs)
 {
@@ -24,7 +24,7 @@ internal sealed class ReminderQueue
             .OrderBy(r => Number(r.Hit.Phase)).ThenBy(r => r.Press).ToArray();
     }
 
-    // Conservative development cut-off. The profile cannot override the safety margin.
+    // The profile cannot override the safety margin.
     private static int End(Planned row) => row.Hit.Kind is "cast" or "custom"
         ? row.Press + 1000 : row.Hit.AtMs - row.Skill!.CastMs - 1000;
 
@@ -78,12 +78,15 @@ internal sealed class ReminderQueue
             if (checks++ == 8)
                 return null;
             var state = check?.Invoke(cue) ?? Availability.Ready;
-            if (state != Availability.Ready)
+            // A countdown can span a hardcast. Never say "press now" while the player is casting.
+            bool countdown = state == Availability.Casting && remaining > 0;
+            if (state != Availability.Ready && !countdown)
             {
                 // Retry a temporarily blocked use during its lead, but never let it hide a later due use.
                 bool anotherDue = index + 1 < rows.Length && rows[index + 1].Hit.Phase == current.Phase &&
                     rows[index + 1].Press - current.TimeMs <= leadMs;
-                if (!shown && !anotherDue && state == Availability.Unavailable && remaining > 0)
+                if (!anotherDue && (state == Availability.Casting && shown ||
+                    state == Availability.Unavailable && !shown && remaining > 0))
                     return null;
                 Advance();
                 continue;

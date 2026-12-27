@@ -207,7 +207,9 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
         var effect = CheckEffect(player, holder, skill);
         if (effect != Availability.Ready)
             return effect;
-        if (am->GetActionStatus(ActionType.Action, skill.Id, target, true, true) != 0 ||
+        // A hardcast can span the warning. Keep recasts and charges mandatory throughout.
+        bool casting = player.IsCasting;
+        if (am->GetActionStatus(ActionType.Action, skill.Id, target, checkRecastActive: true, checkCastingActive: !casting) != 0 ||
             am->GetCurrentCharges(skill.Id) == 0)
             return Availability.Unavailable;
 
@@ -216,7 +218,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
         if (!Hotbar.CanShow(currentDisplay, Icons.AsSpan(0, count), ViewportSize))
             return Availability.Unavailable;
         IconCount = count;
-        return Availability.Ready;
+        return casting ? Availability.Casting : Availability.Ready;
     }
 
     private Availability CheckEffect(IPlayerCharacter player, IBattleChara holder, Skill skill)

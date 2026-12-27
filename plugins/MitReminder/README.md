@@ -62,6 +62,8 @@ Other assignments and the original profile are preserved. Outside a duty, **Prev
 **Frame** is on by default. **Time on button** and **Pop-up** are independent and start off.
 Try **Play preview** outside combat. With the pop-up enabled, choose **Move pop-up**, drag it or use the arrow
 keys, then choose **Done moving**. Use **Reset position** to bring it back. Live notices are click-through.
+A countdown can continue while you cast. An immediate press prompt waits for the cast to finish and
+disappears if the safe window closes. A hidden button cannot block a different visible reminder.
 
 ## Import a plan
 
@@ -76,6 +78,8 @@ P1,00:15.200,The Fixer,Feint,-3
 
 **Preview** compares the source rows with the proposed uses. **Use as new draft** opens a separate plan.
 You can save the draft with open questions and notes. Both stay in the shared profile and remain inactive.
+For pasted tables, use a **Condition** column for exceptions. A **Notes** cell with wording such as
+“optional” or “don't use” also sends the assignment to review. Check the original sheet for details.
 
 - **Review** or **?** opens a proposed use. Check the recipient and time. Choose **Add for R1** or
   **Add for R2** for a Meteor target, **Add to plan** for an untargeted use, or **Decide later**.

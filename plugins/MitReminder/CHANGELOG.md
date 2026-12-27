@@ -14,3 +14,5 @@
 
 - Fixed a bug that could show an opening reminder after a long freeze across the start of combat.
 - Fixed a bug that could let a hidden hotbar action block the next visible reminder.
+- Fixed a bug that could drop a countdown when you started casting.
+- Fixed a bug that could activate an optional or skipped assignment from a pasted table.

@@ -193,6 +193,33 @@ public class RemindersTests
     }
 
     [Fact]
+    public void Casting_keeps_the_countdown_but_defers_press_now_until_the_cast_finishes()
+    {
+        var queue = Queue();
+        var start = new Position("P1", 10500, 12);
+        Assert.NotNull(queue.Next(start));
+        Assert.Equal(1200, queue.Next(start with { TimeMs = 11000 }, _ => Availability.Casting)?.RemainingMs);
+        Assert.Null(queue.Next(start with { TimeMs = 12200 }, _ => Availability.Casting));
+        Assert.Equal(0, queue.Next(start with { TimeMs = 12500 }, _ => Availability.Ready)?.RemainingMs);
+        Assert.Null(queue.Next(start with { TimeMs = 12600 }, _ => Availability.Used));
+        Assert.Null(queue.Next(start with { TimeMs = 12700 }));
+    }
+
+    [Fact]
+    public void Casting_across_the_deadline_cannot_replay_an_expired_cue_or_hide_a_later_one()
+    {
+        var queue = RedMageQueue();
+        var start = new Position("P1", 10200, 12);
+        Assert.Equal("Addle", queue.Next(start, _ => Availability.Casting)?.Skill.Name);
+        Assert.Equal("Magick Barrier", queue.Next(start with { TimeMs = 11300 }, _ => Availability.Casting)?.Skill.Name);
+        Assert.Null(queue.Next(start with { TimeMs = 13300 }, _ => Availability.Casting));
+        Assert.Null(queue.Next(start with { TimeMs = 14200 }));
+        queue.Reset();
+        Assert.Null(queue.Next(start with { TimeMs = 13300 }, _ => Availability.Casting));
+        Assert.Null(queue.Next(start with { TimeMs = 13500 }));
+    }
+
+    [Fact]
     public void Readiness_lookups_are_bounded_per_update_even_with_many_due_rows()
     {
         var row = Planner.Check(Exchange.Read(ExchangeTests.Example()), "M1", "DRG", 100)[0];
