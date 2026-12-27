@@ -2,6 +2,50 @@ namespace MitReminder.Tests;
 
 public class EncountersTests
 {
+    [Fact]
+    public void Losing_sync_in_Garuda_can_recover_at_Titan_only_on_a_unique_live_cast()
+    {
+        var data = EncounterData.For("UWU");
+        var clock = new Timeline(data.Phases, data.Hits);
+        clock.Begin(0);
+        Assert.Equal("P1", clock.Update(5200, [new BossCast(11091, 8722, 41, 0, 2500)])?.Phase);
+        clock.LoseSync();
+        Assert.Null(clock.Update(165000, [new BossCast(11103, 8730, 55, 0, 3000)]));
+        Assert.Null(clock.Update(249900, [], [new ActSignal(11517, 8727, 42, 0, 3000)]));
+        Assert.Equal(new Position("P3", 0, 42), clock.Update(250000, [new BossCast(11517, 8727, 42, 0, 3000)]));
+        clock.LoseSync();
+        Assert.Null(clock.Update(270000, [new BossCast(11091, 8722, 41, 0, 2500)]));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void The_final_DSR_knights_casts_share_a_clock_but_keep_their_own_events(bool faithFirst, bool stagger)
+    {
+        var data = EncounterData.For("DSR");
+        var clock = new Timeline(data.Phases, data.Hits);
+        var holy = new BossCast(25300, 12601, 11, 0, 4000);
+        var faith = new BossCast(25308, 12602, 12, 0, 4000);
+        clock.Begin(0);
+        Assert.NotNull(clock.Update(5500, [holy]));
+        var first = faithFirst ? faith : holy;
+        var second = faithFirst ? holy : faith;
+        if (stagger)
+        {
+            clock.Update(129584, [first]);
+            first = first with { ElapsedMs = 16 };
+        }
+        var position = clock.Update(129600, [first, second]);
+        Assert.Equal(new Position("P1", stagger && !faithFirst ? 129616 : 129600, 11), position);
+        Assert.Equal(12601u, clock.ActorBase);
+        Assert.Equal("P1", clock.Update(129700, [faith with { ElapsedMs = 100 }])?.Phase);
+        var template = data.Template();
+        Assert.Equal(2, template.Events.Count(e => e.Phase == "P1" && e.AtMs == 129600 && e.Kind == "cast"));
+        Assert.Equal(2, template.Events.Count(e => e.Phase == "P1" && e.AtMs == 133600 && e.Kind != "cast"));
+    }
+
     [Theory]
     [InlineData("M9S", 1, 0xB384, 5200)]
     [InlineData("M10S", 1, 0xB5B6, 9200)]

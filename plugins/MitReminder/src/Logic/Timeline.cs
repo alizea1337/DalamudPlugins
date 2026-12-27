@@ -170,32 +170,30 @@ internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
             return phase.Checkpoint && anchor.AtMs - phase.Anchors[0].AtMs <= Horizon &&
                 Math.Abs(start - origin!.Value - anchor.AtMs) <= Tolerance;
 
-        if (phaseIndex >= 0 && p != phaseIndex)
+        if (phaseIndex >= 0 && p != phaseIndex && lastAnchor is long previous)
         {
             if (p != phaseIndex + 1)
                 return false;
-            if (lastAnchor is long previous)
+            long elapsed = start - previous;
+            if (elapsed < anchor.AtMs)
+                return false;
+            // A phase transition has no exact duration. The previous phase can disambiguate
+            // an opener only while its next occurrence is still physically impossible.
+            if (opening && elapsed - anchor.AtMs <= 180000 &&
+                phases[phaseIndex].Anchors[lastIndex].AtMs == phases[phaseIndex].Anchors[^1].AtMs)
             {
-                long elapsed = start - previous;
-                if (elapsed < anchor.AtMs)
-                    return false;
-                // A phase transition has no exact duration. The previous phase can disambiguate
-                // an opener only while its next occurrence is still physically impossible.
-                if (opening && elapsed - anchor.AtMs <= 180000 &&
-                    phases[phaseIndex].Anchors[lastIndex].AtMs == phases[phaseIndex].Anchors[^1].AtMs)
-                {
-                    foreach (var other in phase.Anchors)
-                        if (other.ActionId == anchor.ActionId && other.DataId == anchor.DataId &&
-                            other.AtMs > anchor.AtMs && other.AtMs <= elapsed + Tolerance)
-                            return false;
-                    return true;
-                }
+                foreach (var other in phase.Anchors)
+                    if (other.ActionId == anchor.ActionId && other.DataId == anchor.DataId &&
+                        other.AtMs > anchor.AtMs && other.AtMs <= elapsed + Tolerance)
+                        return false;
+                return true;
             }
         }
         if (p == phaseIndex && index == lastIndex)
             return false;
 
-        // On late entry there is no pull time to distinguish two occurrences of the same cast.
+        // After losing sync a whole phase may have gone unseen. Like late entry, recovering
+        // further ahead requires a unique live cast. Earlier phases remain excluded above.
         foreach (var other in phases)
             foreach (var signal in other.Anchors)
                 if (signal.DataId == anchor.DataId && signal.ActionId == anchor.ActionId &&

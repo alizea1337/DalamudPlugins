@@ -29,6 +29,8 @@ helped cross-check numeric actor IDs, cast durations and mechanics.
 Revision 2 adjusts 297 existing hit and cast records, counting alternate IDs. It adds 18 M9S cast signals,
 one DSR repeat, M10S and M11S repeats and the four later Vamp Stomp and Blast Beat hits. Seven paired
 M10S casts are recognised only as the second boss participating in Divers' Dare. They cannot set a target.
+At 02:09.6 in DSR P1, Holiest of Holy sets the clock and the enemy source. Faith Unmoving can occur
+alongside it. Both casts and both hits remain separate in the editor.
 A delayed phase transition cannot disambiguate an opener once its second occurrence is possible. A profile stores its own times.
 Old plans stay unchanged. Compare them with a new template before relying on them. A changed hit time can
 prevent the plugin from verifying the enemy for Feint or Addle. The updated M12S example keeps the same

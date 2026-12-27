@@ -74,7 +74,10 @@ internal sealed record EncounterData(string Fight, string Source, Phase[] Phases
             [], [], "7.58h1 · 2", Phases.ToDictionary(p => p.Id, p => p.Origin));
     }
 
-    private static IEnumerable<Anchor> Casts(Phase phase) => phase.Anchors.Where(a => !a.Secondary)
+    // Keep distinct paired casts (DSR). A second actor casting the same named action (M10S)
+    // contributes only one editable marker.
+    private static IEnumerable<Anchor> Casts(Phase phase) => phase.Anchors
+        .Where(a => !a.Secondary || !phase.Anchors.Any(b => !b.Secondary && b.AtMs == a.AtMs && b.Name == a.Name))
         .DistinctBy(a => (a.Variant ?? a.Id, a.AtMs, a.Name));
 
     private static IEnumerable<Mechanic> Markers(string phase, Anchor a)

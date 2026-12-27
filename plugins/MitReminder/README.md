@@ -148,7 +148,8 @@ The [action records](https://v2.xivapi.com/api/sheet/Action?version=a6763f1ad063
 
 The [timing and action references](DATA.md) are starting points for editing. Live timing, button placement
 and performance still need in-game checks. Ambiguous casts, expired uses and unresolved branches suppress
-reminders. If a whole phase goes unseen, reminders can stay paused until the next pull.
+reminders. After losing sync, the timeline can catch up across a missed phase when a unique
+live cast identifies the new phase. Repeated casts alone leave reminders paused.
 Pre-pull notices and expanded controller holds are disabled. Direct normal, cross and double-cross
 button matching needs live checks. A hidden or uncertain button never switches on the optional pop-up.
 The game adapter only considers supported direct actions. Party-member targeting, conditional resources and

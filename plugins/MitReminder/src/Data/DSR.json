@@ -14,8 +14,8 @@
         {"id":"p1-62d4-2-cast","name":"Holiest of Holy","atMs":56300,"actionId":25300,"dataId":12601,"durationMs":4000,"sourceLine":34,"evidence":"trigger+cast"},
         {"id":"p1-62d4-3-cast","name":"Holiest of Holy","atMs":98200,"actionId":25300,"dataId":12601,"durationMs":4000,"sourceLine":40,"evidence":"trigger+cast"},
         {"id":"p1-62d4-4-cast","name":"Holiest of Holy","atMs":118200,"actionId":25300,"dataId":12601,"durationMs":4000,"sourceLine":42,"evidence":"trigger+cast"},
-        {"id":"p1-62dc-2-cast","name":"Faith Unmoving","atMs":129600,"actionId":25308,"dataId":12602,"durationMs":4000,"sourceLine":46,"evidence":"trigger+cast"},
-        {"id":"p1-62d4-5-cast","name":"Holiest of Holy","atMs":129600,"actionId":25300,"dataId":12601,"durationMs":4000,"sourceLine":47,"evidence":"trigger+cast"}
+        {"id":"p1-62d4-5-cast","name":"Holiest of Holy","atMs":129600,"actionId":25300,"dataId":12601,"durationMs":4000,"sourceLine":47,"evidence":"trigger+cast"},
+        {"id":"p1-62dc-2-cast","name":"Faith Unmoving","atMs":129600,"actionId":25308,"dataId":12602,"durationMs":4000,"sourceLine":46,"evidence":"trigger+cast","secondary":true}
       ]
     },
     {
