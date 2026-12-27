@@ -25,6 +25,8 @@ internal sealed partial class Window : IDisposable
     private string message = "";
     private bool error;
     private Action? discard;
+    private string confirmText = "";
+    private string confirmButton = "";
     private bool showRole;
     private Saved? roleProfile;
     private string roleSlot = "M1";
@@ -77,10 +79,25 @@ internal sealed partial class Window : IDisposable
         }
     }
 
+    private void ConfirmChange(string prompt, string button, Action action)
+    {
+        confirmText = prompt;
+        confirmButton = button;
+        discard = action;
+    }
+
     private void Switch(Action action)
     {
         if (editor.Dirty || Unapplied)
-            discard = action;
+            ConfirmChange("Discard unsaved changes?", "Discard", action);
+        else
+            action();
+    }
+
+    private void Navigate(Action action)
+    {
+        if (Unapplied)
+            ConfirmChange("Discard current edit?", "Discard", action);
         else
             action();
     }
@@ -195,58 +212,74 @@ internal sealed partial class Window : IDisposable
         {
             if (!draw)
                 return;
-            Toolbar();
-            if (ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && !ImGui.IsAnyItemActive() &&
-                ImGui.IsKeyPressed(ImGuiKey.Escape))
-            {
-                if (pane == Pane.Assignment)
-                    editor.Select(null);
-                ReturnToRow();
-            }
-            ImGui.Separator();
-            float height = Math.Max(135 * S, ImGui.GetContentRegionAvail().Y - 47 * S);
-            float width = Space;
-            float left = MathF.Max(280 * S, MathF.Min(width * 0.62f, width - 355 * S));
-            if (pane == Pane.Import)
-                left = width * 0.5f;
-            bool list = ImGui.BeginChild("##list", new Vector2(left, height));
+            ImGui.BeginDisabled(discard != null);
             try
             {
-                if (list)
+                Toolbar();
+                if (ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && !ImGui.IsAnyItemActive() &&
+                    ImGui.IsKeyPressed(ImGuiKey.Escape))
                 {
-                    if (pane == Pane.Import)
-                        ImportBox();
+                    if (discard != null)
+                        discard = null;
                     else
-                        TimelineTable();
+                        Navigate(() =>
+                        {
+                            if (pane == Pane.Assignment)
+                                editor.Select(null);
+                            ReturnToRow();
+                        });
                 }
+                ImGui.Separator();
+                Panels();
             }
-            finally { ImGui.EndChild(); }
-            ImGui.SameLine();
-            ImGui.PushStyleColor(ImGuiCol.ChildBg, Colour(Surface));
-            bool panel = ImGui.BeginChild("##detail" + pane, new Vector2(0, height), false, ImGuiWindowFlags.AlwaysUseWindowPadding);
-            try
-            {
-                if (panel)
-                {
-                    switch (pane)
-                    {
-                        case Pane.Group: Group(); break;
-                        case Pane.Event: EditEvent(); break;
-                        case Pane.Import: PreviewImport(); break;
-                        case Pane.Review: Review(); break;
-                        default: Details(); break;
-                    }
-                }
-            }
-            finally
-            {
-                ImGui.EndChild();
-                ImGui.PopStyleColor();
-            }
+            finally { ImGui.EndDisabled(); }
             ImGui.Separator();
             Footer();
         }
         finally { ImGui.End(); }
+    }
+
+    private void Panels()
+    {
+        float height = Math.Max(135 * S, ImGui.GetContentRegionAvail().Y - 47 * S);
+        float width = Space;
+        float left = MathF.Max(280 * S, MathF.Min(width * 0.62f, width - 355 * S));
+        if (pane == Pane.Import)
+            left = width * 0.5f;
+        bool list = ImGui.BeginChild("##list", new Vector2(left, height));
+        try
+        {
+            if (list)
+            {
+                if (pane == Pane.Import)
+                    ImportBox();
+                else
+                    TimelineTable();
+            }
+        }
+        finally { ImGui.EndChild(); }
+        ImGui.SameLine();
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, Colour(Surface));
+        bool panel = ImGui.BeginChild("##detail" + pane, new Vector2(0, height), false, ImGuiWindowFlags.AlwaysUseWindowPadding);
+        try
+        {
+            if (panel)
+            {
+                switch (pane)
+                {
+                    case Pane.Group: Group(); break;
+                    case Pane.Event: EditEvent(); break;
+                    case Pane.Import: PreviewImport(); break;
+                    case Pane.Review: Review(); break;
+                    default: Details(); break;
+                }
+            }
+        }
+        finally
+        {
+            ImGui.EndChild();
+            ImGui.PopStyleColor();
+        }
     }
 
     private void Toolbar()
@@ -288,12 +321,12 @@ internal sealed partial class Window : IDisposable
         Hint(Plan.Profile);
         ImGui.SameLine();
         if (Button("Group"))
-            ShowGroup();
+            Navigate(ShowGroup);
         ImGui.SameLine();
         float actions = (raid.Visit.Fight == null ? 388 : 421) * S;
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - actions));
         if (Button("Import", enabled: !combat))
-            OpenImport();
+            Navigate(OpenImport);
         ImGui.SameLine();
         bool canSave = !combat && pane != Pane.Import && !Unapplied;
         if (Button("Share", enabled: canSave))
@@ -314,7 +347,8 @@ internal sealed partial class Window : IDisposable
             focus = slot;
         Hint("Choose a position for this visit or filter a plan outside a duty.");
         ImGui.SameLine();
-        if (Button("Save", true, 76 * S, canSave && !profiles.ReadOnly))
+        bool primary = canSave && pane == Pane.Assignment && (editor.Selected == null || draft != null && alternative == null);
+        if (Button("Save", primary, 76 * S, canSave && !profiles.ReadOnly))
             Try(() => Save(false));
         if (Unapplied)
             Hint("Apply the current edit before saving.");
@@ -333,12 +367,13 @@ internal sealed partial class Window : IDisposable
     {
         if (discard != null)
         {
-            Label("Discard unsaved changes?", Warning);
+            ImGui.AlignTextToFramePadding();
+            Label(confirmText, Warning);
             ImGui.SameLine();
             if (Button("Keep editing"))
                 discard = null;
             ImGui.SameLine();
-            if (Button("Discard") && discard is { } action)
+            if (Button(confirmButton) && discard is { } action)
             {
                 discard = null;
                 action();
@@ -346,7 +381,7 @@ internal sealed partial class Window : IDisposable
             return;
         }
         if (Button($"Review ({Plan.Review.Count})"))
-            StartReview();
+            Navigate(() => StartReview());
         ImGui.SameLine();
         string status = combat && !error ? CombatStatus() : message.Length > 0 ? message :
             raid.Visit.Slot != null ? $"{raid.Visit.Fight!.Code} · {raid.Visit.Slot} · {raid.Job} · Waiting for a cast" :

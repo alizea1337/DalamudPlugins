@@ -125,7 +125,7 @@ internal sealed partial class Window
                         stashChoice = true;
                     else
                         RememberChoice();
-                    if (!editor.Dirty)
+                    if (!editor.Dirty && !Unapplied && discard == null)
                         Load(fight.Code, roleProfile);
                 }
             }

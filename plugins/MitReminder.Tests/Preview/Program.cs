@@ -145,6 +145,11 @@ void Show(string name, int width, int height, float scale, bool sync = false)
         Click(1082, 242);
         Click(1235, 28);
         Capture("Pending");
+        Click(155, 217);
+        Capture("Discard");
+        if (!Renderer.HasColour(Kit.Warning, 14, 180, 504, 545))
+            throw new InvalidOperationException("Row navigation discarded unapplied changes.");
+        Click(202, 522);
         Click(1000, 306);
         Click(1235, 28);
         if (profiles.For(name).Single().Plan.Uses[2].OffsetMs != -2100)
@@ -154,6 +159,18 @@ void Show(string name, int width, int height, float scale, bool sync = false)
         if (profiles.Display is not { Frame: true, ButtonTime: true, Popup: true })
             throw new InvalidOperationException("The time and pop-up options must be independent of the frame.");
         Capture("Settings");
+        Click(1320, 306);
+        Capture("Remove");
+        if (!Renderer.HasColour(Kit.Warning, 14, 180, 504, 545))
+            throw new InvalidOperationException("Removing a use needs confirmation.");
+        Click(202, 522);
+        Click(1320, 306);
+        Click(273, 522);
+        Capture("Removed");
+        if (Renderer.HasColour(Kit.Warning, 14, 180, 504, 545))
+            throw new InvalidOperationException("Removal confirmation did not close.");
+        if (profiles.For(name).Single().Plan.Uses.Count != 4)
+            throw new InvalidOperationException("A draft edit changed the active profile.");
         Click(155, 217);
         Capture("Half-Moon");
         Click(731, 26);
@@ -180,6 +197,10 @@ void Show(string name, int width, int height, float scale, bool sync = false)
             throw new InvalidOperationException("Import preview did not finish in time.");
         Capture("Text");
         Click(785, 157);
+        Frame();
+        if (!Renderer.HasColour(Kit.Warning, 14, 180, 504, 545))
+            throw new InvalidOperationException("Replacing the edited draft needs confirmation.");
+        Click(294, 522);
         Capture("Draft");
         Click(1235, 28);
         if (profiles.For(name).Count() != 2 || profiles.For(name).Last().Plan.Uses.Single().Action != "Feint" ||

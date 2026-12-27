@@ -36,17 +36,16 @@ internal sealed partial class Window
             });
         ImGui.SameLine();
         if (Button("Back"))
-            ReturnToRow();
+            Navigate(ReturnToRow);
 
         Label("Planned jobs", Muted);
-        if (ImGui.BeginTable("##jobs", 2, ImGuiTableFlags.SizingStretchSame))
+        float width = LabelWidth(Visit.Slots);
+        if (ImGui.BeginTable("##jobs", Space >= 2 * (width + 114 * S) ? 2 : 1, ImGuiTableFlags.SizingStretchSame))
         {
             foreach (var slot in Visit.Slots)
             {
                 ImGui.TableNextColumn();
-                ImGui.AlignTextToFramePadding();
-                Label(slot, Role(slot));
-                ImGui.SameLine(36 * S);
+                FieldLabel(slot, width, Role(slot));
                 if (Choice(slot, Plan.Jobs?.GetValueOrDefault(slot) ?? "Unassigned", GroupJobs, out var job))
                 {
                     var jobs = new Dictionary<string, string>(Plan.Jobs ?? []);

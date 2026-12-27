@@ -67,7 +67,7 @@ internal sealed partial class Window
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - 90 * S));
         if (Button("Edit event"))
         {
-            BeginEvent(row.Hit);
+            Navigate(() => BeginEvent(row.Hit));
             return;
         }
         ImGui.SetCursorPosY(afterTitle - 4 * S);
@@ -112,12 +112,12 @@ internal sealed partial class Window
             ImGui.SameLine();
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - 83 * S));
             if (Button("Remove"))
-                Try(() =>
+                ConfirmChange("Remove assignment?", "Remove", () => Try(() =>
                 {
                     editor.RemoveUse(editing);
                     ResetForms();
                     Report("Assignment removed from the draft.");
-                });
+                }));
         }
         DisplayOptions(skill);
     }
@@ -131,10 +131,11 @@ internal sealed partial class Window
                 var use = Plan.Uses[index];
                 ImGui.PushStyleColor(ImGuiCol.Text, Colour(Role(use.Slot)));
                 if (ImGui.TabItemButton($"{use.Slot}  {use.Action}##{index}"))
-                {
-                    editor.SelectUse(index);
-                    ResetForms();
-                }
+                    Navigate(() =>
+                    {
+                        editor.SelectUse(index);
+                        ResetForms();
+                    });
                 ImGui.PopStyleColor();
                 if (index == editing)
                 {
@@ -144,7 +145,7 @@ internal sealed partial class Window
                 }
             }
             if (ImGui.TabItemButton("+##use", ImGuiTabItemFlags.Trailing))
-                NewUse(Slot);
+                Navigate(() => NewUse(Slot));
             Hint("Add an assignment to this event.");
             ImGui.EndTabBar();
         }
@@ -191,7 +192,13 @@ internal sealed partial class Window
     {
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(6, 5) * S);
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(6, 4) * S);
-        if (ImGui.BeginTable("##fields", Space >= 417 * S ? 2 : 1, ImGuiTableFlags.SizingStretchSame))
+        float width = LabelWidth(FieldNames);
+        void Field(string name)
+        {
+            ImGui.TableNextColumn();
+            FieldLabel(name, width, Muted);
+        }
+        if (ImGui.BeginTable("##fields", Space >= 2 * (width + 128 * S) ? 2 : 1, ImGuiTableFlags.SizingStretchSame))
         {
             Field("Action");
             if (Choice("action", item.Action.Length == 0 ? "Choose action" : item.Action, ActionNames, out var action))
@@ -231,13 +238,7 @@ internal sealed partial class Window
 
     private static readonly string[] ActionNames = Actions.All.Select(s => s.Name).Order().ToArray();
 
-    private static void Field(string name)
-    {
-        ImGui.TableNextColumn();
-        ImGui.AlignTextToFramePadding();
-        Label(name, Muted);
-        ImGui.SameLine(86 * S);
-    }
+    private static readonly string[] FieldNames = ["Action", "Position", "Offset (s)", "Warn (s)", "Target", "Also covers"];
 
     private Assignment Covers(Assignment item, Mechanic hit)
     {
@@ -248,8 +249,7 @@ internal sealed partial class Window
         foreach (var candidate in editor.Rows)
         {
             var next = candidate.Hit;
-            if (next.Id == hit.Id || next.Phase != hit.Phase || next.Branch != hit.Branch ||
-                next.AtMs < hit.AtMs || next.Kind is "cast" or "preparation")
+            if (!PlanRules.CanCover(hit, next))
                 continue;
             eligible++;
             bool check = item.Covers?.Contains(next.Id) == true;

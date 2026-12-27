@@ -12,6 +12,26 @@ internal static class Kit
 
     public static float S { get; set; } = 1;
     public static float Space => ImGui.GetContentRegionAvail().X;
+    public static float LabelWidth(ReadOnlySpan<string> labels)
+    {
+        float width = 0;
+        foreach (var label in labels)
+            width = Math.Max(width, ImGui.CalcTextSize(label).X);
+        return MathF.Ceiling(width) + 10 * S;
+    }
+
+    public static void FieldLabel(string name, float width, int colour)
+    {
+        var start = ImGui.GetCursorScreenPos();
+        bool stack = Space < width + 98 * S;
+        if (!stack)
+            ImGui.AlignTextToFramePadding();
+        Label(name, colour);
+        if (stack)
+            return;
+        ImGui.SameLine();
+        ImGui.SetCursorScreenPos(start + new Vector2(width, 0));
+    }
     public static string Quantity(int count, string noun) => $"{count} {noun}" + (count == 1 ? "" : "s");
     public static unsafe string Dash => ImGui.GetFont().FindGlyphNoFallback('—') == null ? "-" : "—";
     public static Vector4 Colour(int rgb, float alpha = 1) =>

@@ -107,12 +107,12 @@ internal sealed partial class Window
         {
             ImGui.SameLine();
             if (Button("Remove"))
-                Try(() =>
+                ConfirmChange("Remove event?", "Remove", () => Try(() =>
                 {
                     editor.RemoveEvent(hit.Id);
                     ReturnToRow();
                     Report("Event removed from the draft.");
-                });
+                }));
         }
     }
 }

@@ -74,7 +74,7 @@ internal sealed partial class Window
         }
         Hint("Starting phase for rows without a phase.");
         ImGui.SameLine();
-        if (Button("Preview", true, enabled: input.Length > 0 && !incompleteInput))
+        if (Button("Preview", preview == null, enabled: input.Length > 0 && !incompleteInput))
             ReadInput(false);
 
         // A separate paste button checks the full untruncated clipboard, including large shared profiles.
@@ -256,7 +256,7 @@ internal sealed partial class Window
             }
         }
         if (Button("Dismiss question"))
-            Resolve(null);
+            ConfirmChange("Dismiss question?", "Dismiss", () => Resolve(null));
         Hint("Remove this question without adding a use.");
     }
 
@@ -272,8 +272,7 @@ internal sealed partial class Window
         for (int i = 0; i < editor.Checks.Length; i++)
         {
             var origin = editor.Checks[i];
-            if (!origin.Active || origin.Use.Slot != reviewUse.Slot || hit.Phase != origin.Hit.Phase ||
-                hit.Branch != origin.Hit.Branch || origin.Hit.AtMs > hit.AtMs || origin.Hit.Id == hit.Id ||
+            if (!origin.Active || origin.Use.Slot != reviewUse.Slot || !PlanRules.CanCover(origin.Hit, hit) ||
                 (reviewUse.Action.Length != 0 && origin.Use.Action != reviewUse.Action))
                 continue;
             count++;

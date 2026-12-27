@@ -85,10 +85,13 @@ internal static class PlanRules
         var first = events[id];
         var seen = new HashSet<string> { id };
         foreach (var other in covers)
-            Require(seen.Add(other) && events.TryGetValue(other, out var hit) &&
-                hit.Phase == first.Phase && hit.Branch == first.Branch && hit.AtMs >= first.AtMs &&
-                hit.Kind is not ("cast" or "preparation"), "Link distinct hits on the same path at or after the first event.");
+            Require(seen.Add(other) && events.TryGetValue(other, out var hit) && CanCover(first, hit),
+                "Link distinct hits on the same path at or after the first event.");
     }
+
+    public static bool CanCover(Mechanic first, Mechanic hit) =>
+        first.Id != hit.Id && hit.Phase == first.Phase && hit.Branch == first.Branch &&
+        hit.AtMs >= first.AtMs && hit.Kind is not ("cast" or "preparation");
 
     private static bool Id(string text) => text.Length <= 64 && Regex.IsMatch(text, @"\A[a-z][a-z0-9_-]*\z");
     private static bool Phase(string text) => Regex.IsMatch(text, @"\AP[1-9][0-9]?\z");

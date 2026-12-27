@@ -44,7 +44,7 @@ internal sealed partial class Window
         Hint("Filter by " + Slot + ". Counts still include the group.");
         ImGui.SameLine();
         if (Button("+ Event", width: MathF.Max(68 * S, Space)))
-            NewEvent();
+            Navigate(NewEvent);
 
         var flags = ImGuiTableFlags.ScrollX | ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerH |
             ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoPadOuterX | ImGuiTableFlags.NoSavedSettings;
@@ -88,7 +88,8 @@ internal sealed partial class Window
                 }
             }
 
-            if (live != null && ImGui.IsWindowHovered() && ImGui.GetIO().MouseWheel != 0)
+            if (live != null && ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) &&
+                (ImGui.GetIO().MouseWheel != 0 || ImGui.IsMouseDragging(ImGuiMouseButton.Left)))
                 follow = false;
             var upcoming = live is { } now ? editor.Upcoming(now, search, mine ? Slot : null) : null;
             string? last = null;
@@ -251,7 +252,7 @@ internal sealed partial class Window
         return clicked;
     }
 
-    private void FocusRow(EventRow row, string? slot)
+    private void FocusRow(EventRow row, string? slot) => Navigate(() =>
     {
         pane = Pane.Assignment;
         Report("");
@@ -259,5 +260,5 @@ internal sealed partial class Window
         ResetForms();
         if (slot != null && editor.UseIndex < 0)
             NewUse(slot);
-    }
+    });
 }
