@@ -70,7 +70,7 @@ internal sealed partial class TourView
             });
         list[(int)TourStep.Supplies] = new StepInfo(() => L("Supplies"),
             () => L("What a run counts as yours, when it stops for bag space, when it repairs gear, and what it eats and drinks."),
-            DrawSupplies, () => L($"Stops at {Recommended.MinFreeSlots} free slots, repairs gear below {Recommended.RepairBelow}% before and after crafts, counts the saddlebag and retainers, drinks cordials, and picks the best food and medicine at your stats once your character is checked."), () =>
+            DrawSupplies, () => L($"Stops at {Recommended.MinFreeSlots} free slots, repairs gear below {Recommended.RepairBelow}% around crafts and between gathering points, counts the saddlebag and retainers, drinks cordials, and picks the best food and medicine at your stats once your character is checked."), () =>
             {
                 c.Security.MinFreeSlots = Recommended.MinFreeSlots;
                 c.Crafting.RepairBelow = Recommended.RepairBelow;

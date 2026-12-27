@@ -94,6 +94,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   recipes excepted); everything else gets the fastest rotation). With *Extract materia* on, Provenance extracts
   materia from gear at 100% spiritbond when the recipe changes, before waiting for materials or when crafting ends.
   After gathering or fishing, it checks the next crafting job's gear when crafting resumes.
+  *Repair gear below* also covers gathering and fishing gear, between gathering points and fishing holes.
   With *Adapt to crafting conditions*
   on by default, the Crafter checks every step of supported recipes. Raphael can plan the remaining
   actions again when conditions change the outcome or the game refuses a supported action. If Raphael

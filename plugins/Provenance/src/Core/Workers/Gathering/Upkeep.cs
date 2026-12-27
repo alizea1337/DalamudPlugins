@@ -8,13 +8,14 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.Gathering;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers.Gathering;
 
 /// <summary>
-/// Extract materia between nodes, when the recipe changes or when crafting ends, respecting the free-slot limit.
+/// Repair gear between nodes and fishing holes. Extract materia between nodes, when the recipe changes or when crafting ends, respecting the free-slot limit.
 /// Reduce spare collectables when the bags fill up, keeping any needed for the order or for scrips.
 /// Window handling follows GatherBuddy Reborn's Spiritbond and Purify parts (Apache-2.0).
 /// </summary>
@@ -33,7 +34,7 @@ internal sealed unsafe class Upkeep
     public string? ReduceBlocked { get; private set; }
     private const int ReduceBelowFreeSlots = 20;
 
-    private enum Step { Idle, Materia, Closing, Reduce, Dismount, Done }
+    private enum Step { Idle, Repair, Materia, Closing, Reduce, Dismount, Done }
     private static readonly TimeSpan DismountRetryAfter = TimeSpan.FromMinutes(2);
     private DateTime dismountFailedUntil;
 
@@ -45,6 +46,9 @@ internal sealed unsafe class Upkeep
     private DateTime deadline;
     private readonly MateriaExtraction extraction = new();
     private readonly MateriaRoom room = new();
+    private readonly FieldRepair repairs = new();
+    /// <summary>The time limits of the repair under way.</summary>
+    private CraftRepair repairLimits = new();
     /// <summary>Times "Automatic" was pressed in this reduction (it reduces the rest in one go).</summary>
     private int automatics;
     /// <summary>The reserved collectables the run log was told block reduction, each once an activity run.</summary>
@@ -59,7 +63,7 @@ internal sealed unsafe class Upkeep
         this.automaticReduction = automaticReduction;
     }
 
-    public bool Busy => step is Step.Reduce or Step.Dismount || Extracting || step == Step.Closing && extraction.Closing(DateTime.UtcNow);
+    public bool Busy => step is Step.Repair or Step.Reduce or Step.Dismount || Extracting || step == Step.Closing && extraction.Closing(DateTime.UtcNow);
     /// <summary>
     /// Extracting materia right now (its windows may be open). Never past the extraction's time limit, even when nothing
     /// ticks it any more: what waits on it (the run's free-slot stop) waits a bounded time.
@@ -138,7 +142,7 @@ internal sealed unsafe class Upkeep
             Status = L("Getting off the mount to reduce collectables");
             return true;
         }
-        if (TryStartMateria()) return true;
+        if (BeginRepair() || TryStartMateria()) return true;
         ReduceBlocked = null;
         if (reduceNow is { Count: > 0 } && QuestDone(ReductionQuest) && Reducible() is var r && r.Spare.Any(reduceNow.Contains))
         {
@@ -188,6 +192,47 @@ internal sealed unsafe class Upkeep
             return true;
         }
         return false;
+    }
+
+    private bool RepairDue => repairs.Due(core.Config.Crafting.RepairBelow, GameState.LowestGearCondition(), DateTime.UtcNow);
+
+    /// <summary>Starts a repair when gathering or fishing gear is worn below "Repair gear below". True when it started.</summary>
+    public bool BeginRepair()
+    {
+        if (Busy) return step == Step.Repair;
+        var c = Services.Condition;
+        // On foot only: a node or a catch leaves the character on foot, so the next stop has its chance.
+        if (c[ConditionFlag.Gathering] || c[ConditionFlag.Fishing] || c[ConditionFlag.InCombat] || c[ConditionFlag.BetweenAreas]
+            || c[ConditionFlag.Mounted] || c[ConditionFlag.InFlight] || c[ConditionFlag.Diving] || GameState.InCraftingStance
+            || GameState.CurrentJob is not (>= 16 and <= 18) || !RepairDue) return false;
+        ForgetStale();
+        step = Step.Repair;
+        repairLimits = new();
+        deadline = default;
+        Status = L("Repairing gear");
+        log(L($"Gear below {core.Config.Crafting.RepairBelow}%; repairing."), false);
+        return true;
+    }
+
+    private void RepairTick(DateTime now)
+    {
+        if (!RepairDue) { Finish(null); return; }
+        switch (repairLimits.BeforeInput(now, Scene.Busy, deadline))
+        {
+            case RepairReadiness.Wait: Wait(0.2); return;
+            case RepairReadiness.TimedOut: RepairFailed(SelfRepair.TimedOut); return;
+        }
+        var input = SelfRepair.Step();
+        if (input.Problem is { } problem) { RepairFailed(problem); return; }
+        if (input.Sent) deadline = CraftRepair.OnInput(now, deadline);
+        Wait(input.Wait);
+
+        void RepairFailed(string why)
+        {
+            repairs.Failed(now);
+            log(why, true);
+            Finish(null);
+        }
     }
 
     /// <summary>
@@ -261,6 +306,7 @@ internal sealed unsafe class Upkeep
         var now = DateTime.UtcNow;
         if (extraction.UnderWay(now) || extraction.Closing(now)) CloseMateriaWindows();
         if (step == Step.Reduce) CloseReductionWindows();
+        if (step == Step.Repair) Interact.Close("Repair");
         extraction.End();
         step = Step.Idle;
         Status = "";
@@ -307,6 +353,8 @@ internal sealed unsafe class Upkeep
         var occupied = Services.Condition[ConditionFlag.Occupied39];
         switch (step)
         {
+            case Step.Repair: RepairTick(now); return;
+
             case Step.Closing:
                 // Bounded: a window the game won't close in a few seconds is left to the player.
                 if (!extraction.Closing(now) || !CloseMateriaWindows()) { extraction.End(); step = Step.Idle; return; }
@@ -413,6 +461,7 @@ internal sealed unsafe class Upkeep
     {
         var wasMateria = step == Step.Materia;
         CloseReductionWindows();
+        if (step == Step.Repair) Interact.Close("Repair");
         if (problem != null) log($"{Status}: {problem}.", true);
         Status = "";
         step = Step.Idle;

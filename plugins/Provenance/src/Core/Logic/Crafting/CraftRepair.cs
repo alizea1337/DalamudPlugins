@@ -34,7 +34,7 @@ internal sealed class CraftRepair
     public static bool KeepHandover(bool requested, bool stopping, bool finishing)
         => requested && !(stopping && finishing);
 
-    private static bool Due(int threshold, float condition) => threshold > 0 && condition < threshold;
+    internal static bool Due(int threshold, float condition) => threshold > 0 && condition < threshold;
 
     // A paused player may have mounted or changed job. There is no craft left to dismount for or defer.
     public static bool SkipFinal(bool recipeDone, bool sameJob, bool mounted) => recipeDone && (!sameJob || mounted);

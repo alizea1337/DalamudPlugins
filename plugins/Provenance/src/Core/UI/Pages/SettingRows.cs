@@ -58,7 +58,7 @@ internal static class SettingRows
         var cr = core.Config.Crafting;
         var repair = cr.RepairBelow;
         if (Ui.SliderSetting(L("Repair gear below"), "##repair", ref repair, 0, 99, repair == 0 ? L("never") : "%d%%",
-                L("Checks gear before crafting and after each craft, including the last. Never repairs during a craft or while gathering or fishing. Keep Dark Matter of a high enough grade in your bags. Set to 0 to turn repairs off."),
+                L("Checks gear before crafting, after each craft, and between gathering points and fishing holes. Never repairs during a craft, at a node or with the rod out. Keep Dark Matter of a high enough grade in your bags. Set to 0 to turn repairs off."),
                 tag: Ui.Recommendation(tour, repair == Recommended.RepairBelow, $"{Recommended.RepairBelow}%")))
         { cr.RepairBelow = repair; core.Config.Save(); }
     }

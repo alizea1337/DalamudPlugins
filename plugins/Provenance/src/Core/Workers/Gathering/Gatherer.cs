@@ -463,7 +463,8 @@ internal sealed unsafe class Gatherer
 
     private void Choose()
     {
-        if (visit == null && upkeep.Begin(neededCollectables, reduceNow())) { Go(Step.Upkeep); return; }
+        // A visit to one node (the Gathering Log) leaves materia and reduction alone, but its gear wears all the same.
+        if (visit == null ? upkeep.Begin(neededCollectables, reduceNow()) : upkeep.BeginRepair()) { Go(Step.Upkeep); return; }
         var now = GameState.ScheduleNow;
         var here = Services.ClientState.TerritoryType;
         var unlocked = Teleporter.Unlocked();

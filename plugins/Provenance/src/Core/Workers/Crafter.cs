@@ -53,7 +53,6 @@ internal sealed record CraftJob(RecipeInfo Recipe, int Crafts, bool Hq, int? Qua
 internal sealed unsafe class Crafter
 {
     private const uint BasicSynthesis = 100001;
-    private const uint RepairAction = 6;
 
     private readonly CoreContext core;
     private Raphael raphael => core.Raphael;
@@ -115,6 +114,7 @@ internal sealed unsafe class Crafter
     /// <summary>The first action of the rotation a full re-plan wrote (-1: none this craft).</summary>
     private int replannedFrom = -1;
     /// <summary>The craft makes a later recipe's equipment piece or a part for it: its rotation adds no quality, and it doesn't react to conditions.</summary>
+    private bool normalQualityPart;
     /// <summary>
     /// The queue is a piece of a longer list (the Crafting Log): equipment that any recipe takes as an ingredient gets no quality,
     /// whether or not that recipe is queued. Its HQ copy would wait for the player when the recipe's turn comes.
@@ -130,7 +130,6 @@ internal sealed unsafe class Crafter
         return known.Items;
     }
 
-    private bool normalQualityPart;
     /// <summary>HQ items this run crafted and hasn't used: the equipment picker may take such a piece for the player.</summary>
     private readonly RunCraftedHq runHq = new();
     /// <summary>The equipment piece an HQ copy of went into the synthesis just started (0: none).</summary>
@@ -744,11 +743,6 @@ internal sealed unsafe class Crafter
         Wait(0.3);
     }
 
-    /// <summary>Self-repair's questions: Addon 863 and 17221 ("Repair as many … using the following materials?"), 14943 (a higher grade of dark matter).</summary>
-    public static readonly uint[] RepairQuestionRows = { 863, 17221, 14943 };
-
-    private static readonly Lazy<IReadOnlyList<Logic.Text.QuestionShape>> RepairQuestions = new(() => Questions.Addon(RepairQuestionRows));
-
     private void RepairFailed(string reason)
     {
         CloseIfOpen("Repair");
@@ -781,27 +775,13 @@ internal sealed unsafe class Crafter
         {
             case RepairReadiness.Wait: Wait(0.2); return;
             case RepairReadiness.TimedOut:
-                RepairFailed(L("Couldn't repair. Self-repair needs Dark Matter of a high enough grade in your bags."));
+                RepairFailed(SelfRepair.TimedOut);
                 return;
         }
-        // "Repair as many … using the following materials?" (Addon 863, 17221) and "… dark matter of a higher grade …
-        // Proceed?" (14943): yes. Any other Yes/No is left for the player, and the repair stops with the reason.
-        switch (Questions.Answer(RepairQuestions.Value))
-        {
-            case QuestionAnswer.Answered: deadline = CraftRepair.OnInput(now, deadline); Wait(1.5); return;
-            case QuestionAnswer.Held: Wait(0.3); return;
-            case QuestionAnswer.NotOurs: RepairFailed(L($"Couldn't repair: {Questions.NotOursReason}.")); return;
-            case QuestionAnswer.Unclickable: RepairFailed(L($"Couldn't repair: {Questions.UnclickableReason}.")); return;
-        }
-        if (GenericHelpers.TryGetAddonByName<AtkUnitBase>("Repair", out var repair) && GenericHelpers.IsAddonReady(repair))
-        {
-            new AddonMaster.Repair((nint)repair).RepairAll();
-            deadline = CraftRepair.OnInput(now, deadline);
-            Wait(1);
-            return;
-        }
-        if (GameState.Use(ActionType.GeneralAction, RepairAction)) deadline = CraftRepair.OnInput(now, deadline);
-        Wait(1);
+        var step = SelfRepair.Step();
+        if (step.Problem is { } problem) { RepairFailed(problem); return; }
+        if (step.Sent) deadline = CraftRepair.OnInput(now, deadline);
+        Wait(step.Wait);
     }
 
     private static bool MountedOrFlying => Services.Condition[ConditionFlag.Mounted] || Services.Condition[ConditionFlag.InFlight];

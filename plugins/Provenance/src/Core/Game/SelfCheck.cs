@@ -82,7 +82,7 @@ internal static class SelfCheck
         return GameChecks.AddonTexts("Vendors", "the shop's purchase question", asks, Shopper.QuestionRows)
             .Concat(GameChecks.AddonTexts("Collectables for scrips", "the scrip-cap question", asks, Appraiser.QuestionRows))
             .Concat(GameChecks.AddonTexts("Travel", "the aetheryte ticket question", "the trip cannot recognise the ticket choice", Teleporter.TicketRow))
-            .Concat(GameChecks.AddonTexts("Crafting", "self-repair's questions", asks, Crafter.RepairQuestionRows))
+            .Concat(GameChecks.AddonTexts("Crafting", "self-repair's questions", asks, SelfRepair.QuestionRows))
             .Concat(GameChecks.AddonTexts("Order run, allied societies", "the knock-out questions", "a knocked-out character isn't got back up; the run stops after its limit",
                 Questions.KnockOutRows));
     }
