@@ -124,7 +124,8 @@ internal sealed class Profiles
                 if (reader.TokenType == JsonTokenType.Null)
                     throw new InvalidDataException("Missing data in the profile file.");
             var result = JsonSerializer.Deserialize<Archive>(bytes, Exchange.Options);
-            if (result is not { Version: 1, Display: { X: >= 0 and <= 1, Y: >= 0 and <= 1, LeadMs: >= 0 and <= 10000 } })
+            if (result is not { Version: 1, Display: { X: >= 0 and <= 1, Y: >= 0 and <= 1,
+                    LeadMs: >= 0 and <= ReminderQueue.MaxLeadMs } })
                 throw new InvalidDataException("Invalid profile file or display settings.");
             var seen = new HashSet<Guid>();
             foreach (var item in result.Profiles)

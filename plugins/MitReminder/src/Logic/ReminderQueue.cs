@@ -10,6 +10,7 @@ internal readonly record struct Notice(Planned Row, uint Actor, int RemainingMs)
 // Prepared from a checked snapshot outside the combat loop. Each assignment is consumed once per pull.
 internal sealed class ReminderQueue
 {
+    public const int MaxLeadMs = 10_000;
     private readonly Planned[] rows;
     private readonly int leadMs;
     private int index;
@@ -19,7 +20,7 @@ internal sealed class ReminderQueue
 
     public ReminderQueue(Planned[] plan, string slot, int leadMs)
     {
-        this.leadMs = Math.Clamp(leadMs, 0, 10000);
+        this.leadMs = Math.Clamp(leadMs, 0, MaxLeadMs);
         rows = plan.Where(r => r.Use.Slot == slot && CanRemind(r))
             .OrderBy(r => Number(r.Hit.Phase)).ThenBy(r => r.Press).ToArray();
     }

@@ -7,6 +7,7 @@ namespace MitReminder.UI;
 
 internal sealed class Overlay(ActionArt art)
 {
+    private static readonly string LongestCue = Popup.Cue(ReminderQueue.MaxLeadMs);
     private long pressAt;
     public Skill? Preview { get; private set; }
     public bool Moving { get; private set; }
@@ -64,7 +65,7 @@ internal sealed class Overlay(ActionArt art)
         float font = ImGui.GetFontSize(), nameSize = font * 1.15f;
         // Reserve the full lead time so the notice stays put as the seconds change.
         float textWidth = Math.Max(ImGui.CalcTextSize(skill.Name).X * 1.15f,
-            ImGui.CalcTextSize(prefix + "Press in 10 seconds").X);
+            ImGui.CalcTextSize(prefix + LongestCue).X);
         float block = nameSize + 5 * S + font;
         var size = Vector2.Min(viewport.Size,
             new Vector2(textWidth + 76 * S, Math.Max(60 * S, block + 18 * S)));

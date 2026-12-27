@@ -57,6 +57,17 @@ public sealed class ProfilesTests : IDisposable
 
     public void Dispose() => Directory.Delete(dir, true);
 
+    [Fact]
+    public void The_longest_alert_countdown_round_trips_and_longer_values_leave_the_file_intact()
+    {
+        var store = new Profiles(dir);
+        store.SetDisplay(new Display(Popup: true, LeadMs: 10_000));
+        var saved = new Profiles(dir).Display;
+        Assert.Equal("Press in 10 seconds", Popup.Cue(saved.LeadMs));
+        Assert.Throws<InvalidDataException>(() => store.SetDisplay(saved with { LeadMs = 10_001 }));
+        Assert.Equal(saved, new Profiles(dir).Display);
+    }
+
     [Theory]
     [InlineData("{broken")]
     [InlineData("{\"version\":1,\"profiles\":[null],\"last\":{},\"display\":{}}")]

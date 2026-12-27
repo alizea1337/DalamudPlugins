@@ -267,7 +267,7 @@ internal sealed partial class Window
             {
                 Field("Warn (s)");
                 ImGui.BeginDisabled(combat || profiles.ReadOnly);
-                if (SecondsInput("warn", display.LeadMs, 0, 10000, out var lead))
+                if (SecondsInput("warn", display.LeadMs, 0, ReminderQueue.MaxLeadMs, out var lead))
                     display = display with { LeadMs = lead };
                 if (ImGui.IsItemDeactivatedAfterEdit())
                     Try(SaveDisplay);
