@@ -1,0 +1,140 @@
+using System.Text.Json;
+
+namespace MitReminder.Logic;
+
+internal sealed record Display(bool Frame = true, bool ButtonTime = false, bool Popup = false,
+    int LeadMs = 2000, float X = 0.5f, float Y = 0.35f);
+
+internal sealed record Choice(Guid ProfileId, string Slot, bool FakeMelee);
+internal sealed record Saved(Guid Id, Plan Plan);
+
+internal sealed class Profiles
+{
+    private sealed record Archive(int Version, List<Saved> Profiles, Dictionary<string, Choice> Last, Display Display);
+    private readonly string path;
+    private Archive state = new(1, [], [], new Display());
+
+    public Profiles(string directory)
+    {
+        path = Path.Combine(directory, "plans-v1.json");
+        try
+        {
+            if (File.Exists(path))
+                state = Read(path);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            ReadOnly = true;
+        }
+    }
+
+    public bool ReadOnly { get; private set; }
+    public Display Display => state.Display;
+    public Choice? Last(string fight) => state.Last.GetValueOrDefault(fight);
+    public IEnumerable<Saved> For(string fight) => state.Profiles.Where(p => p.Plan.Fight == fight);
+    public Plan Copy(Guid id) => Clone(Get(id).Plan);
+
+    public Guid Add(Plan plan)
+    {
+        var entry = new Saved(Guid.NewGuid(), Clone(plan));
+        Commit(state with { Profiles = [.. state.Profiles, entry] });
+        return entry.Id;
+    }
+
+    public void Replace(Guid id, Plan plan)
+    {
+        if (Get(id).Plan.Fight != plan.Fight)
+            throw new InvalidDataException("A profile belongs to one duty.");
+        var replacement = new Saved(id, Clone(plan));
+        Commit(state with { Profiles = state.Profiles.Select(p => p.Id == id ? replacement : p).ToList() });
+    }
+
+    public void Remember(string fight, Guid id, string slot, bool fakeMelee)
+    {
+        if (Get(id).Plan.Fight != fight || !Visit.Slots.Contains(slot))
+            throw new InvalidDataException("Check the selected duty, profile and position.");
+        var choice = new Choice(id, slot, fakeMelee && slot is "M1" or "M2");
+        if (choice != Last(fight))
+            Commit(state with { Last = new(state.Last) { [fight] = choice } });
+    }
+
+    public void SetDisplay(Display display)
+    {
+        if (display != Display)
+            Commit(state with { Display = display });
+    }
+
+    private Saved Get(Guid id) => state.Profiles.Find(p => p.Id == id)
+        ?? throw new InvalidDataException("Choose a saved profile.");
+
+    private static Plan Clone(Plan plan) => Exchange.Read(Exchange.Write(plan));
+
+    private static Archive Read(string file)
+    {
+        using var input = File.OpenRead(file);
+        if (input.Length > 16 * 1024 * 1024)
+            throw new InvalidDataException("Saved profiles exceed 16 MiB.");
+        try
+        {
+            var bytes = new byte[input.Length];
+            input.ReadExactly(bytes);
+            var reader = new Utf8JsonReader(bytes, new JsonReaderOptions { MaxDepth = Exchange.Options.MaxDepth });
+            while (reader.Read())
+                if (reader.TokenType == JsonTokenType.Null)
+                    throw new InvalidDataException("Missing data in the profile file.");
+            var result = JsonSerializer.Deserialize<Archive>(bytes, Exchange.Options);
+            if (result is not { Version: 1, Display: { X: >= 0 and <= 1, Y: >= 0 and <= 1, LeadMs: >= 0 and <= 10000 } })
+                throw new InvalidDataException("Invalid profile file or display settings.");
+            var seen = new HashSet<Guid>();
+            foreach (var item in result.Profiles)
+            {
+                if (item.Id == Guid.Empty || !seen.Add(item.Id))
+                    throw new InvalidDataException("Invalid saved profile ID.");
+                Exchange.Write(item.Plan);
+            }
+            foreach (var (fight, choice) in result.Last)
+                if (!Visit.Slots.Contains(choice.Slot) ||
+                    !result.Profiles.Exists(p => p.Id == choice.ProfileId && p.Plan.Fight == fight))
+                    throw new InvalidDataException("Invalid saved position.");
+            return result;
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("Could not read the profile file.", ex);
+        }
+    }
+
+    public void RestoreBackup()
+    {
+        if (ReadOnly)
+            Commit(Read(path + ".bak"), restoring: true);
+    }
+
+    private void Commit(Archive next, bool restoring = false)
+    {
+        if (ReadOnly && !restoring)
+            throw new InvalidDataException("Profiles are read-only. Check the saved file or restore the backup.");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(file, next, Exchange.Options);
+                file.Flush(true);
+            }
+            var verified = Read(temp);
+            if (File.Exists(path))
+                File.Replace(temp, path, restoring ? temp + ".damaged" : path + ".bak");
+            else
+                File.Move(temp, path);
+            state = verified;
+            ReadOnly = false;
+        }
+        finally
+        {
+            if (File.Exists(temp))
+                File.Delete(temp);
+        }
+    }
+}
