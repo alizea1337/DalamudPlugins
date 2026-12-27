@@ -62,7 +62,7 @@ internal sealed partial class Window
         Label(row.Hit.Kind == "cast" ? "Cast" : row.Type == "—" ? Dash : row.Type, Muted);
         var afterTitle = ImGui.GetCursorPosY();
         ImGui.SameLine();
-        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - 90 * S));
+        RightAlign(90 * S);
         if (Button("Edit event"))
         {
             Navigate(() => BeginEvent(row.Hit));
@@ -112,7 +112,7 @@ internal sealed partial class Window
         else
         {
             ImGui.SameLine();
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - 83 * S));
+            RightAlign(83 * S);
             if (Button("Remove"))
                 ConfirmChange("Remove assignment?", "Remove", () => Try(() =>
                 {
@@ -187,7 +187,7 @@ internal sealed partial class Window
                 ResetForms();
                 Report("Copy saved. Confirm it under Role to use it for this visit.");
             });
-        Hint("Changes this action and the position's job in a separate profile. Your original stays intact.");
+        Hint(ProfileLock ?? "Changes this action and the position's job in a separate profile. Your original stays intact.");
     }
 
     private static string? MissingField(Assignment item, Skill? skill)
@@ -259,7 +259,7 @@ internal sealed partial class Window
                 if (ImGui.IsItemDeactivatedAfterEdit())
                     Try(SaveDisplay);
                 ImGui.EndDisabled();
-                Hint("Local warning time before the planned press, for every profile.");
+                Hint(ProfileLock ?? "Local warning time before the planned press, for every profile.");
             }
             Field("Target");
             item = TargetPicker(item, skill);

@@ -12,6 +12,7 @@ internal sealed class Profiles
 {
     private sealed record Archive(int Version, List<Saved> Profiles, Dictionary<string, Choice> Last, Display Display);
     private readonly string path;
+    private readonly Dictionary<Guid, int> numbers = [];
     private Archive state = new(1, [], [], new Display());
 
     public Profiles(string directory)
@@ -20,7 +21,7 @@ internal sealed class Profiles
         try
         {
             if (File.Exists(path))
-                state = Read(path);
+                Load(Read(path));
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
         {
@@ -29,10 +30,28 @@ internal sealed class Profiles
     }
 
     public bool ReadOnly { get; private set; }
+    public string DisplayName(Guid? id, string name) =>
+        id is { } key && numbers.TryGetValue(key, out int number) ? $"{number} · {name}" : name;
     public Display Display => state.Display;
     public Choice? Last(string fight) => state.Last.GetValueOrDefault(fight);
     public IEnumerable<Saved> For(string fight) => state.Profiles.Where(p => p.Plan.Fight == fight);
     public Plan Copy(Guid id) => Clone(Get(id).Plan);
+
+    private void Load(Archive archive)
+    {
+        state = archive;
+        numbers.Clear();
+        // Prefix the entire duty when names collide, so an imported name cannot mimic a numbered entry.
+        foreach (var group in state.Profiles.GroupBy(p => p.Plan.Fight))
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (group.All(p => names.Add(p.Plan.Profile.Trim())))
+                continue;
+            int number = 0;
+            foreach (var entry in group)
+                numbers[entry.Id] = ++number;
+        }
+    }
 
     public bool NameTaken(string fight, string name) =>
         state.Profiles.Exists(p => p.Plan.Fight == fight &&
@@ -150,7 +169,7 @@ internal sealed class Profiles
                 File.Replace(temp, path, restoring ? temp + ".damaged" : path + ".bak");
             else
                 File.Move(temp, path);
-            state = verified;
+            Load(verified);
             ReadOnly = false;
         }
         finally

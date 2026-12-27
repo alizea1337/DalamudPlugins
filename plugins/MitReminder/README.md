@@ -24,6 +24,9 @@ and open `/mitreminder`. See [what's new](CHANGELOG.md) or [convert a mitigation
 4. Apply the edit, then **Save**. **Save a copy** keeps the original profile separate.
    **Share** copies the group plan as plain JSON, including outstanding questions. Local preferences stay on your machine.
 
+If two profiles have the same name, the toolbar, role picker and deletion prompt show a local number
+for each profile in that duty. Numbers follow the list order and stay out of shared plans.
+
 To remove a saved profile outside combat, select it in the toolbar and choose **Group → Delete profile...**.
 Check the duty and saved name, then choose **Delete profile** or **Cancel**. Deleting the active profile stops
 reminders until you confirm another one. If you delete the last profile for a duty, its reference timeline remains available.

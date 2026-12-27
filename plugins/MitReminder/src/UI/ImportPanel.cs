@@ -48,7 +48,9 @@ internal sealed partial class Window
         }
         Title("Import a group plan");
         Label("Paste a table, notes or a MitReminder profile. Check every row before saving.", Muted, true);
-        ImGui.BeginDisabled(combat || import.Busy);
+        string? blocked = combat ? "Wait until combat ends to import a plan." :
+            import.Busy ? "Wait for the current import or cancel it first." : null;
+        ImGui.BeginDisabled(blocked != null);
         if (Button("Paste"))
             Try(() =>
             {
@@ -59,6 +61,7 @@ internal sealed partial class Window
                 preview = null;
                 importError = null;
             });
+        Hint(blocked);
         ImGui.SameLine();
         if (Button("Clear"))
         {
@@ -67,6 +70,7 @@ internal sealed partial class Window
             preview = null;
             importError = null;
         }
+        Hint(blocked);
         ImGui.SameLine();
         Label(Plan.Fight, Accent);
         ImGui.SameLine();
@@ -75,10 +79,12 @@ internal sealed partial class Window
             phase = start;
             preview = null;
         }
-        Hint("Starting phase for rows without a phase.");
+        Hint(blocked ?? "Starting phase for rows without a phase.");
         ImGui.SameLine();
         if (Button("Preview", preview == null, enabled: input.Length > 0 && !incompleteInput))
             ReadInput(false);
+        Hint(blocked ?? (incompleteInput ? "Use Paste to read the full clipboard." :
+            input.Length == 0 ? "Paste a plan or enter a table first." : null));
 
         // A separate paste button checks the full untruncated clipboard, including large shared profiles.
         float height = MathF.Max(96 * S, ImGui.GetContentRegionAvail().Y - 149 * S);
@@ -90,6 +96,7 @@ internal sealed partial class Window
                 importError = null;
                 incompleteInput = System.Text.Encoding.UTF8.GetByteCount(input) >= 65530;
             }
+            Hint(blocked);
         }
         else
         {
@@ -103,9 +110,11 @@ internal sealed partial class Window
         Label("Pastebin link", Muted);
         ImGui.SetNextItemWidth(MathF.Max(60 * S, Space - 90 * S));
         ImGui.InputTextWithHint("##link", "https://pastebin.com/...", ref link, 128);
+        Hint(blocked);
         ImGui.SameLine();
         if (Button("Fetch", width: Space, enabled: link.Length > 0))
             ReadInput(true);
+        Hint(blocked ?? (link.Length == 0 ? "Enter the Pastebin link first." : null));
         Label("Fetch contacts Pastebin and shares your IP with the service. Pasted text stays local.", Muted, true);
         ImGui.EndDisabled();
         if (Button(import.Busy ? "Cancel fetch or preview" : "Back to timeline"))
@@ -163,6 +172,7 @@ internal sealed partial class Window
                         StartReview();
                     Report("Imported into a separate draft. Check the assignments, then save.");
                 });
+            Hint(combat ? "Wait until combat ends to open the draft." : null);
             ImGui.Separator();
             if (ImGui.BeginTable("##report", 2, ImGuiTableFlags.SizingStretchSame |
                 ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.ScrollY))

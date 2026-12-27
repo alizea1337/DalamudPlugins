@@ -5,6 +5,29 @@ public sealed class ProfilesTests : IDisposable
     private readonly string dir = Directory.CreateTempSubdirectory("MitReminder-").FullName;
 
     [Fact]
+    public void Repeated_profile_names_get_local_numbers_in_their_duty_without_renaming_exports()
+    {
+        var store = new Profiles(dir);
+        var plan = Exchange.Read(ExchangeTests.Example()) with { Profile = "Sunday" };
+        var first = store.Add(plan);
+        var other = store.Create("TOP", plan.Profile);
+        Assert.Equal("Sunday", store.DisplayName(first, plan.Profile));
+        var second = store.Add(plan);
+        var again = new Profiles(dir);
+        Assert.Equal("1 · Sunday", again.DisplayName(first, plan.Profile));
+        Assert.Equal("2 · Sunday", again.DisplayName(second, plan.Profile));
+        Assert.Equal("Sunday", again.DisplayName(other.Id, plan.Profile));
+        Assert.Equal("Sunday", again.DisplayName(null, plan.Profile));
+        Assert.Equal(Exchange.Write(plan), Exchange.Write(again.Copy(second)));
+        again.Replace(second, plan with { Profile = "Saturday" });
+        Assert.Equal("Sunday", again.DisplayName(first, plan.Profile));
+        again.Replace(second, plan with { Profile = "sunday" });
+        Assert.Equal("2 · sunday", again.DisplayName(second, "sunday"));
+        again.Delete(first);
+        Assert.Equal("sunday", again.DisplayName(second, "sunday"));
+    }
+
+    [Fact]
     public void Copies_and_local_preferences_survive_reload_but_do_not_leak_into_exports()
     {
         var store = new Profiles(dir);

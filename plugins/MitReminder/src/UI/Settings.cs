@@ -9,8 +9,8 @@ internal sealed partial class Window
 {
     private string groupName = "";
     private string newName = "";
-    private string? ProfileLock => combat ? "Wait until combat ends to change saved profiles." :
-        profiles.ReadOnly ? "Restore the profile backup first." : null;
+    private string? ProfileLock => combat ? "Wait until combat ends to change profiles or settings." :
+        profiles.ReadOnly ? "Check the saved profile file or restore a backup first." : null;
     private static readonly string[] Jobs = ["Plan", .. PlanRules.Jobs];
     private static readonly string[] GroupJobs = ["Unassigned", .. PlanRules.Jobs];
 
@@ -73,7 +73,7 @@ internal sealed partial class Window
         }
 
         Title("Delete profile?", Danger);
-        Label($"{entry.Plan.Fight}  ·  {entry.Plan.Profile}", Text, true);
+        Label($"{entry.Plan.Fight}  ·  {profiles.DisplayName(entry.Id, entry.Plan.Profile)}", Text, true);
         Label("This removes the saved profile and its assignments from this device.", Muted, true);
         bool active = raid.ProfileId == entry.Id;
         if (active)
@@ -185,6 +185,7 @@ internal sealed partial class Window
                     display = profiles.Display;
                     Report("Backup restored. Select a saved profile in the toolbar.");
                 });
+            Hint(combat ? "Wait until combat ends to restore the backup." : null);
         }
         ImGui.Separator();
         bool useAct = display.UseAct;
@@ -195,6 +196,7 @@ internal sealed partial class Window
             display = profiles.Display;
         }
         ImGui.EndDisabled();
+        Hint(ProfileLock);
         Label("Optional. Reads new FFXIV network log lines during combat. Boss casts work without ACT.", Muted, true);
         DisplayOptions(null);
     }
@@ -213,7 +215,7 @@ internal sealed partial class Window
         ImGui.SameLine();
         if (!InDuty)
         {
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - 184 * S));
+            RightAlign(184 * S);
             ImGui.AlignTextToFramePadding();
             Label("Preview job", Muted);
             ImGui.SameLine();
@@ -226,10 +228,13 @@ internal sealed partial class Window
         ImGui.BeginDisabled(combat || profiles.ReadOnly);
         bool frame = display.Frame, buttonTime = display.ButtonTime, popup = display.Popup;
         ImGui.Checkbox("Frame", ref frame);
+        Hint(ProfileLock);
         ImGui.SameLine();
         ImGui.Checkbox("Time on button", ref buttonTime);
+        Hint(ProfileLock);
         ImGui.SameLine();
         ImGui.Checkbox("Pop-up", ref popup);
+        Hint(ProfileLock);
         if (frame != display.Frame || buttonTime != display.ButtonTime || popup != display.Popup)
         {
             display = display with { Frame = frame, ButtonTime = buttonTime, Popup = popup };
@@ -249,12 +254,14 @@ internal sealed partial class Window
                 else
                     overlay.Play(skill ?? Actions.Find("Feint", Level)!, display, true);
             }
+            Hint(ProfileLock);
             ImGui.SameLine();
             if (Button("Reset position"))
             {
                 display = display with { X = .5f, Y = .35f };
                 Try(SaveDisplay);
             }
+            Hint(ProfileLock);
             if (overlay.Moving)
                 Label("Drag the preview or move it with the arrow keys.", Muted, true);
         }
@@ -290,6 +297,8 @@ internal sealed partial class Window
             else
                 overlay.Play(skill, display, false);
         }
+        Hint(combat ? "Wait until combat ends to preview." :
+            overlay.Moving ? "Finish moving the pop-up first." : null);
         ImGui.EndGroup();
         if (overlay.Preview != null && !overlay.Moving && !hasButton && (frame || buttonTime))
             Label("No matching visible button. Check the active bar, job and direct action. Macros are skipped.", Warning, true);

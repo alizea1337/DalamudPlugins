@@ -50,7 +50,8 @@ internal sealed class Overlay
                     string value = ms <= 0 ? "Now" : $"{(ms + 999) / 1000}";
                     var text = ImGui.CalcTextSize(value);
                     var pos = new Vector2((a.X + b.X - text.X) * 0.5f, a.Y);
-                    dl.AddRectFilled(pos - new Vector2(3, 1), pos + text + new Vector2(3, 1), U(Back), 3);
+                    var padding = new Vector2(3, 1) * S;
+                    dl.AddRectFilled(pos - padding, pos + text + padding, U(Back), 3 * S);
                     dl.AddText(pos, U(Warning), value);
                 }
             }

@@ -7,11 +7,13 @@ namespace MitReminder.UI;
 internal static partial class Kit
 {
     internal const int Back = 0x10161E, Surface = 0x161F2B, Raised = 0x202C39, Hover = 0x304355,
-        Text = 0xEDF4FA, Muted = 0xB0C2D5, Edge = 0x647D94, Divider = 0x334657,
+        Text = 0xEDF4FA, Muted = 0xB0C2D5, Edge = 0x829CB4, Divider = 0x334657,
         Accent = 0x76E0C8, Selected = 0x1B3B38, Ink = 0x092323, Warning = 0xFFCA85, Danger = 0xFFA496;
 
     public static float S { get; set; } = 1;
     public static float Space => ImGui.GetContentRegionAvail().X;
+    public static void RightAlign(float width) =>
+        ImGui.SetCursorScreenPos(ImGui.GetCursorScreenPos() + new Vector2(MathF.Max(0, Space - width), 0));
     public static float LabelWidth(ReadOnlySpan<string> labels)
     {
         float width = 0;
@@ -90,9 +92,9 @@ internal static partial class Kit
             ImGui.PopTextWrapPos();
     }
 
-    public static void Hint(string text)
+    public static void Hint(string? text)
     {
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+        if (text != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
         {
             ImGui.BeginTooltip();
             ImGui.PushTextWrapPos(360 * S);

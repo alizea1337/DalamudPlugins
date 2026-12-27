@@ -313,28 +313,30 @@ internal sealed partial class Window : IDisposable
         }
         var groupWidth = Math.Clamp(Space - 505 * S, 102 * S, 300 * S);
         ImGui.SetNextItemWidth(groupWidth);
-        if (ImGui.BeginCombo("##profile", Plan.Profile + (editor.Dirty ? " *" : "")))
+        string profileLabel = profiles.DisplayName(saved, Plan.Profile);
+        if (ImGui.BeginCombo("##profile", profileLabel + (editor.Dirty ? " *" : "")))
         {
             if (ImGui.Selectable("New from timeline"))
                 Switch(() => Load(Plan.Fight, null));
             foreach (var entry in profiles.For(Plan.Fight))
             {
                 ImGui.PushID(entry.Id.ToString());
-                if (ImGui.Selectable(entry.Plan.Profile.Replace("##", "# #"), saved == entry.Id))
+                if (ImGui.Selectable(profiles.DisplayName(entry.Id, entry.Plan.Profile).Replace("##", "# #"), saved == entry.Id))
                     Switch(() => Load(entry.Plan.Fight, entry));
                 ImGui.PopID();
             }
             ImGui.EndCombo();
         }
-        Hint(Plan.Profile);
+        Hint(profileLabel);
         ImGui.SameLine();
         if (Button("Group"))
             Navigate(ShowGroup);
         ImGui.SameLine();
         float actions = (raid.Visit.Fight == null ? 388 : 421) * S;
-        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - actions));
+        RightAlign(actions);
         if (Button("Import", enabled: !combat))
             Navigate(OpenImport);
+        Hint(combat ? "Wait until combat ends to import a plan." : null);
         ImGui.SameLine();
         string? blocked = pane == Pane.NewProfile ? "Create the new profile or cancel first." :
             pane == Pane.DeleteProfile ? "Cancel the deletion first." :
@@ -366,7 +368,7 @@ internal sealed partial class Window : IDisposable
         if ((blocked ?? ProfileLock) is { } reason)
             Hint(reason);
         ImGui.SameLine();
-        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - 32 * S));
+        RightAlign(32 * S);
         if (Button("×##close", width: 31 * S))
         {
             Open = false;

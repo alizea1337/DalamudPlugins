@@ -35,13 +35,16 @@ internal sealed partial class Window
             ImGui.SameLine();
         }
         float searchWidth = Math.Clamp(Space - 158 * S, 65 * S, 250 * S);
-        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - 158 * S - searchWidth));
+        RightAlign(158 * S + searchWidth);
         ImGui.SetNextItemWidth(searchWidth);
         ImGui.InputTextWithHint("##find", "Find event or skill", ref search, 120);
         ImGui.SameLine();
-        if (Button(mine ? "All" : "Mine", mine, 59 * S))
+        ImGui.PushStyleColor(ImGuiCol.Button, Colour(mine ? Selected : Raised));
+        ImGui.PushStyleColor(ImGuiCol.Border, Colour(mine ? Accent : Edge));
+        if (Button(mine ? "All" : "Mine", width: 59 * S))
             mine = !mine;
-        Hint("Filter by " + Slot + ". Counts still include the group.");
+        ImGui.PopStyleColor(2);
+        Hint(mine ? "Show all positions." : "Filter by " + Slot + ". Counts still include the group.");
         ImGui.SameLine();
         if (Button("+ Event", width: MathF.Max(68 * S, Space)))
             Navigate(NewEvent);

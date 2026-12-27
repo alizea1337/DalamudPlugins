@@ -60,12 +60,12 @@ internal sealed partial class Window
             if (roleProfile != null)
             {
                 ImGui.SetNextItemWidth(-1);
-                if (ImGui.BeginCombo("##roleprofile", roleProfile.Plan.Profile))
+                if (ImGui.BeginCombo("##roleprofile", profiles.DisplayName(roleProfile.Id, roleProfile.Plan.Profile)))
                 {
                     foreach (var item in profiles.For(fight.Code))
                     {
                         ImGui.PushID(item.Id.ToString());
-                        if (ImGui.Selectable(item.Plan.Profile.Replace("##", "# #"), roleProfile.Id == item.Id))
+                        if (ImGui.Selectable(profiles.DisplayName(item.Id, item.Plan.Profile).Replace("##", "# #"), roleProfile.Id == item.Id))
                         {
                             roleProfileId = item.Id;
                             roleProfile = item;
@@ -102,6 +102,7 @@ internal sealed partial class Window
                 ImGui.BeginDisabled(IsRanged());
                 ImGui.Checkbox("Fake Melee", ref fake);
                 ImGui.EndDisabled();
+                Hint(IsRanged() ? "Your ranged job automatically counts as Fake Melee on M1 or M2." : null);
                 ImGui.SameLine();
                 Label("Ranged job in a melee position", Muted);
             }
