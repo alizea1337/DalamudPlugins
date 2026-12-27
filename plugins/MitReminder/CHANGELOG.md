@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.1.0
+
+**New**
+
+- Added search to the Action dropdown in assignments and Review. Type a name or initials such as `HoC` for Heart of Corundum. Use the arrow keys to browse, Enter to choose and Esc to cancel.
+- Added a **My job** filter that shows your job and role actions at your current level or the duty cap, whichever is lower. Choose a party position or **All jobs** to plan for someone else. The list returns to your job when you reopen it or switch jobs.
+- Added action icons to the search field, results, timing line and reminder pop-up.
+- Added Helios Conjunction to the Astrologian planner from level 96.
+
+**Changed**
+
+- Changed the pop-up to keep the action name and icon in place during the countdown and highlight **Press now** when it reaches zero.
+- Changed Review to show the question first and highlight missing targets.
+
+**Bugs Fixed**
+
+- Fixed a bug that could hide the R2 column in a narrow window.
+- Fixed a bug that could suggest an action for the wrong job when adding an assignment.
+- Fixed a bug that could misread a pasted sheet with blank columns, padded phase headings or punctuation inside quoted notes.
+- Fixed a bug that could flag shields on different players as conflicting.
+- Fixed a bug that could miss cooldown conflicts across different mechanic orders in M9S and M11S.
+- Fixed a bug that could leave reminders paused after a death before the pull or a missed phase change.
+- Fixed a bug that could interrupt timeline sync when many enemies cast at once or when Holiest of Holy and Faith Unmoving overlap in DSR.
+
 ## 1.0.0
 
 **New**
