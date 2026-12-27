@@ -67,6 +67,8 @@ Try **Play preview** outside combat. With the pop-up enabled, choose **Move pop-
 keys, then choose **Done moving**. Use **Reset position** to bring it back. Live notices are click-through.
 A countdown can continue while you cast. An immediate press prompt waits for the cast to finish and
 disappears if the safe window closes. A hidden button cannot block a different visible reminder.
+If you change away from the required enemy after a reminder appears, it stops for that use.
+Retargeting the boss does not replay the reminder.
 
 ## Import a plan
 
@@ -82,7 +84,8 @@ P1,00:15.200,The Fixer,Feint,-3
 **Preview** compares the source rows with the proposed uses. **Use as new draft** opens a separate plan.
 You can save the draft with open questions and notes. Both stay in the shared profile and remain inactive.
 For pasted tables, use a **Condition** column for exceptions. A **Notes** cell with wording such as
-“optional” or “don't use” also sends the assignment to review. Check the original sheet for details.
+“optional”, “no Feint” or “skipped” also sends the assignment to review. The importer recognises common
+phrases. Check the original sheet for other conditions or shorthand before saving.
 
 - **Review** or **?** opens a proposed use. Check the recipient and time. Choose **Add for R1** or
   **Add for R2** for a Meteor target, **Add to plan** for an untargeted use, or **Decide later**.

@@ -165,12 +165,28 @@ public class ImportTests
     [InlineData("skip this one")]
     [InlineData("not on this stack")]
     [InlineData("avoid this")]
+    [InlineData("No Feint")]
+    [InlineData("No need to use")]
+    [InlineData("Skipped")]
+    [InlineData("Feint isn't needed")]
+    [InlineData("Feint isn’t needed")]
+    [InlineData("Feint unnecessary")]
+    [InlineData("omit this")]
+    [InlineData("Omitted")]
+    [InlineData("Without Feint")]
+    [InlineData("Kein Feint")]
+    [InlineData("Keine Finte")]
     public void Negative_instructions_in_a_note_cannot_enable_an_assignment(string note)
     {
-        var source = "Time,Event,M1,Offset,Notes\n0:15.2,The Fixer,Feint,-3," + note;
-        var plan = Import.Read(source, "M12S", "P1").Plan;
+        var source = "Time,Event,M1,Offset,Notes\n0:15.2,The Fixer,Feint,-3," + note + " (Player Name)";
+        var json = Exchange.Write(Import.Read(source, "M12S", "P1").Plan);
+        Assert.DoesNotContain("Player Name", json);
+        var plan = Exchange.Read(json);
         Assert.Empty(plan.Uses);
-        Assert.Contains("skip", Assert.Single(plan.Review).Reason, StringComparison.OrdinalIgnoreCase);
+        var review = Assert.Single(plan.Review);
+        Assert.Equal("Feint", review.Action);
+        Assert.Equal("M1", review.Slot);
+        Assert.Contains("skip", review.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

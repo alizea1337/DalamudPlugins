@@ -228,9 +228,15 @@ internal sealed class Import
 
     private static string? CheckNote(string notes, string condition)
     {
-        if (Regex.IsMatch(notes, @"(?i)\b(skip|avoid|never|not|don['’]?t|omit|nicht|nie|auslassen)\b"))
+        const string negative = @"(?ix)\b(
+            no|none|never|not|without|unneeded|unnecessary|disabled|cancelled|canceled|
+            skip(ped|ping)?|avoid(ed|ing)?|omit(ted|ting)?|
+            (do|does|did|is|was|were|are|should|would|must|wo|ca|could|need)n['’]?t|
+            nicht|nie|kein(e|en|em|er|es)?|ohne|auslassen|überspringen
+        )\b";
+        if (Regex.IsMatch(notes, negative, RegexOptions.CultureInvariant))
             return "The sheet may say to skip this use. Check the original note before adding it.";
-        if (Regex.IsMatch(notes, @"(?i)\b(optional(?:ly|e)?|maybe|suggested|eventuell)\b"))
+        if (Regex.IsMatch(notes, @"(?i)\b(optional(?:ly|e)?|maybe|suggested|eventuell)\b", RegexOptions.CultureInvariant))
             return "This use is optional. Does the group want to include it?";
         if (condition.Length > 0 || Regex.IsMatch(notes, @"(?i)\b(if|when|unless|only|except|wenn|nur|falls|außer)\b"))
             return "Check the condition in the sheet. Does it apply to your group?";
