@@ -1,6 +1,59 @@
 # MitReminder
 
-MitReminder is a proposed standalone Dalamud plugin. These files define the **draft v1 exchange format** for group mitigation plans. The game plugin and importer have yet to be built. An example passing the schema proves its structure only.
+MitReminder is a standalone Dalamud plugin for planning group mitigation and showing your own visual reminders.
+It never presses an action or changes a target. This local development build needs in-game verification before release.
+
+## Plan a fight
+
+1. Open `/mitreminder` and choose a duty. Start with **New from timeline** or open a saved group profile.
+   The bundled reference timelines cover M9S, M10S, M11S, both parts of M12S, UCOB, UWU, TEA, DSR, TOP, FRU and DMU.
+2. Set planned jobs under **Group**. Select an event to edit its phase, time, type, damage or branch.
+   A **blue sword** beside a name means physical damage. A **lilac wand** means magic damage.
+   Mixed hits show both. A diamond marks untyped damage and a question mark marks an unknown type.
+   Cast markers carry no damage icon. Hover the name for its meaning or search for `Magic` or `Physical`.
+3. Click a position in the event row to add or edit a use. A negative offset moves the press before the event.
+   The warning, press and hit times are shown separately. Use **Also covers** to link later hits to the same press.
+   A plus in a later row takes you back to that assignment. **Mine** keeps the group totals intact.
+4. Apply the edit, then **Save**. **Save a copy** keeps the original profile separate.
+   **Share** copies the group plan as plain JSON, including outstanding questions. Local preferences stay on your machine.
+
+## Choose your role
+
+Confirm a saved profile and one of MT, OT, H1, H2, M1, M2, R1 or R2 each time you enter a recognised duty.
+The last choice is a suggestion. A wipe keeps the choice for that visit. **Skip** and `/mitreminder off` stop
+reminders. Use the role button in the toolbar to confirm again. After saving a new profile during the visit,
+choose it there to switch the active plan.
+
+A ranged job can play M1 or M2 as Fake Melee. The job and effective level still decide which actions can appear.
+For example, confirming Addle in a copy changes the selected Feint use and the planned job for that position.
+Other assignments and the original profile are preserved. Outside a duty, **Preview job** lets you try this locally.
+
+**Frame** is on by default. **Time on button** and **Pop-up** are independent and start off.
+Try **Play preview** outside combat. With the pop-up enabled, choose **Move pop-up**, drag it or use the arrow
+keys, then choose **Done moving**. Use **Reset position** to bring it back. Live notices are click-through.
+
+## Import a plan
+
+Use **Import** and **Paste** for copied Docs or Sheets text, CSV, TSV, notes or a MitReminder profile.
+Choose the duty first. Select the starting phase for notes without a phase. For example, this table gives
+M1 a press three seconds before the first hit in M12S.
+
+```csv
+Phase,Time,Event,M1,Offset
+P1,00:15.600,The Fixer,Feint,-3
+```
+
+**Preview** compares the source rows with the proposed uses. **Use as new draft** opens a separate plan.
+Use **Review** to confirm, link or dismiss uncertain entries. Questions remain inactive until resolved.
+An explicit press such as `P1 00:12.600 M1 Feint` creates a time marker. Enemy actions need a known damage source
+for a live reminder, so use the named hit and offset when available.
+
+Local text needs no network. Only **Fetch** requests a Pastebin link. Pastebin receives your IP address and
+the requested key. Accepted links use HTTPS on pastebin.com with a key or a raw key, without parameters or
+redirects. The limit is 512 KiB of UTF-8 text and ten seconds. Closing the editor, changing profiles or
+entering combat cancels a pending request. Plans and local display settings are saved in `plans-v1.json`
+in the plugin configuration directory. If this file is unreadable, **Group** offers to restore the previous
+backup while keeping the damaged file.
 
 ## Make a template from a mitigation sheet
 
@@ -11,12 +64,31 @@ Give an assistant the source, the fight and this folder. For example, “Convert
 - [Two phases](examples/m12s.json) shows three uses, one of which is intended to cover two hits. [Incomplete sheet](examples/needs-review.json) keeps uncertain assignments out of the action list.
 - [Fake melee](examples/fake-melee.json) keeps a Red Mage on M1. Feint stays under review until the group confirms a compatible assignment.
 
-The shared profile contains group positions and assignments. A ranged job can occupy M1 or M2. Each profile stands alone. The format excludes the player's local position, confirmation and reminder settings. MitReminder is designed to ask for a position on every entry into a supported duty, including re-entry. A wipe during the same visit keeps that choice.
-
 The examples illustrate the format. The timings use [M12S timeline references](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/raid/r12s.txt#L13-L43) and a [separate phase-two origin](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/raid/r12s.txt#L340-L346). The assignments and offsets are illustrative. Check damage sources, hit times and cooldowns with your group before using a plan.
 
 The [action records](https://v2.xivapi.com/api/sheet/Action?version=a6763f1ad063eb10&rows=46295,46294,47545,46376&fields=Name,AttackType.Name,CastType,EffectRange) and [mechanic descriptions](https://www.icy-veins.com/ffxiv/aac-heavyweight-m4-door-boss-savage-raid-guide) inform the example classifications. An AoE tankbuster and a party stack can happen at the same time. The cast marker carries its own ID so it cannot be confused with the hit.
 
-## Check the format
+## Development limits
 
-Run `pwsh -NoProfile -File ./Test-Exchange.ps1` from this folder with PowerShell 7.5 or later. These offline tests check the three examples, all fight and position labels and malformed profiles. They do not start a build or talk to the game. The importer will also need to match every phase to its own origin and verify game rules as described in the [guide](AI-IMPORT.md).
+The [timing and action references](DATA.md) are starting points for editing. This build has no in-game timing,
+button placement or performance sign-off. Ambiguous anchors, expired uses and unresolved branches suppress
+reminders. Pre-pull notices and expanded controller holds are disabled. Direct normal, cross and double-cross
+button matching needs live checks. A hidden or uncertain button never switches on the optional pop-up.
+The game adapter only considers supported direct actions. Party-member targeting, conditional resources and
+other unverified actions remain available for planning.
+
+## Check locally
+
+From the repository root, with the .NET 10 SDK, local Dalamud API 15 development files and PowerShell 7.5 or later,
+run the following checks.
+
+```powershell
+dotnet build plugins/MitReminder -c Release -warnaserror
+dotnet test plugins/MitReminder.Tests -c Release
+pwsh -NoProfile -File plugins/MitReminder/Test-Exchange.ps1
+dotnet run --project plugins/MitReminder.Tests/Preview -c Release
+```
+
+The Windows preview renders the same ImGui windows offscreen and checks click paths with temporary profiles.
+Screenshots are written to `plugins/MitReminder.Tests/obj/screens`. The tests use simulated casts, fake HTTP
+responses and local files. They require no running game.

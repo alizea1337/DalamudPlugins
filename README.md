@@ -22,8 +22,9 @@ https://raw.githubusercontent.com/alizea1337/DalamudPlugins/main/repo.json
 
 ## Mitigation planning
 
-For MitReminder templates from Google Docs, Sheets, Pastebin or copied text, follow the
-[AI import guide](plugins/MitReminder/AI-IMPORT.md). The format is a draft. The plugin is in planning.
+[MitReminder](plugins/MitReminder/README.md) is a standalone development plugin for editing and sharing
+mitigation plans. See the [AI import guide](plugins/MitReminder/AI-IMPORT.md) for templates from raid sheets.
+In-game verification is pending and the plugin is outside the release feed.
 
 ## Releasing
 
