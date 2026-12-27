@@ -763,6 +763,29 @@ public partial class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void A_group_that_falls_due_while_the_next_batch_is_planned_goes_first()
+    {
+        var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null) };
+        worker.Facts[Cane.Id] = Needs([], [TimedLog], stack: 900);
+        worker.Facts[File.Id] = Needs([Ore], stack: 901);
+        foreach (var e in new[] { Saw, Pick }) worker.Facts[e.Id] = Needs([Log], stack: 902);
+        var run = Make(worker, Cane, File, Saw, Pick);
+        Frames(run, Now);
+        worker.HandBack = (Now.AddMinutes(61), new[] { TimedLog });
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+        Assert.Equal(Ids(File), worker.Batches[1].Ids);
+        worker.SlowProbe = true;
+        worker.Credit[File.Id] = worker.Finished = true;
+        for (var tick = 0; tick < 2; tick++) run.Tick(Now.AddMinutes(55), 134); // the batch is over and the first candidate planned
+        Assert.Equal(2, worker.Batches.Count);
+
+        Frames(run, Now.AddMinutes(56));
+
+        Assert.Equal(Ids(Cane), worker.Batches[2].Ids);
+    }
+
+    [Fact]
     public void Travelling_after_a_batch_failure_does_not_queue_the_solo_retries_twice()
     {
         var worker = new Worker();

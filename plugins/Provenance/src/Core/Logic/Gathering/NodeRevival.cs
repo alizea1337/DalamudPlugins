@@ -8,8 +8,8 @@ namespace Provenance.Core.Logic.Gathering;
 /// Brings back a regular node that was used up while its item is still needed. A node comes back once others of its group have been
 /// used up, and an item the game ties to one or a few of the group's points never gets that by itself (0.60.0 report: Hardsilver Ore,
 /// one of six points: a visit's worth of ore, then dropped). So the group's other points are gathered, up to
-/// <see cref="Enough"/> of them, and the item's own spots are looked at again. Bounded: once until the item's own node is opened
-/// again, and <see cref="Limit"/> at most.
+/// <see cref="Enough"/> of them, and the item's own spots are looked at again. Bounded: once until the item's own node has
+/// given some again, and <see cref="Limit"/> at most.
 /// </summary>
 internal sealed class NodeRevival
 {
@@ -24,7 +24,7 @@ internal sealed class NodeRevival
     private readonly HashSet<uint> opened = [];
     private readonly HashSet<(uint Item, uint Group)> tried = [];
 
-    /// <summary>Starts on the group's other points; false when there are none known, or it was tried since the item's own node was last opened.</summary>
+    /// <summary>Starts on the group's other points; false when there are none known, or it was tried since the item's own node last gave some.</summary>
     /// <param name="others">The known spots of the group's points that don't give the item.</param>
     public bool Begin(uint item, uint group, IReadOnlyCollection<GatheringSpot> others, DateTime now)
     {
@@ -54,12 +54,14 @@ internal sealed class NodeRevival
     /// <summary>No other point is left to look at, or the item's own node is back.</summary>
     public void End() => current = default;
 
-    /// <summary>The item's own node was opened: the next time it is used up, this may be tried again.</summary>
+    /// <summary>The item's own node was opened.</summary>
     public void NodeFound(uint item, uint group)
     {
-        tried.Remove((item, group));
         if (current == (item, group)) End();
     }
+
+    /// <summary>The item's own node gave some of it: the next time it is used up, this may be tried again.</summary>
+    public void Gained(uint item, uint group) => tried.Remove((item, group));
 
     public void Clear()
     {

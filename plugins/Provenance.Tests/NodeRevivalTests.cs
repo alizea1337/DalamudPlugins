@@ -91,7 +91,7 @@ public sealed class NodeRevivalTests
     }
 
     [Fact]
-    public void It_is_tried_once_until_the_items_own_node_is_opened_again()
+    public void It_is_tried_once_until_the_items_own_node_gave_some_again()
     {
         var revival = Begun();
         revival.End();
@@ -99,8 +99,21 @@ public sealed class NodeRevivalTests
         Assert.False(revival.Begin(HardsilverOre, Group, Others, Now)); // it didn't come back: the item is dropped as before
 
         revival.NodeFound(HardsilverOre, Group);
+        Assert.False(revival.Begin(HardsilverOre, Group, Others, Now)); // it was back, but gave nothing: no second round for that
+
+        revival.Gained(HardsilverOre, Group);
 
         Assert.True(revival.Begin(HardsilverOre, Group, Others, Now));
+    }
+
+    [Fact]
+    public void The_items_own_node_seen_again_ends_it()
+    {
+        var revival = Begun();
+
+        revival.NodeFound(HardsilverOre, Group);
+
+        Assert.False(revival.Working(HardsilverOre, Group, Now));
     }
 
     [Fact]

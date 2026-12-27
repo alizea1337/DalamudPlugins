@@ -409,8 +409,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void ChooseBatch(ILogBatchWorker batcher, DateTimeOffset now, DateTimeOffset? runUntil)
     {
-        // A parked group fell due since the last survey: survey again so it leads the next batch.
-        if (picked.Count == 0 && dueReady.Count == 0 && parked.Values.Any(p => now >= p.Due)) { NewSurvey(); return; }
+        // A parked group fell due since the last survey, or while the candidates are being planned: survey again so it leads the next batch.
+        if (parked.Any(p => now >= p.Value.Due && dueReady.Concat(picked).All(c => c.Entry != p.Key))) { NewSurvey(); return; }
         if (picked.Count == 0 && dueReady.Count == 0 && retryAlone.Count == 0 && SectionDone(runUntil)) return;
         if (picked.Count == 0)
         {

@@ -141,6 +141,8 @@ internal sealed unsafe class Gatherer
     private uint lastNodePoint;
     /// <summary>The node was closed with gathers left on it: nothing on it fitted.</summary>
     private bool leftEarly;
+    /// <summary>How many of the current item the bags held when the node opened.</summary>
+    private int itemsAtOpen;
     /// <summary>
     /// Node objects to leave alone until a moment: the one just gathered (it stays targetable for a moment while it
     /// despawns, and opening it again fails), and one that wouldn't open.
@@ -312,7 +314,11 @@ internal sealed unsafe class Gatherer
         luckUsed = false;
         collectableFull = false;
         if (node != null && current != null) MarkVisitedAt(lastNodePosition);
-        if (node != null) revival.Closed(node.BaseId, lastNodePoint, usedUp: !leftEarly);
+        if (node != null)
+        {
+            revival.Closed(node.BaseId, lastNodePoint, usedUp: !leftEarly);
+            if (!reviving && current is { } own && GameState.GatheredInBags(own.ItemId) > itemsAtOpen) revival.Gained(own.ItemId, node.BaseId);
+        }
         if (lastNodeObject != 0) skipNodes[lastNodeObject] = DateTime.UtcNow + JustGathered;
     }
 
@@ -1372,6 +1378,7 @@ internal sealed unsafe class Gatherer
     {
         lastClick = default;
         leftEarly = false;
+        itemsAtOpen = current is { } wanted ? GameState.GatheredInBags(wanted.ItemId) : 0;
         nodeBusySince = default;
         rareOpenedAt = node is { OncePerWindow: true } ? GameState.ScheduleNow : null;
         lastRareSwing = false;
