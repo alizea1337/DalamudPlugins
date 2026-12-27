@@ -135,13 +135,20 @@ internal static class Planner
 
     private static void CheckOverlaps(IEnumerable<Planned> rows)
     {
-        Planned? longest = null;
-        int end = 0;
+        var active = new List<(Planned Row, int Until)>();
         foreach (var row in rows.OrderBy(r => r.AppliesAt))
         {
-            if (longest != null && end > row.AppliesAt && !Spreads(longest, row))
+            for (int i = active.Count - 1; i >= 0; i--)
             {
-                longest.Problem ??= "These effects do not stack.";
+                var (prior, expires) = active[i];
+                if (expires <= row.AppliesAt)
+                {
+                    active.RemoveAt(i);
+                    continue;
+                }
+                if (Spreads(prior, row) || SeparateTargets(prior, row))
+                    continue;
+                prior.Problem ??= "These effects do not stack.";
                 row.Problem ??= "These effects do not stack.";
             }
             // A GCD barrier may be consumed on the planned hit. Its 30s expiry does not
@@ -149,13 +156,14 @@ internal static class Planner
             int until = row.Skill!.Conflict == "galvanize" && row.Hit.DamageType != "none" &&
                 row.Hit.Kind is not ("cast" or "custom")
                 ? row.Hit.AtMs : row.AppliesAt + row.Skill.DurationMs;
-            if (until >= end)
-            {
-                longest = row;
-                end = until;
-            }
+            active.Add((row, until));
         }
     }
+
+    // Deployment starts on one person, but the resulting shield affects the party.
+    private static bool SeparateTargets(Planned a, Planned b) =>
+        a.Use.Target != null && b.Use.Target != null && a.Use.Target != b.Use.Target &&
+        a.Skill!.Effect != "spreadShield" && b.Skill!.Effect != "spreadShield";
 
     private static bool Spreads(Planned prior, Planned next) =>
         prior.Skill!.Name == "Adloquium" && next.Skill!.Name == "Deployment Tactics" &&
