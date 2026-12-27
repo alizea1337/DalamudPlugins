@@ -83,4 +83,97 @@ public class NavPolyanyaTests(ITestOutputHelper output)
     [InlineData(21, 40), InlineData(22, 40), InlineData(23, 40), InlineData(24, 40)]
     public void OverTileBordersTheWayIsTheShortestThereIs(int seed, int cells)
         => Assert.True(Compare(Scattered(seed, 58, 60), Small with { TileCells = cells }, seed, 40) > 30);
+
+    /// <summary>
+    /// Walls whose room ends right on a tile's border, so that the neighbour's edge goes on past their corners: the way turns at the end of a
+    /// partly shared edge. Detour keeps such an end to a 255th of the edge only, so the pulled line may lie a little off the search's own.
+    /// </summary>
+    [Theory]
+    [InlineData(15.6f, 5.1f, 9.3f), InlineData(15.6f, 3.3f, 26.7f), InlineData(31.6f, 9.9f, 24.3f)]
+    public void AWayTurnsAtTheEndOfAPartlySharedEdge(float wall, float low, float high)
+    {
+        var scene = new ZoneScene.Builder().Floor(0, 0, 48, 32, 0).Block(new(wall - 3, 0, low), new(wall, 3, high)).Build();
+        using var map = Map(scene, Small);
+        var reference = new WayReference(map, y => y < 1);
+        var random = new Random(3);
+        var turned = 0;
+        for (var i = 0; i < 40; i++)
+        {
+            Vector3 from = new(wall - 8 + 4 * random.NextSingle(), 0, low + (high - low) * random.NextSingle());
+            Vector3 to = new(wall + 0.6f + 3 * random.NextSingle(), 0, low + (high - low) * random.NextSingle());
+
+            var path = map.FindPath(from, to, 0.05f, 1f);
+
+            var best = reference.Shortest(from, to)!.Value;
+            Assert.InRange(path.SearchCost!.Value, best - 0.001, best + 0.001);
+            Assert.InRange(Across(path.Corners), best - 0.01, best + 0.01);
+            Assert.True(reference.MostOutside(path.Corners) < 0.04);
+            if (path.Corners.Count > 2) turned++;
+        }
+        Assert.True(turned > 30);
+    }
+
+    [Theory]
+    [InlineData(0, 0), InlineData(1, 0), InlineData(0, 1), InlineData(1, 1)]
+    public void WhereFourTilesMeetAWayGoesStraightOverOrRoundTheCornerThere(int right, int up)
+    {
+        Vector3 from = new(10, 0, 10), to = new(22, 0, 22);
+        using var open = Map(new ZoneScene.Builder().Floor(0, 0, 32, 32, 0).Build(), Small);
+        Assert.Equal(2, open.FindPath(from, to).Corners.Count);
+        Assert.NotNull(open.FindPath(from, to).SearchCost);
+
+        // A block in one of the four tiles, its room ending exactly where they meet.
+        Vector3 least = new(right == 1 ? 16.4f : 11, 0, up == 1 ? 16.4f : 11);
+        using var map = Map(new ZoneScene.Builder().Floor(0, 0, 32, 32, 0).Block(least, least + new Vector3(4.6f, 3, 4.6f)).Build(), Small);
+        var reference = new WayReference(map, y => y < 1);
+        foreach (var (a, b) in new[] { (from, to), (to, from), (new Vector3(10, 0, 22), new Vector3(22, 0, 10)), (new Vector3(22, 0, 10), new Vector3(10, 0, 22)),
+            (new Vector3(8, 0, 15), new Vector3(15, 0, 8)), (new Vector3(24, 0, 17), new Vector3(17, 0, 24)) })
+            Assert.Equal(reference.Shortest(a, b)!.Value, map.FindPath(a, b).SearchCost!.Value, 0.001);
+    }
+
+    [Fact]
+    public void AWayIntoATileNotBuiltIsAnsweredByDetourAndFoundOnceItIsThere()
+    {
+        var scene = new ZoneScene.Builder().Floor(0, 0, 48, 16, 0).Build();
+        using var map = new GroundMap(Small) { WaySearch = WaySearch.Polyanya };
+        var builder = new GroundTileBuilder(Small);
+        map.Add(builder.Build(scene, new(0, 0)));
+        map.Add(builder.Build(scene, new(2, 0)));
+        Vector3 from = new(3, 0, 8), to = new(45, 0, 8);
+
+        var early = map.FindPath(from, to);
+        map.Add(builder.Build(scene, new(1, 0)));
+        var late = map.FindPath(from, to);
+
+        Assert.Equal(PathEnd.NeedsTiles, early.End);
+        Assert.Equal([new TileCoord(1, 0)], early.Needed);
+        Assert.Null(early.SearchCost);
+        Assert.Equal(PathEnd.Complete, late.End);
+        Assert.Equal(42, late.SearchCost!.Value, 0.01);
+    }
+
+    /// <summary>The views of a tile and its neighbours go when it changes: each answer is a map's that was built that way from the start.</summary>
+    [Fact]
+    public void AfterATileIsReplacedOrTakenOutTheWayIsThatOfTheMapAsItIsNow()
+    {
+        var plain = new ZoneScene.Builder().Floor(0, 0, 48, 48, 0).Build();
+        var walled = new ZoneScene.Builder().Floor(0, 0, 48, 48, 0).Block(new(17, 0, 20), new(31, 3, 22)).Block(new(20, 0, 26), new(48, 3, 28)).Build();
+        using var map = Map(plain, Small);
+        using var fresh = Map(walled, Small);
+        var builder = new GroundTileBuilder(Small);
+        Vector3 from = new(24, 0, 3), to = new(26, 0, 45);
+        var straight = map.FindPath(from, to);
+
+        foreach (var tile in fresh.Tiles()) map.Add(builder.Build(walled, tile));
+        var round = map.FindPath(from, to);
+        map.Remove(new(1, 1));
+        var beside = map.FindPath(from, to);
+        foreach (var tile in fresh.Tiles()) map.Add(builder.Build(plain, tile));
+        var again = map.FindPath(from, to);
+
+        Assert.Equal(fresh.FindPath(from, to).Corners, round.Corners);
+        Assert.True(round.Length > straight.Length + 3);
+        Assert.True(beside.IsComplete && beside.SearchCost != null && beside.Corners.All(c => c.X is <= 16.01f or >= 31.99f || c.Z is <= 16.01f or >= 31.99f), $"{beside}");
+        Assert.Equal(straight.Corners, again.Corners);
+    }
 }
