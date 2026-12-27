@@ -163,6 +163,8 @@ internal sealed partial class Window
         }
         if (personal?.Problem is { } problem)
             Label(problem, Warning, true);
+        else if (personal?.CheckRecast == true && hasTarget)
+            Label("Recast after the phase change is unconfirmed. The reminder checks it in combat.", Warning, true);
         else if (!hasTarget)
             Label("Planning only. The damage source is uncertain, so this enemy action cannot trigger a reminder.", Warning, true);
         else if (personal is { Active: true, Job: not null } && !ReminderQueue.CanRemind(personal))

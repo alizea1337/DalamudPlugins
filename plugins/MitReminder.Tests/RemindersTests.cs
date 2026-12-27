@@ -28,9 +28,10 @@ public class RemindersTests
         var queue = Queue();
         var now = new Position("P1", 10700, 123);
         Assert.NotNull(queue.Next(now));
-        queue.Used(7560);
-        Assert.NotNull(queue.Next(now));
-        queue.Used(7549);
+        static Availability Use(Notice n, uint ownAction) =>
+            n.Skill.Id == ownAction ? Availability.Used : Availability.Ready;
+        Assert.NotNull(queue.Next(now, cue => Use(cue, 7560)));
+        Assert.Null(queue.Next(now, cue => Use(cue, 7549)));
         Assert.Null(queue.Next(now));
         queue.Reset();
         Assert.NotNull(queue.Next(now));
@@ -130,5 +131,47 @@ public class RemindersTests
         Assert.False(data.CanBind(row with { Hit = row.Hit with { Kind = "custom" } }, 0x4AFB));
         plan.Uses[0] = row.Use with { Covers = ["p1-stack-1"] };
         Assert.False(data.CanBind(Planner.Check(plan)[0], 0x4AFB));
+    }
+
+    [Fact]
+    public void Missing_Addle_target_does_not_hide_Magick_Barrier_for_the_same_hit()
+    {
+        var plan = Exchange.Read(ExchangeTests.Example()) with
+        {
+            Uses = [new("p1-fixer-1", "R2", "Addle", -4000), new("p1-fixer-1", "R2", "Magick Barrier", -2000)]
+        };
+        var queue = new ReminderQueue(Planner.Check(plan, "R2", "RDM", 100), "R2", 2000);
+        static Availability Ready(Notice n) => n.Skill.Name == "Addle" ? Availability.Unavailable : Availability.Ready;
+        Assert.Null(queue.Next(new Position("P1", 10200, 12), Ready));
+        var next = queue.Next(new Position("P1", 11300, 12), Ready);
+        Assert.Equal("Magick Barrier", next?.Skill.Name);
+        Assert.Equal(1900, next?.RemainingMs);
+        Assert.Equal("Magick Barrier", queue.Next(new Position("P1", 11400, 12))?.Skill.Name);
+    }
+
+    [Fact]
+    public void An_unavailable_target_can_recover_before_display_but_cannot_replay_a_finished_cue()
+    {
+        var queue = Queue();
+        var now = new Position("P1", 10500, 12);
+        Assert.Null(queue.Next(now, _ => Availability.Unavailable));
+        Assert.NotNull(queue.Next(now with { TimeMs = 10800 }, _ => Availability.Ready));
+        Assert.Null(queue.Next(now with { TimeMs = 10900 }, _ => Availability.Unavailable));
+        Assert.Null(queue.Next(now with { TimeMs = 11000 }));
+    }
+
+    [Fact]
+    public void Readiness_lookups_are_bounded_per_update_even_with_many_due_rows()
+    {
+        var row = Planner.Check(Exchange.Read(ExchangeTests.Example()), "M1", "DRG", 100)[0];
+        var queue = new ReminderQueue(Enumerable.Repeat(row, 30).ToArray(), "M1", 2000);
+        int checks = 0;
+        Assert.Null(queue.Next(new Position("P1", 11000, 50), _ =>
+        {
+            checks++;
+            return Availability.Unavailable;
+        }));
+        Assert.Equal(8, checks);
+        Assert.NotNull(queue.Next(new Position("P1", 11020, 50)));
     }
 }

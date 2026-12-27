@@ -62,8 +62,6 @@ internal sealed class Raid
             clock.Begin(0, late: true);
     }
 
-    public void Used(uint action) => queue?.Used(action);
-
     public void Suspend()
     {
         Position = null;
@@ -107,7 +105,7 @@ internal sealed class Raid
     }
 
     public Notice? Update(long now, bool inCombat, bool alive, ReadOnlySpan<BossCast> casts,
-        ReadOnlySpan<ActSignal> log = default)
+        ReadOnlySpan<ActSignal> log = default, Func<Notice, Availability>? check = null)
     {
         Position = null;
         if (!inCombat)
@@ -133,6 +131,6 @@ internal sealed class Raid
             clock.LoseSync();
         else
             Position = clock.Update(now, casts, log);
-        return queue.Next(Position);
+        return queue.Next(Position, check);
     }
 }

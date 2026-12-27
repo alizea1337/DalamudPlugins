@@ -1,5 +1,7 @@
 namespace MitReminder.Logic;
 
+internal enum Availability { Ready, Unavailable, Used }
+
 internal readonly record struct Notice(Planned Row, uint Actor, int RemainingMs)
 {
     public Skill Skill => Row.Skill!;
@@ -36,12 +38,6 @@ internal sealed class ReminderQueue
         previous = null;
     }
 
-    public void Used(uint actionId)
-    {
-        if (shown && rows[index].Skill!.Id == actionId)
-            Advance();
-    }
-
     private void Advance()
     {
         index++;
@@ -50,7 +46,7 @@ internal sealed class ReminderQueue
 
     private static int Number(string phase) => int.Parse(phase.AsSpan(1));
 
-    public Notice? Next(Position? position)
+    public Notice? Next(Position? position, Func<Notice, Availability>? check = null)
     {
         var prior = previous;
         previous = position;
@@ -60,6 +56,7 @@ internal sealed class ReminderQueue
                 Advance();
             return null;
         }
+        int checks = 0;
         while (index < rows.Length)
         {
             var row = rows[index];
@@ -76,8 +73,23 @@ internal sealed class ReminderQueue
 
             if (remaining > leadMs)
                 return null;
+            var cue = new Notice(row, current.ActorId, Math.Max(0, remaining));
+            // A large imported plan must not cause unbounded game lookups in a single frame.
+            if (checks++ == 8)
+                return null;
+            var state = check?.Invoke(cue) ?? Availability.Ready;
+            if (state != Availability.Ready)
+            {
+                // Retry a temporarily blocked use during its lead, but never let it hide a later due use.
+                bool anotherDue = index + 1 < rows.Length && rows[index + 1].Hit.Phase == current.Phase &&
+                    rows[index + 1].Press - current.TimeMs <= leadMs;
+                if (!shown && !anotherDue && state == Availability.Unavailable && remaining > 0)
+                    return null;
+                Advance();
+                continue;
+            }
             shown = true;
-            return new Notice(row, current.ActorId, Math.Max(0, remaining));
+            return cue;
         }
         return null;
     }

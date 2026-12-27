@@ -15,6 +15,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
     private readonly VisibleButtons buttons = new(gui);
     private readonly EffectObserver effects = new();
     private ActLog? act;
+    private Func<Notice, Availability>? check;
     private long nextScan;
     public Raid Raid { get; } = new();
     public Rect[] Icons { get; } = new Rect[152];
@@ -118,14 +119,13 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
                 logged = ResolveSignals(act, log);
             nextScan = now + 33;
         }
-        var due = Raid.Update(now, InCombat, alive && n >= 0, casts[..Math.Max(0, n)], log[..logged]);
+        var due = Raid.Update(now, InCombat, alive && n >= 0, casts[..Math.Max(0, n)], log[..logged],
+            check ??= CheckAvailability);
         if (due is not { } cue || !CanDraw || !duties.IsDutyStarted)
         {
             effects.Reset();
             return;
         }
-        if (!Ready(player, cue))
-            return;
         Notice = cue;
         if (display.Frame || display.ButtonTime)
             IconCount = buttons.Read(JobId, cue.Skill.Id, Icons);
@@ -174,15 +174,16 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
         return count;
     }
 
-    private unsafe bool Ready(IPlayerCharacter player, Notice cue)
+    private unsafe Availability CheckAvailability(Notice cue)
     {
-        if (objects.SearchByEntityId(cue.Actor) is not IBattleNpc npc || npc.IsDead ||
+        if (!CanDraw || !duties.IsDutyStarted || objects.LocalPlayer is not { } player ||
+            objects.SearchByEntityId(cue.Actor) is not IBattleNpc npc || npc.IsDead ||
             !Raid.MatchesActor(npc.EntityId, npc.BaseId))
-            return false;
+            return Availability.Unavailable;
         var skill = cue.Skill;
         var am = ActionManager.Instance();
         if (am == null || am->GetAdjustedActionId(skill.Id) != skill.Id)
-            return false;
+            return Availability.Unavailable;
 
         IBattleChara holder = player;
         ulong target = player.GameObjectId;
@@ -190,28 +191,29 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
         {
             if (!npc.IsTargetable || (npc.StatusFlags & StatusFlags.InCombat) == 0 ||
                 !Raid.Data!.CanBind(cue.Row, npc.BaseId))
-                return false;
+                return Availability.Unavailable;
             holder = npc;
             if (skill.Target == "enemy")
             {
                 if ((targets.SoftTarget ?? targets.Target)?.GameObjectId != npc.GameObjectId)
-                    return false;
+                    return Availability.Unavailable;
                 target = npc.GameObjectId;
             }
             else if (!(Vector3.Distance(player.Position, npc.Position) <= 5 + npc.HitboxRadius))
-                return false;
+                return Availability.Unavailable;
         }
 
-        if (HasEffect(player, holder, skill))
-            return false;
+        var effect = CheckEffect(player, holder, skill);
+        if (effect != Availability.Ready)
+            return effect;
         return am->GetActionStatus(ActionType.Action, skill.Id, target, true, true) == 0 &&
-            am->GetCurrentCharges(skill.Id) > 0;
+            am->GetCurrentCharges(skill.Id) > 0 ? Availability.Ready : Availability.Unavailable;
     }
 
-    private bool HasEffect(IPlayerCharacter player, IBattleChara holder, Skill skill)
+    private Availability CheckEffect(IPlayerCharacter player, IBattleChara holder, Skill skill)
     {
         if (skill.StatusId == 0)
-            return false;
+            return Availability.Ready;
         uint source = 0;
         float seconds = 0;
         foreach (var status in holder.StatusList)
@@ -220,13 +222,13 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
                 !(skill.Conflict == "physicalRanged" && status.StatusId is 1934 or 1951 or 1826))
                 continue;
             if (status.StatusId != skill.StatusId)
-                return true;
+                return Availability.Unavailable;
             source = status.SourceId;
             seconds = status.RemainingTime;
             break;
         }
         if (effects.Applied(player.EntityId, skill.Id, skill.StatusId, holder.EntityId, source, seconds))
-            Raid.Used(skill.Id);
-        return seconds > 0;
+            return Availability.Used;
+        return seconds > 0 ? Availability.Unavailable : Availability.Ready;
     }
 }

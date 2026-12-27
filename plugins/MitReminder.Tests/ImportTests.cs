@@ -151,4 +151,27 @@ public class ImportTests
         Assert.DoesNotContain(preview.Plan.Uses, use => use.Event == "p2-aflame-1");
         Assert.Contains("origin", Assert.Single(preview.Plan.Review).Reason);
     }
+
+    [Theory]
+    [InlineData("Condition|Variant", "|only if red")]
+    [InlineData("Note|Comments", "|only if red")]
+    [InlineData("Branch|Bedingung", "|nur wenn rot")]
+    [InlineData("Note|Comments", "team|unless shielded")]
+    public void Empty_or_duplicate_alias_columns_cannot_hide_a_condition(string columns, string cells)
+    {
+        var preview = Import.Read($"Time|Event|M1|Offset|{columns}\n0:15.2|The Fixer|Feint|-3|{cells}", "M12S", "P1");
+        Assert.Empty(preview.Plan.Uses);
+        Assert.Equal("M1", Assert.Single(preview.Plan.Review).Slot);
+    }
+
+    [Fact]
+    public void Unknown_position_beside_a_valid_assignment_is_retained_for_review()
+    {
+        var preview = Import.Read("Time|Event|M1|Offset|D5\n0:15.2|The Fixer|Feint|-3|Addle", "M12S", "P1");
+        Assert.Equal("M1", Assert.Single(preview.Plan.Uses).Slot);
+        var review = Assert.Single(preview.Plan.Review);
+        Assert.Null(review.Slot);
+        Assert.Equal("Addle", review.Action);
+        Assert.Contains("column 5", review.Ref);
+    }
 }

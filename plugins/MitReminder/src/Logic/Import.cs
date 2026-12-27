@@ -145,7 +145,7 @@ internal sealed class Import
 
     private static bool IsPhase(string key) => Regex.IsMatch(key, @"\AP[1-9][0-9]?\z");
     private static bool IsPosition(string key) => Visit.Slots.Contains(key) || PlanRules.Jobs.Contains(key) ||
-        key is "D1" or "D2" or "D3" or "D4" or "ST";
+        key == "ST" || Regex.IsMatch(key, @"\A(?:[DMHRTP]|DPS)[0-9]{1,2}\z");
 
     private string? Position(string label)
     {
@@ -155,15 +155,19 @@ internal sealed class Import
 
     private void ReadRow(string[] cells, string original, long line)
     {
+        bool conflicting = false;
         string Field(params string[] labels)
         {
-            foreach (var label in labels)
+            string value = "";
+            for (int i = 0; i < Math.Min(header.Length, cells.Length); i++)
             {
-                int i = Array.IndexOf(header, label);
-                if (i >= 0 && i < cells.Length)
-                    return cells[i].Trim();
+                if (!labels.Contains(header[i]) || string.IsNullOrWhiteSpace(cells[i]))
+                    continue;
+                var cell = cells[i].Trim();
+                conflicting |= value.Length > 0 && value != cell;
+                value = cell;
             }
-            return "";
+            return value;
         }
 
         var section = Field("PHASE");
@@ -175,10 +179,12 @@ internal sealed class Import
         var offset = Field("OFFSET", "OFFSET (S)");
         var target = Field("TARGET", "ZIEL");
         var notes = Field("NOTES", "NOTE", "COMMENT", "COMMENTS", "NOTIZ", "NOTIZEN", "KOMMENTAR");
-        bool ambiguous = header.Distinct().Count() != header.Length || cells.Length > header.Length ||
+        var role = Field("SLOT", "ROLE");
+        var condition = Field("CONDITION", "BEDINGUNG", "BRANCH", "VARIANT", "VARIANTE");
+        bool ambiguous = conflicting || header.Distinct().Count() != header.Length || cells.Length > header.Length ||
             (press.Length != 0 && (time.Length != 0 || offset.Length != 0)) ||
             Regex.IsMatch(notes, @"(?i)\b(if|when|unless|only|except|skip|not needed|do not|wenn|nur|falls|nicht|außer)\b") ||
-            Field("CONDITION", "BEDINGUNG", "BRANCH", "VARIANT").Length != 0;
+            condition.Length != 0;
         for (int i = 0; i < Math.Min(header.Length, cells.Length); i++)
         {
             var key = header[i];
@@ -188,7 +194,7 @@ internal sealed class Import
             var value = cells[i].Trim();
             if (Ignore(value) || value is "-" or "—")
                 continue;
-            var slot = Position(actionColumn ? Field("SLOT", "ROLE") : key);
+            var slot = Position(actionColumn ? role : key);
             var skill = Actions.Find(Regex.Replace(value, @"\A(?:[→➔↓↳⇒]|->)\s*", ""), 100);
             var reference = $"Row {line}, column {i + 1}";
             var hit = Resolve(name, time);

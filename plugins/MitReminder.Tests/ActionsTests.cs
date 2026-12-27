@@ -144,4 +144,27 @@ public class ActionsTests
         };
         Assert.False(Planner.Check(plan)[0].Active);
     }
+
+    [Fact]
+    public void No_enemy_substitution_for_an_unresolved_stack_but_a_party_buff_can_still_work()
+    {
+        var plan = Exchange.Read(ExchangeTests.Example());
+        Assert.Null(Planner.Suggest(plan, 1, "RDM", 100));
+        Assert.Equal("Troubadour", Planner.Suggest(plan, 1, "BRD", 100)?.Name);
+    }
+
+    [Fact]
+    public void Early_reuse_across_an_unknown_phase_transition_is_flagged_for_a_live_recast_check()
+    {
+        var plan = Exchange.Read(ExchangeTests.Example()) with
+        {
+            Uses = [new("p1-fixer-2", "M1", "Feint", -3000), new("p2-aflame-1", "M1", "Feint", -3000)]
+        };
+        var rows = Planner.Check(plan);
+        Assert.False(rows[0].CheckRecast);
+        Assert.True(rows[1].CheckRecast);
+        Assert.True(rows[1].Active);
+        plan.Uses[0] = plan.Uses[0] with { Enabled = false };
+        Assert.False(Planner.Check(plan)[1].CheckRecast);
+    }
 }

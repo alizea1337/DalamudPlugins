@@ -5,6 +5,7 @@ internal sealed record Planned(Assignment Use, Mechanic Hit, Skill? Skill, strin
     public int Press => Hit.AtMs + Use.OffsetMs;
     public Mechanic[] LinkedHits { get; init; } = [];
     public string? Problem { get; set; }
+    public bool CheckRecast { get; set; }
     public bool Active => Use.Enabled != false && Problem == null;
 }
 
@@ -35,6 +36,22 @@ internal static class Planner
                 row.Problem = CheckUse(row, skill, level);
         }
         var known = rows.Where(r => r.Active).OrderBy(r => r.Press).ToArray();
+        // Different phases have separate clocks. Do not assume the transition restores charges.
+        foreach (var group in known.GroupBy(r => (r.Use.Slot, r.Skill!.CdGroup)))
+        {
+            int priorPhase = 0, priorRecast = 0, recast = 0;
+            foreach (var row in group.OrderBy(r => int.Parse(r.Hit.Phase.AsSpan(1))))
+            {
+                int phase = int.Parse(row.Hit.Phase.AsSpan(1));
+                if (phase != priorPhase)
+                {
+                    priorRecast = recast;
+                    priorPhase = phase;
+                }
+                row.CheckRecast = row.Press < priorRecast;
+                recast = Math.Max(recast, row.Skill!.RecastMs * row.Skill.Charges);
+            }
+        }
         foreach (var group in known.GroupBy(r => (r.Hit.Phase, r.Use.Slot, r.Skill!.CdGroup)))
             foreach (var path in Paths(group))
                 CheckRecasts(path);
@@ -137,6 +154,7 @@ internal static class Planner
         var proposed = plan with { Uses = [.. plan.Uses] };
         proposed.Uses[index] = use with { Action = replacement };
         var row = Check(proposed, use.Slot, job, level)[index];
-        return row.Active ? row.Skill : null;
+        return row.Active && EncounterData.For(plan.Fight).HasTarget(row) && ReminderQueue.CanRemind(row)
+            ? row.Skill : null;
     }
 }
