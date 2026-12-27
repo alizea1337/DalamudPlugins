@@ -24,6 +24,15 @@ and open `/mitreminder`. See [what's new](CHANGELOG.md) or [convert a mitigation
 4. Apply the edit, then **Save**. **Save a copy** keeps the original profile separate.
    **Share** copies the group plan as plain JSON, including outstanding questions. Local preferences stay on your machine.
 
+Open **Action** and start typing a name or initials such as `HoC` for Heart of Corundum. Use ↑ and ↓
+to move through the results, Enter to choose and Esc to cancel. The × clears the search. This also works
+in **Review → Edit details**. The icon on the timing line marks when to press the action.
+
+**My job** shows your job's actions, including role actions, at the lower of your current level and the duty cap.
+To plan for someone else, select their position and job in the list or choose **All jobs**. The list returns
+to your job when you reopen it or switch jobs. If your job is unavailable, the list uses the planned or
+preview job, then all jobs if neither is set. Browsing actions leaves the group's assignments intact.
+
 If two profiles have the same name, the toolbar, role picker and deletion prompt show a local number
 for each profile in that duty. Numbers follow the list order and stay out of shared plans.
 
@@ -63,6 +72,8 @@ For example, confirming Addle in a copy changes the selected Feint use and the p
 Other assignments and the original profile are preserved. Outside a duty, **Preview job** lets you try this locally.
 
 **Frame** is on by default. **Time on button** and **Pop-up** are independent and start off.
+The pop-up shows the action icon and name above a countdown. **Press now** appears when the action is due.
+The name stays visible while icons load.
 Try **Play preview** outside combat. With the pop-up enabled, choose **Move pop-up**, drag it or use the arrow
 keys, then choose **Done moving**. Use **Reset position** to bring it back. Live notices are click-through.
 A countdown can continue while you cast. An immediate press prompt waits for the cast to finish and
@@ -170,3 +181,6 @@ dotnet run --project plugins/MitReminder.Tests/Preview -c Release
 The Windows preview renders the same ImGui windows offscreen and checks click paths with temporary profiles.
 Screenshots are written to `plugins/MitReminder.Tests/obj/screens`. The tests use simulated casts, fake HTTP
 responses and local files. They require no running game.
+By default the preview uses test textures. To check the action IDs, names and icons against a local game
+installation, set `MITREMINDER_PREVIEW_SQPACK` to its `game/sqpack` directory before running the preview.
+The plugin itself requests the icons from Dalamud.

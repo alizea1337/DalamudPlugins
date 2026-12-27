@@ -506,10 +506,22 @@ void Show(string name, int width, int height, float scale, bool sync = false,
             throw new InvalidOperationException("Choosing the assigned position should show the party member's actions.");
         Click(1150, 250);
         Frame();
+        for (int i = 0; i < 10; i++)
+            Key(ImGuiKey.DownArrow);
+        Frame();
+        var scrolled = new ActionFilter(null, 100).Search("");
+        if (!Renderer.HasIcon(scrolled[10].Name, 2))
+            throw new InvalidOperationException("Keyboard focus and the visible results must scroll together.");
         TypeText("Feint");
         Capture("Action-all");
         if (!Renderer.HasIcon("Feint", 2))
             throw new InvalidOperationException("The explicit group override must make other jobs searchable.");
+        playerJob = "DRK";
+        Frame();
+        Frame();
+        if (Renderer.HasIcon("Feint"))
+            throw new InvalidOperationException("Changing jobs must restore the lock even after a group override.");
+        playerJob = "GNB";
         Key(ImGuiKey.Escape);
         Click(1010, 225);
         Frame();

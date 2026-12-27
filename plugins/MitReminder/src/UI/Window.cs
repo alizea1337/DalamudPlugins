@@ -160,6 +160,8 @@ internal sealed partial class Window : IDisposable
 
     public void OnFrame(bool inCombat, string? job, int level)
     {
+        if (job != playerJob)
+            actionScope = ActionScope.Player;
         playerJob = job;
         playerLevel = level;
         combat = inCombat;
