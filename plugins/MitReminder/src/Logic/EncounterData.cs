@@ -2,7 +2,7 @@ namespace MitReminder.Logic;
 
 internal sealed record Hit(string Id, string Phase, int AtMs, string Name, string Kind, string DamageType,
     string Area, uint ActionId, uint DataId, int SourceLine, string? Branch = null, bool Uncertain = false,
-    uint[]? Variants = null);
+    uint[]? Variants = null, bool SyncEffect = false);
 
 // Reference data stays private to the plugin. Each group gets a fresh editable copy.
 internal sealed record EncounterData(string Fight, string Source, Phase[] Phases, Hit[] Hits)

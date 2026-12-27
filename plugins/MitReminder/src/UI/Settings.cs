@@ -71,6 +71,16 @@ internal sealed partial class Window
                     Report("Backup restored. Select a saved profile in the toolbar.");
                 });
         }
+        ImGui.Separator();
+        bool useAct = display.UseAct;
+        ImGui.BeginDisabled(combat || profiles.ReadOnly);
+        if (ImGui.Checkbox("Use local ACT logs for sync", ref useAct))
+        {
+            Try(() => profiles.SetDisplay(display with { UseAct = useAct }));
+            display = profiles.Display;
+        }
+        ImGui.EndDisabled();
+        Label("Optional. Reads new FFXIV network log lines during combat. Boss casts work without ACT.", Muted, true);
         DisplayOptions(null);
     }
 

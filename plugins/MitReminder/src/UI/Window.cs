@@ -362,14 +362,22 @@ internal sealed partial class Window : IDisposable
             return "Reminders off · Confirm a role to follow the fight.";
         if (!raid.WatchTimeline)
             return "Open the confirmed group profile to follow the fight. Saving and importing are paused.";
+        string act = raid.ActStatus switch
+        {
+            ActState.Watching => " · Watching ACT log",
+            ActState.Delayed => " · ACT delayed",
+            ActState.Waiting => " · Waiting for ACT log",
+            ActState.Unavailable => " · ACT unavailable",
+            _ => ""
+        };
         if (raid.Position is not { } position)
-            return raid.LastSignal == null ? "Waiting for a matching boss cast." :
-                $"Sync paused after {raid.LastSignal}. Waiting for another confirmed cast.";
+            return (raid.LastSignal == null ? "Waiting for a matching boss cast" :
+                $"Sync paused after {raid.LastSignal}. Waiting for another confirmed cast") + act;
         if (LivePosition == null)
             return "The phase origin in this profile differs from the fight. Following is paused.";
         var upcoming = editor.Upcoming(position, search, mine ? Slot : null);
-        string status = $"Synced · {raid.LastSignal}";
-        return upcoming == null ? status : $"{status}   /   {upcoming.Hit.Name} in {Seconds(upcoming.Hit.AtMs - position.TimeMs)} s";
+        string status = $"Synced · {raid.LastSignal}" + (raid.FromAct ? " (ACT)" : "");
+        return (upcoming == null ? status : $"{status}   /   {upcoming.Hit.Name} in {Seconds(upcoming.Hit.AtMs - position.TimeMs)} s") + act;
     }
 
     public void Stop()

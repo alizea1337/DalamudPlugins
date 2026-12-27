@@ -8,7 +8,7 @@ internal readonly record struct Anchor(int AtMs, uint ActionId, uint DataId, int
 internal readonly record struct BossCast(uint ActionId, uint DataId, uint ActorId, int ElapsedMs, int DurationMs);
 internal readonly record struct Position(string Phase, int TimeMs, uint ActorId);
 
-internal sealed class Timeline(Phase[] phases)
+internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
 {
     private const int Horizon = 35000;
     private const int Tolerance = 2500;
@@ -16,6 +16,8 @@ internal sealed class Timeline(Phase[] phases)
     private int lastIndex;
     private long? origin;
     private long? lastAnchor;
+    private long? corrected;
+    private int referenceMs;
     private Match? previousCast;
     private long rejectedThrough;
     private uint actor;
@@ -24,6 +26,7 @@ internal sealed class Timeline(Phase[] phases)
 
     public uint ActorBase => lastAnchor == null ? 0 : phases[phaseIndex].Anchors[lastIndex].DataId;
     public string? LastSignal { get; private set; }
+    public bool FromAct { get; private set; }
 
     public void Begin(long now, bool late = false)
     {
@@ -32,7 +35,8 @@ internal sealed class Timeline(Phase[] phases)
         knownPull = !late;
         origin = late ? null : now;
         phaseIndex = lastIndex = -1;
-        lastAnchor = null;
+        lastAnchor = corrected = null;
+        FromAct = false;
         previousCast = null;
         rejectedThrough = long.MinValue;
     }
@@ -46,12 +50,13 @@ internal sealed class Timeline(Phase[] phases)
 
     public void LoseSync()
     {
-        lastAnchor = origin = null;
+        lastAnchor = origin = corrected = null;
+        FromAct = false;
         previousCast = null;
         knownPull = false;
     }
 
-    public Position? Update(long now, ReadOnlySpan<BossCast> casts)
+    public Position? Update(long now, ReadOnlySpan<BossCast> casts, ReadOnlySpan<ActSignal> log = default)
     {
         if (!running)
             return null;
@@ -108,6 +113,8 @@ internal sealed class Timeline(Phase[] phases)
                 // Many frames can observe the same cast, including while a second boss starts casting.
                 if (lastAnchor == null || signal.Actor != actor || Math.Abs(signal.Start - lastAnchor.Value) > 500)
                     return Reject(now);
+                if (FromAct && corrected == lastAnchor)
+                    Accept(signal, false);
                 continue;
             }
             if (candidate != null)
@@ -116,19 +123,27 @@ internal sealed class Timeline(Phase[] phases)
         }
 
         if (candidate is { } next)
-        {
-            previousCast = lastAnchor is long priorStart ? new Match(phaseIndex, lastIndex, priorStart, actor) : null;
-            phaseIndex = next.Phase;
-            lastIndex = next.Index;
-            lastAnchor = next.Start;
-            var signal = phases[phaseIndex].Anchors[lastIndex];
-            origin = next.Start - signal.AtMs;
-            LastSignal = signal.Name;
-            actor = next.Actor;
-        }
+            Accept(next, false);
+        else if (!log.IsEmpty)
+            ApplyLog(now, log);
 
-        return now - lastAnchor is >= 0 and <= Horizon
+        return now - corrected is >= 0 and <= Horizon
             ? new Position(phases[phaseIndex].Id, (int)(now - origin!.Value), actor) : null;
+    }
+
+    private void Accept(Match next, bool fromAct)
+    {
+        if (next.Phase != phaseIndex || next.Index != lastIndex)
+            previousCast = lastAnchor is long prior ? new Match(phaseIndex, lastIndex, prior, actor) : null;
+        phaseIndex = next.Phase;
+        lastIndex = next.Index;
+        lastAnchor = corrected = next.Start;
+        var anchor = phases[phaseIndex].Anchors[lastIndex];
+        referenceMs = anchor.AtMs;
+        origin = next.Start - referenceMs;
+        LastSignal = anchor.Name;
+        FromAct = fromAct;
+        actor = next.Actor;
     }
 
     private bool Allowed(int p, int index, long start)

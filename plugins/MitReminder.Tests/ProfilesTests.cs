@@ -15,7 +15,8 @@ public sealed class ProfilesTests : IDisposable
         edit.Uses.Clear();
         store.Replace(next, edit);
         store.Remember("M12S", first, "M1", true);
-        store.SetDisplay(new Display(Popup: true, ButtonTime: true, X: 0.9f, Y: 0.5f));
+        Assert.False(store.Display.UseAct);
+        store.SetDisplay(new Display(UseAct: true, Popup: true, ButtonTime: true, X: 0.9f, Y: 0.5f));
 
         var again = new Profiles(dir);
         Assert.Equal(2, again.For("M12S").Count());
@@ -24,6 +25,8 @@ public sealed class ProfilesTests : IDisposable
         Assert.Empty(again.Copy(next).Uses);
         Assert.Equal(new Choice(first, "M1", true), again.Last("M12S"));
         Assert.Equal(0.9f, again.Display.X);
+        Assert.True(again.Display.UseAct);
+        Assert.DoesNotContain("useAct", Exchange.Write(again.Copy(first)), StringComparison.OrdinalIgnoreCase);
         Assert.Equal(Exchange.Write(original), Exchange.Write(again.Copy(first)));
         Assert.Throws<InvalidDataException>(() => again.Remember("TOP", first, "MT", false));
         Assert.Throws<InvalidDataException>(() => again.Replace(first, original with { Fight = "TOP" }));

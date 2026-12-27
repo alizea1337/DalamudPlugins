@@ -138,6 +138,7 @@ public sealed class Plugin : IDalamudPlugin
         duties.DutyWiped -= OnWipe;
         client.Logout -= OnLogout;
         commands.RemoveHandler(Command);
+        battle.Clear();
         window.Dispose();
     }
 }

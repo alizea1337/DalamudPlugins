@@ -20,7 +20,7 @@ helped cross-check numeric actor IDs, cast durations and mechanics.
   repeated annotations for a given Coffinfiller time once and marks the attack as conditional on the add.
   The Half Moon hit variants share a damage type. Neither row establishes a safe debuff target.
 - The development clock accepts up to 500 ms duration drift and a 2.5 s timing difference for matching a known
-  point. Prediction ends 35 s after the last accepted cast start. The tentative end for a hit is one second
+  point. Prediction ends 35 s after the last accepted signal. The tentative end for a hit is one second
   before the event, less any casting time. A marker expires one second after its planned press. These bounds
   need measurement per encounter. A matching timestamp alone cannot establish synchronisation.
 
@@ -58,6 +58,22 @@ The optional Coffinfiller can stop when the add dies. Its last slot follows the 
 no Coffinfiller fired. An action can resolve with zero targets. These observations cannot establish damage
 snapshots, a guaranteed safe press deadline or live log delivery latency. Only aggregate findings and
 anonymous, relative test values are included.
+
+## Optional ACT corroboration
+
+The game adapter resolves every source against the current duty's NPCs on the framework thread.
+The worker opens the latest standard network log at the end and passes only numeric values through a
+bounded queue. It skips any backlog over 512 KiB, checks new files every two seconds and discards a partial
+line over 8 KiB. Records from before tracking began, future records and delays above 1.5 s are excluded.
+The game does not wait on disk reads.
+
+- A matching line 20 can supply a missed cast start. The action, actor type, duration, phase, pull window and
+  uniqueness checks still apply. Direct observation takes precedence. Only a game cast advances an established phase.
+- Lines 21 and 22 can adjust an existing phase by at most 750 ms. They must match the source, action and one
+  non-conditional event. Repeated targets cannot apply the same correction twice. Selected M9S helper actions
+  marked `syncEffect` are eligible for timing only. They never assign a new boss or make a helper a safe target.
+- Check actual disk latency, clock skew and source visibility on the installed client before relying on this
+  option. A paused or missing log is compatible with normal boss-cast tracking.
 
 ## Actions
 

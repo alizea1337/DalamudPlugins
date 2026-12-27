@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace MitReminder.Logic;
 
 internal sealed record Display(bool Frame = true, bool ButtonTime = false, bool Popup = false,
-    int LeadMs = 2000, float X = 0.5f, float Y = 0.35f);
+    int LeadMs = 2000, float X = 0.5f, float Y = 0.35f, bool UseAct = false);
 
 internal sealed record Choice(Guid ProfileId, string Slot, bool FakeMelee);
 internal sealed record Saved(Guid Id, Plan Plan);

@@ -17,6 +17,24 @@ It never presses an action or changes a target. This local development build nee
 4. Apply the edit, then **Save**. **Save a copy** keeps the original profile separate.
    **Share** copies the group plan as plain JSON, including outstanding questions. Local preferences stay on your machine.
 
+## Follow the fight
+
+After confirming a role, open the saved profile for the current duty. The editor waits for a matching
+boss cast, then displays the phase and elapsed time. The arrows mark all visible events at the next time.
+**Follow** keeps those rows in view. Scroll to pause following without changing your selection or
+stopping the clock. The footer names the last confirmed signal. A lost or ambiguous signal pauses
+reminders until the clock can match the fight again. A wipe starts a fresh clock.
+
+Boss casts work independently. For a second timing source, turn on **Group → Use local ACT logs for sync**
+out of combat. It is off by default and stays on your machine. With ACT network logging active in the standard
+`%APPDATA%\Advanced Combat Tracker\FFXIVLogs` folder, the plugin reads only new records during a tracked
+pull. It opens no sockets, changes no ACT settings and saves no log lines. The footer reports whether it is
+watching the file, waiting for it, receiving late records or unable to read it. **(ACT)** beside a mechanic
+means that its latest time came from an accepted log event. Missing or delayed logs leave boss-cast tracking on.
+
+For the revised recorded times use **New from timeline**. Existing group plans keep their saved times.
+Check older assignments against the [recorded timing changes](DATA.md#recorded-timing-checks) before use.
+
 ## Choose your role
 
 Confirm a saved profile and one of MT, OT, H1, H2, M1, M2, R1 or R2 each time you enter a recognised duty.
@@ -64,7 +82,7 @@ Give an assistant the source, the fight and this folder. For example, “Convert
 - [Two phases](examples/m12s.json) shows three uses, one of which is intended to cover two hits. [Incomplete sheet](examples/needs-review.json) keeps uncertain assignments out of the action list.
 - [Fake melee](examples/fake-melee.json) keeps a Red Mage on M1. Feint stays under review until the group confirms a compatible assignment.
 
-The examples illustrate the format. The timings use [M12S timeline references](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/raid/r12s.txt#L13-L43) and a [separate phase-two origin](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/raid/r12s.txt#L340-L346). The assignments and offsets are illustrative. Check damage sources, hit times and cooldowns with your group before using a plan.
+The examples illustrate the format. The timings combine [recorded pull checks](DATA.md#recorded-timing-checks) with [M12S timeline references](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/raid/r12s.txt#L13-L43) and a [separate phase-two origin](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/raid/r12s.txt#L340-L346). The assignments and offsets are illustrative. Check damage sources, hit times and cooldowns with your group before using a plan.
 
 The [action records](https://v2.xivapi.com/api/sheet/Action?version=a6763f1ad063eb10&rows=46295,46294,47545,46376&fields=Name,AttackType.Name,CastType,EffectRange) and [mechanic descriptions](https://www.icy-veins.com/ffxiv/aac-heavyweight-m4-door-boss-savage-raid-guide) inform the example classifications. An AoE tankbuster and a party stack can happen at the same time. The cast marker carries its own ID so it cannot be confused with the hit.
 

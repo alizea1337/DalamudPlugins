@@ -16,6 +16,8 @@ internal sealed class Raid
     public Position? Position { get; private set; }
     public bool WatchTimeline { get; set; }
     public string? LastSignal => clock?.LastSignal;
+    public bool FromAct => clock?.FromAct == true;
+    public ActState ActStatus { get; set; }
     public bool Tracking => queue != null && (queue.HasNext || WatchTimeline) && !waitForReset;
 
     public bool MatchesActor(uint actor, uint dataId) => Position?.ActorId == actor &&
@@ -38,7 +40,7 @@ internal sealed class Raid
 
         Clear();
         Data = EncounterData.For(Visit.Fight!.Code);
-        clock = new Timeline(Data.Phases);
+        clock = new Timeline(Data.Phases, Data.Hits);
         return true;
     }
 
@@ -104,7 +106,8 @@ internal sealed class Raid
         waitForReset = sawIdle = combat = false;
     }
 
-    public Notice? Update(long now, bool inCombat, bool alive, ReadOnlySpan<BossCast> casts)
+    public Notice? Update(long now, bool inCombat, bool alive, ReadOnlySpan<BossCast> casts,
+        ReadOnlySpan<ActSignal> log = default)
     {
         Position = null;
         if (!inCombat)
@@ -118,12 +121,18 @@ internal sealed class Raid
         if (!combat && !waitForReset)
             clock?.Begin(now, late: !sawIdle);
         combat = true;
-        if (!Tracking || queue == null || clock == null)
+        if (queue == null || clock == null || waitForReset)
             return null;
+        if (!Tracking)
+        {
+            if (clock.ActorBase != 0)
+                clock.LoseSync();
+            return null;
+        }
         if (!alive)
             clock.LoseSync();
         else
-            Position = clock.Update(now, casts);
+            Position = clock.Update(now, casts, log);
         return queue.Next(Position);
     }
 }

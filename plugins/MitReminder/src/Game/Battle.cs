@@ -14,6 +14,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
 {
     private readonly VisibleButtons buttons = new(gui);
     private readonly EffectObserver effects = new();
+    private ActLog? act;
     private long nextScan;
     public Raid Raid { get; } = new();
     public Rect[] Icons { get; } = new Rect[152];
@@ -25,6 +26,12 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
     public long FrameTime { get; private set; }
 
     public void Clear()
+    {
+        StopAct();
+        ClearFrame();
+    }
+
+    private void ClearFrame()
     {
         Notice = null;
         IconCount = 0;
@@ -45,7 +52,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
     // Only called by IFramework.Update. Draw sees numbers, strings and rectangles, never game objects.
     public void Read(long now, Display display, Skill? preview)
     {
-        Clear();
+        ClearFrame();
         FrameTime = now;
         InCombat = conditions[ConditionFlag.InCombat];
         if (!client.IsLoggedIn || client.IsPvP || conditions[ConditionFlag.DutyRecorderPlayback])
@@ -66,6 +73,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
             conditions[ConditionFlag.OccupiedInCutSceneEvent] || client.IsGPosing ||
             objects.LocalPlayer is not { } player || player.Level == 0 || (duty == 0 && Raid.Visit.Fight != null))
         {
+            StopAct();
             Raid.Suspend();
             effects.Reset();
             return;
@@ -81,7 +89,10 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
         }
         var fight = Encounter.Find(territory, duty);
         if (fight != null && Raid.Observe(territory, duty, job, Math.Min((int)player.Level, fight.Level)))
+        {
+            StopAct();
             effects.Reset();
+        }
 
         if (!InCombat && CanDraw && preview != null && preview.Available(job, player.Level))
             IconCount = buttons.Read(JobId, preview.Id, Icons);
@@ -89,14 +100,25 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
             return;
 
         bool alive = !player.IsDead && player.CurrentHp > 0;
+        if (InCombat && alive && Raid.Tracking && display.UseAct && duties.IsDutyStarted)
+        {
+            act ??= new ActLog(Raid.Data!);
+            Raid.ActStatus = act.State;
+        }
+        else if (act != null)
+            StopAct();
+
         Span<BossCast> casts = stackalloc BossCast[16];
-        int n = 0;
+        Span<ActSignal> log = stackalloc ActSignal[16];
+        int n = 0, logged = 0;
         if (InCombat && alive && Raid.Tracking && now >= nextScan)
         {
             n = ReadCasts(casts);
+            if (n >= 0 && act != null)
+                logged = ResolveSignals(act, log);
             nextScan = now + 33;
         }
-        var due = Raid.Update(now, InCombat, alive && n >= 0, casts[..Math.Max(0, n)]);
+        var due = Raid.Update(now, InCombat, alive && n >= 0, casts[..Math.Max(0, n)], log[..logged]);
         if (due is not { } cue || !CanDraw || !duties.IsDutyStarted)
         {
             effects.Reset();
@@ -107,6 +129,28 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
         Notice = cue;
         if (display.Frame || display.ButtonTime)
             IconCount = buttons.Read(JobId, cue.Skill.Id, Icons);
+    }
+
+    private void StopAct()
+    {
+        act?.Dispose();
+        act = null;
+        Raid.ActStatus = ActState.Off;
+    }
+
+    private int ResolveSignals(ActLog reader, Span<ActSignal> log)
+    {
+        int count = 0;
+        for (int i = 0; i < log.Length && reader.TryRead(out var entry); i++)
+        {
+            if (objects.SearchByEntityId(entry.ActorId) is not IBattleNpc npc || npc.IsDead ||
+                npc.EntityId != entry.ActorId || entry.DurationMs > 0 &&
+                (npc.IsCasting || (npc.StatusFlags & StatusFlags.InCombat) == 0))
+                continue;
+            if (entry.Resolve(npc.BaseId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) is { } signal)
+                log[count++] = signal;
+        }
+        return count;
     }
 
     private int ReadCasts(Span<BossCast> casts)

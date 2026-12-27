@@ -107,7 +107,12 @@ void Show(string name, int width, int height, float scale, bool sync = false)
             !Renderer.HasColour(Kit.Accent, 65 * scale, 86 * scale, 148 * scale, 328 * scale) ||
             !Renderer.HasColour(0x59BFFF, 0, width * .4f, 148 * scale, 328 * scale))
             throw new InvalidOperationException("The live timeline did not follow the observed cast.");
-        raid.Update(108000, true, true, []);
+        raid.ActStatus = ActState.Watching;
+        raid.Update(77200, true, true, [], [new ActSignal(45947, 9020, 98, 700)]);
+        Capture("ACT");
+        if (!raid.FromAct || raid.Position is not { ActorId: 45, TimeMs: 76200 })
+            throw new InvalidOperationException("The corroborating ACT signal changed the boss or lost sync.");
+        raid.Update(113000, true, true, []);
         Capture("Paused");
         if (raid.Position != null)
             throw new InvalidOperationException("Unconfirmed clock did not pause.");
@@ -153,6 +158,13 @@ void Show(string name, int width, int height, float scale, bool sync = false)
         Capture("Half-Moon");
         Click(731, 26);
         Capture("Group");
+        Click(902, 428);
+        if (!profiles.Display.UseAct || raid.ProfileId != id)
+            throw new InvalidOperationException("ACT opt-in should leave the confirmed profile intact.");
+        Capture("ACT-Settings");
+        Click(902, 428);
+        if (profiles.Display.UseAct)
+            throw new InvalidOperationException("ACT could not be turned off.");
         Click(995, 26);
         Capture("Import");
         Click(66, 197);
