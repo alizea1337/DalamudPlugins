@@ -14,7 +14,7 @@ internal sealed partial class Window
         if (raid.Visit.Fight is not { } fight)
             return;
         roleFight = fight.Code;
-        roleProfile = profiles.For(fight.Code).FirstOrDefault(p => p.Id == raid.ProfileId) ?? DefaultProfile(fight.Code);
+        roleProfileId = raid.ProfileId ?? DefaultProfile(fight.Code)?.Id;
         roleSlot = raid.Visit.Slot ?? profiles.Last(fight.Code)?.Slot ?? "M1";
         fake = IsRanged() || (profiles.Last(fight.Code)?.FakeMelee ?? false);
         showRole = true;
@@ -33,6 +33,9 @@ internal sealed partial class Window
     {
         if (raid.Visit.Fight is not { } fight)
             return;
+        // A save in the editor replaces the record while this picker can stay open.
+        // Keep only the choice between frames and use the exact revision shown for confirmation.
+        var roleProfile = profiles.For(fight.Code).FirstOrDefault(p => p.Id == roleProfileId);
         var viewport = ImGui.GetMainViewport();
         ImGui.SetNextWindowPos(viewport.WorkPos + viewport.WorkSize * 0.5f, ImGuiCond.Appearing, new Vector2(0.5f));
         ImGui.SetNextWindowSizeConstraints(new Vector2(Math.Min(viewport.WorkSize.X, 478 * S), 0),
@@ -63,7 +66,10 @@ internal sealed partial class Window
                     {
                         ImGui.PushID(item.Id.ToString());
                         if (ImGui.Selectable(item.Plan.Profile.Replace("##", "# #"), roleProfile.Id == item.Id))
+                        {
+                            roleProfileId = item.Id;
                             roleProfile = item;
+                        }
                         ImGui.PopID();
                     }
                     ImGui.EndCombo();

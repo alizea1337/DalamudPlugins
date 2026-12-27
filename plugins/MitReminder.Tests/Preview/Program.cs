@@ -22,6 +22,7 @@ var sample = Exchange.Read(File.ReadAllText(Path.Combine(AppContext.BaseDirector
 profiles.Add(sample with { Profile = "Static A" });
 try
 {
+    Show("M9S", 1402, 550, 1, changeDuringPick: true);
     Show("M9S", 1402, 550, 1);
     Show("M9S", 1402, 550, 1, sync: true);
     Show("M9S", 1280, 720, 1.25f, sync: true);
@@ -43,7 +44,7 @@ finally
 }
 Console.WriteLine("Previews in " + folder);
 
-void Show(string name, int width, int height, float scale, bool sync = false, bool german = false)
+void Show(string name, int width, int height, float scale, bool sync = false, bool german = false, bool changeDuringPick = false)
 {
     using var renderer = new Renderer(width, height, scale);
     var raid = new Raid();
@@ -90,9 +91,23 @@ void Show(string name, int width, int height, float scale, bool sync = false, bo
     raid.Observe(encounter.Territory, encounter.Duty, name == "M9S" ? "MCH" : "RDM", 100);
     window.Open = false;
     Capture(name + "-entry");
+    if (changeDuringPick)
+    {
+        // The editor can save a replacement while the floating picker is still open.
+        var changed = profiles.Copy(id);
+        changed.Uses[2] = changed.Uses[2] with { Enabled = false };
+        profiles.Replace(id, changed);
+    }
     Click(width / 2f + 64, height / 2f + (name == "M9S" ? 160 : 178) * scale);
     if (raid.Visit.Slot != (name == "M9S" ? "R2" : "M1"))
         throw new InvalidOperationException($"Role confirmation failed for {name} at {width}.");
+    if (changeDuringPick)
+    {
+        if (raid.ProfileId != id || raid.Tracking)
+            throw new InvalidOperationException("The role picker armed a disabled assignment from a superseded profile.");
+        profiles.Replace(id, plan);
+        return;
+    }
     window.Open = true;
     if (sync)
     {

@@ -28,7 +28,7 @@ internal sealed partial class Window : IDisposable
     private string confirmText = "";
     private string confirmButton = "";
     private bool showRole;
-    private Saved? roleProfile;
+    private Guid? roleProfileId;
     private string roleSlot = "M1";
     private bool fake;
     private bool stashChoice;
