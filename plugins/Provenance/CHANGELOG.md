@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.60.0
+
+**New**
+
+- Added *Preferred city for shopping* to the *Navigation* page: pick Limsa Lominsa, Gridania or Ul'dah, and a run buys there whenever that city sells what it needs for gil. A vendor the run visits anyway, or one where your character already is outside the three cities, comes first. *Automatic* takes the nearest vendor, as before.
+- Added repairs while gathering and fishing: when your gear falls below *Repair gear below*, your character repairs it between gathering points and fishing holes, in the Logbook too. It needs Dark Matter of a high enough grade in your bags. If a repair fails in the Logbook, the run log says why.
+
+**Changed**
+
+- Changed how the Logbook makes gear that a later Crafting Log recipe needs as an ingredient: that gear and its parts are now made in normal quality.
+
+**Bugs Fixed**
+
+- Fixed a bug that made the Logbook skip Crafting Log entries such as the Toothed Goathorn Staff: it had made the gear they need in high quality and then waited for you to choose it. High-quality gear you already have in your bags still has to be chosen by hand.
+
 ## 0.59.0
 
 **Changed**
