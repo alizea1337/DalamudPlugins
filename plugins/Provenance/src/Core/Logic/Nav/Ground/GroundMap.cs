@@ -60,7 +60,7 @@ internal sealed record BorderCheck(int PortalEdges, int Joined, int PartlyJoined
 /// the estimate to the goal is the straight distance (times 0.999), so the estimate never exceeds the true cost and
 /// the search heads straight for the goal instead of spreading out.
 /// </remarks>
-public sealed class GroundMap : IDisposable
+public sealed partial class GroundMap : IDisposable
 {
     private const int MaxPathPolygons = 16384;
     private const int MaxCorners = 4096;
@@ -113,6 +113,15 @@ public sealed class GroundMap : IDisposable
     }
 
     public GroundSettings Settings { get; }
+
+    private volatile WaySearch waySearch;
+
+    /// <summary>Which search answers <see cref="FindPath"/> from the next question on. Any thread may change it while others ask.</summary>
+    public WaySearch WaySearch
+    {
+        get => waySearch;
+        set => waySearch = value;
+    }
 
     /// <summary>The character missed this crossing. Every following search in this visit avoids it, through tile rebuilds.</summary>
     internal void RejectLink(uint link) => ImmutableInterlocked.Update(ref rejectedLinks, static (set, id) => set.Add(id), link);
