@@ -60,14 +60,15 @@ internal sealed partial class Window
         Label(row.Hit.Kind == "cast" ? "Cast" : row.Type == "—" ? Dash : row.Type, Muted);
         var afterTitle = ImGui.GetCursorPosY();
         ImGui.SameLine();
-        RightAlign(90 * S);
+        float editWidth = ButtonWidth("Edit event");
+        RightAlign(editWidth);
         if (Button("Edit event"))
         {
             Navigate(() => BeginEvent(row.Hit));
             return;
         }
         ImGui.SetCursorPosY(afterTitle - 4 * S);
-        Title(Short(row.Name, Math.Max(12, (int)((Space - 95 * S) / (ImGui.GetFontSize() * .78f)))));
+        Title(Short(row.Name, Math.Max(12, (int)((Space - editWidth - 12 * S) / (ImGui.GetFontSize() * .78f)))));
         Hint(row.Name);
         UseTabs(row);
         if (row.Pending > 0 || row.Notes > 0)
@@ -81,7 +82,7 @@ internal sealed partial class Window
             return;
         }
 
-        Timing(row.Hit, draft.OffsetMs);
+        Timing(row.Hit, draft, display.LeadMs);
         if (editing >= 0 && draft == editor.SelectedUse)
             Advice();
         draft = Fields(draft, row.Hit);
@@ -110,7 +111,7 @@ internal sealed partial class Window
         else
         {
             ImGui.SameLine();
-            RightAlign(83 * S);
+            RightAlign(ButtonWidth("Remove"));
             if (Button("Remove"))
                 ConfirmChange("Remove assignment?", "Remove", () => Try(() =>
                 {
@@ -210,8 +211,13 @@ internal sealed partial class Window
     {
         if (skill?.Target is "ally" or "other")
         {
-            if (Choice("target", item.Target ?? "Choose target",
-                Visit.Slots.Where(s => skill.Target == "ally" || s != item.Slot), out var target))
+            ImGui.PushStyleColor(ImGuiCol.Border,
+                Colour(item.Target == null ? Warning : Edge));
+            bool chosen = Choice("target", item.Target ?? "Choose target",
+                Visit.Slots.Where(s => skill.Target == "ally" || s != item.Slot),
+                out var target);
+            ImGui.PopStyleColor();
+            if (chosen)
                 return item with { Target = target };
         }
         else if (item.Target != null)
@@ -235,8 +241,18 @@ internal sealed partial class Window
             ImGui.TableNextColumn();
             FieldLabel(name, width, Muted);
         }
-        if (ImGui.BeginTable("##fields", Space >= 2 * (width + 128 * S) ? 2 : 1, ImGuiTableFlags.SizingStretchSame))
+        float available = Space;
+        float minimum = width + 128 * S;
+        bool two = available >= 2 * minimum;
+        if (ImGui.BeginTable("##fields", two ? 2 : 1, ImGuiTableFlags.SizingStretchProp))
         {
+            if (two)
+            {
+                // Leave room for long action names without shrinking the numeric inputs below their minimum.
+                float left = Math.Min(available * .57f, available - minimum);
+                ImGui.TableSetupColumn("##left", ImGuiTableColumnFlags.WidthStretch, left);
+                ImGui.TableSetupColumn("##right", ImGuiTableColumnFlags.WidthStretch, available - left);
+            }
             Field("Action");
             item = ActionPicker(item);
             var skill = Actions.Find(item.Action, Level);
@@ -312,33 +328,51 @@ internal sealed partial class Window
 
     private static string Seconds(int ms) => (ms / 1000m).ToString("0.###");
 
-    private void Timing(Mechanic hit, int offset)
+    private void Timing(Mechanic hit, Assignment use, int? leadMs)
     {
-        int press = hit.AtMs + offset;
+        static string Clock(int ms) =>
+            (ms < 0 ? "-" : "") + EventRow.FormatTime(Math.Abs(ms));
+
+        int press = hit.AtMs + use.OffsetMs;
+        bool off = use.Enabled == false;
         var p = ImGui.GetCursorScreenPos();
         var dl = ImGui.GetWindowDrawList();
-        var end = p.X + Space;
-        var centre = (p.X + end) / 2;
-        float y = p.Y + 6 * S;
-        dl.AddLine(new(p.X + 7 * S, y), new(centre, y), U(Accent), 1.6f * S);
-        dl.AddLine(new(centre, y), new(end - 7 * S, y), U(Warning), 1.6f * S);
-        dl.AddCircleFilled(new(p.X + 7 * S, y), 5 * S, U(0x9FCAFF));
-        dl.AddCircleFilled(new(end - 7 * S, y), 5 * S, U(Warning));
-        dl.AddQuadFilled(new(centre, y - 7 * S), new(centre + 7 * S, y),
-            new(centre, y + 7 * S), new(centre - 7 * S, y), U(Accent));
-        string first = "Warn" + $"  {Seconds(press - display.LeadMs)} s";
-        string middle = "Press" + $"  {Seconds(press)} s";
-        string endLabel = hit.Kind switch { "cast" => "Cast", "preparation" or "custom" => "Event", _ => "Hit" };
-        string last = $"{endLabel}  {Seconds(hit.AtMs)} s";
-        if (ImGui.CalcTextSize(first + middle + last).X + 30 * S >= Space)
+        float end = p.X + Space, centre = (p.X + end) / 2, y = p.Y + 13 * S;
+        float half = 11 * S, gap = 17 * S, dot = 5 * S;
+
+        dl.AddLine(new(p.X + dot, y), new(centre - gap, y),
+            U(leadMs == null ? Divider : Accent), 1.6f * S);
+        dl.AddLine(new(centre + gap, y), new(end - dot, y), U(Warning), 1.6f * S);
+        if (leadMs != null)
+            dl.AddCircleFilled(new(p.X + dot, y), dot, U(0x9FCAFF));
+        dl.AddCircleFilled(new(end - dot, y), dot, U(Warning));
+
+        var a = new Vector2(centre - half, y - half);
+        var b = a + new Vector2(2 * half);
+        var ring = new Vector2(2 * S);
+        art.Draw(dl, Actions.Find(use.Action, Level), a, 2 * half);
+        if (off)
+            dl.AddRectFilled(a, b, U(Surface, .6f), 4 * S);
+        dl.AddRect(a - ring, b + ring, U(off ? Edge : Accent), 6 * S,
+            ImDrawFlags.None, 1.5f * S);
+
+        string first = leadMs is { } lead ? "Warn  " + Clock(press - lead) : hit.Phase;
+        string middle = (off ? "Off  " : leadMs == null ? "Proposed press  " : "Press  ") + Clock(press);
+        string kind = hit.Kind switch
+            { "cast" => "Cast", "preparation" or "custom" => "Event", _ => "Hit" };
+        string last = kind + "  " + Clock(hit.AtMs);
+        float side = Math.Max(ImGui.CalcTextSize(first).X, ImGui.CalcTextSize(last).X);
+        if (side * 2 + ImGui.CalcTextSize(middle).X + 24 * S >= Space)
         {
-            first = "Warn\n" + Seconds(press - display.LeadMs) + " s";
-            middle = "Press\n" + Seconds(press) + " s";
-            last = "Event\n" + Seconds(hit.AtMs) + " s";
+            first = first.Replace("  ", "\n");
+            middle = middle.Replace("  ", "\n");
+            last = last.Replace("  ", "\n");
         }
-        dl.AddText(new(p.X, y + 10 * S), U(Text), first);
-        dl.AddText(new(centre - ImGui.CalcTextSize(middle).X / 2, y + 10 * S), U(Accent), middle);
-        dl.AddText(new(end - ImGui.CalcTextSize(last).X, y + 10 * S), U(Text), last);
-        ImGui.Dummy(new Vector2(Space, 18 * S + ImGui.CalcTextSize(first).Y));
+        float textY = y + 15 * S;
+        dl.AddText(new(p.X, textY), U(leadMs == null ? Muted : Text), first);
+        dl.AddText(new(centre - ImGui.CalcTextSize(middle).X / 2, textY),
+            U(off ? Muted : Accent), middle);
+        dl.AddText(new(end - ImGui.CalcTextSize(last).X, textY), U(Text), last);
+        ImGui.Dummy(new Vector2(Space, 29 * S + ImGui.CalcTextSize(middle).Y));
     }
 }

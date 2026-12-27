@@ -55,6 +55,11 @@ try
     Show("M9S", 1402, 550, 1, changeDuringPick: true);
     Show("M9S", 1402, 550, 1, picker: true);
     Show("M9S", 1402, 550, 1, picker: true, keyboard: true);
+    var unknown = profiles.Copy(id);
+    unknown.Uses[2] = unknown.Uses[2] with { Action = "Unrecognised mitigation" };
+    profiles.Replace(id, unknown);
+    Show("M9S", 1402, 550, 1, unknownAction: true);
+    profiles.Replace(id, plan);
     CheckNotice(1);
     CheckNotice(1.25f);
     Show("M9S", 1402, 550, 1);
@@ -64,6 +69,7 @@ try
     if (Exchange.Write(profiles.Copy(id)) != beforePreview)
         throw new InvalidOperationException("Previewing the timeline altered the saved profile.");
     Show("M12S", 1350, 705, 1);
+    Show("M9S", 920, 510, 1);
     Show("M9S", 985, 554, 1);
     Show("M9S", 1280, 720, 1.25f);
     Show("M9S", 1440, 900, 1.25f);
@@ -129,7 +135,7 @@ void CheckNotice(float scale)
 
 void Show(string name, int width, int height, float scale, bool sync = false,
     bool changeDuringPick = false, bool newProfile = false, bool deleteProfile = false, bool missingTarget = false,
-    bool picker = false, bool keyboard = false)
+    bool picker = false, bool keyboard = false, bool unknownAction = false)
 {
     using var renderer = new Renderer(width, height, scale);
     if (keyboard)
@@ -227,28 +233,35 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         Capture("Choose-target");
         if (!Renderer.HasColour(Kit.Warning, 880, 1380, 170, 530))
             throw new InvalidOperationException("A target is required before confirming a targeted cooldown.");
-        Click(920, 363);
-        Click(917, 393);
+        Click(920, 391);
+        Click(917, 424);
         Capture("Review-edit");
-        Click(1010, 232);
+        Click(1010, 303);
         Capture("Review-actions");
         TypeText("nebula");
         Frame();
         if (!Renderer.HasIcon("Nebula", 2) || Renderer.HasIcon("Great Nebula"))
             throw new InvalidOperationException("The Review picker must respect the encounter's level cap.");
         Key(ImGuiKey.Escape);
-        Click(1010, 232);
+        Click(1010, 303);
         Frame();
         TypeText("HoC");
         Key(ImGuiKey.Enter);
         Frame();
         if (!Renderer.HasIcon("Heart of Corundum") || !Renderer.HasColour(Kit.Warning, 880, 1380, 170, 530))
             throw new InvalidOperationException("Review lost the question or its required target after a search.");
-        Click(920, 423);
+        Click(920, 452);
         Click(1240, 27);
         if (profiles.Copy(raid.ProfileId!.Value) is not { Uses.Count: 0, Review.Count: 1 } ||
             Renderer.HasColour(Kit.Danger, 85, 800, height - 49, height))
             throw new InvalidOperationException("Saving a question without a target should leave it open.");
+        Click(45, 675);
+        Click(917, 424);
+        Click(1270, 340);
+        Click(1270, 373);
+        Capture("Review-target");
+        if (Renderer.HasColour(Kit.Warning, 880, 1380, 402, 492) || !Renderer.HasIcon("Heart of Corundum", 2))
+            throw new InvalidOperationException("Choosing a recipient must resolve the warning and keep the press icon.");
         return;
     }
     if (deleteProfile)
@@ -299,7 +312,7 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         Frame();
         Click(136 * scale, height - 28 * scale);
         Capture("Loop");
-        if (width == 1402 && !Renderer.HasColour(Kit.Accent, 887, 972, 277, 297))
+        if (width == 1402 && (!Renderer.HasColour(Kit.Accent, 887, 972, 307, 326) || !Renderer.HasIcon("Heart of Corundum")))
             throw new InvalidOperationException("The Loop note is missing its return button.");
         Click(925, 435);
         if (width == 1402)
@@ -316,15 +329,15 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         var profile = raid.ProfileId!.Value;
         if (width == 1402)
         {
-            Click(1000, 330);
+            Click(1000, 359);
             Click(1242, 26);
             if (profiles.Copy(profile) is not { Uses.Count: 0, Review.Count: 4 })
                 throw new InvalidOperationException("Reading notes or deferring a question changed the plan.");
             Click(462, 331);
             Capture("Meteor-row");
-            Click(932, 330);
+            Click(932, 359);
             Capture("Meteor-next");
-            Click(932, 349);
+            Click(932, 378);
             Click(1242, 26);
             var saved = new Profiles(temp).Copy(profile);
             if (saved.Uses.Count != 2 || saved.Uses.Any(u => u.Target != (u.Slot == "OT" ? "R2" : "R1")) ||
@@ -433,10 +446,20 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         Click(501, 177);
         Click(820, 240);
     }
+    if (unknownAction)
+    {
+        Capture("Action-unknown");
+        if (Renderer.HasIcon("Tactician") || !Renderer.HasColour(Kit.Warning, 880, 1370, 178, 410))
+            throw new InvalidOperationException("Unknown actions should show a warning and no unrelated icon.");
+        return;
+    }
     if (picker)
     {
         var original = Exchange.Write(profiles.Copy(id));
-        Click(1010, 214);
+        Click(901, 319);
+        Capture("Action-disabled");
+        Click(901, 319);
+        Click(1010, 225);
         Capture("Action-picker");
         if (!Renderer.HasIcon("Tactician", 3) || !Renderer.HasIcon("Dismantle") || Renderer.HasIcon("Feint"))
             throw new InvalidOperationException("The selected action, search and results must show the current job's icons.");
@@ -445,8 +468,15 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         Capture("Action-empty");
         if (Renderer.HasIcon("Feint") || Renderer.HasIcon("Dismantle") || !Renderer.HasIcon("Tactician"))
             throw new InvalidOperationException("An empty result must preserve the previous action.");
+        Click(1285, 294);
+        Frame();
+        if (!Renderer.HasIcon("Dismantle"))
+            throw new InvalidOperationException("Clearing an empty search must bring back the matching actions.");
+        TypeText("Feint");
+        if (Renderer.HasIcon("Dismantle"))
+            throw new InvalidOperationException("Clearing the query must put focus back in search.");
         Key(ImGuiKey.Escape);
-        Click(1010, 214);
+        Click(1010, 225);
         TypeText("dIsM");
         Capture("Action-search");
         if (!Renderer.HasIcon("Dismantle", 2))
@@ -455,18 +485,18 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         Capture("Action-picked");
         if (!Renderer.HasIcon("Dismantle", 2) || Renderer.HasIcon("Tactician"))
             throw new InvalidOperationException("The new action icon must appear on the field and the inline preview.");
-        Click(1018, 464);
+        Click(1018, 475);
         if (window.Preview?.Name != "Dismantle")
             throw new InvalidOperationException("The job-locked picker failed to search and select Dismantle.");
-        Click(1018, 464);
-        Click(1010, 214);
+        Click(1018, 475);
+        Click(1010, 225);
         Frame();
         Key(ImGuiKey.DownArrow);
         Capture("Action-nav-down");
         Key(ImGuiKey.Enter);
         if (!Renderer.HasIcon("Tactician", 2) || Renderer.HasIcon("Dismantle"))
             throw new InvalidOperationException("Down and Enter must select the next matching action.");
-        Click(1010, 214);
+        Click(1010, 225);
         playerJob = "GNB";
         playerLevel = 90;
         Capture("Action-switch");
@@ -481,7 +511,7 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         if (!Renderer.HasIcon("Feint", 2))
             throw new InvalidOperationException("The explicit group override must make other jobs searchable.");
         Key(ImGuiKey.Escape);
-        Click(1010, 214);
+        Click(1010, 225);
         Frame();
         TypeText("nebula");
         Capture("Action-upgrade");
@@ -493,16 +523,22 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         if (!Renderer.HasIcon("Great Nebula") || Renderer.HasIcon("Nebula"))
             throw new InvalidOperationException("Level changes must refresh the filtered results while the list is open.");
         Key(ImGuiKey.Escape);
-        Click(1010, 214);
+        Click(1010, 225);
         Frame();
         TypeText("HoC");
         Capture("Action-initials");
         if (!Renderer.HasIcon("Heart of Corundum", 2))
             throw new InvalidOperationException("Initials must find the right action in the open picker.");
-        Click(1070, 316);
+        Click(1070, 327);
         Frame();
         if (!Renderer.HasIcon("Heart of Corundum") || Renderer.HasIcon("Tactician"))
             throw new InvalidOperationException("Clicking a search result must update the unsaved action.");
+        Click(1010, 225);
+        Frame();
+        Key(ImGuiKey.DownArrow);
+        ImGui.GetIO().AddMousePosEvent(1067, 443);
+        Capture("Action-focus");
+        Key(ImGuiKey.Escape);
         if (original != Exchange.Write(profiles.Copy(id)) || raid.ProfileId != id)
             throw new InvalidOperationException("Searching or previewing an action changed a saved plan or active profile.");
         return;
@@ -513,18 +549,41 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         if (!Renderer.HasColour(0xDE8DFF, 0, width * .4f) || !Renderer.HasColour(0x59BFFF, 0, width * .4f))
             throw new InvalidOperationException("The event names are missing the lilac wand or the blue sword.");
         if (width != 1402)
+        {
+            raid.Leave();
+            playerJob = "GNB";
+            playerLevel = 90;
+            Frame();
+            Frame();
+            float field = width * .8f;
+            Click(field, 224 * scale);
+            Capture("Action-narrow");
+            TypeText("nebula");
+            Frame();
+            if (!Renderer.HasIcon("Nebula", 2) || Renderer.HasIcon("Great Nebula"))
+                throw new InvalidOperationException($"Job filtering outside a duty failed at {width}px and {scale} scale.");
+            Key(ImGuiKey.Escape);
+            playerJob = null;
+            playerLevel = 0;
+            Click(field, 224 * scale);
+            Frame();
+            TypeText("dismantle");
+            Frame();
+            if (!Renderer.HasIcon("Dismantle", 2))
+                throw new InvalidOperationException("Missing player data should fall back to the planned job.");
             return;
+        }
         var io = ImGui.GetIO();
         io.AddMousePosEvent(312, 212);
         Frame();
         io.AddMouseWheelEvent(0, -5);
         Frame();
         io.AddMousePosEvent(-1, -1);
-        Click(1018, 464);
+        Click(1018, 475);
         if (window.Preview?.Name != "Tactician")
             throw new InvalidOperationException("The R2 chip did not open Tactician.");
-        Click(1018, 464);
-        Click(1082, 242);
+        Click(1018, 475);
+        Click(1115, 253);
         Click(1235, 28);
         Capture("Pending");
         Click(155, 217);
@@ -532,21 +591,21 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         if (!Renderer.HasColour(Kit.Warning, 14, 180, 504, 545))
             throw new InvalidOperationException("Row navigation discarded unapplied changes.");
         Click(202, 522);
-        Click(1000, 306);
+        Click(1000, 317);
         Click(1235, 28);
         if (profiles.For(name).Single().Plan.Uses[2].OffsetMs != -2100)
             throw new InvalidOperationException("Applying and saving the offset failed.");
-        Click(974, 377);
-        Click(1105, 377);
+        Click(974, 388);
+        Click(1105, 388);
         if (profiles.Display is not { Frame: true, ButtonTime: true, Popup: true })
             throw new InvalidOperationException("The time and pop-up options must be independent of the frame.");
         Capture("Settings");
-        Click(1320, 306);
+        Click(1344, 317);
         Capture("Remove");
         if (!Renderer.HasColour(Kit.Warning, 14, 180, 504, 545))
             throw new InvalidOperationException("Removing a use needs confirmation.");
         Click(202, 522);
-        Click(1320, 306);
+        Click(1344, 317);
         Click(273, 522);
         Capture("Removed");
         if (Renderer.HasColour(Kit.Warning, 14, 180, 504, 545))
@@ -600,7 +659,7 @@ void Show(string name, int width, int height, float scale, bool sync = false,
     else
     {
         var active = raid.ProfileId;
-        Click(920, 264);
+        Click(920, 275);
         if (profiles.For(name).Count() != 2 || profiles.For(name).Last().Plan.Uses[0].Action != "Addle" ||
             profiles.For(name).First().Plan.Uses[0].Action != "Feint" || raid.ProfileId != active)
             throw new InvalidOperationException("Confirming Addle must keep the original and the current visit unchanged.");

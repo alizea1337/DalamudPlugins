@@ -172,14 +172,10 @@ internal sealed partial class Window
     {
         if (editor.Selected is not { } row)
             return;
-        string at = $"{row.Hit.Phase}  ·  {row.Time}";
-        int press = row.Hit.AtMs + use.OffsetMs;
-        if (proposed && press >= 0)
-        {
-            string kind = row.Hit.Kind is "cast" or "custom" ? "Event" : "Hit";
-            at = $"{row.Hit.Phase}  ·  Proposed press {EventRow.FormatTime(press)}  ·  {kind} {row.Time}";
-        }
-        Label(at, Accent, true);
+        if (proposed && row.Hit.AtMs + use.OffsetMs >= 0)
+            Timing(row.Hit, use, null);
+        else
+            Label($"{row.Hit.Phase}  ·  {row.Time}", Accent, true);
     }
 
     private void ReadNote(ReviewItem item)
@@ -213,14 +209,6 @@ internal sealed partial class Window
     {
         bool meteor = item.Kind == ReviewKind.Meteors && !showDetails;
         Title(meteor ? "Who gets the cooldown?" : "Check this use");
-        if (showDetails)
-        {
-            SelectReviewEvent();
-            if (editor.Selected is { } selected)
-                reviewUse = Fields(reviewUse, selected.Hit);
-        }
-        var skill = Actions.Find(reviewUse.Action, Level);
-        ReviewTime(reviewUse, reviewUse.Action.Length > 0);
         if (item.Kind == ReviewKind.Use)
         {
             if (originals.TryGetValue(item.Question.Ref, out var original))
@@ -231,6 +219,12 @@ internal sealed partial class Window
         }
         else if (meteor || item.Kind == ReviewKind.Optional)
             Label(Instructions(item), Text, true);
+        if (showDetails)
+            SelectReviewEvent();
+        ReviewTime(reviewUse, reviewUse.Action.Length > 0);
+        if (showDetails && editor.Selected is { } selected)
+            reviewUse = Fields(reviewUse, selected.Hit);
+        var skill = Actions.Find(reviewUse.Action, Level);
         if (!showDetails && skill?.Target is "ally" or "other")
         {
             var job = reviewUse.Target is { } slot ? Plan.Jobs?.GetValueOrDefault(slot) : null;

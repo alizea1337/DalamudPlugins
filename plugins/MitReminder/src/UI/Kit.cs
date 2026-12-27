@@ -12,6 +12,8 @@ internal static partial class Kit
 
     public static float S { get; set; } = 1;
     public static float Space => ImGui.GetContentRegionAvail().X;
+    public static float ButtonWidth(string label) =>
+        ImGui.CalcTextSize(label).X + 2 * ImGui.GetStyle().FramePadding.X;
     public static void RightAlign(float width) =>
         ImGui.SetCursorScreenPos(ImGui.GetCursorScreenPos() + new Vector2(MathF.Max(0, Space - width), 0));
     public static float LabelWidth(ReadOnlySpan<string> labels)

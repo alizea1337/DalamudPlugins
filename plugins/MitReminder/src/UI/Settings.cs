@@ -277,7 +277,7 @@ internal sealed partial class Window
 
         var p = ImGui.GetCursorScreenPos();
         var dl = ImGui.GetWindowDrawList();
-        var a = p + new Vector2(8, 8) * S;
+        var a = p + new Vector2(4, 4) * S;
         var b = a + new Vector2(54, 54) * S;
         dl.AddRectFilled(a, b, U(Back), 7 * S);
         art.Draw(dl, skill, a + new Vector2(3 * S), 48 * S);
@@ -293,11 +293,11 @@ internal sealed partial class Window
             dl.AddRectFilled(pos - padding, pos + size + padding, U(Back, .9f), 3 * S);
             dl.AddText(pos, U(Warning), key);
         }
-        ImGui.Dummy(new Vector2(72, 72) * S);
+        ImGui.Dummy(new Vector2(64, 62) * S);
         ImGui.SameLine();
         ImGui.BeginGroup();
         Label($"{skill.Name} · {Seconds(display.LeadMs)} s to press", Accent, true);
-        Label($"Lv. {Level} · {Seconds(skill.DurationMs)} s effect · {Seconds(skill.RecastMs)} s recast", Muted, true);
+        Label($"{(InDuty ? "Lv." : "Plan Lv.")} {Level} · {Seconds(skill.DurationMs)} s effect · {Seconds(skill.RecastMs)} s recast", Muted, true);
         if (Button(overlay.Preview != null ? "Stop preview" : "Play preview", enabled: !combat && !overlay.Moving))
         {
             if (overlay.Preview != null)

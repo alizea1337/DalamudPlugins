@@ -13,6 +13,7 @@ internal sealed partial class Window
     private ActionFilter? lastFilter;
     private Skill[] results = [];
     private int focusedAction;
+    private bool focusActionSearch;
 
     private Assignment ActionPicker(Assignment item)
     {
@@ -82,7 +83,7 @@ internal sealed partial class Window
         bool hasPlayer = playerJob != null && playerLevel > 0;
         bool changed = false;
 
-        void Scope(string label, ActionScope scope)
+        void Scope(string label, ActionScope scope, string hint)
         {
             bool active = actionScope == scope;
             ImGui.PushStyleColor(ImGuiCol.Button, Colour(active ? Selected : Raised));
@@ -94,15 +95,18 @@ internal sealed partial class Window
                 changed = true;
             }
             ImGui.PopStyleColor(3);
+            Hint(hint);
             ImGui.SameLine();
         }
 
         if (hasPlayer)
-            Scope("My job · " + playerJob, ActionScope.Player);
+            Scope("My job · " + playerJob, ActionScope.Player, "Actions for the job you are playing." +
+                (job != null && job != playerJob ? $" The plan lists {job} on {item.Slot}." : ""));
         if (position.Job != null && (!hasPlayer || position != player))
-            Scope(item.Slot + " · " + position.Job, hasPlayer ? ActionScope.Position : ActionScope.Player);
+            Scope(item.Slot + " · " + position.Job, hasPlayer ? ActionScope.Position : ActionScope.Player,
+                $"Actions for {item.Slot} as {position.Job} at the encounter level.");
         if (player.Job != null)
-            Scope("All jobs", ActionScope.All);
+            Scope("All jobs", ActionScope.All, "Browse all jobs at the encounter level for this edit.");
 
         var filter = actionScope switch
         {
@@ -117,9 +121,11 @@ internal sealed partial class Window
         float iconSize = ImGui.GetFrameHeight();
         ImGui.Dummy(new Vector2(iconSize));
         ImGui.SameLine();
-        if (opened || changed)
+        if (opened || changed || focusActionSearch)
             ImGui.SetKeyboardFocusHere();
-        ImGui.SetNextItemWidth(-1);
+        focusActionSearch = false;
+        bool canClear = actionQuery.Length > 0;
+        ImGui.SetNextItemWidth(canClear ? -iconSize - ImGui.GetStyle().ItemSpacing.X : -1);
         // Keep Up/Down in the search field even with ImGui keyboard navigation enabled.
         int move = 0;
         bool confirm = ImGui.InputTextWithHint("##actionSearch", "Find action or initials", ref actionQuery, 96,
@@ -130,6 +136,16 @@ internal sealed partial class Window
                 return 0;
             }, ref move);
         bool scroll = opened || changed || ImGui.IsItemEdited() || filter != lastFilter;
+        if (canClear)
+        {
+            ImGui.SameLine();
+            if (Button("×##clearAction", width: iconSize))
+            {
+                actionQuery = "";
+                focusActionSearch = scroll = true;
+            }
+            Hint("Clear search");
+        }
         if (scroll)
         {
             results = filter.Search(actionQuery);
@@ -150,6 +166,7 @@ internal sealed partial class Window
         art.Draw(ImGui.GetWindowDrawList(), active, iconPos, iconSize);
         if (results.Length == 0)
         {
+            focusActionSearch |= confirm;
             Label(filter.Job == null ? "No matching actions." : $"No matching {filter.Job} actions at level {filter.Level}.", Muted, true);
             return null;
         }
@@ -189,6 +206,9 @@ internal sealed partial class Window
         var a = ImGui.GetItemRectMin();
         var b = ImGui.GetItemRectMax();
         var dl = ImGui.GetWindowDrawList();
+        if (focused)
+            dl.AddRect(a + new Vector2(S), b - new Vector2(S), U(Accent), 5 * S,
+                ImDrawFlags.None, S);
         if (selected)
             dl.AddRectFilled(a + new Vector2(0, 5 * S), new Vector2(a.X + 3 * S, b.Y - 5 * S), U(Accent), S);
         art.Draw(dl, skill, a + new Vector2(8, 5) * S, height - 10 * S);
