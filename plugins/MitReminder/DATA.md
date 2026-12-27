@@ -12,8 +12,8 @@ helped cross-check numeric actor IDs, cast durations and mechanics.
 
 - The eleven duties have 42 phase clocks and 568 reference hits. A marker is distinct from a hit.
   The editor groups alternative cast IDs for the same marker. The clock still checks each ID separately.
-- The 554 candidate anchors include 48 source cast starts, 487 identified by action and duration, and
-  19 additional signals from recorded pulls. The evidence field describes how the cast was identified.
+- The 563 cast records include 48 source cast starts, 490 identified by action and duration, and
+  25 additional signals from recorded pulls. The evidence field describes how the cast was identified.
   The clock requires an observed actor, action, plausible duration and a unique timing match.
 - For example, [M9S](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/raid/r9s.txt#L25-L62)
   has separate physical Coffinfiller and magical Half Moon rows at the same time. The template represents
@@ -27,7 +27,9 @@ helped cross-check numeric actor IDs, cast durations and mechanics.
 ## Recorded timing checks
 
 Revision 2 adjusts 297 existing hit and cast records, counting alternate IDs. It adds 18 M9S cast signals,
-one DSR repeat and the four later Vamp Stomp and Blast Beat hits. A profile stores its own times.
+one DSR repeat, M10S and M11S repeats and the four later Vamp Stomp and Blast Beat hits. Seven paired
+M10S casts are recognised only as the second boss participating in Divers' Dare. They cannot set a target.
+A delayed phase transition cannot disambiguate an opener once its second occurrence is possible. A profile stores its own times.
 Old plans stay unchanged. Compare them with a new template before relying on them. A changed hit time can
 prevent the plugin from verifying the enemy for Feint or Addle. The updated M12S example keeps the same
 offsets. Its P1 Feints are now 82.6 s apart, still too close for a single player.

@@ -14,6 +14,7 @@
         {"id":"p1-b417-1-cast","name":"Assault Evolved","atMs":42200,"actionId":46103,"dataId":19180,"durationMs":6000,"sourceLine":48,"evidence":"cast"},
         {"id":"p1-b416-2-cast","name":"Trophy Weapons","atMs":68900,"actionId":46102,"dataId":19180,"durationMs":3000,"sourceLine":61,"evidence":"cast"},
         {"id":"p1-b412-1-cast","name":"Void Stardust","atMs":75100,"actionId":46098,"dataId":19180,"durationMs":4000,"sourceLine":62,"evidence":"trigger+cast"},
+        {"id":"p1-b417-2-cast","name":"Assault Evolved","atMs":85900,"actionId":46103,"dataId":19180,"durationMs":6000,"sourceLine":71,"evidence":"recorded"},
         {"id":"p1-b406-2-cast","name":"Crown of Arcadia","atMs":116400,"actionId":46086,"dataId":19180,"durationMs":5000,"sourceLine":94,"evidence":"StartsUsing"},
         {"id":"p1-b7bb-1-cast","name":"Dance of Domination Trophy","atMs":131900,"actionId":47035,"dataId":19180,"durationMs":2000,"sourceLine":120,"evidence":"trigger+cast"},
         {"id":"p1-b423-2-cast","name":"Raw Steel Trophy","atMs":153800,"actionId":46115,"dataId":19180,"durationMs":2000,"sourceLine":131,"evidence":"trigger+cast"},

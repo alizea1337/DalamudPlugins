@@ -36,7 +36,7 @@ internal sealed partial class Timeline
                     for (int i = 0; i < anchors.Length; i++)
                     {
                         var anchor = anchors[i];
-                        if (entry.DataId != anchor.DataId || entry.ActionId != anchor.ActionId ||
+                        if (anchor.Secondary || entry.DataId != anchor.DataId || entry.ActionId != anchor.ActionId ||
                             Math.Abs(anchor.DurationMs - entry.DurationMs) > 500 ||
                             p == phaseIndex && anchor.AtMs <= referenceMs || !Allowed(p, i, time))
                             continue;

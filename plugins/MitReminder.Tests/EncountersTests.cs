@@ -68,7 +68,8 @@ public class EncountersTests
                         $"{fight.Code} {phase.Id} {anchor.Id} at {anchor.AtMs}, got {current}");
                 }
 
-                start += phase.Anchors[^1].AtMs + 45000;
+                // Leave less than the shortest repeat interval. A missed opener is tested separately.
+                start += phase.Anchors[^1].AtMs + 30000;
             }
 
             foreach (var phase in data.Phases.Where(p => p.Checkpoint))
@@ -168,5 +169,68 @@ public class EncountersTests
         Assert.NotNull(clock.Update(25850, [new BossCast(25555, 12604, 55, 0, 3700)]));
         Assert.Equal(new Position("P2", 44400, 55), clock.Update(44576, [mercy]));
         Assert.NotNull(clock.Update(52894, [new BossCast(25550, 12604, 55, 0, 4400)]));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Paired_Divers_Dare_stays_on_the_primary_boss_in_either_object_order(bool reverse)
+    {
+        var data = EncounterData.For("M10S");
+        var clock = new Timeline(data.Phases);
+        var red = new BossCast(46520, 19287, 30, 0, 4700);
+        var blue = new BossCast(46521, 19288, 31, 0, 4700);
+        clock.Begin(0, late: true);
+        Assert.Null(clock.Update(224400, [blue]));
+        clock.Begin(0);
+        clock.Update(9200, [new BossCast(46518, 19287, 30, 0, 4700)]);
+        Assert.Equal(138600, clock.Update(138620, [blue])?.TimeMs);
+        foreach (int time in new[] { 224400, 316200, 395100, 448300 })
+        {
+            if (reverse)
+                clock.Update(time - 63, [blue]);
+            var second = blue with { ElapsedMs = reverse ? 63 : 0 };
+            var position = clock.Update(time, reverse ? [second, red] : [red, second]);
+            Assert.Equal(new Position("P1", time, 30), position);
+            Assert.Equal(19287u, clock.ActorBase);
+            Assert.Single(data.Template().Events, e => e.AtMs == time && e.Name == "Divers' Dare · Cast");
+        }
+    }
+
+    [Theory]
+    [InlineData("M10S", 46518, 19287, 9200, 46528, 419950, 4000, 419900)]
+    [InlineData("M11S", 46086, 19180, 5200, 46103, 85998, 5700, 85900)]
+    public void Late_repeated_casts_follow_the_same_phase(string fight, uint first, uint source, int start,
+        uint next, int time, int duration, int expected)
+    {
+        var clock = new Timeline(EncounterData.For(fight).Phases);
+        clock.Begin(0);
+        clock.Update(start, [new BossCast(first, source, 30, 0, 4700)]);
+        Assert.Equal(new Position("P1", expected, 30), clock.Update(time, [new BossCast(next, source, 30, 0, duration)]));
+    }
+
+    [Fact]
+    public void Missing_a_phase_opener_never_turns_a_later_repeat_into_the_first_cast()
+    {
+        static Timeline BeforeThordan()
+        {
+            var clock = new Timeline(EncounterData.For("DSR").Phases);
+            clock.Begin(0);
+            clock.Update(5500, [new BossCast(25300, 12601, 12, 0, 3700)]);
+            Assert.Equal(129600, clock.Update(129600, [new BossCast(25300, 12601, 12, 0, 3700)])?.TimeMs);
+            return clock;
+        }
+
+        const int phaseTwo = 129600 + 20000;
+        var clock = BeforeThordan();
+        var mercy = new BossCast(25544, 12604, 55, 0, 2700);
+        Assert.Null(clock.Update(phaseTwo + 44400, [mercy]));
+        Assert.Null(clock.Update(phaseTwo + 44416, [mercy with { ElapsedMs = 16 }]));
+        var strength = new BossCast(25555, 12604, 55, 0, 3700);
+        Assert.Equal(new Position("P2", 25700, 55), BeforeThordan().Update(phaseTwo + 25700, [strength]));
+        var suspended = BeforeThordan();
+        suspended.LoseSync();
+        Assert.Equal(new Position("P2", 25700, 55), suspended.Update(phaseTwo + 25700, [strength]));
+        Assert.Equal(new Position("P2", 8500, 55), BeforeThordan().Update(phaseTwo + 8500, [mercy]));
     }
 }

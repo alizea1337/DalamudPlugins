@@ -4,7 +4,7 @@ namespace MitReminder.Logic;
 internal sealed record Phase(string Id, string Origin, bool Checkpoint, Anchor[] Anchors);
 internal readonly record struct Anchor(int AtMs, uint ActionId, uint DataId, int DurationMs,
     string Id = "", string Name = "", int SourceLine = 0, string Evidence = "", string? Variant = null,
-    int? EndMs = null);
+    int? EndMs = null, bool Secondary = false);
 internal readonly record struct BossCast(uint ActionId, uint DataId, uint ActorId, int ElapsedMs, int DurationMs);
 internal readonly record struct Position(string Phase, int TimeMs, uint ActorId);
 
@@ -108,6 +108,9 @@ internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
                 return Reject(now);
             if (found is not { } signal)
                 continue;
+            // A simultaneous second boss can confirm the occurrence but cannot set the target.
+            if (phases[signal.Phase].Anchors[signal.Index].Secondary)
+                continue;
             if (signal.Phase == phaseIndex && signal.Index == lastIndex)
             {
                 // Many frames can observe the same cast, including while a second boss starts casting.
@@ -163,13 +166,25 @@ internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
 
         if (phaseIndex >= 0 && p != phaseIndex)
         {
-            if (p != phaseIndex + 1 || !opening)
+            if (p != phaseIndex + 1)
                 return false;
-            // The final confirmed cast of the previous phase disambiguates a repeated opener.
-            if (lastAnchor is long previous &&
-                phases[phaseIndex].Anchors[lastIndex].AtMs == phases[phaseIndex].Anchors[^1].AtMs &&
-                start - previous - anchor.AtMs is >= 0 and <= 180000)
-                return true;
+            if (lastAnchor is long previous)
+            {
+                long elapsed = start - previous;
+                if (elapsed < anchor.AtMs)
+                    return false;
+                // A phase transition has no exact duration. The previous phase can disambiguate
+                // an opener only while its next occurrence is still physically impossible.
+                if (opening && elapsed - anchor.AtMs <= 180000 &&
+                    phases[phaseIndex].Anchors[lastIndex].AtMs == phases[phaseIndex].Anchors[^1].AtMs)
+                {
+                    foreach (var other in phase.Anchors)
+                        if (other.ActionId == anchor.ActionId && other.DataId == anchor.DataId &&
+                            other.AtMs > anchor.AtMs && other.AtMs <= elapsed + Tolerance)
+                            return false;
+                    return true;
+                }
+            }
         }
         if (p == phaseIndex && index == lastIndex)
             return false;

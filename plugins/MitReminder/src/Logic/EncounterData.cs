@@ -58,7 +58,7 @@ internal sealed record EncounterData(string Fight, string Source, Phase[] Phases
     {
         var events = Hits.Select(h => new Mechanic(h.Id, h.Phase, h.AtMs, h.Name, h.Kind, h.DamageType, h.Area, h.Branch));
         // Alternative IDs for the same cast share a marker. Keep all signals in the live clock.
-        var markers = Phases.SelectMany(p => p.Anchors
+        var markers = Phases.SelectMany(p => p.Anchors.Where(a => !a.Secondary)
             .DistinctBy(a => (a.Variant ?? a.Id, a.AtMs, a.Name)).SelectMany(a => Markers(p.Id, a)));
 
         return new Plan("MitReminder", 1, Fight, Fight + " · Group plan",
