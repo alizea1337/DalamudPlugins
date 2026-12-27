@@ -15,9 +15,13 @@ internal sealed class Timeline(Phase[] phases)
     private int lastIndex;
     private long? origin;
     private long? lastAnchor;
+    private Match? previousCast;
+    private long rejectedThrough;
     private uint actor;
     private bool running;
     private bool knownPull;
+
+    public uint ActorBase => lastAnchor == null ? 0 : phases[phaseIndex].Anchors[lastIndex].DataId;
 
     public void Begin(long now, bool late = false)
     {
@@ -26,6 +30,8 @@ internal sealed class Timeline(Phase[] phases)
         origin = late ? null : now;
         phaseIndex = lastIndex = -1;
         lastAnchor = null;
+        previousCast = null;
+        rejectedThrough = long.MinValue;
     }
 
     public void Stop()
@@ -37,6 +43,7 @@ internal sealed class Timeline(Phase[] phases)
     public void LoseSync()
     {
         lastAnchor = origin = null;
+        previousCast = null;
         knownPull = false;
     }
 
@@ -51,6 +58,21 @@ internal sealed class Timeline(Phase[] phases)
             if (cast.ActorId == 0 || cast.ElapsedMs < 0 || cast.ElapsedMs > cast.DurationMs)
                 continue;
             var start = now - cast.ElapsedMs;
+            if (start <= rejectedThrough)
+                continue;
+            if (previousCast is { } older && older.Actor == cast.ActorId && Math.Abs(older.Start - start) <= 500)
+            {
+                var previous = phases[older.Phase].Anchors[older.Index];
+                if (previous.ActionId == cast.ActionId && previous.DataId == cast.DataId &&
+                    Math.Abs((long)previous.DurationMs - cast.DurationMs) <= 500)
+                    continue;
+            }
+            if (lastAnchor is long prior && cast.ActorId == actor)
+            {
+                var previous = phases[phaseIndex].Anchors[lastIndex];
+                if (start - prior < previous.DurationMs - 500 && cast.ActionId != previous.ActionId)
+                    return Reject(now);
+            }
             var known = false;
             Match? found = null;
             for (int p = 0; p < phases.Length; p++)
@@ -64,34 +86,39 @@ internal sealed class Timeline(Phase[] phases)
                     known = true;
                     if (Math.Abs((long)anchor.DurationMs - cast.DurationMs) > 500 || !Allowed(p, i, start))
                         continue;
-                    if (found != null || candidate != null)
-                        return Reject();
+                    if (p == phaseIndex && lastAnchor != null && actor != cast.ActorId &&
+                        phases[phaseIndex].Anchors[lastIndex].DataId == cast.DataId)
+                        return Reject(now);
+                    if (found != null)
+                        return Reject(now);
                     found = new Match(p, i, start, cast.ActorId);
                 }
             }
 
             if (known && found == null)
-                return Reject();
-            if (found != null)
-                candidate = found;
+                return Reject(now);
+            if (found is not { } signal)
+                continue;
+            if (signal.Phase == phaseIndex && signal.Index == lastIndex)
+            {
+                // Many frames can observe the same cast, including while a second boss starts casting.
+                if (lastAnchor == null || signal.Actor != actor || Math.Abs(signal.Start - lastAnchor.Value) > 500)
+                    return Reject(now);
+                continue;
+            }
+            if (candidate != null)
+                return Reject(now);
+            candidate = signal;
         }
 
         if (candidate is { } next)
         {
-            if (next.Phase == phaseIndex && next.Index == lastIndex)
-            {
-                // A cast can be visible on dozens of frames. It is still a single observation.
-                if (lastAnchor == null || next.Actor != actor || Math.Abs(next.Start - lastAnchor.Value) > 500)
-                    return Reject();
-            }
-            else
-            {
-                phaseIndex = next.Phase;
-                lastIndex = next.Index;
-                lastAnchor = next.Start;
-                origin = next.Start - phases[phaseIndex].Anchors[lastIndex].AtMs;
-                actor = next.Actor;
-            }
+            previousCast = lastAnchor is long priorStart ? new Match(phaseIndex, lastIndex, priorStart, actor) : null;
+            phaseIndex = next.Phase;
+            lastIndex = next.Index;
+            lastAnchor = next.Start;
+            origin = next.Start - phases[phaseIndex].Anchors[lastIndex].AtMs;
+            actor = next.Actor;
         }
 
         return now - lastAnchor is >= 0 and <= Horizon
@@ -133,8 +160,11 @@ internal sealed class Timeline(Phase[] phases)
         return true;
     }
 
-    private Position? Reject()
+    private Position? Reject(long now)
     {
+        // A contradictory cast remains visible across frames. Loss of the origin must not
+        // reclassify that same cast as unambiguous late entry on the next update.
+        rejectedThrough = now + 500;
         LoseSync();
         return null;
     }

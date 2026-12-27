@@ -14,7 +14,10 @@ internal sealed class Raid
     public Guid? ProfileId { get; private set; }
     public EncounterData? Data { get; private set; }
     public Position? Position { get; private set; }
-    public bool Tracking => queue != null && !waitForReset;
+    public bool Tracking => queue is { HasNext: true } && !waitForReset;
+
+    public bool MatchesActor(uint actor, uint dataId) => Position?.ActorId == actor &&
+        dataId != 0 && clock?.ActorBase == dataId;
 
     public bool Observe(int territory, int duty, string job, int level)
     {
@@ -110,7 +113,7 @@ internal sealed class Raid
         if (!combat && !waitForReset)
             clock?.Begin(now, late: !sawIdle);
         combat = true;
-        if (waitForReset || queue == null || clock == null)
+        if (waitForReset || queue is not { HasNext: true } || clock == null)
             return null;
         if (!alive)
             clock.LoseSync();

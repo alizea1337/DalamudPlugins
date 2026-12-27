@@ -3,6 +3,7 @@ namespace MitReminder.Logic;
 internal sealed record Planned(Assignment Use, Mechanic Hit, Skill? Skill, string? Job)
 {
     public int Press => Hit.AtMs + Use.OffsetMs;
+    public Mechanic[] LinkedHits { get; init; } = [];
     public string? Problem { get; set; }
     public bool Active => Use.Enabled != false && Problem == null;
 }
@@ -21,13 +22,16 @@ internal static class Planner
             var level = use.Slot == slot && actualLevel.HasValue ? Math.Min(sync, actualLevel.Value) : sync;
             var job = use.Slot == slot && actualJob != null ? actualJob : plan.Jobs?.GetValueOrDefault(use.Slot);
             var skill = Actions.Find(use.Action, level);
-            var row = rows[i] = new Planned(use, events[use.Event], skill, job);
+            var row = rows[i] = new Planned(use, events[use.Event], skill, job)
+            {
+                LinkedHits = use.Covers?.Select(id => events[id]).ToArray() ?? []
+            };
             if (skill == null)
                 row.Problem = "Choose a known defensive action.";
             else
-                row.Problem = CheckUse(row, skill, level, events);
+                row.Problem = CheckUse(row, skill, level);
         }
-        var known = rows.Where(r => r.Use.Enabled != false && r.Skill != null).OrderBy(r => r.Press).ToArray();
+        var known = rows.Where(r => r.Active).OrderBy(r => r.Press).ToArray();
         foreach (var group in known.GroupBy(r => (r.Hit.Phase, r.Use.Slot, r.Skill!.CdGroup)))
             foreach (var path in Paths(group))
                 CheckRecasts(path);
@@ -37,7 +41,7 @@ internal static class Planner
         return rows;
     }
 
-    private static string? CheckUse(Planned row, Skill skill, int level, Dictionary<string, Mechanic> events)
+    private static string? CheckUse(Planned row, Skill skill, int level)
     {
         var use = row.Use;
         if (row.Job != null && !skill.Available(row.Job, level))
@@ -48,17 +52,16 @@ internal static class Planner
             return "Check the party target for this action.";
         if (row.Press < 0 || row.Hit.Kind == "preparation")
             return "Pre-pull reminders need a verified countdown.";
-        if (row.Hit.Kind == "conditional-tankbuster")
+        if (row.Hit.Kind == "conditional-tankbuster" || row.LinkedHits.Any(hit => hit.Kind == "conditional-tankbuster"))
             return "Confirm the tankbuster variant first.";
-        if (skill.MagicOnly && row.Hit.DamageType == "physical")
+        if (skill.MagicOnly && (row.Hit.DamageType == "physical" || row.LinkedHits.Any(hit => hit.DamageType == "physical")))
             return "This action protects against magic only.";
         if (use.Covers != null && (skill.OneHitOnly || skill.Effect == "shield"))
             return "A single hit may consume this effect.";
         if (row.Hit.Kind is not ("custom" or "cast") && row.Press + skill.CastMs >= row.Hit.AtMs)
             return "Allow time for the action to take effect before the hit.";
         var end = row.Press + skill.CastMs + skill.DurationMs;
-        if ((skill.DurationMs > 0 && end <= row.Hit.AtMs) ||
-            use.Covers?.Any(id => events[id].AtMs >= end) == true)
+        if ((skill.DurationMs > 0 && end <= row.Hit.AtMs) || row.LinkedHits.Any(hit => hit.AtMs >= end))
             return "The planned duration does not cover every hit.";
         return null;
     }
@@ -87,7 +90,17 @@ internal static class Planner
                 row.Problem ??= reason;
                 foreach (var item in pending)
                     item.Row.Problem ??= reason;
-                continue;
+                // Continue from the newest possible set of presses, so A/B and B/C are both
+                // flagged while a later use after a full recovery remains independent.
+                while (pending.Count >= row.Skill.Charges)
+                    pending.Dequeue();
+                ready = 0;
+                for (int i = pending.Count; i > 0; i--)
+                {
+                    var held = pending.Dequeue().Row;
+                    ready = Math.Max(ready, held.Press) + held.Skill!.RecastMs;
+                    pending.Enqueue((ready, held));
+                }
             }
             ready = Math.Max(ready, row.Press) + row.Skill.RecastMs;
             pending.Enqueue((ready, row));

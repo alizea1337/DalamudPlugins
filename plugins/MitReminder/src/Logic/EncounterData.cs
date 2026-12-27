@@ -15,15 +15,27 @@ internal sealed record EncounterData(string Fight, string Source, Phase[] Phases
     {
         if (row.Skill?.Target is not ("enemy" or "nearbyEnemies"))
             return true;
-        var hit = row.Hit;
+        if (!SameSource(row.Hit, actorBaseId))
+            return false;
+        foreach (var hit in row.LinkedHits)
+            if (!SameSource(hit, actorBaseId))
+                return false;
+        return true;
+    }
+
+    private bool SameSource(Mechanic hit, uint actorBaseId)
+    {
+        Hit? match = null;
         foreach (var source in Hits)
         {
-            if (source.Phase != hit.Phase || source.Uncertain || source.DataId == 0 || source.Branch != null)
+            if (source.Phase != hit.Phase || source.AtMs != hit.AtMs || source.Kind != hit.Kind ||
+                (source.Id != hit.Id && source.Name != hit.Name))
                 continue;
-            if (source.Id == hit.Id || (source.AtMs == hit.AtMs && source.Name == hit.Name && source.Kind == hit.Kind))
-                return source.DataId == actorBaseId;
+            if (match != null || source.Uncertain || source.DataId == 0 || source.Branch != null)
+                return false;
+            match = source;
         }
-        return false;
+        return match?.DataId == actorBaseId;
     }
 
     public Plan Template()

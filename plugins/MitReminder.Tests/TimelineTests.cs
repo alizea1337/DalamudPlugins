@@ -97,4 +97,53 @@ public class TimelineTests
         Assert.Equal("P2", clock.Update(150000, [Aflame])?.Phase);
         Assert.Equal("P3", clock.Update(200000, [new BossCast(17, 18, 729, 0, 3000)])?.Phase);
     }
+
+    [Fact]
+    public void The_next_frame_of_a_rejected_cast_cannot_be_a_new_anchor()
+    {
+        var clock = new Timeline(TwoPhases);
+        clock.Begin(0);
+        Assert.NotNull(clock.Update(10600, [Fixer]));
+        var impossible = new BossCast(0xBEBD, 0x4AFB, 123, 0, 3000);
+        Assert.Null(clock.Update(18000, [impossible]));
+        Assert.Null(clock.Update(18016, [impossible with { ElapsedMs = 16 }]));
+        Assert.Null(clock.Update(18100, [impossible with { ElapsedMs = 90 }]));
+        Assert.Null(clock.Update(22000, []));
+        Assert.Equal(67000, clock.Update(67000, [impossible])?.TimeMs);
+    }
+
+    [Fact]
+    public void A_new_actor_or_a_changed_action_during_an_observed_cast_clears_the_prediction()
+    {
+        var clock = new Timeline(TwoPhases);
+        clock.Begin(0);
+        Assert.NotNull(clock.Update(10600, [Fixer]));
+        Assert.Null(clock.Update(12000, [Fixer with { ActionId = 999 }]));
+        clock.Begin(0);
+        Assert.NotNull(clock.Update(10600, [Fixer]));
+        Assert.Null(clock.Update(67000, [new BossCast(0xBEBD, 0x4AFB, 125, 0, 3000)]));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Two_known_bosses_can_cast_together_without_the_older_cast_rewinding_the_clock(bool reverse)
+    {
+        Phase[] phases = [new("P1", "Two bosses", true, [
+            new(1000, 10, 1, 2000), new(6000, 11, 1, 4000), new(6300, 12, 2, 4000)])];
+        var clock = new Timeline(phases);
+        clock.Begin(0);
+        Assert.NotNull(clock.Update(1000, [new BossCast(10, 1, 101, 0, 2000)]));
+        var one = new BossCast(11, 1, 101, 0, 4000);
+        var two = new BossCast(12, 2, 102, 0, 4000);
+        Assert.NotNull(clock.Update(6000, [one]));
+        for (int elapsed = 0; elapsed <= 3300; elapsed += 100)
+        {
+            var a = one with { ElapsedMs = elapsed + 300 };
+            var b = two with { ElapsedMs = elapsed };
+            var position = clock.Update(6300 + elapsed, reverse ? [b, a] : [a, b]);
+            Assert.Equal(new Position("P1", 6300 + elapsed, 102), position);
+        }
+        Assert.Null(clock.Update(12000, [one]));
+    }
 }

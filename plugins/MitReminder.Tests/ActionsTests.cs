@@ -104,4 +104,44 @@ public class ActionsTests
         Assert.Equal(2, Actions.Find("Divine Benison", 90)!.Charges);
         Assert.Equal(1, Actions.Find("Divine Benison", 80)!.Charges);
     }
+
+    [Fact]
+    public void Recast_review_follows_a_chain_but_stops_after_enough_time_to_recover()
+    {
+        var plan = Exchange.Read(ExchangeTests.Example()) with
+        {
+            Events = [new("a", "P1", 5000, "A", "custom"), new("b", "P1", 85000, "B", "custom"),
+                new("c", "P1", 105000, "C", "custom"), new("d", "P1", 200000, "D", "custom")],
+            Uses = [new("a", "M1", "Feint", 0), new("b", "M1", "Feint", 0),
+                new("c", "M1", "Feint", 0), new("d", "M1", "Feint", 0)]
+        };
+        var check = Planner.Check(plan);
+        Assert.All(check[..3], row => Assert.Contains("recast", row.Problem));
+        Assert.True(check[3].Active);
+    }
+
+    [Fact]
+    public void A_skill_from_an_unavailable_job_cannot_block_a_valid_skill_in_the_same_recast_group()
+    {
+        var plan = Exchange.Read(ExchangeTests.Example()) with
+        {
+            Uses = [new("p1-fixer-1", "M1", "Rampart", -3000), new("p1-fixer-1", "M1", "Addle", -2000)]
+        };
+        var check = Planner.Check(plan, "M1", "RDM", 100);
+        Assert.False(check[0].Active);
+        Assert.True(check[1].Active, check[1].Problem);
+    }
+
+    [Theory]
+    [InlineData("raidwide", "physical")]
+    [InlineData("conditional-tankbuster", "magical")]
+    public void Every_linked_hit_must_be_compatible_with_the_use(string kind, string damage)
+    {
+        var plan = Exchange.Read(ExchangeTests.Example()) with
+        {
+            Events = [new("a", "P1", 10000, "A", "raidwide", "magical"), new("b", "P1", 14000, "B", kind, damage)],
+            Uses = [new("a", "R2", "Magick Barrier", -3000, Covers: ["b"])]
+        };
+        Assert.False(Planner.Check(plan)[0].Active);
+    }
 }

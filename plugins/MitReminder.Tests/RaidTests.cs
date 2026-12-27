@@ -53,4 +53,25 @@ public class RaidTests
         Assert.Null(raid.Update(11800, true, true, []));
         Assert.Null(raid.Visit.Slot);
     }
+
+    [Fact]
+    public void No_scan_for_an_empty_position_and_the_confirmed_actor_matches_the_anchor()
+    {
+        var raid = new Raid();
+        var group = new Saved(Guid.NewGuid(), Exchange.Read(ExchangeTests.Example()));
+        raid.Observe(1327, 1075, "DRG", 100);
+        raid.Confirm(group, "H1", false, 2000);
+        Assert.False(raid.Tracking);
+        raid.Confirm(group, "M1", false, 2000);
+        Assert.True(raid.Tracking);
+        Assert.False(raid.MatchesActor(123, 0x4AFB));
+        raid.Update(0, false, true, []);
+        raid.Update(1000, true, true, []);
+        Assert.NotNull(raid.Update(11600, true, true, [TimelineTests.Fixer]));
+        Assert.True(raid.MatchesActor(123, 0x4AFB));
+        Assert.False(raid.MatchesActor(123, 0x4B02));
+        Assert.False(raid.MatchesActor(124, 0x4AFB));
+        raid.Suspend();
+        Assert.False(raid.MatchesActor(123, 0x4AFB));
+    }
 }

@@ -100,4 +100,35 @@ public class RemindersTests
         observer.Reset();
         Assert.False(observer.Applied(123, 7549, 1195, 2, 123, 14f));
     }
+
+    [Fact]
+    public void Zero_lead_uses_the_first_frame_across_the_press_but_never_catches_up_a_missed_press()
+    {
+        var plan = Planner.Check(Exchange.Read(ExchangeTests.Example()), "M1", "DRG", 100);
+        var queue = new ReminderQueue(plan, "M1", 0);
+        var now = new Position("P1", 12592, 123);
+        Assert.Null(queue.Next(now));
+        Assert.Equal(0, queue.Next(now with { TimeMs = 12609 })?.RemainingMs);
+        queue.Reset();
+        Assert.Null(queue.Next(now with { TimeMs = 12609 }));
+        queue.Reset();
+        Assert.Null(queue.Next(now));
+        Assert.Null(queue.Next(now with { TimeMs = 13600 }));
+        queue.Reset();
+        Assert.Null(queue.Next(now));
+        Assert.Null(queue.Next(null));
+        Assert.Null(queue.Next(now with { TimeMs = 12609 }));
+    }
+
+    [Fact]
+    public void Editing_a_known_id_cannot_turn_an_unrelated_or_uncertain_hit_into_a_live_enemy_target()
+    {
+        var plan = Exchange.Read(ExchangeTests.Example());
+        var row = Planner.Check(plan)[0];
+        var data = EncounterData.For("M12S");
+        Assert.False(data.CanBind(row with { Hit = row.Hit with { AtMs = 120000 } }, 0x4AFB));
+        Assert.False(data.CanBind(row with { Hit = row.Hit with { Kind = "custom" } }, 0x4AFB));
+        plan.Uses[0] = row.Use with { Covers = ["p1-stack-1"] };
+        Assert.False(data.CanBind(Planner.Check(plan)[0], 0x4AFB));
+    }
 }

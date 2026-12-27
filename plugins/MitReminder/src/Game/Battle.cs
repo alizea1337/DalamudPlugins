@@ -1,5 +1,6 @@
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
@@ -13,6 +14,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
 {
     private readonly VisibleButtons buttons = new(gui);
     private readonly EffectObserver effects = new();
+    private long nextScan;
     public Raid Raid { get; } = new();
     public Rect[] Icons { get; } = new Rect[152];
     public int IconCount { get; private set; }
@@ -32,6 +34,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
     public void Reset(bool leave)
     {
         Clear();
+        nextScan = 0;
         effects.Reset();
         if (leave)
             Raid.Leave();
@@ -87,7 +90,12 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
 
         bool alive = !player.IsDead && player.CurrentHp > 0;
         Span<BossCast> casts = stackalloc BossCast[16];
-        int n = InCombat && alive && Raid.Tracking ? ReadCasts(casts) : 0;
+        int n = 0;
+        if (InCombat && alive && Raid.Tracking && now >= nextScan)
+        {
+            n = ReadCasts(casts);
+            nextScan = now + 33;
+        }
         var due = Raid.Update(now, InCombat, alive && n >= 0, casts[..Math.Max(0, n)]);
         if (due is not { } cue || !CanDraw || !duties.IsDutyStarted)
         {
@@ -104,7 +112,9 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
     private int ReadCasts(Span<BossCast> casts)
     {
         int count = 0;
-        for (int i = 0; i < objects.Length; i++)
+        // CharacterManagerObjects comprises the first 200 entries. Indexing avoids a per-scan enumerator.
+        int end = Math.Min(200, objects.Length);
+        for (int i = 0; i < end; i++)
         {
             if (objects[i] is not IBattleNpc npc || !npc.IsCasting || npc.IsDead ||
                 npc.CastActionType != (byte)ActionType.Action || npc.EntityId is 0 or 0xE0000000)
@@ -122,6 +132,9 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
 
     private unsafe bool Ready(IPlayerCharacter player, Notice cue)
     {
+        if (objects.SearchByEntityId(cue.Actor) is not IBattleNpc npc || npc.IsDead ||
+            !Raid.MatchesActor(npc.EntityId, npc.BaseId))
+            return false;
         var skill = cue.Skill;
         var am = ActionManager.Instance();
         if (am == null || am->GetAdjustedActionId(skill.Id) != skill.Id)
@@ -131,7 +144,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
         ulong target = player.GameObjectId;
         if (skill.Target is "enemy" or "nearbyEnemies")
         {
-            if (objects.SearchByEntityId(cue.Actor) is not IBattleNpc npc || !npc.IsTargetable || npc.IsDead ||
+            if (!npc.IsTargetable || (npc.StatusFlags & StatusFlags.InCombat) == 0 ||
                 !Raid.Data!.CanBind(cue.Row, npc.BaseId))
                 return false;
             holder = npc;

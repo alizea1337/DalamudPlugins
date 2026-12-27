@@ -62,9 +62,9 @@ public class EncountersTests
                 foreach (var time in phase.Anchors.GroupBy(a => a.AtMs))
                 {
                     var anchor = time.First();
-                    var cast = new BossCast(anchor.ActionId, anchor.DataId, 567, 150, anchor.DurationMs);
+                    var cast = new BossCast(anchor.ActionId, anchor.DataId, anchor.DataId + 567, 150, anchor.DurationMs);
                     var current = timeline.Update(start + anchor.AtMs + 150, [cast]);
-                    Assert.True(current == new Position(phase.Id, anchor.AtMs + 150, 567),
+                    Assert.True(current == new Position(phase.Id, anchor.AtMs + 150, cast.ActorId),
                         $"{fight.Code} {phase.Id} {anchor.Id} at {anchor.AtMs}, got {current}");
                 }
 

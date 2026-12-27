@@ -12,6 +12,8 @@ internal sealed class ReminderQueue
     private readonly int leadMs;
     private int index;
     private bool shown;
+    private Position? previous;
+    public bool HasNext => index < rows.Length;
 
     public ReminderQueue(Planned[] plan, string slot, int leadMs)
     {
@@ -31,6 +33,7 @@ internal sealed class ReminderQueue
     {
         index = 0;
         shown = false;
+        previous = null;
     }
 
     public void Used(uint actionId)
@@ -49,6 +52,8 @@ internal sealed class ReminderQueue
 
     public Notice? Next(Position? position)
     {
+        var prior = previous;
+        previous = position;
         if (position is not { } current)
         {
             if (shown)
@@ -61,7 +66,9 @@ internal sealed class ReminderQueue
             var remaining = row.Press - current.TimeMs;
             if (Number(row.Hit.Phase) > Number(current.Phase))
                 return null;
-            if (row.Hit.Phase != current.Phase || current.TimeMs >= End(row) || (!shown && remaining < 0))
+            bool crossed = prior is { } last && last.Phase == current.Phase && last.ActorId == current.ActorId &&
+                last.TimeMs < row.Press && current.TimeMs - last.TimeMs is >= 0 and <= 100;
+            if (row.Hit.Phase != current.Phase || current.TimeMs >= End(row) || (!shown && remaining < 0 && !crossed))
             {
                 Advance();
                 continue;
