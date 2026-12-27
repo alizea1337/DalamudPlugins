@@ -229,7 +229,8 @@ internal sealed class Import
     private static string? CheckNote(string notes, string condition)
     {
         const string negative = @"(?ix)\b(
-            no|none|never|not|without|unneeded|unnecessary|disabled|cancelled|canceled|
+            no|none|never|not|cannot|without|unable|unavailable|unneeded|unnecessary|
+            forbidden|prohibited|disabled|cancelled|canceled|excluded|unused|
             skip(ped|ping)?|avoid(ed|ing)?|omit(ted|ting)?|
             (do|does|did|is|was|were|are|should|would|must|wo|ca|could|need)n['’]?t|
             nicht|nie|kein(e|en|em|er|es)?|ohne|auslassen|überspringen

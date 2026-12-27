@@ -174,6 +174,22 @@ public class ImportTests
     [InlineData("omit this")]
     [InlineData("Omitted")]
     [InlineData("Without Feint")]
+    [InlineData("Cannot use Feint")]
+    [InlineData("can't use Feint")]
+    [InlineData("can’t use Feint")]
+    [InlineData("Can't")]
+    [InlineData("Unable to use Feint")]
+    [InlineData("Feint unavailable")]
+    [InlineData("Feint forbidden")]
+    [InlineData("Feint not available")]
+    [InlineData("Do NOT Feint")]
+    [InlineData("Never Feint")]
+    [InlineData("No longer needed")]
+    [InlineData("Don't Feint")]
+    [InlineData("Not required")]
+    [InlineData("Skip it")]
+    [InlineData("Feint disabled")]
+    [InlineData("Feint cancelled")]
     [InlineData("Kein Feint")]
     [InlineData("Keine Finte")]
     public void Negative_instructions_in_a_note_cannot_enable_an_assignment(string note)
@@ -187,6 +203,18 @@ public class ImportTests
         Assert.Equal("Feint", review.Action);
         Assert.Equal("M1", review.Slot);
         Assert.Contains("skip", review.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("north side")]
+    [InlineData("note the timing")]
+    [InlineData("after knockback")]
+    public void Ordinary_location_notes_do_not_match_a_negative_prefix(string note)
+    {
+        var source = "Time,Event,M1,Offset,Notes\n0:15.2,The Fixer,Feint,-3," + note;
+        var plan = Import.Read(source, "M12S", "P1").Plan;
+        Assert.Empty(plan.Review);
+        Assert.Equal("Feint", Assert.Single(plan.Uses).Action);
     }
 
     [Fact]
