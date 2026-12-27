@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using Provenance.Core;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Gathering;
 using Provenance.Modules.Logbook.Game;
 using Provenance.Modules.Logbook.Logic;
 using static Provenance.Core.Logic.Text.Loc;
@@ -16,6 +19,7 @@ internal sealed class LogbookSales : ILogSaleVisit
     private readonly LogbookSeller seller;
     private readonly Func<string?> gearBlocker;
     private readonly LogSaleStart start = new();
+    private readonly SampleLimit emptyNoted = new(TimeSpan.FromMinutes(1));
     private bool visiting, armouryAlone;
     private string? problem;
 
@@ -56,7 +60,13 @@ internal sealed class LogbookSales : ILogSaleVisit
         var now = DateTimeOffset.UtcNow;
         start.Begin(now);
         start.Tick(now, InitialSelection, Visit);
-        return !start.Finished || visiting || Failure != null;
+        var begun = !start.Finished || visiting || Failure != null;
+        if (!begun && emptyNoted.Allow(now.UtcDateTime))
+        {
+            var (bags, armoury) = outputs.OwnedStacks;
+            DebugLog.Write(LogbookRun.Key, $"sale: nothing to sell ({Stock.FreeSlots()} slots free; the run's stacks: {bags} in the bags, {armoury} in the Armoury Chest; materials kept for {keepFor?.Count.ToString() ?? "all"} recipes)");
+        }
+        return begun;
     }
 
     private LogSaleSelection InitialSelection()

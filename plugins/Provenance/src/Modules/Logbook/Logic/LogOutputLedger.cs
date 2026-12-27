@@ -50,6 +50,9 @@ internal sealed class LogOutputLedger
     public static int Index(int bag, int slot) => bag is < 0 or >= MainBags + ArmouryBags || slot < 0 || slot >= (bag < MainBags ? SlotsPerBag : ArmourySlots) ? -1
         : bag < MainBags ? bag * SlotsPerBag + slot : MainSlots + (bag - MainBags) * ArmourySlots + slot;
 
+    /// <summary>The last gear the run crafted landed in the Armoury Chest, as the game does unless the player changed its setting. False until seen.</summary>
+    public bool GearGoesToArmoury { get; private set; }
+
     public bool InventoryReady => initialised && !missedObservation;
 
     /// <summary>Something of the run's is still known, or its receipt is awaited (true during an area load too).</summary>
@@ -63,6 +66,20 @@ internal sealed class LogOutputLedger
             foreach (var (slot, amount) in owned)
                 if (amount == last[slot].Quantity) return true;
             return false;
+        }
+    }
+
+    /// <summary>The stacks that are wholly the run's, in the bags and in the Armoury Chest.</summary>
+    public (int Bags, int Armoury) OwnedStacks
+    {
+        get
+        {
+            var (bags, armoury) = (0, 0);
+            foreach (var (slot, amount) in owned)
+                if (amount != last[slot].Quantity) continue;
+                else if (slot < MainSlots) bags++;
+                else armoury++;
+            return (bags, armoury);
         }
     }
 
@@ -266,7 +283,11 @@ internal sealed class LogOutputLedger
             pending.Remove(key);
             if (award.Debited || award.Produced == 0 || !Matches(key, award)) continue;
             foreach (var (slot, gain) in award.Gains)
-                if (last[slot].Crafter == award.Crafter) owned[slot] = owned.GetValueOrDefault(slot) + gain.Physical;
+            {
+                if (last[slot].Crafter != award.Crafter) continue;
+                owned[slot] = owned.GetValueOrDefault(slot) + gain.Physical;
+                if (award.Crafter != 0) GearGoesToArmoury = slot >= MainSlots; // only crafted gear names its crafter
+            }
         }
     }
 
@@ -327,7 +348,7 @@ internal sealed class LogOutputLedger
 
     public void Clear()
     {
-        initialised = false;
+        initialised = GearGoesToArmoury = false;
         Array.Clear(last);
         owned.Clear();
         MissedObservation();

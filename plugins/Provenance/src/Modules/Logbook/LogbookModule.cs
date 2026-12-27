@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using Provenance.Core;
 using Provenance.Core.Data;
+using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Logbook.Game;
 using Provenance.Modules.Logbook.Logic;
@@ -41,6 +42,7 @@ internal sealed class LogbookModule : IModule, IFrameObserver
         };
         Run = new(core, disciplines);
         Page = new(core, this);
+        ReportSection = new LogbookReport(core, Run);
     }
 
     public string Name => "Logbook";
@@ -49,6 +51,7 @@ internal sealed class LogbookModule : IModule, IFrameObserver
     public LogbookPage Page { get; }
     public LogbookRun Run { get; }
     public IActivity Activity => Run;
+    public IReportSection ReportSection { get; }
     public IFrameObserver Observer => this;
     public ICompactView CompactView => Page;
     public IPlanSection PlanSection => Page;

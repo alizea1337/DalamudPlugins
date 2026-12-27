@@ -92,9 +92,12 @@ internal sealed class RecipeStock
         => ToWithdraw(line) > 0 && line.FromStock > OnHand(line.ItemId, bags);
 
     /// <summary>Retainer stacks arrive in empty slots even when some of the item is already in the bags.</summary>
-    public HashSet<uint> NewStacks(Plan plan)
+    /// <param name="toArmoury">Finished gear that lands in the Armoury Chest and so takes no bag slot; a piece another recipe of the plan uses up counts all the same.</param>
+    public HashSet<uint> NewStacks(Plan plan, System.Func<uint, bool>? toArmoury = null)
         => plan.Lines.Where(l => l.Needed > 0 && !Items.IsCrystal(l.ItemId)
-                && (Bags.GetValueOrDefault(l.ItemId) == 0 || ToWithdraw(l) > 0))
+                && (Bags.GetValueOrDefault(l.ItemId) == 0 || ToWithdraw(l) > 0)
+                && !(l.IsTarget && toArmoury?.Invoke(l.ItemId) == true
+                    && !plan.Lines.Any(other => other.Recipe?.Ingredients.Any(i => i.ItemId == l.ItemId) == true)))
             .Select(l => l.ItemId).ToHashSet();
 
     /// <summary>Late ingredient shortages only. A skip before a craft, or a job already made once, cannot qualify.</summary>

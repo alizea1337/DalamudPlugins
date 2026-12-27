@@ -200,6 +200,25 @@ internal static unsafe class Stock
         return bags;
     }
 
+    /// <summary>Free places in the part of the Armoury Chest this piece of gear goes to; 0 for anything else, or while it can't be read.</summary>
+    public static int ArmouryRoom(uint itemId)
+    {
+        var manager = InventoryManager.Instance();
+        if (manager == null || Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(itemId)?.EquipSlotCategory.ValueNullable is not { } gear) return 0;
+        InventoryType? part = gear.MainHand > 0 ? InventoryType.ArmoryMainHand : gear.OffHand > 0 ? InventoryType.ArmoryOffHand
+            : gear.Head > 0 ? InventoryType.ArmoryHead : gear.Body > 0 ? InventoryType.ArmoryBody : gear.Gloves > 0 ? InventoryType.ArmoryHands
+            : gear.Legs > 0 ? InventoryType.ArmoryLegs : gear.Feet > 0 ? InventoryType.ArmoryFeets : gear.Ears > 0 ? InventoryType.ArmoryEar
+            : gear.Neck > 0 ? InventoryType.ArmoryNeck : gear.Wrists > 0 ? InventoryType.ArmoryWrist
+            : gear.FingerR > 0 || gear.FingerL > 0 ? InventoryType.ArmoryRings : null;
+        if (part is not { } type) return 0;
+        var container = manager->GetInventoryContainer(type);
+        if (container == null || !container->IsLoaded) return 0;
+        var free = 0;
+        for (var i = 0; i < container->Size; i++)
+            if (container->GetInventorySlot(i) is var slot && slot != null && slot->ItemId == 0) free++;
+        return free;
+    }
+
     /// <summary>Empty slots across the four main bags (for the 2-slot safety stop).</summary>
     public static int FreeSlots()
     {

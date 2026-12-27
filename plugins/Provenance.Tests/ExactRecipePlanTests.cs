@@ -274,6 +274,23 @@ public sealed class ExactRecipePlanTests
     }
 
     [Fact]
+    public void Finished_gear_the_game_puts_in_the_armoury_chest_takes_no_bag_slot()
+    {
+        // 0.60.0 report: with 7 free slots the batches shrank to 4 and 3 pieces of jewellery, one slot each for the piece itself.
+        var catalog = new FakeCatalog();
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ore, 3));
+        var other = catalog.AddRecipe(Mystery, Job.Armorer, 6, 1, (Ore, 1), (Gorget, 1));
+        var stock = new RecipeStock(new Dictionary<uint, int>(), true, null);
+        var alone = Planner.CraftEachOnce([gorget], catalog, stock.Available, new PlannerOptions());
+        var together = Planner.CraftEachOnce([gorget, other], catalog, stock.Available, new PlannerOptions());
+
+        Assert.Equal(new[] { Ore, Gorget }.Order(), stock.NewStacks(alone).Order());
+        Assert.Equal([Ore], stock.NewStacks(alone, toArmoury: id => id == Gorget));
+        // A piece another recipe uses up can't be taken from there, so it is kept in the count.
+        Assert.Equal(new[] { Ore, Gorget }.Order(), stock.NewStacks(together, toArmoury: _ => true).Order());
+    }
+
+    [Fact]
     public void Ignoring_inventory_still_counts_materials_actually_brought_to_the_bags()
     {
         var bags = new Dictionary<uint, int> { [Ore] = 9 };

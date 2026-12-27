@@ -48,7 +48,7 @@ public interface IReportSection
 {
     /// <summary>
     /// Where it stands among the modules' parts, lowest first (they all come after the plan and before the debug
-    /// log): the order run 10, the custom deliveries 20, the allied societies 30, Cosmic Exploration 40.
+    /// log): the order run 10, the custom deliveries 20, the allied societies 30, Cosmic Exploration 40, the Logbook 45, the navigation 50.
     /// </summary>
     int Order { get; }
 

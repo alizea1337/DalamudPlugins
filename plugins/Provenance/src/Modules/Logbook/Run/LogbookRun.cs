@@ -72,6 +72,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         var gil = GameState.BagCount(1);
         discipline.StartSession(gil);
         outputs.Start(discipline);
+        if (discipline is CraftingLog crafting) crafting.GearGoesToArmoury = () => outputs.GearGoesToArmoury;
         sales = new LogbookSales(core, outputs, disciplines[LogKind.Crafting].Recorded, GearBlocker);
         session = new LogSession(discipline, entries, gil, kind != LogKind.Crafting, GearBlocker, sales);
         Travel.AdvancedUnstuck = core.Config.Security.AdvancedUnstuck;
@@ -202,6 +203,16 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         DebugLog.Write(Key, $"stop requested ({reason ?? "stop command"}, problem {problem}, immediate {now})");
         session!.Stop(reason ?? L("Stopped."), problem, now, DateTimeOffset.UtcNow);
         if (!Active) { DropSales(); Note(Status); }
+    }
+
+    /// <summary>For the bug report: the session's state and what is still to sell.</summary>
+    public IEnumerable<string> Describe()
+    {
+        if (session is not { } run) { yield return "not run since the plugin loaded"; yield break; }
+        yield return $"{Kind}, {(Paused ? "paused" : Active ? "running" : "ended")}, started {started.LocalDateTime:yyyy-MM-dd HH:mm:ss}";
+        var (bags, armoury) = outputs.OwnedStacks;
+        yield return $"the run's stacks: {bags} in the bags, {armoury} in the Armoury Chest; new gear goes to the {(outputs.GearGoesToArmoury ? "Armoury Chest" : "bags, or not seen yet")}; sale: {sales?.Status ?? "none"}";
+        foreach (var line in run.Describe()) yield return line;
     }
 
     private void DropSales()

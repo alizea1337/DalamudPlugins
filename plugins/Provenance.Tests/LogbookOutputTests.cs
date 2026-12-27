@@ -54,6 +54,32 @@ public sealed class LogbookOutputTests
     }
 
     [Fact]
+    public void WhereTheLastCraftedGearLandedIsKnown()
+    {
+        var book = new LogOutputLedger();
+        var bags = new LogBagItem[LogOutputLedger.Slots];
+        book.Observe(bags, Now);
+        Assert.False(book.GearGoesToArmoury); // not seen yet
+
+        void Make(int slot, uint item, ulong crafter, DateTimeOffset at)
+        {
+            bags[slot] = new(item, false, 1, crafter);
+            book.Observe(bags, at, _ => LogOutputAction.Craft);
+            book.BagIncrease(slot, item, false, 1, at, LogOutputAction.Craft);
+            book.Produced(item, false, 1, at, crafter);
+            book.Observe(bags, at.AddSeconds(3));
+        }
+
+        Make(LogOutputLedger.Index(LogOutputLedger.MainBags, 0), 7, 81, Now.AddMinutes(1));
+        Assert.True(book.GearGoesToArmoury);
+        Make(0, 8, 0, Now.AddMinutes(2)); // a material says nothing about gear
+        Assert.True(book.GearGoesToArmoury);
+        Make(1, 9, 81, Now.AddMinutes(3)); // the player changed the game's setting
+        Assert.False(book.GearGoesToArmoury);
+        Assert.Equal((2, 1), book.OwnedStacks);
+    }
+
+    [Fact]
     public void AnIdleGainCannotIncreaseTheQuantityCoveredByTheWorkersEarlierAction()
     {
         var book = new LogOutputLedger();

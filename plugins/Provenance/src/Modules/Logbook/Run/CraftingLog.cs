@@ -78,6 +78,8 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
 
     /// <summary>Entries of the batch whose recipe couldn't be found (the production never saw them).</summary>
     private readonly Dictionary<uint, string> unavailable = new();
+    /// <summary>Whether the game puts the gear this run crafts in the Armoury Chest (<see cref="LogOutputLedger.GearGoesToArmoury"/>).</summary>
+    public Func<bool>? GearGoesToArmoury { get; set; }
     private RecipeStock? stock;
     private PlannerOptions? probeOptions;
     /// <summary>The zones of the gathering points each probed entry's materials come from (fishing holes left out).</summary>
@@ -131,7 +133,8 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
                 }
             if (line.Supply == Supply.GatherTimed || line.Supply == Supply.Fish && catalog.TimedFish(line.ItemId)) timed.Add(line.ItemId);
         }
-        var newStacks = stock.NewStacks(plan);
+        // Finished gear needs no bag slot while its part of the Armoury Chest has room for a whole batch.
+        var newStacks = stock.NewStacks(plan, id => GearGoesToArmoury?.Invoke() == true && Stock.ArmouryRoom(id) >= LogBatch.MaxEntries);
         if (entries.Count == 1) zonesOf[entries[0].Id] = zones;
         return new LogBatchFacts(null, obtain, timed, newStacks, plan.VendorGil) { Nodes = nodes, Scrips = plan.Lines.Any(l => l.WillBuy) };
     }

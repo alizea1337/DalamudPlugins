@@ -34,6 +34,10 @@ internal sealed unsafe class LogbookOutputs
     private uint territory;
     /// <summary>The run works. Otherwise (paused, stopped) the bags are only watched: nothing new counts as the run's.</summary>
     private bool working;
+    /// <inheritdoc cref="LogOutputLedger.GearGoesToArmoury"/>
+    public bool GearGoesToArmoury => ledger.GearGoesToArmoury;
+    /// <inheritdoc cref="LogOutputLedger.OwnedStacks"/>
+    public (int Bags, int Armoury) OwnedStacks => ledger.OwnedStacks;
     public bool HasOutputs => ledger.HasOutputs;
     public bool HasPendingOutputs => ledger.HasPendingOutputs;
     public bool InventoryReady => Ready && territory == Services.ClientState.TerritoryType && ledger.InventoryReady;
