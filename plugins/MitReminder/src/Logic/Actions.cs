@@ -8,7 +8,7 @@ internal sealed record Skill(
     uint Id, string Name, string De, string Jobs, int MinLevel, int MaxLevel, string Target, string Effect,
     string Mode, int CastMs, int RecastMs, int DurationMs, int Charges, int CdGroup, bool Direct,
     string? Conflict = null, uint? AdjustedFrom = null, bool OneHitOnly = false,
-    string? Cost = null, string? Requires = null, bool MagicOnly = false, Trait[]? Traits = null)
+    string? Cost = null, string? Requires = null, bool MagicOnly = false, Trait[]? Traits = null, uint StatusId = 0)
 {
     public bool Available(string job, int level) =>
         level >= MinLevel && level <= MaxLevel && job.Length == 3 && Jobs.Contains(job, StringComparison.Ordinal);
@@ -40,6 +40,14 @@ internal sealed record Skill(
 internal static class Actions
 {
     public static readonly Skill[] All = DataFiles.Read<Skill[]>("actions");
+
+    public static string? Job(uint id) => id switch
+    {
+        19 => "PLD", 20 => "MNK", 21 => "WAR", 22 => "DRG", 23 => "BRD", 24 => "WHM", 25 => "BLM",
+        27 => "SMN", 28 => "SCH", 30 => "NIN", 31 => "MCH", 32 => "DRK", 33 => "AST", 34 => "SAM",
+        35 => "RDM", 37 => "GNB", 38 => "DNC", 39 => "RPR", 40 => "SGE", 41 => "VPR", 42 => "PCT",
+        _ => null
+    };
 
     public static Skill? Find(string name, int level)
     {

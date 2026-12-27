@@ -11,6 +11,21 @@ internal sealed record EncounterData(string Fight, string Source, Phase[] Phases
 
     public static EncounterData For(string fight) => Catalogue[fight];
 
+    public bool CanBind(Planned row, uint actorBaseId)
+    {
+        if (row.Skill?.Target is not ("enemy" or "nearbyEnemies"))
+            return true;
+        var hit = row.Hit;
+        foreach (var source in Hits)
+        {
+            if (source.Phase != hit.Phase || source.Uncertain || source.DataId == 0 || source.Branch != null)
+                continue;
+            if (source.Id == hit.Id || (source.AtMs == hit.AtMs && source.Name == hit.Name && source.Kind == hit.Kind))
+                return source.DataId == actorBaseId;
+        }
+        return false;
+    }
+
     public Plan Template()
     {
         var events = Hits.Select(h => new Mechanic(h.Id, h.Phase, h.AtMs, h.Name, h.Kind, h.DamageType, h.Area, h.Branch));

@@ -1,6 +1,9 @@
 namespace MitReminder.Logic;
 
-internal readonly record struct Notice(Skill Skill, uint Actor, int RemainingMs, Mechanic Hit);
+internal readonly record struct Notice(Planned Row, uint Actor, int RemainingMs)
+{
+    public Skill Skill => Row.Skill!;
+}
 
 // Prepared from a checked snapshot outside the combat loop. Each assignment is consumed once per pull.
 internal sealed class ReminderQueue
@@ -67,7 +70,7 @@ internal sealed class ReminderQueue
             if (remaining > leadMs)
                 return null;
             shown = true;
-            return new Notice(row.Skill!, current.ActorId, Math.Max(0, remaining), row.Hit);
+            return new Notice(row, current.ActorId, Math.Max(0, remaining));
         }
         return null;
     }

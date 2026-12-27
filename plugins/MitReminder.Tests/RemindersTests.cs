@@ -71,4 +71,33 @@ public class RemindersTests
         Assert.Equal(count == 1, queue.Next(new Position("P1", 3000, 123)) != null);
         Assert.Null(queue.Next(new Position("P1", 6000, 123)));
     }
+
+    [Fact]
+    public void Enemy_cues_require_the_expected_damage_source_and_never_promote_uncertain_helpers()
+    {
+        var data = EncounterData.For("M12S");
+        var plan = Exchange.Read(ExchangeTests.Example());
+        var first = Planner.Check(plan)[0];
+        Assert.True(data.CanBind(first, 0x4AFB));
+        Assert.False(data.CanBind(first, 0x4B02));
+        Assert.False(data.CanBind(Planner.Check(plan)[1], 0x4AFB));
+        Assert.False(data.CanBind(first with { Hit = first.Hit with { Id = "missing", Name = "Unknown" } }, 0x4AFB));
+        Assert.True(data.CanBind(first with { Hit = first.Hit with { Id = "different-id" } }, 0x4AFB));
+        Assert.Equal(1195u, first.Skill!.StatusId);
+        Assert.Equal("RDM", Actions.Job(35));
+        Assert.Null(Actions.Job(1));
+    }
+
+    [Fact]
+    public void Same_action_must_be_an_own_fresh_effect_to_consume_the_reminder()
+    {
+        var observer = new EffectObserver();
+        Assert.False(observer.Applied(123, 7549, 1195, 1, 123, 14f));
+        Assert.False(observer.Applied(123, 7549, 1195, 1, 123, 13f));
+        Assert.False(observer.Applied(123, 7549, 1195, 1, 999, 15f));
+        Assert.True(observer.Applied(123, 7549, 1195, 1, 123, 14.8f));
+        Assert.False(observer.Applied(123, 7549, 1195, 2, 123, 14f));
+        observer.Reset();
+        Assert.False(observer.Applied(123, 7549, 1195, 2, 123, 14f));
+    }
 }

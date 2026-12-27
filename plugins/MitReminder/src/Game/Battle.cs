@@ -1,0 +1,175 @@
+using System.Numerics;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using MitReminder.Logic;
+
+namespace MitReminder.Game;
+
+internal sealed class Battle(IClientState client, IDutyState duties, ICondition conditions, IObjectTable objects,
+    ITargetManager targets, IGameGui gui)
+{
+    private readonly VisibleButtons buttons = new(gui);
+    private readonly EffectObserver effects = new();
+    public Raid Raid { get; } = new();
+    public Rect[] Icons { get; } = new Rect[152];
+    public int IconCount { get; private set; }
+    public bool InCombat { get; private set; }
+    public bool CanDraw { get; private set; }
+    public uint JobId { get; private set; }
+    public Notice? Notice { get; private set; }
+    public long FrameTime { get; private set; }
+
+    public void Clear()
+    {
+        Notice = null;
+        IconCount = 0;
+        CanDraw = false;
+    }
+
+    public void Reset(bool leave)
+    {
+        Clear();
+        effects.Reset();
+        if (leave)
+            Raid.Leave();
+        else
+            Raid.Wipe();
+    }
+
+    // Only called by IFramework.Update. Draw sees numbers, strings and rectangles, never game objects.
+    public void Read(long now, Display display, Skill? preview)
+    {
+        Clear();
+        FrameTime = now;
+        InCombat = conditions[ConditionFlag.InCombat];
+        if (!client.IsLoggedIn || client.IsPvP || conditions[ConditionFlag.DutyRecorderPlayback])
+        {
+            if (Raid.Visit.Fight != null)
+                Reset(true);
+            return;
+        }
+
+        int territory = (int)client.TerritoryType;
+        int duty = (int)duties.ContentFinderCondition.RowId;
+        if (Raid.Visit.Fight is { } current &&
+            (current.Territory != territory || (duty != 0 && current.Duty != duty)))
+            Reset(true);
+
+        if (conditions[ConditionFlag.BetweenAreas] || conditions[ConditionFlag.BetweenAreas51] ||
+            conditions[ConditionFlag.WatchingCutscene] || conditions[ConditionFlag.WatchingCutscene78] ||
+            conditions[ConditionFlag.OccupiedInCutSceneEvent] || client.IsGPosing ||
+            objects.LocalPlayer is not { } player || player.Level == 0 || (duty == 0 && Raid.Visit.Fight != null))
+        {
+            Raid.Suspend();
+            effects.Reset();
+            return;
+        }
+        CanDraw = !gui.GameUiHidden;
+        JobId = player.ClassJob.RowId;
+        var job = Actions.Job(JobId);
+        if (job == null)
+        {
+            if (Raid.Visit.Fight != null)
+                Reset(true);
+            return;
+        }
+        var fight = Encounter.Find(territory, duty);
+        if (fight != null && Raid.Observe(territory, duty, job, Math.Min((int)player.Level, fight.Level)))
+            effects.Reset();
+
+        if (!InCombat && CanDraw && preview != null && preview.Available(job, player.Level))
+            IconCount = buttons.Read(JobId, preview.Id, Icons);
+        if (fight == null)
+            return;
+
+        bool alive = !player.IsDead && player.CurrentHp > 0;
+        Span<BossCast> casts = stackalloc BossCast[16];
+        int n = InCombat && alive && Raid.Tracking ? ReadCasts(casts) : 0;
+        var due = Raid.Update(now, InCombat, alive && n >= 0, casts[..Math.Max(0, n)]);
+        if (due is not { } cue || !CanDraw || !duties.IsDutyStarted)
+        {
+            effects.Reset();
+            return;
+        }
+        if (!Ready(player, cue))
+            return;
+        Notice = cue;
+        if (display.Frame || display.ButtonTime)
+            IconCount = buttons.Read(JobId, cue.Skill.Id, Icons);
+    }
+
+    private int ReadCasts(Span<BossCast> casts)
+    {
+        int count = 0;
+        for (int i = 0; i < objects.Length; i++)
+        {
+            if (objects[i] is not IBattleNpc npc || !npc.IsCasting || npc.IsDead ||
+                npc.CastActionType != (byte)ActionType.Action || npc.EntityId is 0 or 0xE0000000)
+                continue;
+            float elapsed = npc.CurrentCastTime;
+            float total = npc.TotalCastTime;
+            if (!(elapsed >= 0 && elapsed <= total && total is > 0 and < 180))
+                continue;
+            if (count == casts.Length)
+                return -1;
+            casts[count++] = new(npc.CastActionId, npc.BaseId, npc.EntityId, (int)(elapsed * 1000), (int)(total * 1000));
+        }
+        return count;
+    }
+
+    private unsafe bool Ready(IPlayerCharacter player, Notice cue)
+    {
+        var skill = cue.Skill;
+        var am = ActionManager.Instance();
+        if (am == null || am->GetAdjustedActionId(skill.Id) != skill.Id)
+            return false;
+
+        IBattleChara holder = player;
+        ulong target = player.GameObjectId;
+        if (skill.Target is "enemy" or "nearbyEnemies")
+        {
+            if (objects.SearchByEntityId(cue.Actor) is not IBattleNpc npc || !npc.IsTargetable || npc.IsDead ||
+                !Raid.Data!.CanBind(cue.Row, npc.BaseId))
+                return false;
+            holder = npc;
+            if (skill.Target == "enemy")
+            {
+                if ((targets.SoftTarget ?? targets.Target)?.GameObjectId != npc.GameObjectId)
+                    return false;
+                target = npc.GameObjectId;
+            }
+            else if (!(Vector3.Distance(player.Position, npc.Position) <= 5 + npc.HitboxRadius))
+                return false;
+        }
+
+        if (HasEffect(player, holder, skill))
+            return false;
+        return am->GetActionStatus(ActionType.Action, skill.Id, target, true, true) == 0 &&
+            am->GetCurrentCharges(skill.Id) > 0;
+    }
+
+    private bool HasEffect(IPlayerCharacter player, IBattleChara holder, Skill skill)
+    {
+        if (skill.StatusId == 0)
+            return false;
+        uint source = 0;
+        float seconds = 0;
+        foreach (var status in holder.StatusList)
+        {
+            if (status.StatusId != skill.StatusId &&
+                !(skill.Conflict == "physicalRanged" && status.StatusId is 1934 or 1951 or 1826))
+                continue;
+            if (status.StatusId != skill.StatusId)
+                return true;
+            source = status.SourceId;
+            seconds = status.RemainingTime;
+            break;
+        }
+        if (effects.Applied(player.EntityId, skill.Id, skill.StatusId, holder.EntityId, source, seconds))
+            Raid.Used(skill.Id);
+        return seconds > 0;
+    }
+}
