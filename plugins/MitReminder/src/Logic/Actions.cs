@@ -41,24 +41,24 @@ internal static class Actions
 {
     public static readonly Skill[] All = DataFiles.Read<Skill[]>("actions");
 
-    public static bool IsRanged(string? job) => job is "BRD" or "DNC" or "MCH" or "RDM" or "SMN" or "BLM" or "PCT";
+    // Keep profile order, game IDs and the Fake Melee defaults together.
+    private sealed record JobInfo(uint Id, string Code, string? Party = null, bool Ranged = false);
+    private static readonly JobInfo[] Jobs =
+    [
+        new(19, "PLD", "Reprisal"), new(21, "WAR", "Reprisal"), new(32, "DRK", "Reprisal"), new(37, "GNB", "Reprisal"),
+        new(24, "WHM"), new(28, "SCH"), new(33, "AST"), new(40, "SGE"),
+        new(20, "MNK", "Feint"), new(22, "DRG", "Feint"), new(30, "NIN", "Feint"),
+        new(34, "SAM", "Feint"), new(39, "RPR", "Feint"), new(41, "VPR", "Feint"),
+        new(23, "BRD", "Troubadour", true), new(31, "MCH", "Tactician", true), new(38, "DNC", "Shield Samba", true),
+        new(25, "BLM", "Addle", true), new(27, "SMN", "Addle", true), new(35, "RDM", "Addle", true), new(42, "PCT", "Addle", true)
+    ];
+    private static readonly Dictionary<uint, string> ById = Jobs.ToDictionary(j => j.Id, j => j.Code);
+    private static readonly Dictionary<string, JobInfo> ByCode = Jobs.ToDictionary(j => j.Code);
+    public static readonly string[] JobCodes = Array.ConvertAll(Jobs, j => j.Code);
 
-    public static string? PartyMitigation(string? job) => job switch
-    {
-        "BRD" => "Troubadour", "DNC" => "Shield Samba", "MCH" => "Tactician",
-        "SMN" or "RDM" or "BLM" or "PCT" => "Addle",
-        "PLD" or "DRK" or "WAR" or "GNB" => "Reprisal",
-        "MNK" or "SAM" or "RPR" or "DRG" or "VPR" or "NIN" => "Feint",
-        _ => null
-    };
-
-    public static string? Job(uint id) => id switch
-    {
-        19 => "PLD", 20 => "MNK", 21 => "WAR", 22 => "DRG", 23 => "BRD", 24 => "WHM", 25 => "BLM",
-        27 => "SMN", 28 => "SCH", 30 => "NIN", 31 => "MCH", 32 => "DRK", 33 => "AST", 34 => "SAM",
-        35 => "RDM", 37 => "GNB", 38 => "DNC", 39 => "RPR", 40 => "SGE", 41 => "VPR", 42 => "PCT",
-        _ => null
-    };
+    public static string? Job(uint id) => ById.GetValueOrDefault(id);
+    public static bool IsRanged(string? job) => job != null && ByCode.GetValueOrDefault(job)?.Ranged == true;
+    public static string? PartyMitigation(string? job) => job == null ? null : ByCode.GetValueOrDefault(job)?.Party;
 
     public static Skill? Find(string name, int level)
     {

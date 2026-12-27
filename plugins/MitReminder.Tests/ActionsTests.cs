@@ -167,4 +167,23 @@ public class ActionsTests
         plan.Uses[0] = plan.Uses[0] with { Enabled = false };
         Assert.False(Planner.Check(plan)[1].CheckRecast);
     }
+
+    [Fact]
+    public void Live_jobs_match_the_profile_choices_and_offer_only_usable_default_mitigation()
+    {
+        uint[] ids = [19, 21, 32, 37, 24, 28, 33, 40, 20, 22, 30, 34, 39, 41, 23, 31, 38, 25, 27, 35, 42];
+        Assert.Equal(PlanRules.Jobs, ids.Select(Actions.Job));
+        Assert.Equal(["BRD", "MCH", "DNC", "BLM", "SMN", "RDM", "PCT"],
+            PlanRules.Jobs.Where(Actions.IsRanged));
+        foreach (var job in PlanRules.Jobs)
+        {
+            if (job is "WHM" or "SCH" or "AST" or "SGE")
+                Assert.Null(Actions.PartyMitigation(job));
+            else
+                Assert.True(Actions.Find(Actions.PartyMitigation(job)!, 100)?.Available(job, 100));
+        }
+        Assert.Null(Actions.Job(uint.MaxValue));
+        Assert.False(Actions.IsRanged(null));
+        Assert.Null(Actions.PartyMitigation("BLU"));
+    }
 }

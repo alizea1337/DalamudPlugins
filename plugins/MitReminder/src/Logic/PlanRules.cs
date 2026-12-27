@@ -6,11 +6,7 @@ namespace MitReminder.Logic;
 
 internal static class PlanRules
 {
-    public static readonly string[] Jobs =
-    [
-        "PLD", "WAR", "DRK", "GNB", "WHM", "SCH", "AST", "SGE", "MNK", "DRG", "NIN",
-        "SAM", "RPR", "VPR", "BRD", "MCH", "DNC", "BLM", "SMN", "RDM", "PCT"
-    ];
+    public static string[] Jobs => Actions.JobCodes;
     public static readonly string[] Kinds =
         ["cast", "raidwide", "tankbuster", "conditional-tankbuster", "stack", "spread", "other", "custom", "preparation"];
     public static readonly string[] DamageTypes = ["magical", "physical", "mixed", "untyped", "unknown", "none"];
