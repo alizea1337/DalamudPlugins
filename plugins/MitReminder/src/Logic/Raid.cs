@@ -63,6 +63,10 @@ internal sealed class Raid
 
     public void Suspend()
     {
+        // The pull may start while the player or duty is unavailable. Require a fresh idle
+        // observation before treating the next combat frame as pull zero.
+        if (pull == Pull.Ready)
+            pull = Pull.Joining;
         Position = null;
         clock?.LoseSync();
         queue?.Next(null);

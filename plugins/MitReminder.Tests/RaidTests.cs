@@ -150,4 +150,37 @@ public class RaidTests
         raid.Update(120000, true, true, []);
         Assert.NotNull(raid.Update(130200, true, true, [TimelineTests.Fixer]));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Suspension_across_pull_cannot_relabel_the_second_Slipstream_as_the_opener(bool viaAct)
+    {
+        var raid = new Raid();
+        raid.Observe(777, 539, "MCH", 70);
+        var plan = EncounterData.For("UWU").Template() with
+        {
+            Uses = [new Assignment("p1-2b42-1", "R2", "Tactician", -4400)]
+        };
+        raid.Confirm(new Saved(Guid.NewGuid(), plan), "R2", false, 2000);
+        Notice? Slipstream(long at) => viaAct
+            ? raid.Update(at + 200, true, true, [], [new ActSignal(11091, 8722, 123, 200, 2500)])
+            : raid.Update(at, true, true, [new BossCast(11091, 8722, 123, 0, 2500)]);
+
+        raid.Update(0, false, true, []);
+        raid.Suspend();
+        raid.Update(17000, true, true, []);
+        Assert.Null(Slipstream(22200));
+        Assert.Null(raid.Position);
+
+        raid.Wipe();
+        raid.Suspend();
+        Assert.Null(Slipstream(27500));
+        Assert.False(raid.Tracking);
+        raid.Update(30000, false, true, []);
+        raid.Suspend();
+        raid.Update(34000, false, true, []);
+        raid.Update(35000, true, true, []);
+        Assert.Equal("Tactician", Slipstream(40200)?.Skill.Name);
+    }
 }
