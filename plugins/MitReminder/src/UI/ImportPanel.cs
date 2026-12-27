@@ -43,10 +43,10 @@ internal sealed partial class Window
                 incompleteInput = false;
             }
         }
-        Title("Import a group plan");
-        Label("Paste a table, notes or a MitReminder profile. Check every row before saving.", Muted, true);
+        Title(L("Import a group plan", "Gruppenplan importieren"));
+        Label(L("Paste a table, notes or a MitReminder profile. Check every row before saving.", "Füge eine Tabelle, Notizen oder ein MitReminder-Profil ein. Prüfe jede Zeile vor dem Speichern."), Muted, true);
         ImGui.BeginDisabled(combat || import.Busy);
-        if (Button("Paste"))
+        if (Button(L("Paste", "Einfügen")))
             Try(() =>
             {
                 var value = ImGui.GetClipboardText() ?? "";
@@ -57,7 +57,7 @@ internal sealed partial class Window
                 importError = null;
             });
         ImGui.SameLine();
-        if (Button("Clear"))
+        if (Button(L("Clear", "Leeren")))
         {
             input = link = "";
             incompleteInput = false;
@@ -72,9 +72,9 @@ internal sealed partial class Window
             phase = start;
             preview = null;
         }
-        Hint("Starting phase for rows without a phase.");
+        Hint(L("Starting phase for rows without a phase.", "Startphase für Zeilen ohne Phasenangabe."));
         ImGui.SameLine();
-        if (Button("Preview", preview == null, enabled: input.Length > 0 && !incompleteInput))
+        if (Button(L("Preview", "Vorschau"), preview == null, enabled: input.Length > 0 && !incompleteInput))
             ReadInput(false);
 
         // A separate paste button checks the full untruncated clipboard, including large shared profiles.
@@ -92,20 +92,20 @@ internal sealed partial class Window
         {
             if (ImGui.BeginChild("##large", new Vector2(-1, height), true))
             {
-                Label("Large plan · showing the first 8,000 characters", Muted, true);
+                Label(L("Large plan · showing the first 8,000 characters", "Großer Plan · die ersten 8.000 Zeichen"), Muted, true);
                 Label(Short(input, 8000), Text, true);
             }
             ImGui.EndChild();
         }
-        Label("Pastebin link", Muted);
+        Label(L("Pastebin link", "Pastebin-Link"), Muted);
         ImGui.SetNextItemWidth(MathF.Max(60 * S, Space - 90 * S));
         ImGui.InputTextWithHint("##link", "https://pastebin.com/...", ref link, 128);
         ImGui.SameLine();
-        if (Button("Fetch", width: Space, enabled: link.Length > 0))
+        if (Button(L("Fetch", "Abrufen"), width: Space, enabled: link.Length > 0))
             ReadInput(true);
-        Label("Fetch contacts Pastebin and shares your IP with the service. Pasted text stays local.", Muted, true);
+        Label(L("Fetch contacts Pastebin and shares your IP with the service. Pasted text stays local.", "Beim Abruf erhält Pastebin deine IP-Adresse. Eingefügter Text bleibt lokal."), Muted, true);
         ImGui.EndDisabled();
-        if (Button(import.Busy ? "Cancel fetch or preview" : "Back to timeline"))
+        if (Button(import.Busy ? L("Cancel fetch or preview", "Abruf oder Vorschau abbrechen") : L("Back to timeline", "Zurück zum Zeitplan")))
         {
             if (import.Busy)
                 CancelPaste();
@@ -123,27 +123,27 @@ internal sealed partial class Window
 
     private void PreviewImport()
     {
-        Title("Import preview");
+        Title(L("Import preview", "Importvorschau"));
         if (incompleteInput && !import.Busy)
-            Label("Use Paste above for large plans so that the full text is checked.", Warning, true);
+            Label(L("Use Paste above for large plans so that the full text is checked.", "Nutze bei großen Plänen Einfügen, damit der ganze Text geprüft wird."), Warning, true);
         else if (importError != null)
             Label(importError, Warning, true);
         else if (import.Busy)
-            Label("Checking the plan...", Muted);
+            Label(L("Checking the plan...", "Plan wird geprüft..."), Muted);
         else if (preview is not { } parsed)
         {
-            Label("Each recognised use appears here beside its source. Uncertain rows stay in review.", Muted, true);
+            Label(L("Each recognised use appears here beside its source. Uncertain rows stay in review.", "Erkannte Einsätze stehen hier neben ihrer Quelle. Unklare Zeilen bleiben zur Prüfung offen."), Muted, true);
             ImGui.Separator();
-            Label("Example note", Muted);
+            Label(L("Example note", "Beispielnotiz"), Muted);
             Label("P1 00:12.600 M1 Feint", Accent);
-            Label("Include headings for CSV and pasted spreadsheets. Paste a MitReminder profile as JSON to keep event IDs and linked hits.", Muted, true);
+            Label(L("Include headings for CSV and pasted spreadsheets. Paste a MitReminder profile as JSON to keep event IDs and linked hits.", "Füge CSV und Tabellen mit Überschriften ein. JSON erhält Ereignis-IDs und verknüpfte Treffer."), Muted, true);
         }
         else
         {
             var next = parsed.Plan;
             Label(next.Profile, Accent, true);
-            Label($"{Quantity(next.Events.Count, "event")} · {Quantity(next.Uses.Count, "use")} · {next.Review.Count} for review", Muted, true);
-            if (Button("Use as new draft", true, enabled: !combat))
+            Label($"{Quantity(next.Events.Count, "event")} · {Quantity(next.Uses.Count, "use")} · {next.Review.Count}" + L(" for review", " zu prüfen"), Muted, true);
+            if (Button(L("Use as new draft", "Als Entwurf übernehmen"), true, enabled: !combat))
                 Switch(() =>
                 {
                     Load(next.Fight, null);
@@ -156,14 +156,14 @@ internal sealed partial class Window
                     ResetForms();
                     if (next.Review.Count > 0)
                         StartReview();
-                    Report("Imported into a separate draft. Check the assignments, then save.");
+                    Report(L("Imported into a separate draft. Check the assignments, then save.", "Als eigenen Entwurf importiert. Prüfe die Einsätze und speichere den Plan."));
                 });
             ImGui.Separator();
             if (ImGui.BeginTable("##report", 2, ImGuiTableFlags.SizingStretchSame |
                 ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.ScrollY))
             {
                 ImGui.TableSetupColumn("Original");
-                ImGui.TableSetupColumn("Result");
+                ImGui.TableSetupColumn(L("Result", "Ergebnis"));
                 ImGui.TableSetupScrollFreeze(0, 1);
                 ImGui.TableHeadersRow();
                 foreach (var line in parsed.Lines)
@@ -194,19 +194,19 @@ internal sealed partial class Window
 
     private void Review()
     {
-        Title("Review");
-        if (Button("Back"))
+        Title(L("Review", "Prüfen"));
+        if (Button(L("Back", "Zurück")))
             ReturnToRow();
         if (Plan.Review.Count == 0)
         {
-            Label("No open questions.", Accent);
+            Label(L("No open questions.", "Keine offenen Fragen."), Accent);
             return;
         }
         ImGui.SameLine();
-        if (Button("Previous", enabled: question > 0))
+        if (Button(L("Previous", "Zurück"), enabled: question > 0))
             StartReview(question - 1);
         ImGui.SameLine();
-        if (Button("Next", enabled: question + 1 < Plan.Review.Count))
+        if (Button(L("Next", "Weiter"), enabled: question + 1 < Plan.Review.Count))
             StartReview(question + 1);
         ImGui.SameLine();
         Label($"{question + 1} / {Plan.Review.Count}", Muted);
@@ -221,7 +221,7 @@ internal sealed partial class Window
         var selected = editor.Rows.FirstOrDefault(e => e.Hit.Id == reviewUse.Event);
         static string Describe(EventRow e) => $"{e.Hit.Phase} / {e.Time} · {e.Hit.Name}";
         ImGui.SetNextItemWidth(-1);
-        if (ImGui.BeginCombo("##event", selected == null ? "Choose an event" : Describe(selected)))
+        if (ImGui.BeginCombo("##event", selected == null ? L("Choose an event", "Ereignis wählen") : Describe(selected)))
         {
             foreach (var row in editor.Rows)
             {
@@ -239,7 +239,7 @@ internal sealed partial class Window
         }
         if (selected == null)
         {
-            Label("Choose the matching event, or add an event in the timeline and return here.", Muted, true);
+            Label(L("Choose the matching event, or add an event in the timeline and return here.", "Wähle das passende Ereignis oder lege zuerst eins im Zeitplan an."), Muted, true);
         }
         else
         {
@@ -248,16 +248,16 @@ internal sealed partial class Window
             if (LinkEarlier(selected.Hit))
                 return;
             if (q.OffsetMs == null)
-                Label("Check the proposed offset before confirming.", Warning, true);
-            if (Button("Confirm use", true, enabled: reviewUse.Action.Length > 0 && reviewUse.Slot.Length > 0))
+                Label(L("Check the proposed offset before confirming.", "Prüfe den Versatz vor dem Bestätigen."), Warning, true);
+            if (Button(L("Confirm use", "Einsatz bestätigen"), true, enabled: reviewUse.Action.Length > 0 && reviewUse.Slot.Length > 0))
             {
                 Resolve(reviewUse);
                 return;
             }
         }
-        if (Button("Dismiss question"))
-            ConfirmChange("Dismiss question?", "Dismiss", () => Resolve(null));
-        Hint("Remove this question without adding a use.");
+        if (Button(L("Dismiss question", "Frage verwerfen")))
+            ConfirmChange(L("Dismiss question?", "Frage verwerfen?"), L("Dismiss", "Verwerfen"), () => Resolve(null));
+        Hint(L("Remove this question without adding a use.", "Frage ohne neuen Einsatz entfernen."));
     }
 
     private bool LinkEarlier(Mechanic hit)
@@ -265,7 +265,7 @@ internal sealed partial class Window
         if (reviewUse.Slot == "" || hit.Kind is "cast" or "preparation")
             return false;
         ImGui.SetNextItemWidth(-1);
-        if (!ImGui.BeginCombo("##linkToUse", "Link to an earlier use"))
+        if (!ImGui.BeginCombo("##linkToUse", L("Link to an earlier use", "Mit früherem Einsatz verbinden")))
             return false;
         int selected = -1;
         int count = 0;
@@ -277,12 +277,12 @@ internal sealed partial class Window
                 continue;
             count++;
             ImGui.PushID(i);
-            if (ImGui.Selectable($"{origin.Use.Action} · {Seconds(origin.Press)} s · {origin.Hit.Name.Replace("##", "# #")}"))
+            if (ImGui.Selectable($"{DisplayTerm(origin.Use.Action)} · {Seconds(origin.Press)} s · {origin.Hit.Name.Replace("##", "# #")}"))
                 selected = i;
             ImGui.PopID();
         }
         if (count == 0)
-            Label("No matching earlier use.", Muted);
+            Label(L("No matching earlier use.", "Kein passender früherer Einsatz."), Muted);
         ImGui.EndCombo();
         if (selected < 0)
             return false;
@@ -306,6 +306,6 @@ internal sealed partial class Window
             ReturnToRow();
         else
             StartReview(question);
-        Report("Review updated. Save the draft to keep the change.");
+        Report(L("Review updated. Save the draft to keep the change.", "Prüfung aktualisiert. Speichere den Entwurf, um die Änderung zu behalten."));
     }
 }

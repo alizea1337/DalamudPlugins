@@ -20,8 +20,8 @@ internal sealed class EventRow(Mechanic hit)
         Count = Uses.Count(i => uses[i].Active);
         foreach (var group in Uses.GroupBy(i => uses[i].Use.Slot))
             slots[group.Key] = group.ToArray();
-        Search = $"{Hit.Phase} {Time} {Hit.Name} {Damage} {Type} {Hit.Kind} " +
-                 string.Join(' ', Uses.Select(i => uses[i].Use.Slot + " " + uses[i].Use.Action));
+        Search = $"{Hit.Phase} {Time} {Hit.Name} {Damage} {DamageNames.German} {Type} {Hit.Kind} " +
+                 string.Join(' ', Uses.Select(i => $"{uses[i].Use.Slot} {uses[i].Use.Action} {uses[i].Skill?.De}"));
     }
 
     public static string FormatTime(int ms)
@@ -34,11 +34,14 @@ internal sealed class EventRow(Mechanic hit)
         "magical" => DamageIcon.Wand, "physical" => DamageIcon.Sword, "mixed" => DamageIcon.Both,
         "untyped" => DamageIcon.Untyped, "none" => DamageIcon.None, _ => DamageIcon.Unknown
     };
-    public string Damage => Icon switch
+    private (string English, string German) DamageNames => Icon switch
     {
-        DamageIcon.Wand => "Magic", DamageIcon.Sword => "Physical", DamageIcon.Both => "Mixed",
-        DamageIcon.Untyped => "Untyped", DamageIcon.None => "—", _ => "Unknown"
+        DamageIcon.Wand => ("Magic", "Magisch"), DamageIcon.Sword => ("Physical", "Physisch"),
+        DamageIcon.Both => ("Mixed", "Gemischt"), DamageIcon.Untyped => ("Untyped", "Ohne Typ"),
+        DamageIcon.None => ("—", "—"), _ => ("Unknown", "Unbekannt")
     };
+    public string Damage => DamageNames.English;
+    public string DamageLabel(bool german) => german ? DamageNames.German : Damage;
     public string Type { get; } = hit.Kind switch
     {
         "cast" or "preparation" => "—",

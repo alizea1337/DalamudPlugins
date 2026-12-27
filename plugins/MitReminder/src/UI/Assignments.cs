@@ -47,11 +47,11 @@ internal sealed partial class Window
     {
         if (editor.Selected is not { } row)
         {
-            Title("Assignments");
-            Label("Select an event or add a new one to plan your mitigation.", Muted, true);
-            if (Button("+ Event"))
+            Title(L("Assignments", "Einsätze"));
+            Label(L("Select an event or add a new one to plan your mitigation.", "Wähle ein Ereignis oder füge eins hinzu."), Muted, true);
+            if (Button(L("+ Event", "+ Ereignis")))
                 NewEvent();
-            if (Plan.Review.Count > 0 && Button("Review questions"))
+            if (Plan.Review.Count > 0 && Button(L("Review questions", "Offene Fragen")))
                 StartReview();
             DisplayOptions(null);
             return;
@@ -59,13 +59,13 @@ internal sealed partial class Window
 
         Label($"{row.Hit.Phase} / {row.Time}", Accent);
         ImGui.SameLine();
-        Label(row.Damage == "—" ? Dash : row.Damage, DamageMarks.ColourFor(row.Icon));
+        Label(row.DamageLabel(German), DamageMarks.ColourFor(row.Icon));
         ImGui.SameLine();
         Label(row.Hit.Kind == "cast" ? "Cast" : row.Type == "—" ? Dash : row.Type, Muted);
         var afterTitle = ImGui.GetCursorPosY();
         ImGui.SameLine();
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - 90 * S));
-        if (Button("Edit event"))
+        if (Button(L("Edit event", "Bearbeiten")))
         {
             Navigate(() => BeginEvent(row.Hit));
             return;
@@ -76,10 +76,10 @@ internal sealed partial class Window
         UseTabs(row);
         if (draft == null)
         {
-            Label("Select a position in this row or add an assignment.", Muted, true);
-            if (Button("Add for " + Slot, true))
+            Label(L("Select a position in this row or add an assignment.", "Wähle einen Platz in der Zeile oder füge einen Einsatz hinzu."), Muted, true);
+            if (Button(L("Add for ", "Hinzufügen für ") + Slot, true))
                 NewUse(Slot);
-            if (row.Pending != 0 && Button($"Review {row.Pending} open question(s)"))
+            if (row.Pending != 0 && Button(German ? $"Offene Fragen prüfen ({row.Pending})" : $"Review {row.Pending} open question(s)"))
                 StartReview(Plan.Review.FindIndex(q => q.Event == row.Hit.Id));
             DisplayOptions(null);
             return;
@@ -91,32 +91,32 @@ internal sealed partial class Window
         var skill = Actions.Find(draft.Action, Level);
         draft = Fields(draft, row.Hit, skill);
         bool enabled = draft.Enabled != false;
-        if (ImGui.Checkbox("Enabled", ref enabled))
+        if (ImGui.Checkbox(L("Enabled", "Aktiv"), ref enabled))
             draft = draft with { Enabled = enabled };
         if (editing < 0 || draft != editor.SelectedUse)
         {
             ImGui.SameLine();
-            if (Button(editing < 0 ? "Add use" : "Apply", true, enabled: draft.Action != ""))
+            if (Button(editing < 0 ? L("Add use", "Hinzufügen") : L("Apply", "Übernehmen"), true, enabled: draft.Action != ""))
                 Try(() =>
                 {
                     editor.Assign(draft, editing);
                     ResetForms();
-                    Report("Assignment updated. Save the profile to keep it.");
+                    Report(L("Assignment updated. Save the profile to keep it.", "Einsatz aktualisiert. Speichere das Profil, um die Änderung zu behalten."));
                 });
             ImGui.SameLine();
-            if (Button("Cancel"))
+            if (Button(L("Cancel", "Abbrechen")))
                 ResetForms();
         }
         else
         {
             ImGui.SameLine();
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - 83 * S));
-            if (Button("Remove"))
-                ConfirmChange("Remove assignment?", "Remove", () => Try(() =>
+            if (Button(L("Remove", "Entfernen")))
+                ConfirmChange(L("Remove assignment?", "Einsatz entfernen?"), L("Remove", "Entfernen"), () => Try(() =>
                 {
                     editor.RemoveUse(editing);
                     ResetForms();
-                    Report("Assignment removed from the draft.");
+                    Report(L("Assignment removed from the draft.", "Einsatz aus dem Entwurf entfernt."));
                 }));
         }
         DisplayOptions(skill);
@@ -130,7 +130,7 @@ internal sealed partial class Window
             {
                 var use = Plan.Uses[index];
                 ImGui.PushStyleColor(ImGuiCol.Text, Colour(Role(use.Slot)));
-                if (ImGui.TabItemButton($"{use.Slot}  {use.Action}##{index}"))
+                if (ImGui.TabItemButton($"{use.Slot}  {DisplayTerm(use.Action)}##{index}"))
                     Navigate(() =>
                     {
                         editor.SelectUse(index);
@@ -146,7 +146,7 @@ internal sealed partial class Window
             }
             if (ImGui.TabItemButton("+##use", ImGuiTabItemFlags.Trailing))
                 Navigate(() => NewUse(Slot));
-            Hint("Add an assignment to this event.");
+            Hint(L("Add an assignment to this event.", "Diesem Ereignis einen Einsatz zuweisen."));
             ImGui.EndTabBar();
         }
     }
@@ -165,16 +165,17 @@ internal sealed partial class Window
         if (personal?.Problem is { } problem)
             Label(problem, Warning, true);
         else if (personal?.CheckRecast == true && hasTarget)
-            Label("Recast after the phase change is unconfirmed. The reminder checks it in combat.", Warning, true);
+            Label(L("Recast after the phase change is unconfirmed. The reminder checks it in combat.", "Die Verfügbarkeit nach dem Phasenwechsel wird im Kampf geprüft."), Warning, true);
         else if (!hasTarget)
-            Label("Planning only. The damage source is uncertain, so this enemy action cannot trigger a reminder.", Warning, true);
+            Label(L("Planning only. The damage source is uncertain, so this enemy action cannot trigger a reminder.", "Nur zur Planung. Die Schadensquelle ist unklar. Für diese Aktion erscheint kein Hinweis."), Warning, true);
         else if (personal is { Active: true, Job: not null } && !ReminderQueue.CanRemind(personal))
-            Label("Planning only. This use needs a verified timing, action or target.", Warning, true);
+            Label(L("Planning only. This use needs a verified timing, action or target.", "Nur zur Planung. Zeitpunkt, Aktion oder Ziel müssen noch geprüft werden."), Warning, true);
         if (alternative is not { } skill)
             return;
-        var note = skill.Name == "Addle" ? " Stronger against magic than physical damage." : " Protects nearby party members.";
-        Label($"{skill.Name} · {Seconds(skill.DurationMs)} s effect · {Seconds(skill.RecastMs)} s recast." + note, Muted, true);
-        if (Button($"Confirm {skill.Name} in a copy", true, enabled: !combat && !profiles.ReadOnly))
+        var note = skill.Name == "Addle" ? L(" Stronger against magic than physical damage.", " Wirkt stärker gegen Magie als gegen physischen Schaden.") : L(" Protects nearby party members.", " Schützt Gruppenmitglieder in der Nähe.");
+        Label((German ? $"{skill.De} · {Seconds(skill.DurationMs)} s Dauer · {Seconds(skill.RecastMs)} s Abklingzeit." :
+            $"{skill.Name} · {Seconds(skill.DurationMs)} s effect · {Seconds(skill.RecastMs)} s recast.") + note, Muted, true);
+        if (Button(German ? $"{skill.De} in Kopie übernehmen" : $"Confirm {skill.Name} in a copy", true, enabled: !combat && !profiles.ReadOnly))
             Try(() =>
             {
                 var copy = editor.Adapt(editing, MyJob!, Level);
@@ -183,9 +184,9 @@ internal sealed partial class Window
                 Load(copy.Fight, profiles.For(copy.Fight).Single(p => p.Id == id));
                 editor.SelectUse(index);
                 ResetForms();
-                Report("Copy saved. Confirm it under Role to use it for this visit.");
+                Report(L("Copy saved. Confirm it under Role to use it for this visit.", "Kopie gespeichert. Bestätige sie unter Rolle für diesen Besuch."));
             });
-        Hint("Changes this action and the position's job in a separate profile. Your original stays intact.");
+        Hint(L("Changes this action and the position's job in a separate profile. Your original stays intact.", "Ändert die Aktion und den Job des Platzes in einer Kopie. Das Original bleibt erhalten."));
     }
 
     private Assignment Fields(Assignment item, Mechanic hit, Skill? skill)
@@ -209,7 +210,7 @@ internal sealed partial class Window
             Field("Offset (s)");
             if (SecondsInput("offset", item.OffsetMs, -60000, 0, out var offset))
                 item = item with { OffsetMs = offset };
-            Hint("Seconds before the event. Use a negative number or zero.");
+            Hint(L("Seconds before the event. Use a negative number or zero.", "Sekunden vor dem Ereignis. Nutze eine negative Zahl oder null."));
             Field("Warn (s)");
             ImGui.BeginDisabled(combat || profiles.ReadOnly);
             if (SecondsInput("warn", display.LeadMs, 0, 10000, out var lead))
@@ -217,7 +218,7 @@ internal sealed partial class Window
             if (ImGui.IsItemDeactivatedAfterEdit())
                 Try(SaveDisplay);
             ImGui.EndDisabled();
-            Hint("Local warning time before the planned press, for every profile.");
+            Hint(L("Local warning time before the planned press, for every profile.", "Lokaler Vorlauf vor dem Einsatz für alle Profile."));
             Field("Target");
             if (skill?.Target is "ally" or "other")
             {
@@ -226,8 +227,8 @@ internal sealed partial class Window
                     item = item with { Target = target };
             }
             else
-                Label(skill?.Target switch { "enemy" => "Enemy", "nearbyEnemies" => "Enemies",
-                    "party" => "Party", "self" => "Self", _ => Dash }, Muted);
+                Label(skill?.Target switch { "enemy" => L("Enemy", "Gegner"), "nearbyEnemies" => L("Enemies", "Gegner"),
+                    "party" => L("Party", "Gruppe"), "self" => L("Self", "Selbst"), _ => Dash }, Muted);
             Field("Also covers");
             item = Covers(item, hit);
             ImGui.EndTable();
@@ -243,7 +244,7 @@ internal sealed partial class Window
     private Assignment Covers(Assignment item, Mechanic hit)
     {
         ImGui.SetNextItemWidth(-1);
-        if (!ImGui.BeginCombo("##covers", item.Covers == null ? "None" : $"{item.Covers.Length} linked"))
+        if (!ImGui.BeginCombo("##covers", item.Covers == null ? L("None", "Keine") : $"{item.Covers.Length}" + L(" linked", " verknüpft")))
             return item;
         int eligible = 0;
         foreach (var candidate in editor.Rows)
@@ -266,7 +267,7 @@ internal sealed partial class Window
             ImGui.PopID();
         }
         if (eligible == 0)
-            Label("No later hits on this path.", Muted);
+            Label(L("No later hits on this path.", "Keine späteren Treffer in dieser Variante."), Muted);
         ImGui.EndCombo();
         return item;
     }
@@ -296,15 +297,15 @@ internal sealed partial class Window
         dl.AddCircleFilled(new(end - 7 * S, y), 5 * S, U(Warning));
         dl.AddQuadFilled(new(centre, y - 7 * S), new(centre + 7 * S, y),
             new(centre, y + 7 * S), new(centre - 7 * S, y), U(Accent));
-        string first = $"Warn  {Seconds(press - display.LeadMs)} s";
-        string middle = $"Press  {Seconds(press)} s";
-        string endLabel = hit.Kind switch { "cast" => "Cast", "preparation" or "custom" => "Event", _ => "Hit" };
+        string first = L("Warn", "Hinweis") + $"  {Seconds(press - display.LeadMs)} s";
+        string middle = L("Press", "Einsatz") + $"  {Seconds(press)} s";
+        string endLabel = hit.Kind switch { "cast" => "Cast", "preparation" or "custom" => L("Event", "Ereignis"), _ => L("Hit", "Treffer") };
         string last = $"{endLabel}  {Seconds(hit.AtMs)} s";
         if (ImGui.CalcTextSize(first + middle + last).X + 30 * S >= Space)
         {
-            first = "Warn\n" + Seconds(press - display.LeadMs) + " s";
-            middle = "Press\n" + Seconds(press) + " s";
-            last = "Event\n" + Seconds(hit.AtMs) + " s";
+            first = L("Warn\n", "Hinweis\n") + Seconds(press - display.LeadMs) + " s";
+            middle = L("Press\n", "Einsatz\n") + Seconds(press) + " s";
+            last = L("Event\n", "Ereignis\n") + Seconds(hit.AtMs) + " s";
         }
         dl.AddText(new(p.X, y + 10 * S), U(Text), first);
         dl.AddText(new(centre - ImGui.CalcTextSize(middle).X / 2, y + 10 * S), U(Accent), middle);

@@ -25,6 +25,11 @@ try
     Show("M9S", 1402, 550, 1);
     Show("M9S", 1402, 550, 1, sync: true);
     Show("M9S", 1280, 720, 1.25f, sync: true);
+    var beforeLanguage = Exchange.Write(profiles.Copy(id));
+    Show("M9S", 1402, 550, 1, sync: true, german: true);
+    Show("M9S", 1280, 720, 1.25f, sync: true, german: true);
+    if (Exchange.Write(profiles.Copy(id)) != beforeLanguage)
+        throw new InvalidOperationException("Changing language altered the saved profile.");
     Show("M12S", 1350, 705, 1);
     Show("M9S", 985, 554, 1);
     Show("M9S", 1280, 720, 1.25f);
@@ -38,7 +43,7 @@ finally
 }
 Console.WriteLine("Previews in " + folder);
 
-void Show(string name, int width, int height, float scale, bool sync = false)
+void Show(string name, int width, int height, float scale, bool sync = false, bool german = false)
 {
     using var renderer = new Renderer(width, height, scale);
     var raid = new Raid();
@@ -54,7 +59,7 @@ void Show(string name, int width, int height, float scale, bool sync = false)
             ImGui.SetNextWindowPos(Vector2.Zero);
             ImGui.SetNextWindowSize(new Vector2(width, height));
         }
-        window.Draw(scale, null, []);
+        window.Draw(scale, null, [], german);
         ImGui.Render();
     }
 
@@ -62,6 +67,7 @@ void Show(string name, int width, int height, float scale, bool sync = false)
     {
         for (int i = 0; i < 4; i++)
             Frame();
+        if (german) file += "-de";
         renderer.Save(Path.Combine(folder, file + "-" + width + ".png"));
         if (width is 1402 or 1350 && file == name)
             File.Copy(Path.Combine(folder, file + "-" + width + ".png"), Path.Combine(folder, name + ".png"), true);

@@ -10,7 +10,9 @@ It never presses an action or changes a target. This local development build nee
 2. Set planned jobs under **Group**. Select an event to edit its phase, time, type, damage or branch.
    A **blue sword** beside a name means physical damage. A **lilac wand** means magic damage.
    Mixed hits show both. A diamond marks untyped damage and a question mark marks an unknown type.
-   Cast markers carry no damage icon. Hover the name for its meaning or search for `Magic` or `Physical`.
+   Cast markers carry no damage icon. Hover the name for its meaning. Search accepts English and German
+   damage types and actions, for example `Magic`, `Physisch`, `Tactician` or `Taktiker`. The controls and pop-up
+   follow Dalamud's English or German language setting. Event names stay as written in the plan.
 3. Click a position in the event row to add or edit a use. A negative offset moves the press before the event.
    The warning, press and hit times are shown separately. Use **Also covers** to link later hits to the same press.
    A plus in a later row takes you back to that assignment. **Mine** keeps the group totals intact.

@@ -54,7 +54,7 @@ internal sealed partial class Window : IDisposable
         saved = first?.Id;
         ResetForms();
         if (profiles.ReadOnly)
-            Report("The profile file could not be read. Open Group to restore a backup.", true);
+            Report(L("The profile file could not be read. Open Group to restore a backup.", "Profildatei nicht lesbar. Unter Gruppe kannst du eine Sicherung laden."), true);
     }
 
     private Saved? DefaultProfile(string fight)
@@ -75,7 +75,7 @@ internal sealed partial class Window : IDisposable
         catch (InvalidDataException ex) { Report(ex.Message, true); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Report("Could not save the file. Check the plugin folder. Your edits are still open.", true);
+            Report(L("Could not save the file. Check the plugin folder. Your edits are still open.", "Speichern fehlgeschlagen. Prüfe den Plugin-Ordner. Deine Änderungen bleiben offen."), true);
         }
     }
 
@@ -89,7 +89,7 @@ internal sealed partial class Window : IDisposable
     private void Switch(Action action)
     {
         if (editor.Dirty || Unapplied)
-            ConfirmChange("Discard unsaved changes?", "Discard", action);
+            ConfirmChange(L("Discard unsaved changes?", "Ungespeicherte Änderungen verwerfen?"), L("Discard", "Verwerfen"), action);
         else
             action();
     }
@@ -97,7 +97,7 @@ internal sealed partial class Window : IDisposable
     private void Navigate(Action action)
     {
         if (Unapplied)
-            ConfirmChange("Discard current edit?", "Discard", action);
+            ConfirmChange(L("Discard current edit?", "Änderung verwerfen?"), L("Discard", "Verwerfen"), action);
         else
             action();
     }
@@ -136,7 +136,7 @@ internal sealed partial class Window : IDisposable
         editor = new Editor(item.Plan);
         editor.Select(current);
         ReturnToRow();
-        Report("Profile saved.");
+        Report(L("Profile saved.", "Profil gespeichert."));
     }
 
     private void SaveDisplay()
@@ -177,8 +177,9 @@ internal sealed partial class Window : IDisposable
         }
     }
 
-    public void Draw(float scale, Notice? notice, ReadOnlySpan<Rect> icons)
+    public void Draw(float scale, Notice? notice, ReadOnlySpan<Rect> icons, bool german = false)
     {
+        German = german;
         if (!Open && !showRole && notice == null)
             return;
         var showing = Preview;
@@ -291,7 +292,7 @@ internal sealed partial class Window : IDisposable
         if (!small)
         {
             ImGui.AlignTextToFramePadding();
-            Label("Encounter", Muted);
+            Label(L("Encounter", "Kampf"), Muted);
             ImGui.SameLine();
         }
         if (Choice("fight", Plan.Fight, Encounter.All.Select(f => f.Code), out var fight, 90 * S))
@@ -300,14 +301,14 @@ internal sealed partial class Window : IDisposable
         if (!small)
         {
             ImGui.AlignTextToFramePadding();
-            Label("Group profile", Muted);
+            Label(L("Group profile", "Gruppenprofil"), Muted);
             ImGui.SameLine();
         }
         var groupWidth = Math.Clamp(Space - 505 * S, 102 * S, 300 * S);
         ImGui.SetNextItemWidth(groupWidth);
         if (ImGui.BeginCombo("##profile", Plan.Profile + (editor.Dirty ? " *" : "")))
         {
-            if (ImGui.Selectable("New from timeline"))
+            if (ImGui.Selectable(L("New from timeline", "Neu aus Zeitplan")))
                 Switch(() => Load(Plan.Fight, null));
             foreach (var entry in profiles.For(Plan.Fight))
             {
@@ -320,7 +321,7 @@ internal sealed partial class Window : IDisposable
         }
         Hint(Plan.Profile);
         ImGui.SameLine();
-        if (Button("Group"))
+        if (Button(L("Group", "Gruppe")))
             Navigate(ShowGroup);
         ImGui.SameLine();
         float actions = (raid.Visit.Fight == null ? 388 : 421) * S;
@@ -329,29 +330,29 @@ internal sealed partial class Window : IDisposable
             Navigate(OpenImport);
         ImGui.SameLine();
         bool canSave = !combat && pane != Pane.Import && !Unapplied;
-        if (Button("Share", enabled: canSave))
+        if (Button(L("Share", "Teilen"), enabled: canSave))
             Try(() =>
             {
                 ImGui.SetClipboardText(Exchange.Write(Plan));
-                Report("Group profile copied. Your local settings stay private.");
+                Report(L("Group profile copied. Your local settings stay private.", "Gruppenprofil kopiert. Lokale Einstellungen bleiben privat."));
             });
-        Hint(Unapplied ? "Apply the current edit before sharing." : "Copy the whole group profile as text.");
+        Hint(Unapplied ? L("Apply the current edit before sharing.", "Übernimm zuerst die Änderung.") : L("Copy the whole group profile as text.", "Gesamtes Gruppenprofil als Text kopieren."));
         ImGui.SameLine();
         if (raid.Visit.Fight != null)
         {
-            string role = raid.Visit.Slot == null ? "Role · Off" : raid.Visit.Slot + " · " + raid.Job;
+            string role = raid.Visit.Slot == null ? L("Role · Off", "Rolle · Aus") : raid.Visit.Slot + " · " + raid.Job;
             if (Button(role, width: 106 * S))
                 AskRole();
         }
         else if (Choice("slot", focus, Visit.Slots, out var slot, 73 * S))
             focus = slot;
-        Hint("Choose a position for this visit or filter a plan outside a duty.");
+        Hint(L("Choose a position for this visit or filter a plan outside a duty.", "Wähle deine Position für diesen Besuch oder filtere den Plan außerhalb des Kampfes."));
         ImGui.SameLine();
         bool primary = canSave && pane == Pane.Assignment && (editor.Selected == null || draft != null && alternative == null);
-        if (Button("Save", primary, 76 * S, canSave && !profiles.ReadOnly))
+        if (Button(L("Save", "Speichern"), primary, 76 * S, canSave && !profiles.ReadOnly))
             Try(() => Save(false));
         if (Unapplied)
-            Hint("Apply the current edit before saving.");
+            Hint(L("Apply the current edit before saving.", "Übernimm zuerst die Änderung."));
         ImGui.SameLine();
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - 32 * S));
         if (Button("×##close", width: 31 * S))
@@ -360,7 +361,7 @@ internal sealed partial class Window : IDisposable
             overlay.Stop();
             CancelPaste();
         }
-        Hint("Close the editor. Unsaved changes stay open until the plugin unloads.");
+        Hint(L("Close the editor. Unsaved changes stay open until the plugin unloads.", "Editor schließen. Entwürfe bleiben bis zum Entladen des Plugins erhalten."));
     }
 
     private void Footer()
@@ -370,7 +371,7 @@ internal sealed partial class Window : IDisposable
             ImGui.AlignTextToFramePadding();
             Label(confirmText, Warning);
             ImGui.SameLine();
-            if (Button("Keep editing"))
+            if (Button(L("Keep editing", "Weiter bearbeiten")))
                 discard = null;
             ImGui.SameLine();
             if (Button(confirmButton) && discard is { } action)
@@ -380,12 +381,12 @@ internal sealed partial class Window : IDisposable
             }
             return;
         }
-        if (Button($"Review ({Plan.Review.Count})"))
+        if (Button(L("Review", "Prüfen") + $" ({Plan.Review.Count})"))
             Navigate(() => StartReview());
         ImGui.SameLine();
         string status = combat && !error ? CombatStatus() : message.Length > 0 ? message :
-            raid.Visit.Slot != null ? $"{raid.Visit.Fight!.Code} · {raid.Visit.Slot} · {raid.Job} · Waiting for a cast" :
-            "Reminders off · Confirm your position when you enter a duty.";
+            raid.Visit.Slot != null ? $"{raid.Visit.Fight!.Code} · {raid.Visit.Slot} · {raid.Job}" + L(" · Waiting for a cast", " · Warte auf Cast") :
+            L("Reminders off · Confirm your position when you enter a duty.", "Hinweise aus · Bestätige deine Position beim Betreten der Instanz.");
         ImGui.AlignTextToFramePadding();
         Label(Short(status, Math.Max(12, (int)(Space / (ImGui.GetFontSize() * 0.6f)))), error ? Danger : Muted);
         Hint(status);
@@ -394,24 +395,25 @@ internal sealed partial class Window : IDisposable
     private string CombatStatus()
     {
         if (raid.ProfileId == null)
-            return "Reminders off · Confirm a role to follow the fight.";
+            return L("Reminders off · Confirm a role to follow the fight.", "Hinweise aus · Bestätige deine Rolle, um dem Kampf zu folgen.");
         if (!raid.WatchTimeline)
-            return "Open the confirmed group profile to follow the fight. Saving and importing are paused.";
+            return L("Open the confirmed group profile to follow the fight. Saving and importing are paused.", "Öffne das bestätigte Gruppenprofil, um dem Kampf zu folgen. Speichern und Import sind gesperrt.");
         string act = raid.ActStatus switch
         {
-            ActState.Watching => " · Watching ACT log",
-            ActState.Delayed => " · ACT delayed",
-            ActState.Waiting => " · Waiting for ACT log",
-            ActState.Unavailable => " · ACT unavailable",
+            ActState.Watching => L(" · Watching ACT log", " · ACT-Log wird gelesen"),
+            ActState.Delayed => L(" · ACT delayed", " · ACT verzögert"),
+            ActState.Waiting => L(" · Waiting for ACT log", " · Warte auf ACT-Log"),
+            ActState.Unavailable => L(" · ACT unavailable", " · ACT nicht verfügbar"),
             _ => ""
         };
         if (raid.Position is not { } position)
-            return (raid.LastSignal == null ? "Waiting for a matching boss cast" :
+            return (raid.LastSignal == null ? L("Waiting for a matching boss cast", "Warte auf einen passenden Boss-Cast") :
+                German ? $"Nach {raid.LastSignal} pausiert. Warte auf bestätigten Cast" :
                 $"Sync paused after {raid.LastSignal}. Waiting for another confirmed cast") + act;
         if (LivePosition == null)
-            return "The phase origin in this profile differs from the fight. Following is paused.";
+            return L("The phase origin in this profile differs from the fight. Following is paused.", "Der Phasenbeginn im Profil weicht vom Kampf ab. Die Anzeige ist pausiert.");
         var upcoming = editor.Upcoming(position, search, mine ? Slot : null);
-        string status = $"Synced · {raid.LastSignal}" + (raid.FromAct ? " (ACT)" : "");
+        string status = L("Synced · ", "Synchron · ") + raid.LastSignal + (raid.FromAct ? " (ACT)" : "");
         return (upcoming == null ? status : $"{status}   /   {upcoming.Hit.Name} in {Seconds(upcoming.Hit.AtMs - position.TimeMs)} s") + act;
     }
 
@@ -422,7 +424,7 @@ internal sealed partial class Window : IDisposable
         raid.Skip();
         showRole = false;
         stashChoice = false;
-        Report("Reminders off for this visit.");
+        Report(L("Reminders off for this visit.", "Hinweise für diesen Besuch ausgeschaltet."));
     }
 
     public void Dispose()

@@ -4,7 +4,7 @@ using Dalamud.Bindings.ImGui;
 namespace MitReminder.UI;
 
 // The timeline uses a tighter rhythm than the editor. Both use the same selection and role colours.
-internal static class Kit
+internal static partial class Kit
 {
     internal const int Back = 0x10161E, Surface = 0x161F2B, Raised = 0x202C39, Hover = 0x304355,
         Text = 0xEDF4FA, Muted = 0xB0C2D5, Edge = 0x647D94, Divider = 0x334657,
@@ -16,7 +16,7 @@ internal static class Kit
     {
         float width = 0;
         foreach (var label in labels)
-            width = Math.Max(width, ImGui.CalcTextSize(label).X);
+            width = Math.Max(width, ImGui.CalcTextSize(DisplayTerm(label)).X);
         return MathF.Ceiling(width) + 10 * S;
     }
 
@@ -26,13 +26,18 @@ internal static class Kit
         bool stack = Space < width + 98 * S;
         if (!stack)
             ImGui.AlignTextToFramePadding();
-        Label(name, colour);
+        Label(DisplayTerm(name), colour);
         if (stack)
             return;
         ImGui.SameLine();
         ImGui.SetCursorScreenPos(start + new Vector2(width, 0));
     }
-    public static string Quantity(int count, string noun) => $"{count} {noun}" + (count == 1 ? "" : "s");
+    public static string Quantity(int count, string noun) => (German, noun) switch
+    {
+        (true, "event") => $"{count} " + (count == 1 ? "Ereignis" : "Ereignisse"),
+        (true, "use") => $"{count} " + (count == 1 ? "Einsatz" : "Einsätze"),
+        _ => $"{count} {noun}" + (count == 1 ? "" : "s")
+    };
     public static unsafe string Dash => ImGui.GetFont().FindGlyphNoFallback('—') == null ? "-" : "—";
     public static Vector4 Colour(int rgb, float alpha = 1) =>
         new((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, alpha);
@@ -159,13 +164,13 @@ internal static class Kit
     {
         value = current;
         ImGui.SetNextItemWidth(width);
-        if (!ImGui.BeginCombo("##" + id, current))
+        if (!ImGui.BeginCombo("##" + id, DisplayTerm(current)))
             return false;
         int n = 0;
         foreach (var v in values)
         {
             ImGui.PushID(n++);
-            if (ImGui.Selectable(v.Replace("##", "# #"), v == current))
+            if (ImGui.Selectable(DisplayTerm(v).Replace("##", "# #"), v == current))
                 value = v;
             if (v == current)
                 ImGui.SetItemDefaultFocus();

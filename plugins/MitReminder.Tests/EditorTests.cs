@@ -129,4 +129,18 @@ public class EditorTests
         Assert.Null(e.Upcoming(now with { Phase = "P2" }, "", null));
         Assert.Same(selected, e.Selected);
     }
+
+    [Fact]
+    public void Live_follow_and_filters_find_the_same_rows_with_German_or_English_search_terms()
+    {
+        var editor = new Editor(EncounterData.For("M9S").Template());
+        var hit = editor.Rows.First(r => r.Hit.Name == "Hardcore");
+        editor.Assign(new Assignment(hit.Hit.Id, "R2", "Tactician", -2000));
+        Assert.Equal(editor.Filter("Magic", null), editor.Filter("magisch", null));
+        Assert.Equal(editor.Filter("Physical", null), editor.Filter("physisch", null));
+        var row = Assert.Single(editor.Filter("Taktiker", "R2"));
+        Assert.Same(row, Assert.Single(editor.Filter("Tactician", "R2")));
+        Assert.Same(row, editor.Upcoming(new("P1", 0, 1), "Taktiker", "R2"));
+        Assert.Equal("Tactician", editor.Plan.Uses.Single().Action);
+    }
 }

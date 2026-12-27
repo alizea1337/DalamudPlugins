@@ -47,7 +47,7 @@ internal sealed class Overlay
                     Frame(dl, a, b);
                 if (settings.ButtonTime)
                 {
-                    string value = ms <= 0 ? "Now" : $"{(ms + 999) / 1000}";
+                    string value = ms <= 0 ? L("Now", "Jetzt") : $"{(ms + 999) / 1000}";
                     var text = ImGui.CalcTextSize(value);
                     var pos = new Vector2((a.X + b.X - text.X) * 0.5f, a.Y);
                     dl.AddRectFilled(pos - new Vector2(3, 1), pos + text + new Vector2(3, 1), U(Back), 3);
@@ -58,9 +58,9 @@ internal sealed class Overlay
 
         if (!settings.Popup && !Moving)
             return settings;
-        var message = Popup.Message(skill.Name, ms);
+        var message = Popup.Message(L(skill.Name, skill.De), ms, German);
         if (Preview != null)
-            message = "Preview · " + message;
+            message = L("Preview · ", "Vorschau · ") + message;
         var size = Vector2.Min(viewport.Size, ImGui.CalcTextSize(message) + new Vector2(40, 26) * S);
         var origin = viewport.Pos + Popup.Position(settings, viewport.Size, size);
         dl.AddRectFilled(origin, origin + size, U(Back, 0.98f), 9 * S);

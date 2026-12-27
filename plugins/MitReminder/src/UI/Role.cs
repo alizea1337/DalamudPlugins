@@ -50,10 +50,10 @@ internal sealed partial class Window
             ImGui.AlignTextToFramePadding();
             Label($"{fight.Code}    {raid.Job} · Lv. {raid.Level}", Accent);
             ImGui.Spacing();
-            Title("Choose your position");
-            Label("Confirm once per visit. Your position stays selected after a wipe.", Muted, true);
+            Title(L("Choose your position", "Position wählen"));
+            Label(L("Confirm once per visit. Your position stays selected after a wipe.", "Einmal bestätigen. Deine Position bleibt nach einem Wipe erhalten."), Muted, true);
             ImGui.Spacing();
-            Label("Group profile", Muted);
+            Label(L("Group profile", "Gruppenprofil"), Muted);
             if (roleProfile != null)
             {
                 ImGui.SetNextItemWidth(-1);
@@ -70,7 +70,7 @@ internal sealed partial class Window
                 }
             }
             else
-                Label("No saved profile yet. Create one or import your group's plan.", Warning, true);
+                Label(L("No saved profile yet. Create one or import your group's plan.", "Kein Profil gespeichert. Erstelle eins oder importiere den Plan deiner Gruppe."), Warning, true);
 
             ImGui.Spacing();
             float w = (Space - 24 * S) / 4f;
@@ -97,19 +97,20 @@ internal sealed partial class Window
                 ImGui.Checkbox("Fake Melee", ref fake);
                 ImGui.EndDisabled();
                 ImGui.SameLine();
-                Label("Ranged job in a melee position", Muted);
+                Label(L("Ranged job in a melee position", "Fernkämpfer auf einem Nahkampfplatz"), Muted);
             }
 
             if (roleProfile != null)
             {
                 var job = roleProfile.Plan.Jobs?.GetValueOrDefault(roleSlot);
                 if (job != null && job != raid.Job)
-                    Label($"The plan lists {job} on {roleSlot}. Only actions available to {raid.Job} can show.", Warning, true);
+                    Label(German ? $"Für {roleSlot} ist {job} geplant. Du siehst nur Aktionen für {raid.Job}." :
+                        $"The plan lists {job} on {roleSlot}. Only actions available to {raid.Job} can show.", Warning, true);
                 else
-                    Label($"{roleSlot} · {raid.Job}   This choice only affects your reminders.", Accent, true);
+                    Label($"{roleSlot} · {raid.Job}" + L("   This choice only affects your reminders.", "   Deine Wahl gilt nur für dich."), Accent, true);
             }
             ImGui.Separator();
-            if (Button("Skip · keep off") || (ImGui.IsWindowFocused() && ImGui.IsKeyPressed(ImGuiKey.Escape)))
+            if (Button(L("Skip · keep off", "Überspringen")) || (ImGui.IsWindowFocused() && ImGui.IsKeyPressed(ImGuiKey.Escape)))
             {
                 showRole = false;
                 raid.Skip();
@@ -117,7 +118,7 @@ internal sealed partial class Window
             ImGui.SameLine();
             if (roleProfile != null)
             {
-                if (Button("Confirm " + roleSlot, true, Space))
+                if (Button(L("Confirm ", "Bestätigen · ") + roleSlot, true, Space))
                 {
                     raid.Confirm(roleProfile, roleSlot, fake, display.LeadMs);
                     showRole = false;
@@ -129,7 +130,7 @@ internal sealed partial class Window
                         Load(fight.Code, roleProfile);
                 }
             }
-            else if (Button("Create or import", true, Space))
+            else if (Button(L("Create or import", "Erstellen oder importieren"), true, Space))
             {
                 raid.Skip();
                 showRole = false;

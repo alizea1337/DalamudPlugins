@@ -30,4 +30,13 @@ public class PopupTests
     {
         Assert.Equal(text, Popup.Message("Feint", ms));
     }
+
+    [Theory]
+    [InlineData(0, "Finte jetzt einsetzen")]
+    [InlineData(990, "Finte in 1 Sekunde einsetzen")]
+    [InlineData(1100, "Finte in 2 Sekunden einsetzen")]
+    public void German_countdown_keeps_the_same_press_time(int ms, string expected)
+    {
+        Assert.Equal(expected, Popup.Message("Finte", ms, german: true));
+    }
 }

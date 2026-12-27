@@ -20,14 +20,14 @@ internal sealed partial class Window
 
     private void Group()
     {
-        Title("Group profile");
-        Label("Profile name", Muted);
+        Title(L("Group profile", "Gruppenprofil"));
+        Label(L("Profile name", "Profilname"), Muted);
         ImGui.SetNextItemWidth(-1);
         ImGui.InputText("##name", ref groupName, 481);
-        if (Button("Rename", enabled: groupName != Plan.Profile))
+        if (Button(L("Rename", "Umbenennen"), enabled: groupName != Plan.Profile))
             Try(() => editor.Change(Plan with { Profile = groupName.Trim() }));
         ImGui.SameLine();
-        if (Button("Save a copy", true, enabled: !combat && !profiles.ReadOnly))
+        if (Button(L("Save a copy", "Kopie speichern"), true, enabled: !combat && !profiles.ReadOnly))
             Try(() =>
             {
                 if (groupName != Plan.Profile)
@@ -35,10 +35,10 @@ internal sealed partial class Window
                 Save(true);
             });
         ImGui.SameLine();
-        if (Button("Back"))
+        if (Button(L("Back", "Zurück")))
             Navigate(ReturnToRow);
 
-        Label("Planned jobs", Muted);
+        Label(L("Planned jobs", "Geplante Jobs"), Muted);
         float width = LabelWidth(Visit.Slots);
         if (ImGui.BeginTable("##jobs", Space >= 2 * (width + 114 * S) ? 2 : 1, ImGuiTableFlags.SizingStretchSame))
         {
@@ -58,28 +58,28 @@ internal sealed partial class Window
             }
             ImGui.EndTable();
         }
-        Label("All eight positions are shared. Your actual job and level decide which reminders you can see.", Muted, true);
+        Label(L("All eight positions are shared. Your actual job and level decide which reminders you can see.", "Der Plan enthält alle acht Plätze. Dein aktueller Job und deine Stufe bestimmen deine Hinweise."), Muted, true);
         if (profiles.ReadOnly)
         {
-            Label("The saved profile file is unreadable. Restoring keeps the damaged file for recovery.", Warning, true);
-            if (Button("Restore last backup", enabled: !combat))
+            Label(L("The saved profile file is unreadable. Restoring keeps the damaged file for recovery.", "Profildatei nicht lesbar. Die beschädigte Datei bleibt beim Wiederherstellen erhalten."), Warning, true);
+            if (Button(L("Restore last backup", "Letzte Sicherung laden"), enabled: !combat))
                 Try(() =>
                 {
                     profiles.RestoreBackup();
                     display = profiles.Display;
-                    Report("Backup restored. Select a saved profile in the toolbar.");
+                    Report(L("Backup restored. Select a saved profile in the toolbar.", "Sicherung geladen. Wähle oben ein gespeichertes Profil."));
                 });
         }
         ImGui.Separator();
         bool useAct = display.UseAct;
         ImGui.BeginDisabled(combat || profiles.ReadOnly);
-        if (ImGui.Checkbox("Use local ACT logs for sync", ref useAct))
+        if (ImGui.Checkbox(L("Use local ACT logs for sync", "Mit lokalem ACT-Log abgleichen"), ref useAct))
         {
             Try(() => profiles.SetDisplay(display with { UseAct = useAct }));
             display = profiles.Display;
         }
         ImGui.EndDisabled();
-        Label("Optional. Reads new FFXIV network log lines during combat. Boss casts work without ACT.", Muted, true);
+        Label(L("Optional. Reads new FFXIV network log lines during combat. Boss casts work without ACT.", "Optional. Liest im Kampf neue Zeilen des FFXIV-Netzwerklogs. Boss-Casts funktionieren auch ohne ACT."), Muted, true);
         DisplayOptions(null);
     }
 
@@ -93,27 +93,27 @@ internal sealed partial class Window
     private void DisplayOptions(Skill? skill)
     {
         ImGui.Separator();
-        Label("My reminders");
+        Label(L("My reminders", "Meine Hinweise"));
         ImGui.SameLine();
         if (!InDuty)
         {
             ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - 184 * S));
             ImGui.AlignTextToFramePadding();
-            Label("Preview job", Muted);
+            Label(L("Preview job", "Job-Vorschau"), Muted);
             ImGui.SameLine();
             if (Choice("previewjob", previewJob, Jobs, out var job, 88 * S))
                 previewJob = job;
-            Hint($"Simulate a job for {Slot}. Choose Plan to use the group's job.");
+            Hint(German ? $"Job für {Slot} testen. Plan verwendet den Job der Gruppe." : $"Simulate a job for {Slot}. Choose Plan to use the group's job.");
         }
         else
             Label($"{Slot} / {MyJob}" + (raid.Visit.FakeMelee ? " · Fake Melee" : ""), Accent);
         ImGui.BeginDisabled(combat || profiles.ReadOnly);
         bool frame = display.Frame, buttonTime = display.ButtonTime, popup = display.Popup;
-        ImGui.Checkbox("Frame", ref frame);
+        ImGui.Checkbox(L("Frame", "Rahmen"), ref frame);
         ImGui.SameLine();
-        ImGui.Checkbox("Time on button", ref buttonTime);
+        ImGui.Checkbox(L("Time on button", "Zeit auf Taste"), ref buttonTime);
         ImGui.SameLine();
-        ImGui.Checkbox("Pop-up", ref popup);
+        ImGui.Checkbox(L("Pop-up", "Pop-up"), ref popup);
         if (frame != display.Frame || buttonTime != display.ButtonTime || popup != display.Popup)
         {
             display = display with { Frame = frame, ButtonTime = buttonTime, Popup = popup };
@@ -123,7 +123,7 @@ internal sealed partial class Window
         }
         if (display.Popup)
         {
-            if (Button(overlay.Moving ? "Done moving" : "Move pop-up"))
+            if (Button(overlay.Moving ? L("Done moving", "Fertig") : L("Move pop-up", "Pop-up verschieben")))
             {
                 if (overlay.Moving)
                 {
@@ -134,19 +134,19 @@ internal sealed partial class Window
                     overlay.Play(skill ?? Actions.Find("Feint", Level)!, display, true);
             }
             ImGui.SameLine();
-            if (Button("Reset position"))
+            if (Button(L("Reset position", "Zurücksetzen")))
             {
                 display = display with { X = .5f, Y = .35f };
                 Try(SaveDisplay);
             }
             if (overlay.Moving)
-                Label("Drag the preview or move it with the arrow keys.", Muted, true);
+                Label(L("Drag the preview or move it with the arrow keys.", "Ziehe die Vorschau oder nutze die Pfeiltasten."), Muted, true);
         }
         ImGui.EndDisabled();
 
         if (!frame && !buttonTime && !popup)
         {
-            Label("All reminders are hidden.", Warning);
+            Label(L("All reminders are hidden.", "Alle Hinweise sind ausgeblendet."), Warning);
             return;
         }
         if (skill == null)
@@ -165,9 +165,10 @@ internal sealed partial class Window
         ImGui.Dummy(new Vector2(72, 72) * S);
         ImGui.SameLine();
         ImGui.BeginGroup();
-        Label($"{skill.Name} · {Seconds(display.LeadMs)} s to press", Accent, true);
-        Label($"Lv. {Level} · {Seconds(skill.DurationMs)} s effect · {Seconds(skill.RecastMs)} s recast", Muted, true);
-        if (Button(overlay.Preview != null ? "Stop preview" : "Play preview", enabled: !combat && !overlay.Moving))
+        Label($"{L(skill.Name, skill.De)} · {Seconds(display.LeadMs)} s" + L(" to press", " bis Einsatz"), Accent, true);
+        Label(German ? $"St. {Level} · {Seconds(skill.DurationMs)} s Dauer · {Seconds(skill.RecastMs)} s Abklingzeit" :
+            $"Lv. {Level} · {Seconds(skill.DurationMs)} s effect · {Seconds(skill.RecastMs)} s recast", Muted, true);
+        if (Button(overlay.Preview != null ? L("Stop preview", "Vorschau stoppen") : L("Play preview", "Vorschau starten"), enabled: !combat && !overlay.Moving))
         {
             if (overlay.Preview != null)
                 overlay.Stop();
@@ -176,6 +177,6 @@ internal sealed partial class Window
         }
         ImGui.EndGroup();
         if (overlay.Preview != null && !overlay.Moving && !hasButton && (frame || buttonTime))
-            Label("No matching visible button. Check the active bar, job and direct action. Macros are skipped.", Warning, true);
+            Label(L("No matching visible button. Check the active bar, job and direct action. Macros are skipped.", "Keine passende Taste sichtbar. Prüfe Leiste, Job und direkte Aktion. Makros werden übersprungen."), Warning, true);
     }
 }

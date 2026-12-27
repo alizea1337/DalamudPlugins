@@ -112,7 +112,8 @@ public sealed class Plugin : IDalamudPlugin
             return;
         try
         {
-            window.Draw(ImGuiHelpers.GlobalScale, battle.Notice, battle.Icons.AsSpan(0, battle.IconCount));
+            window.Draw(ImGuiHelpers.GlobalScale, battle.Notice, battle.Icons.AsSpan(0, battle.IconCount),
+                plugin.UiLanguage == "de");
         }
         catch (Exception ex)
         {
