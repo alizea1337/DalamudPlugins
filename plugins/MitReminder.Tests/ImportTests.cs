@@ -3,6 +3,18 @@ namespace MitReminder.Tests;
 public class ImportTests
 {
     [Fact]
+    public void An_incomplete_row_cannot_replace_the_active_phase_and_slot_columns()
+    {
+        const string sheet = "Phase|Time|Slot|Action|Offset\nP2||M1||\nP2|0:15.2|M1|Feint|-3";
+        var plan = Import.Read(sheet, "M12S", "P1").Plan;
+        Assert.Empty(plan.Review);
+        var use = Assert.Single(plan.Uses);
+        Assert.Equal("p2-aflame-1", use.Event);
+        Assert.Equal("Feint", use.Action);
+        Assert.Equal("M1", use.Slot);
+    }
+
+    [Fact]
     public void A_padded_phase_row_keeps_the_columns_and_changes_the_clock()
     {
         const string sheet = "Time\tM1\tR2\tOffset\n00:15.200\tFeint\t\t-3\nP2\t\t\t\n00:15.200\t\tAddle\t-3";

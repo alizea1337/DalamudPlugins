@@ -134,9 +134,9 @@ internal sealed class Import
         return candidates.Length == 0 ? "," : candidates[0].ToString();
     }
 
-    private static bool IsHeader(string[] fields) =>
+    private static bool IsHeader(string[] fields, bool allowPhaseSpacers = true) =>
         (fields.Any(c => c is "EVENT" or "MECHANIC" or "ZEIT" or "TIME" or "PHASE" or "EREIGNIS" or "PRESS") ||
-         IsPhase(fields[0]) && fields.Skip(1).All(c => c.Length == 0 || IsPosition(c))) &&
+         IsPhase(fields[0]) && fields.Skip(1).All(c => IsPosition(c) || allowPhaseSpacers && c.Length == 0)) &&
         fields.Any(c => IsPosition(c) || c is "SLOT" or "ROLE" or "ACTION" or "SKILL");
 
     private static bool Ignore(string cell)
@@ -167,7 +167,8 @@ internal sealed class Import
             return true;
         }
 
-        if (!IsHeader(fields))
+        // In a table with a Phase column, a row like P2||M1|| can simply lack an action.
+        if (!IsHeader(fields, allowPhaseSpacers: !header.Contains("PHASE")))
             return false;
         header = fields;
         if (IsPhase(fields[0]))
