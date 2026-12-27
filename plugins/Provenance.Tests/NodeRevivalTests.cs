@@ -48,10 +48,10 @@ public sealed class NodeRevivalTests
     public void Four_other_nodes_used_up_are_enough_to_look_at_its_own_spot_again()
     {
         var revival = Begun();
-        foreach (var point in new uint[] { 31353, 31354, 31355 }) revival.UsedUp(Group, point);
+        foreach (var point in new uint[] { 31353, 31354, 31355 }) revival.Closed(Group, point, usedUp: true);
         Assert.True(revival.Working(HardsilverOre, Group, Now));
 
-        revival.UsedUp(Group, 31356);
+        revival.Closed(Group, 31356, usedUp: true);
 
         Assert.False(revival.Working(HardsilverOre, Group, Now));
     }
@@ -61,19 +61,31 @@ public sealed class NodeRevivalTests
     {
         var revival = new NodeRevival();
         Assert.True(revival.Begin(HardsilverOre, Group, Others.Where(s => s.Point is 31353 or 31354).ToList(), Now));
-        revival.UsedUp(Group, 31353);
+        revival.Closed(Group, 31353, usedUp: true);
         Assert.True(revival.Working(HardsilverOre, Group, Now));
 
-        revival.UsedUp(Group, 31354);
+        revival.Closed(Group, 31354, usedUp: true);
 
         Assert.False(revival.Working(HardsilverOre, Group, Now));
+    }
+
+    [Fact]
+    public void A_node_left_with_gathers_on_it_isnt_used_up_but_isnt_opened_again_either()
+    {
+        var revival = Begun();
+        foreach (var point in new uint[] { 31353, 31354, 31355 }) revival.Closed(Group, point, usedUp: true);
+        revival.Closed(Group, 31356, usedUp: false); // nothing on it fitted in the bags
+
+        Assert.True(revival.Working(HardsilverOre, Group, Now));
+        Assert.True(revival.WasOpened(31356));
+        Assert.False(revival.WasOpened(31357));
     }
 
     [Fact]
     public void Nodes_of_another_group_dont_count()
     {
         var revival = Begun();
-        foreach (var point in new uint[] { 1, 2, 3, 4, 5 }) revival.UsedUp(356, point);
+        foreach (var point in new uint[] { 1, 2, 3, 4, 5 }) revival.Closed(356, point, usedUp: true);
 
         Assert.True(revival.Working(HardsilverOre, Group, Now));
     }

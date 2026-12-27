@@ -36,8 +36,8 @@ internal interface IRecipeProduction
     IReadOnlyCollection<uint> FailedFor => [];
     /// <summary>The materials the batch couldn't get, when its failure is theirs.</summary>
     IReadOnlyCollection<uint> FailedItems => [];
-    /// <summary>Those of <see cref="FailedItems"/> whose node was found used up: it comes back later.</summary>
-    IReadOnlyCollection<uint> UsedUp => [];
+    /// <summary>Those of <see cref="FailedItems"/> worth another try later: their node was found used up, or was given up for a few minutes.</summary>
+    IReadOnlyCollection<uint> TryAgain => [];
     /// <summary>Skipped recipes missing an ingredient a confirmed craft used earlier in this batch.</summary>
     IReadOnlyCollection<uint> ShortAfterCraft => [];
 

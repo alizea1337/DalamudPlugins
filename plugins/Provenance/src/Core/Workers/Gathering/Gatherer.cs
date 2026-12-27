@@ -139,6 +139,8 @@ internal sealed unsafe class Gatherer
     private ulong lastNodeObject;
     /// <summary>Its gathering point.</summary>
     private uint lastNodePoint;
+    /// <summary>The node was closed with gathers left on it: nothing on it fitted.</summary>
+    private bool leftEarly;
     /// <summary>
     /// Node objects to leave alone until a moment: the one just gathered (it stays targetable for a moment while it
     /// despawns, and opening it again fails), and one that wouldn't open.
@@ -195,8 +197,14 @@ internal sealed unsafe class Gatherer
     private readonly HashSet<uint> unreachable = new();
     /// <summary>When the gatherer failed because every item still needed is out of reach: those items. Empty otherwise.</summary>
     public IReadOnlyCollection<uint> FailedItems { get; private set; } = [];
-    /// <summary>Those of <see cref="FailedItems"/> given up only because their node was found used up: it comes back later.</summary>
-    public IReadOnlyCollection<uint> UsedUp => FailedItems.Intersect(drops.Items).ToArray();
+    /// <summary>Those of <see cref="FailedItems"/> worth another try later: their node was found used up, or was given up for <see cref="GiveUpFor"/>.</summary>
+    public IReadOnlyCollection<uint> TryAgain { get; private set; } = [];
+    /// <summary>
+    /// With other work to turn to: fail with <see cref="TryAgain"/> rather than stand here until a node that was given up may be tried again.
+    /// </summary>
+    public bool LeaveRatherThanRetry { get; set; }
+    /// <summary>Why a node was last given up.</summary>
+    private string lastGiveUp = "";
 
     private GameCatalog Catalog => core.Plans.Catalog!;
     private Func<IReadOnlySet<uint>> reduceNow = () => new HashSet<uint>();
@@ -271,7 +279,7 @@ internal sealed unsafe class Gatherer
         revival.Clear();
         reviving = false;
         unreachable.Clear();
-        FailedItems = [];
+        FailedItems = TryAgain = [];
         lastVisitEnd = null;
         visitStart = null;
         wasOnNode = false;
@@ -304,7 +312,7 @@ internal sealed unsafe class Gatherer
         luckUsed = false;
         collectableFull = false;
         if (node != null && current != null) MarkVisitedAt(lastNodePosition);
-        if (node != null) revival.UsedUp(node.BaseId, lastNodePoint);
+        if (node != null) revival.Closed(node.BaseId, lastNodePoint, usedUp: !leftEarly);
         if (lastNodeObject != 0) skipNodes[lastNodeObject] = DateTime.UtcNow + JustGathered;
     }
 
@@ -488,7 +496,7 @@ internal sealed unsafe class Gatherer
         var candidates = new List<(GatherTarget Target, GatherPoint Point, long Score)>();
         var closed = new List<(uint Item, TimeSpan? Opens)>();
         var job = GameState.CurrentJob;
-        var skipped = false;
+        var skipped = new HashSet<uint>();
         var homeWorldNeeded = false;
         // Nodes in view that can be opened, by their point: one right here beats a trip to another spawn spot.
         var me = Services.Objects.LocalPlayer?.Position ?? Vector3.Zero;
@@ -510,7 +518,7 @@ internal sealed unsafe class Gatherer
                         : L($"Can't get to where {Catalog.ItemName(t.ItemId)} is gathered."), true);
                 continue;
             }
-            if (givenUp.TryGetValue(a.PointBase, out var until) && DateTime.UtcNow < until) { skipped = true; continue; }
+            if (givenUp.TryGetValue(a.PointBase, out var until) && DateTime.UtcNow < until) { skipped.Add(t.ItemId); continue; }
             Waiting = false;
             WaitingToRetry = false;
             current = t;
@@ -543,7 +551,7 @@ internal sealed unsafe class Gatherer
                     closed.Add((t.ItemId, TimedWindows.Wait(p.TerritoryId, p.BaseId, p.Mask, now)));
                     continue;
                 }
-                if (givenUp.TryGetValue(p.BaseId, out var until) && DateTime.UtcNow < until) { skipped = true; continue; }
+                if (givenUp.TryGetValue(p.BaseId, out var until) && DateTime.UtcNow < until) { skipped.Add(t.ItemId); continue; }
                 // Timed nodes first (short windows), then this zone, then the cheapest teleport; the job already on breaks a tie.
                 var cost = p.TerritoryId == here ? 0 : unlocked.Where(d => d.TerritoryId == p.TerritoryId).Select(d => (int)d.GilCost).DefaultIfEmpty(5000).Min();
                 var near = p.TerritoryId == here && inView.TryGetValue(p.PointId, out var seen) && seen < InView ? seen : (float?)null;
@@ -565,16 +573,24 @@ internal sealed unsafe class Gatherer
         if (stillNeeded.Count > 0 && stillNeeded.All(t => unreachable.Contains(t.ItemId)))
         {
             if (!homeWorldNeeded) FailedItems = stillNeeded.Select(t => t.ItemId).ToArray();
+            TryAgain = FailedItems.Intersect(drops.Items).ToArray();
             Fail(homeWorldNeeded ? L("Return to your Home World to gather at timed nodes, then resume the order.")
                 : L($"Can't gather {string.Join(", ", stillNeeded.Select(t => Catalog.ItemName(t.ItemId)))}: no node you can reach (level, folklore tome, zone, no known position, or a node that couldn't be found, landed at or opened). Get them yourself."));
             return;
         }
         if (NodeChoice.Pick(candidates) is not { } pick)
         {
+            if (LeaveRatherThanRetry && skipped.Count > 0)
+            {
+                FailedItems = stillNeeded.Select(t => t.ItemId).Where(id => skipped.Contains(id) || unreachable.Contains(id)).ToArray();
+                TryAgain = FailedItems.Where(id => skipped.Contains(id) || drops.Items.Contains(id)).ToArray();
+                Fail(lastGiveUp);
+                return;
+            }
             Waiting = true;
-            WaitingToRetry = skipped;
+            WaitingToRetry = skipped.Count > 0;
             lastVisitEnd = null;
-            Status = TimedNodeWindows.WaitingText(closed, Catalog.ItemName, gaveUp: skipped);
+            Status = TimedNodeWindows.WaitingText(closed, Catalog.ItemName, gaveUp: skipped.Count > 0);
             Wait(3);
             return;
         }
@@ -588,7 +604,7 @@ internal sealed unsafe class Gatherer
         // Its own node seen again ends the detour: the way to the others is only worth it while it is gone.
         reviving = revival.Working(pick.Target.ItemId, pick.Point.BaseId, DateTime.UtcNow)
             && !(pick.Point.TerritoryId == here && nodePoints.Any(inView.ContainsKey));
-        if (reviving) nodePoints = OtherPoints(pick.Point, nodePoints).Where(p => !revival.WasUsedUp(p)).ToHashSet();
+        if (reviving) nodePoints = OtherPoints(pick.Point, nodePoints).Where(p => !revival.WasOpened(p)).ToHashSet();
         Go(Step.Gear);
     }
 
@@ -1220,6 +1236,7 @@ internal sealed unsafe class Gatherer
     private void GiveUpGroup(string why, bool nextOpening = false, bool forRun = false)
     {
         var group = node!.BaseId;
+        lastGiveUp = why;
         var times = giveUps[group] = giveUps.GetValueOrDefault(group) + 1;
         if (forRun || times >= MaxGiveUps)
         {
@@ -1354,6 +1371,7 @@ internal sealed unsafe class Gatherer
     private void OnVisitStart()
     {
         lastClick = default;
+        leftEarly = false;
         nodeBusySince = default;
         rareOpenedAt = node is { OncePerWindow: true } ? GameState.ScheduleNow : null;
         lastRareSwing = false;
@@ -1454,6 +1472,7 @@ internal sealed unsafe class Gatherer
         var (useSkills, slot) = PickSlot(slots);
         if (slot == null || (visit != null && !wantHidden && slot.ItemId != current?.ItemId))
         {
+            leftEarly = true;
             Interact.Close("Gathering");
             Wait(1);
             return;

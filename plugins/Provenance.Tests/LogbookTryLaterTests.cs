@@ -1,0 +1,73 @@
+using System;
+using System.Linq;
+using Provenance.Modules.Logbook.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>A node that couldn't be opened or a fishing spot that has to rest kept the Gathering Log and the Fish Guide waiting ten minutes for it.</summary>
+public partial class LogbookSessionTests
+{
+    private const string NoLanding = "Couldn't land next to the Copper Ore node.";
+
+    private static void NoUseNow(Worker worker)
+    {
+        worker.Failure = NoLanding;
+        worker.TryLater = worker.Finished = true;
+    }
+
+    [Fact]
+    public void An_entry_whose_place_is_no_use_right_now_lets_the_others_go_first()
+    {
+        var worker = new Worker();
+        var run = Make(worker, Near, Far);
+        Frames(run, Now);
+        NoUseNow(worker);
+        Frames(run, Now.AddMinutes(1));
+
+        Assert.Equal([Near.Id, Far.Id], worker.Starts.Select(s => s.Id));
+
+        worker.Credit[Far.Id] = true;
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(3));
+        Assert.Equal(2, worker.Starts.Count);
+        Assert.False(run.Paused);
+        Assert.StartsWith("Couldn't get Copper Ore for now. Trying again at ", run.Status);
+
+        Frames(run, Now.AddMinutes(1) + LogSession.TryLaterAfter);
+        Assert.Equal([Near.Id, Far.Id, Near.Id], worker.Starts.Select(s => s.Id));
+    }
+
+    [Fact]
+    public void It_is_left_out_after_three_tries()
+    {
+        var worker = new Worker();
+        var run = Make(worker, Near);
+        var time = Now;
+        Frames(run, time);
+        for (var tries = 1; tries <= LogSession.TryLaterTimes; tries++)
+        {
+            Assert.Equal(tries, worker.Starts.Count);
+            NoUseNow(worker);
+            Frames(run, time = time.AddMinutes(1));
+            Frames(run, time += LogSession.TryLaterAfter);
+        }
+
+        Assert.Equal(LogSession.TryLaterTimes, worker.Starts.Count);
+        Assert.True(run.Paused);
+        Assert.Equal($"Copper Ore — {NoLanding}", run.Status);
+    }
+
+    [Fact]
+    public void A_next_try_beyond_the_run_time_limit_pauses_and_says_so()
+    {
+        var worker = new Worker();
+        var run = Make(worker, Near);
+        Frames(run, Now, Now.AddMinutes(8));
+        NoUseNow(worker);
+        Frames(run, Now.AddMinutes(1), Now.AddMinutes(8));
+
+        Assert.True(run.Paused);
+        Assert.Equal("The next try for Copper Ore would come after your run time limit.", run.Status);
+    }
+}

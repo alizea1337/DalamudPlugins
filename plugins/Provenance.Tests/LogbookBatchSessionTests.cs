@@ -31,7 +31,7 @@ public partial class LogbookBatchSessionTests
         public IReadOnlyCollection<uint> FailedFor { get; set; } = [];
         public IReadOnlyCollection<uint> FailedItems { get; set; } = [];
         public IReadOnlyCollection<uint> ShortAfterCraft { get; set; } = [];
-        public IReadOnlyCollection<uint> UsedUp { get; set; } = [];
+        public IReadOnlyCollection<uint> TryAgain { get; set; } = [];
         public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? HandBack;
         public LogBatchLimits Room = new(100, 5, null);
         public uint CraftingNow;
@@ -69,7 +69,7 @@ public partial class LogbookBatchSessionTests
             Left = [];
             FailedFor = [];
             FailedItems = [];
-            UsedUp = [];
+            TryAgain = [];
             HandBack = null;
         }
         public LogBatchFacts Probe(LogEntry entry)
@@ -1133,6 +1133,33 @@ public partial class LogbookBatchSessionTests
         Frames(run, Now.AddMinutes(58));
         Assert.False(worker.Stopping);
         Assert.Equal(3, worker.Batches.Count);
+    }
+
+    [Fact]
+    public void Due_entries_turned_away_by_the_bags_lead_the_next_batch_before_the_window_closes()
+    {
+        var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 8, Reserve: 5, GilLeft: null) };
+        var saplings = new LogEntry(6, 304, 9, 30, "Elder Saplings");
+        worker.Facts[Cane.Id] = Needs([], [TimedLog], stack: 900);
+        worker.Facts[saplings.Id] = Needs([], [TimedLog], stack: 902);
+        worker.Facts[File.Id] = Needs([Ore], stack: 901);
+        var run = Make(worker, Cane, saplings, File);
+        Frames(run, Now);
+        worker.HandBack = (Now.AddMinutes(61), new[] { TimedLog });
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+        worker.Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null); // room for one new stack now
+        worker.Cost[saplings.Id] = 500; // it ranks last on its own
+        Frames(run, Now.AddMinutes(56));
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(57));
+        Assert.Equal(Ids(Cane), worker.Batches[2].Ids);
+
+        worker.Credit[Cane.Id] = true;
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(62));
+
+        Assert.Equal(Ids(saplings), worker.Batches[3].Ids);
     }
 
     [Fact]

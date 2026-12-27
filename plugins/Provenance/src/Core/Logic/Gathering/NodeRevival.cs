@@ -19,9 +19,9 @@ internal sealed class NodeRevival
     public static readonly TimeSpan Limit = TimeSpan.FromMinutes(4);
 
     private (uint Item, uint Group) current;
-    private int needed;
+    private int needed, usedUp;
     private DateTime until;
-    private readonly HashSet<uint> usedUp = [];
+    private readonly HashSet<uint> opened = [];
     private readonly HashSet<(uint Item, uint Group)> tried = [];
 
     /// <summary>Starts on the group's other points; false when there are none known, or it was tried since the item's own node was last opened.</summary>
@@ -32,22 +32,24 @@ internal sealed class NodeRevival
         current = (item, group);
         needed = Math.Min(Enough, others.Select(s => s.Point).Distinct().Count());
         until = now + Limit;
-        usedUp.Clear();
+        usedUp = 0;
+        opened.Clear();
         return true;
     }
 
     /// <summary>The group's other points are being worked for this item now.</summary>
     public bool Working(uint item, uint group, DateTime now)
-        => item != 0 && current == (item, group) && usedUp.Count < needed && now < until;
+        => item != 0 && current == (item, group) && usedUp < needed && now < until;
 
-    /// <summary>A node was used up at this point (whichever item it was gathered for).</summary>
-    public void UsedUp(uint group, uint point)
+    /// <summary>A node closed at this point (whichever item it was gathered for).</summary>
+    /// <param name="usedUp">Gathered to the end. One left before that stays where it is and brings nothing back.</param>
+    public void Closed(uint group, uint point, bool usedUp)
     {
-        if (group == current.Group) usedUp.Add(point);
+        if (group == current.Group && opened.Add(point) && usedUp) this.usedUp++;
     }
 
-    /// <summary>The node at this point was used up on this detour: it won't be there again.</summary>
-    public bool WasUsedUp(uint point) => usedUp.Contains(point);
+    /// <summary>The node at this point had its turn on this detour.</summary>
+    public bool WasOpened(uint point) => opened.Contains(point);
 
     /// <summary>No other point is left to look at, or the item's own node is back.</summary>
     public void End() => current = default;

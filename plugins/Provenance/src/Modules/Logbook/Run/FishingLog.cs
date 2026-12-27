@@ -39,6 +39,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     private LogEntry? target;
     private bool stopping;
     private bool betweenWindows;
+    public bool TryLater { get; private set; }
     private string? failure;
 
     // Both planning and fishing use the same tackle, spot and window rules. Only a started catch owns any actions.
@@ -87,7 +88,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     {
         if (target != null) return;
         failure = null;
-        NeedsReview = stopping = betweenWindows = false;
+        NeedsReview = stopping = betweenWindows = TryLater = false;
         restock = new BaitRestock();
         if (Recorded(entry) != false) return;
         if (StartBlocker() is { } busy) { failure = busy; NeedsReview = true; return; }
@@ -145,9 +146,15 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
             }
             target = null;
         }
-        else if (!stopping && (fisher.Waiting && fisher.Windowed(target.ItemId) || MissedWindowAtStand(target.ItemId)))
+        else if (!stopping && (fisher.Waiting || MissedWindowAtStand(target.ItemId)))
         {
-            betweenWindows = true;
+            // Waiting for a window the survey can name, or for every usable spot to rest: other fish go first either way.
+            betweenWindows = fisher.Windowed(target.ItemId) && Inspect(target, DateTimeOffset.UtcNow).Blocked == null;
+            if (!betweenWindows)
+            {
+                TryLater = true;
+                failure = L($"No fishing spot for {target.Name} is any use right now.");
+            }
             RequestStop();
         }
         else if (!stopping && fisher.RestockBait is var bait and not 0) BuyBait(bait);
@@ -188,7 +195,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
         baitBuyer.ForgetTurnedAway();
         spending.Reset(core.Config.Security.MaxGilPerRun);
         failure = null;
-        stopping = betweenWindows = NeedsReview = false;
+        stopping = betweenWindows = NeedsReview = TryLater = false;
     }
 
     private long? GilLeft() => spending.Remaining(core.Config.Security.MaxGilPerRun);

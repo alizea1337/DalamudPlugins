@@ -21,7 +21,7 @@ public partial class LogbookBatchSessionTests
         worker.Failure = NoNode;
         worker.FailedFor = Ids(shortOf);
         worker.FailedItems = [Hardsilver];
-        worker.UsedUp = [Hardsilver];
+        worker.TryAgain = [Hardsilver];
         worker.Finished = true;
     }
 
@@ -55,7 +55,7 @@ public partial class LogbookBatchSessionTests
 
         Assert.Single(worker.Batches);
         Assert.False(run.Paused);
-        Assert.StartsWith("Waiting for Iron File: the node it needs is used up.", run.Status);
+        Assert.StartsWith("Couldn't get Iron File for now. Trying again at ", run.Status);
 
         Frames(run, Now.AddMinutes(1) + LogNodeRest.Rest);
 

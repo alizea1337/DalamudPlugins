@@ -20,7 +20,7 @@ namespace Provenance.Modules.Logbook.Run;
 internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
 {
     private static readonly IReadOnlySet<uint> NoCollectables = new HashSet<uint>();
-    private readonly Gatherer gatherer = new(core, (message, _) => DebugLog.Write(LogbookRun.Key, message));
+    private readonly Gatherer gatherer = new(core, (message, _) => DebugLog.Write(LogbookRun.Key, message)) { LeaveRatherThanRetry = true };
     private GatheringSurvey? survey;
     private DateTimeOffset surveyUntil;
     private ulong surveyCharacter;
@@ -45,6 +45,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     public bool InSections => true;
     public string? TakeRepairProblem() => gatherer.TakeRepairProblem();
     public bool WindowClosed { get; private set; }
+    public bool TryLater => Failure != null && gatherer.TryAgain.Count > 0;
     public bool OwnsOutput(LogOutputAction action, uint itemId)
     {
         if (action != LogOutputAction.Gather || current == null) return false;

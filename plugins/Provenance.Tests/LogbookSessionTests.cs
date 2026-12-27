@@ -27,13 +27,14 @@ public partial class LogbookSessionTests
         public string? Failure { get; set; }
         public bool NeedsReview { get; set; }
         public bool WindowClosed { get; set; }
+        public bool TryLater { get; set; }
         public string Status => "Gathering";
         public bool? Recorded(LogEntry entry) => Credit.GetValueOrDefault(entry.Id, false);
         public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now) => Routes.GetValueOrDefault(entry.Id);
         public void Begin(LogEntry entry, int startingGil)
         {
             Starts.Add((entry.Id, startingGil));
-            Stopping = Finished = false;
+            Stopping = Finished = TryLater = false;
             Failure = null;
         }
         public void Tick() { }

@@ -70,6 +70,8 @@ internal interface ILogWorker
     void ResumeHuntCheck() { }
     bool NeedsReview => false;
     bool WindowClosed => false;
+    /// <summary>The worker's <see cref="Failure"/> is about its node or fishing spot right now: the entry is worth another try later.</summary>
+    bool TryLater => false;
     void RequestStop();
     void Cancel();
 }
@@ -100,8 +102,8 @@ internal interface ILogBatchWorker : ILogWorker
     IReadOnlyCollection<uint> FailedFor => [];
     /// <summary>The materials the last batch couldn't get, when its failure is theirs (see <see cref="FailedFor"/>).</summary>
     IReadOnlyCollection<uint> FailedItems => [];
-    /// <summary>Those of <see cref="FailedItems"/> whose node was found used up: it comes back later.</summary>
-    IReadOnlyCollection<uint> UsedUp => [];
+    /// <summary>Those of <see cref="FailedItems"/> worth another try later: their node was found used up, or was given up for a few minutes.</summary>
+    IReadOnlyCollection<uint> TryAgain => [];
     /// <summary>Skipped entries short of a material used by an earlier craft.</summary>
     IReadOnlyCollection<uint> ShortAfterCraft { get; }
     /// <summary>The last batch handed back to wait for a timed node: when it opens and the items still to get.</summary>

@@ -160,7 +160,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
         : core.RecipeProduction.LeftOut.Concat(unavailable).GroupBy(kv => kv.Key).ToDictionary(g => g.Key, g => g.First().Value);
     public IReadOnlyCollection<uint> FailedFor => failure == null ? core.RecipeProduction.FailedFor : [];
     public IReadOnlyCollection<uint> FailedItems => failure == null ? core.RecipeProduction.FailedItems : [];
-    public IReadOnlyCollection<uint> UsedUp => failure == null ? core.RecipeProduction.UsedUp : [];
+    public IReadOnlyCollection<uint> TryAgain => failure == null ? core.RecipeProduction.TryAgain : [];
     public IReadOnlyCollection<uint> ShortAfterCraft => failure == null ? core.RecipeProduction.ShortAfterCraft : [];
     public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack => failure == null ? core.RecipeProduction.WindowHandBack : null;
     public int Progress => core.RecipeProduction.ScripSteps;
