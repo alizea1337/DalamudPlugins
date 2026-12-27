@@ -25,6 +25,9 @@ public class EncountersTests
         Assert.Empty(copy.Uses);
         Assert.Equal(action, data.Phases[0].Anchors[0].ActionId);
         Assert.Equal(at, data.Phases[0].Anchors[0].AtMs);
+        Assert.Equal(data.Hits.Select(h => h.Branch).OfType<string>().Distinct().Order(),
+            (data.BranchGroups ?? []).SelectMany(group => group).Order());
+        Assert.All(copy.Events.Where(e => e.Branch != null), e => Assert.NotEmpty(data.Choice(e.Branch!)));
         foreach (var phase in data.Phases)
         {
             Assert.NotEmpty(phase.Anchors);

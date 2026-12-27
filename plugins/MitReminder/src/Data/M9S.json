@@ -1,5 +1,6 @@
 {
   "fight": "M9S",
+  "branchGroups": [["coffinmaker-alive"], ["first-spread", "first-amp"], ["second-spread", "second-amp"]],
   "source": "https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/raid/r9s.txt",
   "phases": [
     {

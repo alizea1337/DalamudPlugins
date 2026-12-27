@@ -5,12 +5,21 @@ internal sealed record Hit(string Id, string Phase, int AtMs, string Name, strin
     uint[]? Variants = null, bool SyncEffect = false);
 
 // Reference data stays private to the plugin. Each group gets a fresh editable copy.
-internal sealed record EncounterData(string Fight, string Source, Phase[] Phases, Hit[] Hits)
+internal sealed record EncounterData(string Fight, string Source, Phase[] Phases, Hit[] Hits, string[][]? BranchGroups = null)
 {
     private static readonly Dictionary<string, EncounterData> Catalogue =
         Encounter.All.ToDictionary(f => f.Code, f => DataFiles.Read<EncounterData>(f.Code));
 
     public static EncounterData For(string fight) => Catalogue[fight];
+
+    // Only the bundled timeline defines independent choices. Custom branch labels retain their
+    // original meaning as mutually exclusive alternatives within a phase.
+    private readonly Dictionary<string, string> choices = (BranchGroups ?? [])
+        .SelectMany(group => group.Select(branch => (Branch: branch, Choice: group[0])))
+        .Concat(Phases.SelectMany(Casts).Where(a => a.Variant != null).Select(a => (Branch: a.Id, Choice: a.Variant!)))
+        .ToDictionary(item => item.Branch, item => item.Choice);
+
+    public string Choice(string branch) => choices.GetValueOrDefault(branch, "");
 
     public bool UsesOrigin(Plan plan, string phase)
     {
@@ -58,13 +67,15 @@ internal sealed record EncounterData(string Fight, string Source, Phase[] Phases
     {
         var events = Hits.Select(h => new Mechanic(h.Id, h.Phase, h.AtMs, h.Name, h.Kind, h.DamageType, h.Area, h.Branch));
         // Alternative IDs for the same cast share a marker. Keep all signals in the live clock.
-        var markers = Phases.SelectMany(p => p.Anchors.Where(a => !a.Secondary)
-            .DistinctBy(a => (a.Variant ?? a.Id, a.AtMs, a.Name)).SelectMany(a => Markers(p.Id, a)));
+        var markers = Phases.SelectMany(p => Casts(p).SelectMany(a => Markers(p.Id, a)));
 
         return new Plan("MitReminder", 1, Fight, Fight + " · Group plan",
             events.Concat(markers).OrderBy(e => int.Parse(e.Phase.AsSpan(1))).ThenBy(e => e.AtMs).ToList(),
             [], [], "7.58h1 · 2", Phases.ToDictionary(p => p.Id, p => p.Origin));
     }
+
+    private static IEnumerable<Anchor> Casts(Phase phase) => phase.Anchors.Where(a => !a.Secondary)
+        .DistinctBy(a => (a.Variant ?? a.Id, a.AtMs, a.Name));
 
     private static IEnumerable<Mechanic> Markers(string phase, Anchor a)
     {

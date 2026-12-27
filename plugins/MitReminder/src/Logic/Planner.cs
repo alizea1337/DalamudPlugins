@@ -54,15 +54,14 @@ internal static class Planner
             }
         }
         foreach (var group in known.GroupBy(r => (r.Hit.Phase, r.Use.Slot, r.Skill!.CdGroup)))
-            foreach (var path in Paths(group))
+            foreach (var path in Paths(data, group))
                 CheckRecasts(path);
         if (known.Any(r => r.Skill!.SpellRecastMs > 0))
             foreach (var group in known.Where(r => r.Skill!.GlobalRecastMs > 0).GroupBy(r => (r.Hit.Phase, r.Use.Slot)))
-                foreach (var path in Paths(group))
+                foreach (var path in Paths(data, group))
                     CheckRecasts(path, sharedSpells: true);
         foreach (var group in known.Where(r => r.Skill!.Conflict != null).GroupBy(r => (r.Hit.Phase, r.Skill!.Conflict)))
-            foreach (var path in Paths(group))
-                CheckOverlaps(path);
+            CheckOverlaps(data, group);
         return rows;
     }
 
@@ -91,13 +90,18 @@ internal static class Planner
         return null;
     }
 
-    private static IEnumerable<IEnumerable<Planned>> Paths(IEnumerable<Planned> group)
+    private static IEnumerable<IEnumerable<Planned>> Paths(EncounterData data, IEnumerable<Planned> group)
     {
-        var branches = group.Select(r => r.Hit.Branch).OfType<string>().Distinct().ToArray();
-        if (branches.Length == 0)
-            yield return group;
-        foreach (var branch in branches)
-            yield return group.Where(r => r.Hit.Branch == null || r.Hit.Branch == branch);
+        // Simulate each combination once. An independent decision later in the phase still
+        // has to wait for charges spent earlier, whichever alternative the group took.
+        IEnumerable<IEnumerable<Planned>> paths = [group];
+        if (!group.Any(r => r.Hit.Branch != null))
+            return paths;
+        var choices = group.Select(r => r.Hit.Branch).OfType<string>().Distinct().GroupBy(data.Choice);
+        foreach (var options in choices.Where(g => g.Count() > 1))
+            paths = paths.SelectMany(path => options.Select(option => path.Where(r =>
+                r.Hit.Branch is not { } branch || branch == option || data.Choice(branch) != options.Key)));
+        return paths;
     }
 
     private static void CheckRecasts(IEnumerable<Planned> rows, bool sharedSpells = false)
@@ -133,7 +137,7 @@ internal static class Planner
         }
     }
 
-    private static void CheckOverlaps(IEnumerable<Planned> rows)
+    private static void CheckOverlaps(EncounterData data, IEnumerable<Planned> rows)
     {
         var active = new List<(Planned Row, int Until)>();
         foreach (var row in rows.OrderBy(r => r.AppliesAt))
@@ -147,6 +151,8 @@ internal static class Planner
                     continue;
                 }
                 if (Spreads(prior, row) || SeparateTargets(prior, row))
+                    continue;
+                if (prior.Hit.Branch is { } a && row.Hit.Branch is { } b && a != b && data.Choice(a) == data.Choice(b))
                     continue;
                 prior.Problem ??= "These effects do not stack.";
                 row.Problem ??= "These effects do not stack.";

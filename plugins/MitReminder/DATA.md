@@ -85,6 +85,10 @@ Reference sheets include [Action](https://github.com/xivapi/ffxiv-datamining/blo
 and [Status](https://github.com/xivapi/ffxiv-datamining/blob/5d45773d35a859bf2ea25c20616554cb508bc5ae/csv/en/Status.csv)
 from the 7.58h1 data, with job behaviour checked against the [job guides](https://na.finalfantasyxiv.com/jobguide/battle/).
 The planner checks job, level, target category, recast group, charges, duration and known effect conflicts.
+M9S and M11S group alternative mechanic orders separately for each decision. Cooldown checks follow
+each combination, so spending a charge on the first choice can affect the second. Custom branch labels
+remain alternatives within a phase. A single-target shield on MT can coexist with one on OT.
+Deployment Tactics spreads a shield across the party, so the planner checks it against both tanks.
 An active entry in the plan does not guarantee a live reminder. Action status, charges, the intended target
 and the visible direct button are checked again at runtime. A cooldown alone never confirms a successful use.
 The [action status check](https://github.com/aers/FFXIVClientStructs/blob/1f97c64bc2a89ffae4b64cb3eb19551c1b2a708e/FFXIVClientStructs/FFXIV/Client/Game/ActionManager.cs#L102)
