@@ -1,0 +1,132 @@
+namespace MitReminder.Tests;
+
+public class ImportTests
+{
+    [Theory]
+    [InlineData("Phase\tTime\tEvent\tM1\tM2\tOffset\nP1\t00:15.600\tThe Fixer\t\tZermürben\t-3s")]
+    [InlineData("Phase,Time,Event,M1,M2,Offset\nP1,0:15.6,The Fixer,,Feint,-3")]
+    [InlineData("Phase;Time;Event;M1;M2;Offset\nP1;0:15,6;The Fixer;;Feint;-3,0")]
+    [InlineData("Phase|Time|Event|M1|M2|Offset\nP1|0:15.6|The Fixer||Feint|-3")]
+    public void Empty_columns_keep_their_position_and_names_are_normalised(string sheet)
+    {
+        var preview = Import.Read(sheet, "M12S", "P1");
+        var use = Assert.Single(preview.Plan.Uses);
+        Assert.Equal("M2", use.Slot);
+        Assert.Equal("Feint", use.Action);
+        Assert.Equal("p1-fixer-1", use.Event);
+        Assert.Equal(-3000, use.OffsetMs);
+        Assert.Empty(preview.Plan.Review);
+        Assert.Contains(preview.Lines, l => l.Original.Contains("The Fixer") && l.Result.Contains("M2"));
+    }
+
+    [Fact]
+    public void JSON_is_strict_and_conflicts_are_moved_to_individual_questions()
+    {
+        var preview = Import.Read(ExchangeTests.Example().Replace("\"slot\": \"M2\"", "\"slot\": \"M1\""), "M12S", "P1");
+        Assert.Equal("Addle", Assert.Single(preview.Plan.Uses).Action);
+        Assert.Equal(2, preview.Plan.Review.Count);
+        Assert.All(preview.Plan.Review, q => Assert.Contains("recast", q.Reason));
+        Assert.Throws<InvalidDataException>(() => Import.Read("{ broken M1 Feint", "M12S", "P1"));
+        Assert.Throws<InvalidDataException>(() => Import.Read(ExchangeTests.Example(), "M11S", "P1"));
+        Assert.Single(Import.Read(ExchangeTests.Example("fake-melee"), "M12S", "P1").Plan.Review);
+    }
+
+    [Fact]
+    public void Repeated_headers_quoted_line_breaks_and_arrows_do_not_create_extra_presses()
+    {
+        const string input = "Phase,Time,Event,M1,M2,Offset,Notes\n" +
+            "P1,1:37.3,Fourth-wall Fusion,,Feint,-2.3,\"Line one\nLine two\"\n" +
+            "Phase,Time,Event,M1,M2,Offset,Notes\n" +
+            "P1,1:47.3,The Fixer,Feint not needed,➔ Feint,,";
+        var preview = Import.Read(input, "M12S", "P1");
+        Assert.Equal("M2", Assert.Single(preview.Plan.Uses).Slot);
+        Assert.Contains(preview.Lines, line => line.Original.Contains("Line one\nLine two"));
+        var question = Assert.Single(preview.Plan.Review);
+        Assert.Equal("M2", question.Slot);
+        Assert.Contains("continuation", question.Reason);
+        Assert.Equal("p1-fixer-2", question.Event);
+    }
+
+    [Theory]
+    [InlineData("Phase|Time|Event|D1|Offset\nP1|0:15.6|The Fixer|Feint|-3")]
+    [InlineData("Phase|Time|Event|M1\nP1|0:15.6|The Fixer|Feint")]
+    [InlineData("Phase|Time|Event|M1|Offset\nP2|0:15.6|The Fixer|Feint|-3")]
+    [InlineData("Phase|Time|Event|M1|Offset\nP1|0:15.6|The Fixer|Feint or Addle|-3")]
+    [InlineData("Phase|Time|Event|M1|Offset\nP1|0:15.6|The Fixer|Feint*|-3")]
+    [InlineData("Phase|Time|Event|M1|Offset\nP1|0:15.6|The Fixer|Feint|+3s")]
+    [InlineData("P2 | 01:22 | Test | D1 | ➔ Feint")]
+    [InlineData("M1 Feint before pull")]
+    [InlineData("Tower 3 – CU two GCDs earlier if both tanks are marked")]
+    public void Incomplete_rows_remain_visible_and_off(string text)
+    {
+        var preview = Import.Read(text, "M12S", "P1");
+        Assert.Empty(preview.Plan.Uses);
+        Assert.NotEmpty(preview.Plan.Review);
+        Assert.NotEmpty(preview.Lines);
+        Exchange.Write(preview.Plan);
+    }
+
+    [Theory]
+    [InlineData("https://example.invalid/mit\nP2 Home https://example.invalid/link")]
+    [InlineData("/echo M1 Feint\n/ac Feint <t>")]
+    [InlineData("=OPEN(\"url\")")]
+    [InlineData("M1 Feint not needed")]
+    [InlineData("Phase|Time|Event|M1\nP1|00:15.6|The Fixer|=FORMULA()")]
+    [InlineData("   ")]
+    public void Non_plans_cannot_replace_the_active_profile(string text)
+    {
+        Assert.Throws<InvalidDataException>(() => Import.Read(text, "M12S", "P1"));
+    }
+
+    [Fact]
+    public void Explicit_press_times_make_custom_markers_only_for_unambiguous_lines()
+    {
+        var preview = Import.Read("P1 00:12.600 M1 Feint\nP2 0:12.2 R2 Stumpfsinn", "M12S", "P1");
+        Assert.Equal(2, preview.Plan.Uses.Count);
+        var second = preview.Plan.Uses[1];
+        Assert.Equal("Addle", second.Action);
+        Assert.Equal(0, second.OffsetMs);
+        var hit = preview.Plan.Events.Single(h => h.Id == second.Event);
+        Assert.Equal("P2", hit.Phase);
+        Assert.Equal("custom", hit.Kind);
+        Assert.Equal(12200, hit.AtMs);
+    }
+
+    [Fact]
+    public void Accepts_an_explicit_alias_and_matches_a_unique_named_hit_but_never_guesses_a_repeated_one()
+    {
+        var preview = Import.Read("D1=M1\nPhase|Event|D1|Offset\nP1|Visceral Burst|Feint|-3\nP1|The Fixer|Feint|-3", "M12S", "P1");
+        Assert.Equal("M1", Assert.Single(preview.Plan.Uses).Slot);
+        Assert.Equal("p1-buster-1", preview.Plan.Uses[0].Event);
+        Assert.Single(preview.Plan.Review);
+    }
+
+    [Fact]
+    public void One_negated_cell_does_not_hide_the_use_on_the_other_side_of_the_sheet()
+    {
+        var preview = Import.Read("Time|Event|M1|Offset|M2\n0:15.6|The Fixer|Feint|-3|Feint not needed", "M12S", "P1");
+        Assert.Equal("M1", Assert.Single(preview.Plan.Uses).Slot);
+        Assert.Empty(preview.Plan.Review);
+    }
+
+    [Theory]
+    [InlineData("Phase|Time|Event|M1|Offset\nP1|0:15.6|The Fixer|Feint|-3ss")]
+    [InlineData("Phase|Time|Event|M1|Offset\nP1|0:15.6|The Fixer|Feint|-3:00")]
+    [InlineData("Phase|Time|Event|M1|Offset|Condition\nP1|0:15.6|The Fixer|Feint|-3|only if red")]
+    [InlineData("Phase|Time|Press|Event|M1|Offset\nP1|0:15.6|0:08|The Fixer|Feint|-3")]
+    [InlineData("Phase|Time|Event|M1|Offset\nP1|0:15.6|The Fixer|Feint|-3\nP1|0:15.6|The Fixer|Feint|-3")]
+    public void Unclear_timing_conditions_and_duplicates_cannot_silently_activate(string text)
+    {
+        var preview = Import.Read(text, "M12S", "P1");
+        Assert.Empty(preview.Plan.Uses);
+        Assert.NotEmpty(preview.Plan.Review);
+    }
+
+    [Fact]
+    public void A_confirmed_legend_changes_only_subsequent_rows()
+    {
+        var preview = Import.Read("Time|Event|ST|Offset\n0:15.6|The Fixer|Reprisal|-3\nST=OT\n0:15.6|The Fixer|Reprisal|-3", "M12S", "P1");
+        Assert.Equal("OT", Assert.Single(preview.Plan.Uses).Slot);
+        Assert.Null(Assert.Single(preview.Plan.Review).Slot);
+    }
+}
