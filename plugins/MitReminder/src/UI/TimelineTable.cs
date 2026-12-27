@@ -7,6 +7,8 @@ namespace MitReminder.UI;
 
 internal sealed partial class Window
 {
+    private const int SlotsStart = 4;
+
     private void TimelineTable()
     {
         bool compact = Space < 695 * S;
@@ -34,15 +36,15 @@ internal sealed partial class Window
         float font = ImGui.GetFontSize();
         float roleWidth = MathF.Max(26 * S, ImGui.CalcTextSize("MT").X + 9 * S);
         float timeWidth = ImGui.CalcTextSize("00:00.0").X + 31 * S;
-        float damageWidth = ImGui.CalcTextSize("Unknown").X + 11 * S;
         float typeWidth = ImGui.CalcTextSize("AoE · Spread").X + 10 * S;
         float countWidth = ImGui.CalcTextSize("Uses").X + 10 * S;
-        float columns = timeWidth + damageWidth + typeWidth + countWidth;
-        float inner = Math.Max(Space - 13 * S, columns + 8 * roleWidth + 96 * S);
-        roleWidth = Math.Clamp((inner - columns) * 0.079f, roleWidth, MathF.Max(roleWidth, 47 * S));
+        float columns = timeWidth + typeWidth + countWidth;
+        float inner = Math.Max(Space - 13 * S, columns + 8 * roleWidth + 134 * S);
+        roleWidth = Math.Clamp((inner - columns) * 0.071f, roleWidth, MathF.Max(roleWidth, 47 * S));
         float eventWidth = inner - columns - 8 * roleWidth;
         ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, new Vector2(3, 4) * S);
-        bool table = ImGui.BeginTable("##timeline", 13, flags, new Vector2(0, -1), inner);
+        int columnCount = SlotsStart + Visit.Slots.Length;
+        bool table = ImGui.BeginTable("##timeline", columnCount, flags, new Vector2(0, -1), inner);
         try
         {
             if (!table)
@@ -50,21 +52,20 @@ internal sealed partial class Window
             void Column(string name, float width) => ImGui.TableSetupColumn(name, ImGuiTableColumnFlags.WidthFixed, width - 6 * S);
             Column("Time", timeWidth);
             Column("Event", eventWidth);
-            Column("Damage", damageWidth);
             Column("Type", typeWidth);
             Column("Uses", countWidth);
             foreach (var slot in Visit.Slots)
                 Column(slot, roleWidth);
             ImGui.TableSetupScrollFreeze(2, 1);
             ImGui.TableNextRow(ImGuiTableRowFlags.Headers, font + 13 * S);
-            for (int c = 0; c < 13; c++)
+            for (int c = 0; c < columnCount; c++)
             {
                 ImGui.TableSetColumnIndex(c);
-                if (c < 5)
-                    Label(c switch { 0 => "Time", 1 => "Event", 2 => "Damage", 3 => "Type", _ => "Uses" }, Muted);
+                if (c < SlotsStart)
+                    Label(c switch { 0 => "Time", 1 => "Event", 2 => "Type", _ => "Uses" }, Muted);
                 else
                 {
-                    var slot = Visit.Slots[c - 5];
+                    var slot = Visit.Slots[c - SlotsStart];
                     if (slot == Slot)
                         ImGui.TableSetBgColor(ImGuiTableBgTarget.CellBg, U(Selected));
                     ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, (Space - ImGui.CalcTextSize(slot).X) / 2));
@@ -125,14 +126,17 @@ internal sealed partial class Window
         dl.AddCircleFilled(new(tick, (a.Y + b.Y) * .5f), (selected ? 4 : 3) * S, U(selected ? Accent : Edge));
         if (selected)
             dl.AddRectFilled(new(a.X + 3 * S, a.Y), new(a.X + 6 * S, b.Y), U(Accent));
-        if (pickedTime | NextCell(1, row.Hit.Name, row.Count > 0 || selected ? Text : Muted) |
-            NextCell(2, row.Damage, row.DamageColour) | NextCell(3, row.Type, row.Type.Contains("TB") ? Danger : Text) |
-            NextCell(4, row.Count > 0 ? $"[{row.Count}]" : row.Pending > 0 ? "?" : "·", row.Pending > 0 ? Warning : Muted))
+        var picked = pickedTime;
+        if (ImGui.TableSetColumnIndex(1))
+            picked |= EventCell(row, selected);
+        picked |= NextCell(2, row.Type, row.Type.Contains("TB") ? Danger : Text);
+        picked |= NextCell(3, row.Count > 0 ? $"[{row.Count}]" : row.Pending > 0 ? "?" : "·", row.Pending > 0 ? Warning : Muted);
+        if (picked)
             FocusRow(row, null);
 
         for (int i = 0; i < Visit.Slots.Length; i++)
         {
-            if (!ImGui.TableSetColumnIndex(5 + i))
+            if (!ImGui.TableSetColumnIndex(SlotsStart + i))
                 continue;
             var slot = Visit.Slots[i];
             if (slot == Slot && !selected)
@@ -156,6 +160,41 @@ internal sealed partial class Window
         ImGui.PopID();
     }
 
+    private static bool EventCell(EventRow row, bool selected)
+    {
+        var p = ImGui.GetCursorScreenPos();
+        var size = new Vector2(Math.Max(1, Space), ImGui.GetFontSize() + 8 * S);
+        bool clicked = ImGui.Selectable("##event", false, ImGuiSelectableFlags.None, size);
+        var dl = ImGui.GetWindowDrawList();
+        var name = row.Hit.Name;
+        float gap = row.Icon == DamageIcon.None ? 0 : 5 * S;
+        float limit = Math.Max(1, size.X - DamageMarks.Width(row.Icon) - gap);
+        float width = ImGui.CalcTextSize(name).X;
+        bool clipped = width > limit;
+        if (clipped)
+        {
+            int count = Math.Min(name.Length, Math.Max(1, (int)(name.Length * limit / width)));
+            do
+            {
+                name = Short(row.Hit.Name, count--);
+                width = ImGui.CalcTextSize(name).X;
+            } while (width > limit && count > 0);
+        }
+        dl.PushClipRect(p, p + size, true);
+        dl.AddText(p + new Vector2(0, 4 * S), U(row.Count > 0 || selected ? Text : Muted), name);
+        if (row.Icon != DamageIcon.None)
+            DamageMarks.Draw(dl, p + new Vector2(Math.Min(width, limit) + gap, (size.Y - 14 * S) / 2), row.Icon);
+        dl.PopClipRect();
+        if (ImGui.IsItemHovered())
+        {
+            if (row.Icon != DamageIcon.None)
+                Hint(row.Hit.Name + " · " + row.Damage + " damage");
+            else if (clipped)
+                Hint(row.Hit.Name);
+        }
+        return clicked;
+    }
+
     private static bool NextCell(int i, string text, int colour) =>
         ImGui.TableSetColumnIndex(i) && Cell(i.ToString(), text, colour);
 
@@ -171,7 +210,7 @@ internal sealed partial class Window
             dl.AddRect(p, p + size, U(selected ? Accent : colour, 0.75f), 5 * S);
         }
         var measured = ImGui.CalcTextSize(text);
-        float offset = chip || key.Length == 2 || key == "4" ? Math.Max(0, (size.X - measured.X) / 2) :
+        float offset = chip || key.Length == 2 || key == "3" ? Math.Max(0, (size.X - measured.X) / 2) :
             key == "time" ? 6 * S : 0;
         dl.PushClipRect(p, p + size, true);
         if (text == "—")

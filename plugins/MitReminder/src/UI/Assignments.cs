@@ -59,7 +59,7 @@ internal sealed partial class Window
 
         Label($"{row.Hit.Phase} / {row.Time}", Accent);
         ImGui.SameLine();
-        Label(row.Damage == "—" ? Dash : row.Damage, row.DamageColour);
+        Label(row.Damage == "—" ? Dash : row.Damage, DamageMarks.ColourFor(row.Icon));
         ImGui.SameLine();
         Label(row.Hit.Kind == "cast" ? "Cast" : row.Type == "—" ? Dash : row.Type, Muted);
         var afterTitle = ImGui.GetCursorPosY();

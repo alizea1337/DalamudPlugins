@@ -1,7 +1,8 @@
 namespace MitReminder.Logic;
 
 internal sealed record Hit(string Id, string Phase, int AtMs, string Name, string Kind, string DamageType,
-    string Area, uint ActionId, uint DataId, int SourceLine, string? Branch = null, bool Uncertain = false);
+    string Area, uint ActionId, uint DataId, int SourceLine, string? Branch = null, bool Uncertain = false,
+    uint[]? Variants = null);
 
 // Reference data stays private to the plugin. Each group gets a fresh editable copy.
 internal sealed record EncounterData(string Fight, string Source, Phase[] Phases, Hit[] Hits)
@@ -56,7 +57,9 @@ internal sealed record EncounterData(string Fight, string Source, Phase[] Phases
     public Plan Template()
     {
         var events = Hits.Select(h => new Mechanic(h.Id, h.Phase, h.AtMs, h.Name, h.Kind, h.DamageType, h.Area, h.Branch));
-        var markers = Phases.SelectMany(p => p.Anchors.Select(a =>
+        // Alternative IDs for the same cast share a marker. Keep all signals in the live clock.
+        var markers = Phases.SelectMany(p => p.Anchors
+            .DistinctBy(a => (a.Variant ?? a.Id, a.AtMs, a.Name)).Select(a =>
             new Mechanic(a.Id, p.Id, a.AtMs, a.Name + " · Cast", "cast", "none", "none",
                 a.Variant == null ? null : a.Id)));
 

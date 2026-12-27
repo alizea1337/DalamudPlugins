@@ -3,19 +3,23 @@ namespace MitReminder.Tests;
 public class EditorTests
 {
     [Fact]
-    public void M9S_damage_is_blue_or_orange_text_and_type_is_independent()
+    public void M9S_uses_a_wand_or_sword_beside_the_event_and_keeps_damage_searchable()
     {
         var editor = new Editor(EncounterData.For("M9S").Template());
         var buster = editor.Rows.First(r => r.Hit.Name == "Hardcore");
         Assert.Equal("Magic", buster.Damage);
-        Assert.Equal(0x9FCAFF, buster.DamageColour);
+        Assert.Equal(DamageIcon.Wand, buster.Icon);
         Assert.Equal("AoE + TB", buster.Type);
         var stomp = editor.Rows.First(r => r.Hit.Name == "Vamp Stomp");
         Assert.Equal("Physical", stomp.Damage);
-        Assert.Equal(0xFFB484, stomp.DamageColour);
+        Assert.Equal(DamageIcon.Sword, stomp.Icon);
         Assert.Equal("AoE", stomp.Type);
         var cast = editor.Rows.First(r => r.Hit.Kind == "cast");
         Assert.Equal("—", cast.Damage);
+        Assert.Equal(DamageIcon.None, cast.Icon);
+        Assert.Equal(DamageIcon.Both, new EventRow(stomp.Hit with { DamageType = "mixed" }).Icon);
+        Assert.Equal(DamageIcon.Unknown, new EventRow(stomp.Hit with { DamageType = null }).Icon);
+        Assert.Equal(DamageIcon.Untyped, new EventRow(stomp.Hit with { DamageType = "untyped" }).Icon);
         Assert.Equal("—", cast.Type);
         Assert.Contains("Cast", cast.Hit.Name);
         Assert.Contains(stomp, editor.Filter("physical", null));

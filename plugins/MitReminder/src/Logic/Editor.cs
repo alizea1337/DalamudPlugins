@@ -1,5 +1,7 @@
 namespace MitReminder.Logic;
 
+internal enum DamageIcon { None, Sword, Wand, Both, Untyped, Unknown }
+
 internal sealed class EventRow(Mechanic hit)
 {
     public Mechanic Hit { get; } = hit;
@@ -27,14 +29,15 @@ internal sealed class EventRow(Mechanic hit)
         int tenths = (ms + 50) / 100;
         return $"{tenths / 600:00}:{tenths / 10 % 60:00}.{tenths % 10}";
     }
-    public string Damage { get; } = hit.Kind is "cast" or "preparation" ? "—" : hit.DamageType switch
+    public DamageIcon Icon { get; } = hit.Kind is "cast" or "preparation" ? DamageIcon.None : hit.DamageType switch
     {
-        "magical" => "Magic", "physical" => "Physical", "mixed" => "Mixed",
-        "untyped" => "Untyped", "none" => "—", _ => "Unknown"
+        "magical" => DamageIcon.Wand, "physical" => DamageIcon.Sword, "mixed" => DamageIcon.Both,
+        "untyped" => DamageIcon.Untyped, "none" => DamageIcon.None, _ => DamageIcon.Unknown
     };
-    public int DamageColour { get; } = hit.DamageType switch
+    public string Damage => Icon switch
     {
-        "magical" => 0x9FCAFF, "physical" => 0xFFB484, _ => 0xBDCDDF
+        DamageIcon.Wand => "Magic", DamageIcon.Sword => "Physical", DamageIcon.Both => "Mixed",
+        DamageIcon.Untyped => "Untyped", DamageIcon.None => "—", _ => "Unknown"
     };
     public string Type { get; } = hit.Kind switch
     {

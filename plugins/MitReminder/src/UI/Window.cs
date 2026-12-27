@@ -133,7 +133,7 @@ internal sealed partial class Window : IDisposable
     }
 
     private static string Short(string value, int max) =>
-        value.Length <= max ? value : value[..(char.IsHighSurrogate(value[max - 1]) ? max - 1 : max)] + "…";
+        value.Length <= max ? value : value[..(char.IsHighSurrogate(value[max - 1]) ? max - 1 : max)] + "...";
 
     public void OnFrame(bool inCombat)
     {

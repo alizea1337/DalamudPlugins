@@ -60,6 +60,8 @@ void Show(string name, int width, int height, float scale)
         for (int i = 0; i < 4; i++)
             Frame();
         renderer.Save(Path.Combine(folder, file + "-" + width + ".png"));
+        if (width is 1402 or 1350 && file == name)
+            File.Copy(Path.Combine(folder, file + "-" + width + ".png"), Path.Combine(folder, name + ".png"), true);
     }
 
     void Click(float x, float y)
@@ -93,10 +95,16 @@ void Show(string name, int width, int height, float scale)
     Capture(name);
     if (name == "M9S")
     {
-        if (!Renderer.HasColour(0x9FCAFF, 0, width * .58f) || !Renderer.HasColour(0xFFB484, 0, width * .58f))
-            throw new InvalidOperationException("The M9S timeline did not draw both damage text colours.");
+        if (!Renderer.HasColour(0xDE8DFF, 0, width * .4f) || !Renderer.HasColour(0x59BFFF, 0, width * .4f))
+            throw new InvalidOperationException("The event names are missing the lilac wand or the blue sword.");
         if (width != 1402)
             return;
+        var io = ImGui.GetIO();
+        io.AddMousePosEvent(312, 212);
+        Frame();
+        io.AddMouseWheelEvent(0, -3);
+        Frame();
+        io.AddMousePosEvent(-1, -1);
         Click(1018, 464);
         if (window.Preview?.Name != "Tactician")
             throw new InvalidOperationException("The R2 chip did not open Tactician.");
@@ -113,6 +121,8 @@ void Show(string name, int width, int height, float scale)
         if (profiles.Display is not { Frame: true, ButtonTime: true, Popup: true })
             throw new InvalidOperationException("The time and pop-up options must be independent of the frame.");
         Capture("Settings");
+        Click(155, 217);
+        Capture("Half-Moon");
         Click(731, 26);
         Capture("Group");
         Click(995, 26);

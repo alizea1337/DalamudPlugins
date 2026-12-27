@@ -93,4 +93,28 @@ public class EncountersTests
         clock.Begin(0, late: true);
         Assert.Null(clock.Update(10200, [TimelineTests.Aflame]));
     }
+
+    [Fact]
+    public void The_M9S_pair_keeps_both_damage_symbols_separate_from_the_cast()
+    {
+        var rows = new Editor(EncounterData.For("M9S").Template()).Rows;
+        var marker = Assert.Single(rows, r => r.Hit.Name == "Half Moon · Cast" && r.Hit.AtMs == 70000);
+        Assert.Equal(DamageIcon.None, marker.Icon);
+        foreach (var time in new[] { 75100, 78100, 92500, 95500, 109800, 112800, 119900, 122900 })
+        {
+            var pair = rows.Where(r => r.Hit.AtMs == time).ToArray();
+            Assert.Collection(pair,
+                sword =>
+                {
+                    Assert.Equal("Coffinfiller", sword.Hit.Name);
+                    Assert.Equal(DamageIcon.Sword, sword.Icon);
+                    Assert.NotNull(sword.Hit.Branch);
+                },
+                wand =>
+                {
+                    Assert.Equal("Half Moon", wand.Hit.Name);
+                    Assert.Equal(DamageIcon.Wand, wand.Icon);
+                });
+        }
+    }
 }
