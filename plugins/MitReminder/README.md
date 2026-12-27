@@ -84,6 +84,10 @@ You can save the draft with open questions and notes. Both stay in the shared pr
   separate Meteor target to check. Planned ranged jobs take precedence over the R1 and R2 defaults.
   The LB3 labels follow your planned tank jobs. Changing jobs leaves the original source and cooldowns
   intact, so choose the matching tank profile when you change the line-up.
+- In the full-party TOP profiles, choose your healers and ranged jobs in the offline picker before
+  importing. Both melee positions have Feint. **Notes** includes suggested healer sets, conditional
+  uses and manual healer LB3 calls. Check the actual Magic Number debuff before using healer LB3.
+  Pet commands, setup actions and ground placement are for planning only.
 - **Mine** includes your open questions and notes. While reviewing outside combat the selected event
   stays visible even if your search would hide it. Pasted source text is available until you switch plans.
   The shared profile contains the questions and source references, without a copy of the pasted rows.

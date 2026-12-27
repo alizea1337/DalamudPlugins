@@ -12,6 +12,13 @@ In the twelve **LPDU TOP · Tank timings v1** profiles, **Review** has two propo
 The [EU index](https://ultimateuncoiled.com/top-pug-strats/) links the general sheet and an older tank guide.
 The table uses the older guide for two target rules where the general sheet leaves the choice open.
 
+The party picker adds the five phase tabs to these tank plans. Choose one H1, one H2, a physical
+ranged DPS and a caster. M1 and M2 each have Feint. The [opening healer sets](https://docs.google.com/spreadsheets/d/1Dlnye-i7SZ0ZZ7TY7r8SKMu3nMj_PZI45zy2QqDzuCU/edit?gid=871196336#gid=871196336)
+are proposals. Check cooldowns on fast kills, especially Tactician between P4 Stack 2 and P5 Delta.
+The [P6 sheet](https://docs.google.com/spreadsheets/d/1Dlnye-i7SZ0ZZ7TY7r8SKMu3nMj_PZI45zy2QqDzuCU/edit?gid=197143206#gid=197143206)
+assigns healer LB3 to H1 after Magic Number 1 and H2 after Magic Number 2.
+Wait for the [debuff to appear](https://www.icy-veins.com/ffxiv/the-omega-protocol-ultimate-phase-6-guide).
+
 | Mechanic | How to handle it |
 | --- | --- |
 | [P1 Loop 4](https://docs.google.com/spreadsheets/d/1Dlnye-i7SZ0ZZ7TY7r8SKMu3nMj_PZI45zy2QqDzuCU/edit?gid=871196336#gid=871196336&range=A3:C3) | Both tanks protect a player marked 4. In the [tank guide, row 12](https://docs.google.com/spreadsheets/d/e/2PACX-1vQk7IEVI0Y3nOhqMHhaU7aVq7dbo1343E-DCYb-shPaaZ56HUeWH5E2R75s3PbHZTw4GNdRj3BYDRPp/pubhtml#gid=1240954436), read the party list from the top. MT takes the first 4 and OT the second. Agree on the list order. If you have your own mark, use your self version. PLD uses Holy Sheltron, WAR uses Bloodwhetting, GNB and DRK can target themselves. The player changes every pull. |

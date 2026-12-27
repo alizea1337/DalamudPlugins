@@ -130,18 +130,30 @@ internal static class Planner
     private static void CheckOverlaps(IEnumerable<Planned> rows)
     {
         Planned? longest = null;
+        int end = 0;
         foreach (var row in rows)
         {
-            int end = longest == null ? 0 : longest.Press + longest.Skill!.DurationMs;
-            if (longest != null && end > row.Press)
+            if (longest != null && end > row.Press && !Spreads(longest, row))
             {
                 longest.Problem ??= "These effects do not stack.";
                 row.Problem ??= "These effects do not stack.";
             }
-            if (row.Press + row.Skill!.DurationMs >= end)
+            // A GCD barrier may be consumed on the planned hit. Its 30s expiry does not
+            // prevent a new shield after that hit. A clock marker alone consumes nothing.
+            int until = row.Skill!.Conflict == "galvanize" && row.Hit.Kind is not ("cast" or "custom")
+                ? row.Hit.AtMs : row.Press + row.Skill.CastMs + row.Skill.DurationMs;
+            if (until >= end)
+            {
                 longest = row;
+                end = until;
+            }
         }
     }
+
+    private static bool Spreads(Planned prior, Planned next) =>
+        prior.Skill!.Name == "Adloquium" && next.Skill!.Name == "Deployment Tactics" &&
+        prior.Hit.Id == next.Hit.Id && prior.Use.Slot == next.Use.Slot && prior.Use.Target == next.Use.Target &&
+        prior.Press + prior.Skill.CastMs < next.Press;
 
     public static Skill? Suggest(Plan plan, int index, string job, int level)
     {

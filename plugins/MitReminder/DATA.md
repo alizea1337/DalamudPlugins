@@ -79,7 +79,7 @@ The game does not wait on disk reads.
 
 ## Actions
 
-The [action catalogue](src/Data/actions.json) contains 82 defensive actions and English and German names.
+The [action catalogue](src/Data/actions.json) contains 89 defensive and support actions with English and German names.
 Reference sheets include [Action](https://github.com/xivapi/ffxiv-datamining/blob/5d45773d35a859bf2ea25c20616554cb508bc5ae/csv/en/Action.csv),
 [AttackType](https://github.com/xivapi/ffxiv-datamining/blob/5d45773d35a859bf2ea25c20616554cb508bc5ae/csv/en/AttackType.csv)
 and [Status](https://github.com/xivapi/ffxiv-datamining/blob/5d45773d35a859bf2ea25c20616554cb508bc5ae/csv/en/Status.csv)
@@ -87,6 +87,12 @@ from the 7.58h1 data, with job behaviour checked against the [job guides](https:
 The planner checks job, level, target category, recast group, charges, duration and known effect conflicts.
 An active entry in the plan does not guarantee a live reminder. Action status, charges, the intended target
 and the visible direct button are checked again at runtime. A cooldown alone never confirms a successful use.
+
+The TOP party plans include Liturgy of the Bell, Dissipation, Summon Seraph, Aspected Helios, Macrocosmos,
+Zoe and Physis II as planning entries. Track setup, healing, pet commands and placement yourself.
+The planner accepts Adloquium followed by Deployment Tactics on the same player after the cast finishes.
+It allows a new barrier after a planned hit that may consume the previous one. It cannot tell how much
+of a shield survived the hit.
 
 ## Checks before release
 

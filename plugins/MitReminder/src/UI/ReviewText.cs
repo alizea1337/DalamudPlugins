@@ -33,6 +33,7 @@ internal sealed partial class Window
             case ReviewKind.Optional:
                 return q.Event switch
                 {
+                    "p2-f-autos" or "p4-7b7f-2" => q.Reason,
                     "p2-7b34-1" => "Use only if the 120s cooldown from P1 is ready. This timing needs at least 128.7s between the starts of P1 and P2. Otherwise arrange help.",
                     "p5-blind-check" => "Before Blind Faith, use party mitigation only if it is ready after Omega. Check the transition manually.",
                     _ => $"Protect {q.Target} during Living Dead if you have spare resources. Keep 3,000 MP for TBN and save charges for your own hits."
