@@ -148,6 +148,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         if (Kind == LogKind.Crafting)
             foreach (var entry in recordedNow) sales!.RecipeCompleted(entry.Id);
         foreach (var note in run.TakeNotes()) Note(note);
+        if (disciplines[Kind].TakeRepairProblem() is { } repair) Note(repair);
         if (run.Current != previous && run.Current is { } next) Note(L($"Working on {next.Name} (log entry {next.Id})."));
         if (!run.Active || run.Paused) Note(run.Status);
         if (!run.Active) DropSales();

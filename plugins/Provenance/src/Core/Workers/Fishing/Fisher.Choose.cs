@@ -379,7 +379,8 @@ internal sealed partial class Fisher
         Waiting = false;
         if (SomethingOut) { Settle(Step.Choose); return; }
         if (pausing) { PauseOnceIn(); return; }
-        if (allowUpkeep && upkeep.Begin(neededCollectables, reduceNow())) { Go(Step.Upkeep); return; }
+        // Without upkeep (the Fish Guide, the Diadem) materia and reduction are left alone, but the gear wears all the same.
+        if (allowUpkeep ? upkeep.Begin(neededCollectables, reduceNow()) : upkeep.BeginRepair()) { Go(Step.Upkeep); return; }
 
         var needed = targets.Where(t => left(t) > 0).ToList();
         if (needed.Count == 0)

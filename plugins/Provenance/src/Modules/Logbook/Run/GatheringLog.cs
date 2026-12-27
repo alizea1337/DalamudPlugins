@@ -43,6 +43,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     public string? Failure => Finished || NeedsReview ? pendingFailure : null;
     public bool NeedsReview { get; private set; }
     public bool InSections => true;
+    public string? TakeRepairProblem() => gatherer.TakeRepairProblem();
     public bool WindowClosed { get; private set; }
     public bool OwnsOutput(LogOutputAction action, uint itemId)
     {

@@ -12,6 +12,8 @@ internal interface ILogDiscipline : ILogWorker
     bool OwnsOutput(LogOutputAction action, uint itemId);
     /// <summary>A vendor purchase confirmed since the last call; null when there is none.</summary>
     (uint Item, int Amount)? TakePurchase() => null;
+    /// <summary>Why a gear repair failed since the last call; null when none did.</summary>
+    string? TakeRepairProblem() => null;
     /// <summary>Release character-specific caches or subscriptions, even when the discipline is idle.</summary>
     void Reset() { }
 }

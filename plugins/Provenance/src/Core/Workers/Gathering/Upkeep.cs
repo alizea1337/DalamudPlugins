@@ -194,6 +194,16 @@ internal sealed unsafe class Upkeep
         return false;
     }
 
+    private string? repairProblem;
+
+    /// <summary>Why the last repair failed, once: for a run whose log doesn't show the worker's own lines (the Logbook).</summary>
+    public string? TakeRepairProblem()
+    {
+        var why = repairProblem;
+        repairProblem = null;
+        return why;
+    }
+
     private bool RepairDue => repairs.Due(core.Config.Crafting.RepairBelow, GameState.LowestGearCondition(), DateTime.UtcNow);
 
     /// <summary>Starts a repair when gathering or fishing gear is worn below "Repair gear below". True when it started.</summary>
@@ -216,8 +226,10 @@ internal sealed unsafe class Upkeep
 
     private void RepairTick(DateTime now)
     {
-        if (!RepairDue) { Finish(null); return; }
-        switch (repairLimits.BeforeInput(now, Scene.Busy, deadline))
+        var ready = repairLimits.BeforeInput(now, Scene.Busy, deadline);
+        // Not before the scene is over: the Repair window can't be closed during one.
+        if (ready != RepairReadiness.Wait && !RepairDue) { Finish(null); return; }
+        switch (ready)
         {
             case RepairReadiness.Wait: Wait(0.2); return;
             case RepairReadiness.TimedOut: RepairFailed(SelfRepair.TimedOut); return;
@@ -230,6 +242,7 @@ internal sealed unsafe class Upkeep
         void RepairFailed(string why)
         {
             repairs.Failed(now);
+            repairProblem = why;
             log(why, true);
             Finish(null);
         }

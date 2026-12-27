@@ -114,7 +114,7 @@ internal sealed class NavigationPage : Page
             }, Palette.TextMuted);
         }
         ImGui.Dummy(new Vector2(0, 10 * s));
-        var cityHint = L("Limsa Lominsa, Gridania or Ul'dah: when that city sells what a run needs to buy for gil, it buys there. A vendor where your character already is comes first, unless that is another of the three cities. Automatic: the nearest vendor.");
+        var cityHint = L("Limsa Lominsa, Gridania or Ul'dah: when that city sells what a run needs to buy for gil, it buys there. A vendor the run visits anyway, or one where your character already is outside the three cities, comes first. Automatic: the nearest vendor.");
         using (Ui.Setting(L("Preferred city for shopping"), cityHint))
         {
             var pick = (int)nav.ShopCity;
