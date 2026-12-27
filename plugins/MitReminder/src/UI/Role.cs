@@ -1,0 +1,151 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using MitReminder.Logic;
+using static MitReminder.UI.Kit;
+
+namespace MitReminder.UI;
+
+internal sealed partial class Window
+{
+    private string? roleFight;
+
+    private void AskRole()
+    {
+        if (raid.Visit.Fight is not { } fight)
+            return;
+        roleFight = fight.Code;
+        roleProfile = profiles.For(fight.Code).FirstOrDefault(p => p.Id == raid.ProfileId) ?? DefaultProfile(fight.Code);
+        roleSlot = raid.Visit.Slot ?? profiles.Last(fight.Code)?.Slot ?? "M1";
+        fake = IsRanged() || (profiles.Last(fight.Code)?.FakeMelee ?? false);
+        showRole = true;
+        overlay.Stop();
+    }
+
+    private bool IsRanged() => raid.Job is "BRD" or "DNC" or "MCH" or "RDM" or "SMN" or "BLM" or "PCT";
+
+    private void RememberChoice()
+    {
+        if (raid.Visit is { Fight: { } fight, Slot: { } slot } && raid.ProfileId is { } id && !profiles.ReadOnly)
+            Try(() => profiles.Remember(fight.Code, id, slot, raid.Visit.FakeMelee));
+    }
+
+    private void DrawRole()
+    {
+        if (raid.Visit.Fight is not { } fight)
+            return;
+        var viewport = ImGui.GetMainViewport();
+        ImGui.SetNextWindowPos(viewport.WorkPos + viewport.WorkSize * 0.5f, ImGuiCond.Appearing, new Vector2(0.5f));
+        ImGui.SetNextWindowSizeConstraints(new Vector2(Math.Min(viewport.WorkSize.X, 478 * S), 0),
+            Vector2.Min(viewport.WorkSize, new Vector2(478 * S, 620 * S)));
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, Colour(Surface));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(20, 17) * S);
+        bool draw = ImGui.Begin("Choose your position###MitReminderRole", ImGuiWindowFlags.NoTitleBar |
+            ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings);
+        try
+        {
+            if (!draw)
+                return;
+            Brand();
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            Label($"{fight.Code}    {raid.Job} · Lv. {raid.Level}", Accent);
+            ImGui.Spacing();
+            Title("Choose your position");
+            Label("Confirm once per visit. Your position stays selected after a wipe.", Muted, true);
+            ImGui.Spacing();
+            Label("Group profile", Muted);
+            if (roleProfile != null)
+            {
+                ImGui.SetNextItemWidth(-1);
+                if (ImGui.BeginCombo("##roleprofile", roleProfile.Plan.Profile))
+                {
+                    foreach (var item in profiles.For(fight.Code))
+                    {
+                        ImGui.PushID(item.Id.ToString());
+                        if (ImGui.Selectable(item.Plan.Profile.Replace("##", "# #"), roleProfile.Id == item.Id))
+                            roleProfile = item;
+                        ImGui.PopID();
+                    }
+                    ImGui.EndCombo();
+                }
+            }
+            else
+                Label("No saved profile yet. Create one or import your group's plan.", Warning, true);
+
+            ImGui.Spacing();
+            float w = (Space - 24 * S) / 4f;
+            for (int i = 0; i < Visit.Slots.Length; i++)
+            {
+                if (i % 4 != 0)
+                    ImGui.SameLine();
+                string slot = Visit.Slots[i];
+                var job = roleProfile?.Plan.Jobs?.GetValueOrDefault(slot) ?? Dash;
+                ImGui.PushStyleColor(ImGuiCol.Text, Colour(slot == roleSlot ? Accent : Role(slot)));
+                ImGui.PushStyleColor(ImGuiCol.Button, Colour(slot == roleSlot ? Selected : Raised));
+                ImGui.PushStyleColor(ImGuiCol.Border, Colour(slot == roleSlot ? Accent : Edge));
+                if (Button(slot + "\n" + job, width: w))
+                {
+                    roleSlot = slot;
+                    fake = IsRanged();
+                }
+                ImGui.PopStyleColor(3);
+            }
+
+            if (roleSlot is "M1" or "M2")
+            {
+                ImGui.BeginDisabled(IsRanged());
+                ImGui.Checkbox("Fake Melee", ref fake);
+                ImGui.EndDisabled();
+                ImGui.SameLine();
+                Label("Ranged job in a melee position", Muted);
+            }
+
+            if (roleProfile != null)
+            {
+                var job = roleProfile.Plan.Jobs?.GetValueOrDefault(roleSlot);
+                if (job != null && job != raid.Job)
+                    Label($"The plan lists {job} on {roleSlot}. Only actions available to {raid.Job} can show.", Warning, true);
+                else
+                    Label($"{roleSlot} · {raid.Job}   This choice only affects your reminders.", Accent, true);
+            }
+            ImGui.Separator();
+            if (Button("Skip · keep off") || (ImGui.IsWindowFocused() && ImGui.IsKeyPressed(ImGuiKey.Escape)))
+            {
+                showRole = false;
+                raid.Skip();
+            }
+            ImGui.SameLine();
+            if (roleProfile != null)
+            {
+                if (Button("Confirm " + roleSlot, true, Space))
+                {
+                    raid.Confirm(roleProfile, roleSlot, fake, display.LeadMs);
+                    showRole = false;
+                    if (combat)
+                        stashChoice = true;
+                    else
+                        RememberChoice();
+                    if (!editor.Dirty)
+                        Load(fight.Code, roleProfile);
+                }
+            }
+            else if (Button("Create or import", true, Space))
+            {
+                raid.Skip();
+                showRole = false;
+                Open = true;
+                Switch(() =>
+                {
+                    Load(fight.Code, null);
+                    ShowGroup();
+                });
+            }
+        }
+        finally
+        {
+            ImGui.End();
+            ImGui.PopStyleVar();
+            ImGui.PopStyleColor();
+        }
+    }
+}

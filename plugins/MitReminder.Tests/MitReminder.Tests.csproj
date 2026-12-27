@@ -8,6 +8,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="Preview/**/*.cs" />
     <Compile Include="../MitReminder/src/Logic/**/*.cs" />
     <EmbeddedResource Include="../MitReminder/src/Data/*.json" LogicalName="MitReminder.Data.%(Filename)%(Extension)" />
     <None Include="../MitReminder/examples/*.json" Link="examples/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
