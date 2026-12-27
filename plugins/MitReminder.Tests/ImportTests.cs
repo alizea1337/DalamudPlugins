@@ -2,6 +2,44 @@ namespace MitReminder.Tests;
 
 public class ImportTests
 {
+    [Fact]
+    public void A_padded_phase_row_keeps_the_columns_and_changes_the_clock()
+    {
+        const string sheet = "Time\tM1\tR2\tOffset\n00:15.200\tFeint\t\t-3\nP2\t\t\t\n00:15.200\t\tAddle\t-3";
+        var plan = Import.Read(sheet, "M12S", "P1").Plan;
+        Assert.Empty(plan.Review);
+        Assert.Equal(["p1-fixer-1", "p2-aflame-1"], plan.Uses.Select(u => u.Event));
+
+        var markers = Import.Read("Press|M1\nP2| \n0:12.0|Feint", "M12S", "P1").Plan;
+        Assert.Equal("P2", markers.Events.Single(e => e.Id == Assert.Single(markers.Uses).Event).Phase);
+    }
+
+    [Theory]
+    [InlineData("Time|Event|M1|Offset||\n0:15.2|The Fixer|Feint|-3||")]
+    [InlineData("Time,,Event,M1,,Offset\n0:15.2,,The Fixer,Feint,,-3")]
+    [InlineData("Time,Event,M1,Offset,Notes\n0:15.2,The Fixer,Feint,-3,\"Hold position; watch cast\"")]
+    [InlineData("\"Time\",\"M1\",\"Offset\",\"Notes\"\n0:15.2,Feint,-3,\"north|south\"")]
+    [InlineData("Time;M1;Offset;Notes\n0:15,2;Feint;-3,0;\"north, then east|south\"")]
+    [InlineData("Time|M1|Offset|Notes\n0:15.2|Feint|-3|\"Hold\tposition\"")]
+    public void Spacer_columns_and_quoted_notes_do_not_change_table_columns(string source)
+    {
+        var plan = Import.Read(source, "M12S", "P1").Plan;
+        Assert.Empty(plan.Review);
+        Assert.Equal("p1-fixer-1", Assert.Single(plan.Uses).Event);
+    }
+
+    [Theory]
+    [InlineData("Time|M1|Offset||\n0:15.2|Feint|-3||only if red")]
+    [InlineData("Time|M1|Offset|\n0:15.2|Feint|-3|only if red")]
+    [InlineData("Time|M1|Offset|Notes|Notes\n0:15.2|Feint|-3||")]
+    [InlineData("Time,M1,Offset,Notes\n0:15.2,Feint,-3,\"left; only if red\"")]
+    public void Unlabelled_advice_and_duplicate_headings_still_go_to_review(string source)
+    {
+        var plan = Import.Read(source, "M12S", "P1").Plan;
+        Assert.Empty(plan.Uses);
+        Assert.Equal("Feint", Assert.Single(plan.Review).Action);
+    }
+
     [Theory]
     [InlineData("Phase\tTime\tEvent\tM1\tM2\tOffset\nP1\t00:15.200\tThe Fixer\t\tZermürben\t-3s")]
     [InlineData("Phase,Time,Event,M1,M2,Offset\nP1,0:15.2,The Fixer,,Feint,-3")]

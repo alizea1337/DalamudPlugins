@@ -15,6 +15,7 @@ internal sealed class Import
     private readonly Dictionary<string, string> aliases = new(StringComparer.OrdinalIgnoreCase);
     private string phase;
     private string[] header = [];
+    private bool duplicateHeaders;
 
     private Import(Plan source, string phase)
     {
@@ -79,7 +80,7 @@ internal sealed class Import
 
     private void Parse(string text, CancellationToken token)
     {
-        var delimiter = text.Contains('\t') ? "\t" : text.Contains('|') ? "|" : text.Contains(';') ? ";" : ",";
+        var delimiter = FindDelimiter(text, token);
         using var parser = new TextFieldParser(new StringReader(text)) { HasFieldsEnclosedInQuotes = true };
         parser.SetDelimiters(delimiter);
         try
@@ -110,6 +111,34 @@ internal sealed class Import
         }
     }
 
+    private static string FindDelimiter(string text, CancellationToken token)
+    {
+        // Quoted notes can contain any of these. Prefer the separator that splits a real heading.
+        var candidates = new[] { '\t', '|', ';', ',' }.Where(text.Contains).ToArray();
+        if (candidates.Length > 1)
+        {
+            using var reader = new StringReader(text);
+            while (reader.ReadLine() is { } line)
+            {
+                token.ThrowIfCancellationRequested();
+                foreach (char delimiter in candidates)
+                {
+                    if (!line.Contains(delimiter))
+                        continue;
+                    var fields = line.Split(delimiter, 129).Select(c => c.Trim().Trim('"').Trim().ToUpperInvariant()).ToArray();
+                    if (fields.Length <= 128 && IsHeader(fields))
+                        return delimiter.ToString();
+                }
+            }
+        }
+        return candidates.Length == 0 ? "," : candidates[0].ToString();
+    }
+
+    private static bool IsHeader(string[] fields) =>
+        (fields.Any(c => c is "EVENT" or "MECHANIC" or "ZEIT" or "TIME" or "PHASE" or "EREIGNIS" or "PRESS") ||
+         IsPhase(fields[0]) && fields.Skip(1).All(c => c.Length == 0 || IsPosition(c))) &&
+        fields.Any(c => IsPosition(c) || c is "SLOT" or "ROLE" or "ACTION" or "SKILL");
+
     private static bool Ignore(string cell)
     {
         var text = cell.Trim();
@@ -129,16 +158,16 @@ internal sealed class Import
         }
 
         var fields = cells.Select(c => c.Trim().ToUpperInvariant()).ToArray();
-        if (cells.Length == 1 && IsPhase(fields[0]))
+        if (IsPhase(fields[0]) && fields.Skip(1).All(c => c.Length == 0))
         {
             phase = fields[0];
-            header = [];
+            // A padded section label inside a rectangular sheet keeps its column headings.
+            if (cells.Length == 1)
+                header = [];
             return true;
         }
 
-        if (!fields.Any(c => c is "EVENT" or "MECHANIC" or "ZEIT" or "TIME" or "PHASE" or "EREIGNIS" or "PRESS" ||
-            (IsPhase(c) && fields.Length > 1 && fields.Skip(1).All(IsPosition))) ||
-            !fields.Any(c => IsPosition(c) || c is "SLOT" or "ROLE" or "ACTION" or "SKILL"))
+        if (!IsHeader(fields))
             return false;
         header = fields;
         if (IsPhase(fields[0]))
@@ -146,6 +175,7 @@ internal sealed class Import
             phase = fields[0];
             header[0] = "EVENT";
         }
+        duplicateHeaders = header.Where(c => c.Length > 0).GroupBy(c => c).Any(g => g.Count() > 1);
         return true;
     }
 
@@ -188,7 +218,9 @@ internal sealed class Import
         var role = Field("SLOT", "ROLE");
         var condition = Field("CONDITION", "BEDINGUNG", "BRANCH", "VARIANT", "VARIANTE");
         var instruction = CheckNote(notes, condition);
-        bool ambiguous = conflicting || header.Distinct().Count() != header.Length || cells.Length > header.Length ||
+        bool unlabelled = cells.Where((cell, i) => i >= header.Length || header[i].Length == 0)
+            .Any(cell => !string.IsNullOrWhiteSpace(cell));
+        bool ambiguous = conflicting || duplicateHeaders || unlabelled ||
             (press.Length != 0 && (time.Length != 0 || offset.Length != 0));
         for (int i = 0; i < Math.Min(header.Length, cells.Length); i++)
         {
