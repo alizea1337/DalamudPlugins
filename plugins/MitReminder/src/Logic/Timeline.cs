@@ -11,7 +11,7 @@ internal readonly record struct Position(string Phase, int TimeMs, uint ActorId)
 internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
 {
     private const int Horizon = 35000;
-    private const int Tolerance = 2500;
+    internal const int Tolerance = 2500;
     private int phaseIndex;
     private int lastIndex;
     private long? origin;

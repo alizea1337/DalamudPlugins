@@ -152,9 +152,11 @@ public class RaidTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Suspension_across_pull_cannot_relabel_the_second_Slipstream_as_the_opener(bool viaAct)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void Missing_the_pull_cannot_relabel_the_second_Slipstream_as_the_opener(bool viaAct, bool suspended)
     {
         var raid = new Raid();
         raid.Observe(777, 539, "MCH", 70);
@@ -167,20 +169,30 @@ public class RaidTests
             ? raid.Update(at + 200, true, true, [], [new ActSignal(11091, 8722, 123, 200, 2500)])
             : raid.Update(at, true, true, [new BossCast(11091, 8722, 123, 0, 2500)]);
 
-        raid.Update(0, false, true, []);
-        raid.Suspend();
+        // Either a reported suspension or a long gap with no framework callbacks.
+        raid.Update(suspended ? 16900 : 0, false, true, []);
+        if (suspended)
+            raid.Suspend();
         raid.Update(17000, true, true, []);
         Assert.Null(Slipstream(22200));
         Assert.Null(raid.Position);
+        Assert.Null(raid.Update(38800, true, true, [new BossCast(11092, 8722, 123, 0, 3000)]));
+        Assert.Equal(38800, raid.Position?.TimeMs);
 
         raid.Wipe();
         raid.Suspend();
-        Assert.Null(Slipstream(27500));
+        Assert.Null(Slipstream(42500));
         Assert.False(raid.Tracking);
-        raid.Update(30000, false, true, []);
+        raid.Update(45000, false, true, []);
         raid.Suspend();
-        raid.Update(34000, false, true, []);
-        raid.Update(35000, true, true, []);
-        Assert.Equal("Tactician", Slipstream(40200)?.Skill.Name);
+        raid.Update(47500, false, true, []);
+        raid.Update(50000, true, true, []);
+        Assert.Equal("Tactician", Slipstream(55200)?.Skill.Name);
+
+        raid.Wipe();
+        raid.Update(60000, false, true, []);
+        raid.Update(62501, true, true, []);
+        Assert.Null(Slipstream(67701));
+        Assert.Null(raid.Position);
     }
 }

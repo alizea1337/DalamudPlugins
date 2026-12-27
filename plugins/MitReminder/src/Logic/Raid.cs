@@ -6,6 +6,7 @@ internal sealed class Raid
     private ReminderQueue? queue;
     private enum Pull { Joining, Ready, Active, AfterWipe }
     private Pull pull;
+    private long lastIdle;
 
     public Visit Visit { get; } = new();
     public string? Job { get; private set; }
@@ -115,6 +116,7 @@ internal sealed class Raid
         // Only a duty wipe or recommence may rearm the queue for another pull in this visit.
         if (!inCombat && alive && pull != Pull.Active)
         {
+            lastIdle = now;
             pull = Pull.Ready;
             return null;
         }
@@ -122,7 +124,9 @@ internal sealed class Raid
             return null;
         if (pull != Pull.Active)
         {
-            clock?.Begin(now, late: pull != Pull.Ready);
+            // A stall can span the start of combat without an explicit suspension.
+            bool late = pull != Pull.Ready || now - lastIdle is < 0 or > Timeline.Tolerance;
+            clock?.Begin(now, late);
             pull = Pull.Active;
         }
         if (!inCombat || !alive)
