@@ -62,6 +62,8 @@ internal sealed partial class Window
                 ImGui.SetNextItemWidth(-1);
                 if (ImGui.BeginCombo("##roleprofile", profiles.DisplayName(roleProfile.Id, roleProfile.Plan.Profile)))
                 {
+                    if (ImGui.IsKeyPressed(ImGuiKey.Escape))
+                        ImGui.CloseCurrentPopup();
                     foreach (var item in profiles.For(fight.Code))
                     {
                         ImGui.PushID(item.Id.ToString());
@@ -116,7 +118,7 @@ internal sealed partial class Window
                     Label($"{roleSlot} · {raid.Job}   This choice only affects your reminders.", Accent, true);
             }
             ImGui.Separator();
-            if (Button("Skip · keep off") || (ImGui.IsWindowFocused() && ImGui.IsKeyPressed(ImGuiKey.Escape)))
+            if (Button("Skip · keep off") || (!hadPopup && ImGui.IsWindowFocused() && ImGui.IsKeyPressed(ImGuiKey.Escape)))
             {
                 showRole = false;
                 raid.Skip();

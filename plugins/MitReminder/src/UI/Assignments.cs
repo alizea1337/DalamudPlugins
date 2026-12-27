@@ -34,8 +34,8 @@ internal sealed partial class Window
     {
         if (editor.Selected is not { } row)
             return;
-        var job = slot == Slot ? ActionFilter.ForPlayer(playerJob, playerLevel, Level, MyJob)
-            : new ActionFilter(Plan.Jobs?.GetValueOrDefault(slot), Encounter.Find(Plan.Fight)!.Level);
+        var job = ActionFilter.ForAssignment(slot, Slot, MyJob, Plan.Jobs?.GetValueOrDefault(slot),
+            slot == Slot ? Level : Encounter.Find(Plan.Fight)!.Level);
         var skill = job.DefaultAction(slot);
         editing = -1;
         draft = new(row.Hit.Id, slot, skill, row.Hit.Kind is "custom" or "cast" ? 0 : -3000);

@@ -54,6 +54,7 @@ try
     profiles.Replace(topId, top);
     Show("M9S", 1402, 550, 1, changeDuringPick: true);
     Show("M9S", 1402, 550, 1, picker: true);
+    Show("M9S", 1402, 550, 1, picker: true, keyboard: true);
     CheckNotice(1);
     CheckNotice(1.25f);
     Show("M9S", 1402, 550, 1);
@@ -128,9 +129,11 @@ void CheckNotice(float scale)
 
 void Show(string name, int width, int height, float scale, bool sync = false,
     bool changeDuringPick = false, bool newProfile = false, bool deleteProfile = false, bool missingTarget = false,
-    bool picker = false)
+    bool picker = false, bool keyboard = false)
 {
     using var renderer = new Renderer(width, height, scale);
+    if (keyboard)
+        ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.NavEnableKeyboard;
     var raid = new Raid();
     using var window = new Window(profiles, raid, new ActionArt(renderer.Icon)) { Open = true };
 
@@ -191,6 +194,13 @@ void Show(string name, int width, int height, float scale, bool sync = false,
     raid.Observe(encounter.Territory, encounter.Duty, name switch { "M9S" => "MCH", "TOP" => "GNB", _ => "RDM" }, 100);
     window.Open = false;
     Capture(name + "-entry");
+    if (picker)
+    {
+        Click(710, 248);
+        Key(ImGuiKey.Escape);
+        if (!raid.Visit.AwaitingRole)
+            throw new InvalidOperationException("Closing the profile dropdown also skipped the role prompt.");
+    }
     if (changeDuringPick)
     {
         // The editor can save a replacement while the floating picker is still open.
@@ -452,6 +462,7 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         Click(1010, 214);
         Frame();
         Key(ImGuiKey.DownArrow);
+        Capture("Action-nav-down");
         Key(ImGuiKey.Enter);
         if (!Renderer.HasIcon("Tactician", 2) || Renderer.HasIcon("Dismantle"))
             throw new InvalidOperationException("Down and Enter must select the next matching action.");

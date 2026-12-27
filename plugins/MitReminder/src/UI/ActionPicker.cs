@@ -120,9 +120,15 @@ internal sealed partial class Window
         if (opened || changed)
             ImGui.SetKeyboardFocusHere();
         ImGui.SetNextItemWidth(-1);
+        // Keep Up/Down in the search field even with ImGui keyboard navigation enabled.
+        int move = 0;
         bool confirm = ImGui.InputTextWithHint("##actionSearch", "Find action or initials", ref actionQuery, 96,
-            ImGuiInputTextFlags.EnterReturnsTrue);
-        bool searchFocus = ImGui.IsItemActive();
+            ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.CallbackHistory,
+            static (ref ImGuiInputTextCallbackData data, ref int direction) =>
+            {
+                direction = data.EventKey == ImGuiKey.DownArrow ? 1 : -1;
+                return 0;
+            }, ref move);
         bool scroll = opened || changed || ImGui.IsItemEdited() || filter != lastFilter;
         if (scroll)
         {
@@ -135,11 +141,10 @@ internal sealed partial class Window
             ImGui.CloseCurrentPopup();
             return null;
         }
-        if (results.Length > 0 && searchFocus)
+        if (results.Length > 0 && move != 0)
         {
-            int move = ImGui.IsKeyPressed(ImGuiKey.DownArrow) ? 1 : ImGui.IsKeyPressed(ImGuiKey.UpArrow) ? -1 : 0;
             focusedAction = Math.Clamp(focusedAction + move, 0, results.Length - 1);
-            scroll |= move != 0;
+            scroll = true;
         }
         var active = results.Length == 0 ? null : results[focusedAction];
         art.Draw(ImGui.GetWindowDrawList(), active, iconPos, iconSize);

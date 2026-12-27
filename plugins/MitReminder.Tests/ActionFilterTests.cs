@@ -3,6 +3,26 @@ namespace MitReminder.Tests;
 public class ActionFilterTests
 {
     [Theory]
+    [InlineData(null, "SAM", "Feint")]
+    [InlineData("RDM", "SAM", "Addle")]
+    [InlineData(null, null, "Feint")]
+    public void The_draft_uses_the_planned_or_preview_job_even_when_the_picker_is_locked_to_GNB(
+        string? preview, string? planned, string expected)
+    {
+        var picker = ActionFilter.ForPlayer("GNB", 100, 90, planned);
+        Assert.Equal("GNB", picker.Job);
+        var draft = ActionFilter.ForAssignment("M1", "M1", preview, planned, 90);
+        Assert.Equal(expected, draft.DefaultAction("M1"));
+    }
+
+    [Fact]
+    public void The_confirmed_job_only_overrides_the_position_owned_by_the_player()
+    {
+        Assert.Equal("Addle", ActionFilter.ForAssignment("M1", "M1", "RDM", "SAM", 90).DefaultAction("M1"));
+        Assert.Equal("Feint", ActionFilter.ForAssignment("M2", "M1", "RDM", "SAM", 90).DefaultAction("M2"));
+    }
+
+    [Theory]
     [InlineData(90, "Aspected Helios")]
     [InlineData(95, "Aspected Helios")]
     [InlineData(96, "Helios Conjunction")]

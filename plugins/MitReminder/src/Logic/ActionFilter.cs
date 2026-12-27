@@ -15,6 +15,10 @@ internal readonly record struct ActionFilter(string? Job, int Level)
         return new(planned, sync);
     }
 
+    // The party plan may describe a different job from the one browsing its action list.
+    public static ActionFilter ForAssignment(string slot, string ownSlot, string? ownJob, string? planned, int level) =>
+        new(slot == ownSlot ? ownJob ?? planned : planned, level);
+
     public string DefaultAction(string slot)
     {
         if (Job == null)

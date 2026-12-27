@@ -200,6 +200,8 @@ internal sealed partial class Window : IDisposable
                 DrawEditor();
             if (showRole)
                 DrawRole();
+            // ImGui can dismiss a combo at NewFrame. Its Escape must not also abandon the edit or skip the role.
+            hadPopup = ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup);
             if (!showRole && (notice != null && raid.Position != null || Preview != null))
             {
                 bool wasMoving = overlay.Moving;
@@ -226,7 +228,6 @@ internal sealed partial class Window : IDisposable
             try
             {
                 Toolbar();
-                // ImGui can dismiss a combo at NewFrame. Its Escape must not also abandon the edit.
                 if (!hadPopup && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && !ImGui.IsAnyItemActive() &&
                     ImGui.IsKeyPressed(ImGuiKey.Escape))
                 {
@@ -244,7 +245,6 @@ internal sealed partial class Window : IDisposable
                 }
                 ImGui.Separator();
                 Panels();
-                hadPopup = ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup);
             }
             finally { ImGui.EndDisabled(); }
             ImGui.Separator();
