@@ -237,4 +237,151 @@ public class NavPolyanyaTests(ITestOutputHelper output)
             }
         }
     }
+
+    // ---- links ----
+
+    private static readonly LinkKind[] Kinds = [LinkKind.Jump, LinkKind.Drop, LinkKind.Door, LinkKind.Lift, LinkKind.WalkOver];
+
+    /// <summary>Long walls 9 yalms apart, each with one gap, and boxes between them.</summary>
+    private static ZoneScene Walls(int seed)
+    {
+        var random = new Random(seed);
+        var builder = new ZoneScene.Builder().Floor(0, 0, 58, 58, 0);
+        for (var x = 9f; x < 55; x += 9)
+        {
+            var gap = 4 + 48 * random.NextSingle();
+            builder.Block(new(x, 0, 0), new(x + 0.7f, 3, gap)).Block(new(x, 0, gap + 2), new(x + 0.7f, 3, 58));
+            for (var k = 0; k < 3; k++)
+            {
+                Vector3 at = new(x + 2 + 4 * random.NextSingle(), 0, 4 + 48 * random.NextSingle());
+                builder.Block(at, at + new Vector3(1.4f, 3, 2.3f));
+            }
+        }
+        return builder.Build();
+    }
+
+    private static List<GroundLink> DrawLinks(WayReference reference, Random random, int count)
+    {
+        var links = new List<GroundLink>();
+        while (links.Count < count)
+        {
+            var (a, b) = (reference.Draw(random), reference.Draw(random));
+            // One worth taking: the walk is far longer (or there is none).
+            if (Vector3.Distance(a, b) is > 3 and < 12 and var length && !(reference.Shortest(a, b) < 2.5 * length)) links.Add(new(a, b, Kinds[random.Next(Kinds.Length)], random.Next(2) == 0, (uint)links.Count + 1));
+        }
+        return links;
+    }
+
+    /// <summary>
+    /// The cheapest way with links by the plain rule: walk (as the reference walks) to a link, pay for it, walk on, over any links in any order.
+    /// </summary>
+    private static double? Cheapest(WayReference reference, GroundMap map, IReadOnlyList<GroundLink> links, Vector3 from, Vector3 to)
+    {
+        var steps = new List<(Vector3 On, Vector3 Off, double Cost)>();
+        foreach (var link in links)
+            if (map.JoinedLinkEnds(link) is { } ends)
+            {
+                var cost = NavFilter.LinkCost(link.Kind, Vector3.Distance(ends.From, ends.To));
+                steps.Add((ends.From, ends.To, cost));
+                if (link.BothWays) steps.Add((ends.To, ends.From, cost));
+            }
+        var best = steps.Select(s => (reference.Shortest(from, s.On) ?? double.PositiveInfinity) + s.Cost).ToArray();
+        var done = new bool[steps.Count];
+        var found = reference.Shortest(from, to) ?? double.PositiveInfinity;
+        while (true)
+        {
+            var at = -1;
+            for (var i = 0; i < best.Length; i++) if (!done[i] && double.IsFinite(best[i]) && (at < 0 || best[i] < best[at])) at = i;
+            if (at < 0 || best[at] >= found) return double.IsFinite(found) ? found : null;
+            done[at] = true;
+            found = Math.Min(found, best[at] + (reference.Shortest(steps[at].Off, to) ?? double.PositiveInfinity));
+            for (var i = 0; i < best.Length; i++)
+                if (!done[i]) best[i] = Math.Min(best[i], best[at] + (reference.Shortest(steps[at].Off, steps[i].On) ?? double.PositiveInfinity) + steps[i].Cost);
+        }
+    }
+
+    [Theory]
+    [InlineData(31, 8), InlineData(32, 8), InlineData(33, 20), InlineData(34, 20)]
+    public void WithLinksOfEveryKindTheWayIsTheCheapestThereIs(int seed, int count)
+    {
+        var scene = Walls(seed);
+        var random = new Random(seed);
+        List<GroundLink> links;
+        using (var bare = Map(scene, Small)) links = DrawLinks(new WayReference(bare, y => y < 1), random, count);
+        using var map = Map(scene, Small, links.ToArray());
+        var reference = new WayReference(map, y => y < 1);
+        var crossed = 0;
+        for (var i = 0; i < 30; i++)
+        {
+            var (from, to) = (reference.Draw(random), reference.Draw(random));
+
+            var path = map.FindPath(from, to, 0.05f, 1f);
+
+            var best = Cheapest(reference, map, links, from, to)!.Value;
+            Assert.Equal(best, path.SearchCost!.Value, 0.002);
+            crossed += path.Links.Count;
+            foreach (var crossing in path.Links)
+            {
+                // The take-off and the landing are both there, in the order of travel.
+                var link = links[(int)crossing.Link - 1];
+                var ends = map.JoinedLinkEnds(link)!.Value;
+                var (on, off) = (path.Corners[crossing.Corner], path.Corners[crossing.Corner + 1]);
+                var there = Vector3.Distance(on, ends.From) + Vector3.Distance(off, ends.To);
+                var back = Vector3.Distance(on, ends.To) + Vector3.Distance(off, ends.From);
+                Assert.True(there < 1.5f || link.BothWays && back < 1.5f, $"{link}: {on} to {off}");
+            }
+            // A jump's own points lie up to a yalm off the ground's edge it was joined to; the other links' don't.
+            if (path.Links.All(l => l.Kind is not (LinkKind.Jump or LinkKind.Drop))) Assert.Equal(best, path.RoutingCost, 0.05);
+        }
+        Assert.True(crossed > 8, $"{crossed}");
+    }
+
+    /// <summary>A wall across the floor with one gap far off, 16 yalms beside the straight line, and a link through the wall.</summary>
+    private static GroundMap Walled(LinkKind kind, bool bothWays, params (float Z, uint Id)[] at)
+        => Map(new ZoneScene.Builder().Floor(0, 0, 40, 40, 0).Block(new(19, 0, 0), new(21, 3, 30)).Build(), Small,
+            at.Select(l => new GroundLink(new(18, 0, l.Z), new(22, 0, l.Z), kind, bothWays, l.Id)).ToArray());
+
+    [Fact]
+    public void ADearJumpIsLeftForTheShortWayRoundAndTakenForALongOne()
+    {
+        using var map = Walled(LinkKind.Jump, false, (6, 1));
+
+        Assert.Empty(map.FindPath(new(15, 0, 27), new(25, 0, 27)).Links);
+        Assert.Equal(1u, Assert.Single(map.FindPath(new(15, 0, 6), new(25, 0, 6)).Links).Link);
+        // It leads one way only.
+        Assert.Empty(map.FindPath(new(25, 0, 6), new(15, 0, 6)).Links);
+    }
+
+    [Fact]
+    public void ACheapDoorIsTakenBothWaysAlsoFromTheStartsAndOntoTheGoalsOwnGround()
+    {
+        using var map = Walled(LinkKind.Door, true, (6, 1));
+
+        foreach (var (from, to) in new[] { (new Vector3(17.6f, 0, 6.2f), new Vector3(22.4f, 0, 5.8f)), (new Vector3(22.4f, 0, 5.8f), new Vector3(17.6f, 0, 6.2f)) })
+        {
+            var path = map.FindPath(from, to);
+
+            Assert.NotNull(path.SearchCost);
+            Assert.Equal(1u, Assert.Single(path.Links).Link);
+            Assert.Equal(4, path.Corners.Count);
+            Assert.InRange(path.Length, 4.8f, 6f);
+        }
+    }
+
+    [Fact]
+    public void ARefusedLinkIsNotTaken()
+    {
+        using var map = Walled(LinkKind.Door, true, (6, 1), (12, 2));
+        Vector3 from = new(15, 0, 6), to = new(25, 0, 6);
+
+        uint? Taken(NavRules? rules = null) => map.FindPath(from, to, rules: rules).Links is [var only] ? only.Link : null;
+
+        Assert.Equal(1u, Taken());
+        Assert.Equal(2u, Taken(new NavRules { BadLinks = new HashSet<uint> { 1 } }));
+        Assert.Null(Taken(new NavRules { Links = GroundLinkUse.WalkOver }));
+        map.RejectLink(1);
+        Assert.Equal(2u, Taken());
+        map.RejectLink(2);
+        Assert.Null(Taken());
+    }
 }
