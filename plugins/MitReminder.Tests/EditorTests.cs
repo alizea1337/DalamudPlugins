@@ -1,0 +1,96 @@
+namespace MitReminder.Tests;
+
+public class EditorTests
+{
+    [Fact]
+    public void M9S_damage_is_blue_or_orange_text_and_type_is_independent()
+    {
+        var editor = new Editor(EncounterData.For("M9S").Template());
+        var buster = editor.Rows.First(r => r.Hit.Name == "Hardcore");
+        Assert.Equal("Magic", buster.Damage);
+        Assert.Equal(0x9FCAFF, buster.DamageColour);
+        Assert.Equal("AoE + TB", buster.Type);
+        var stomp = editor.Rows.First(r => r.Hit.Name == "Vamp Stomp");
+        Assert.Equal("Physical", stomp.Damage);
+        Assert.Equal(0xFFB484, stomp.DamageColour);
+        Assert.Equal("AoE", stomp.Type);
+        var cast = editor.Rows.First(r => r.Hit.Kind == "cast");
+        Assert.Equal("—", cast.Damage);
+        Assert.Equal("—", cast.Type);
+        Assert.Contains("Cast", cast.Hit.Name);
+        Assert.Contains(stomp, editor.Filter("physical", null));
+        Assert.DoesNotContain(stomp, editor.Filter("Magic", null));
+    }
+
+    [Fact]
+    public void One_click_selects_the_right_use_and_filtering_preserves_the_group_total()
+    {
+        var editor = new Editor(Exchange.Read(ExchangeTests.Example()));
+        editor.Assign(new Assignment("p1-fixer-1", "MT", "Rampart", -3000));
+        editor.Assign(new Assignment("p1-fixer-1", "MT", "Reprisal", -4000));
+        var row = Assert.Single(editor.Filter("Reprisal", "M1"));
+        Assert.Equal(3, row.Count);
+        Assert.Equal(2, row.ForSlot("MT").Length);
+        editor.Select(row.Hit.Id, "MT");
+        Assert.Equal("Rampart", editor.SelectedUse?.Action);
+        editor.Select(row.Hit.Id, "M1");
+        Assert.Equal("Feint", editor.SelectedUse?.Action);
+        editor.Assign(editor.SelectedUse! with { Enabled = false }, editor.UseIndex);
+        Assert.Equal(2, editor.Selected!.Count);
+        var covered = editor.Rows.Single(r => r.Hit.Id == "p1-fixer-2");
+        Assert.Equal(0, covered.Count);
+        Assert.Contains("M2", covered.Covered);
+        editor.Edit(covered.Hit with { AtMs = 107100, Name = "Later" });
+        Assert.Equal("p1-fixer-2", Assert.Single(editor.Plan.Uses[1].Covers!));
+        Assert.Throws<InvalidDataException>(() => editor.RemoveEvent(covered.Hit.Id));
+    }
+
+    [Fact]
+    public void Confirming_one_question_changes_only_the_copy_and_invalid_edits_are_atomic()
+    {
+        var group = Exchange.Read(ExchangeTests.Example("fake-melee"));
+        var editor = new Editor(group);
+        var use = new Assignment("p1-fixer-1", "M1", "Feint", -3000);
+        Assert.Throws<InvalidDataException>(() => editor.Resolve(0, use));
+        Assert.Single(editor.Plan.Review);
+        editor.Resolve(0, use with { Action = "Addle" });
+        Assert.Empty(editor.Plan.Review);
+        Assert.Equal("Addle", Assert.Single(editor.Plan.Uses).Action);
+        Assert.Empty(group.Uses);
+        Assert.Single(group.Review);
+        var saved = Exchange.Write(editor.Plan);
+        Assert.Throws<InvalidDataException>(() => editor.Assign(editor.Plan.Uses[0]));
+        Assert.Equal(saved, Exchange.Write(editor.Plan));
+        editor.Edit(new Mechanic("extra", "P1", 59999, "Another hit", "other", "physical"));
+        Assert.Equal("01:00.0", editor.Selected!.Time);
+        Assert.Equal(59999, editor.Selected.Hit.AtMs);
+        editor.RemoveEvent("extra");
+        Assert.Equal(saved, Exchange.Write(editor.Plan));
+    }
+
+    [Fact]
+    public void Fake_melee_copy_rechecks_the_replacement_and_preserves_every_other_use()
+    {
+        var group = Exchange.Read(ExchangeTests.Example());
+        var editor = new Editor(group);
+        var copy = editor.Adapt(0, "RDM", 100);
+        Assert.Equal("RDM", copy.Jobs!["M1"]);
+        Assert.Equal(group.Uses[0] with { Action = "Addle" }, copy.Uses[0]);
+        Assert.Equal(group.Uses.Skip(1), copy.Uses.Skip(1));
+        Assert.Equal("DRG", group.Jobs!["M1"]);
+        Assert.Equal("Feint", group.Uses[0].Action);
+        Assert.False(editor.Dirty);
+        Assert.Throws<InvalidDataException>(() => editor.Adapt(0, "DRG", 100));
+        Assert.Throws<InvalidDataException>(() => editor.Adapt(0, "RDM", 1));
+    }
+
+    [Fact]
+    public void Linked_cells_go_to_the_originating_use_without_duplicating_it()
+    {
+        var editor = new Editor(Exchange.Read(ExchangeTests.Example()));
+        editor.Select("p1-fixer-2", "M2");
+        Assert.Equal(1, editor.UseIndex);
+        Assert.Equal("p1-stack-1", editor.Selected?.Hit.Id);
+        Assert.False(editor.Dirty);
+    }
+}
