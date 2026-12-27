@@ -116,17 +116,17 @@ internal sealed unsafe class Crafter
     /// <summary>The craft makes a later recipe's equipment piece or a part for it: its rotation adds no quality, and it doesn't react to conditions.</summary>
     private bool normalQualityPart;
     /// <summary>
-    /// The queue is a piece of a longer list (the Crafting Log): equipment that any recipe takes as an ingredient gets no quality,
-    /// whether or not that recipe is queued. Its HQ copy would wait for the player when the recipe's turn comes.
+    /// The queue is a piece of a longer list (the Crafting Log): equipment that any recipe takes as an ingredient, and the parts made for it, get no quality,
+    /// whether or not that recipe is queued. An HQ copy of the equipment would wait for the player when the recipe's turn comes.
     /// </summary>
     public bool PlainEquipmentParts { get; init; }
-    private (Data.GameCatalog Catalog, HashSet<uint> Items)? equipmentParts;
+    private (Data.GameCatalog Catalog, IReadOnlySet<uint> Items)? equipmentParts;
 
-    private HashSet<uint> EquipmentParts()
+    private IReadOnlySet<uint> EquipmentParts()
     {
         var catalog = core.Plans.Catalog!;
         if (equipmentParts is not { } known || known.Catalog != catalog)
-            equipmentParts = known = (catalog, catalog.Recipes.Select(RecipeGear.ItemOf).Where(id => id != 0).ToHashSet());
+            equipmentParts = known = (catalog, CraftWithoutQuality.PartsWithoutQuality([.. catalog.Recipes], RecipeGear.ItemOf));
         return known.Items;
     }
 
