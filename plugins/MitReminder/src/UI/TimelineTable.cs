@@ -8,13 +8,28 @@ namespace MitReminder.UI;
 internal sealed partial class Window
 {
     private const int SlotsStart = 4;
+    private bool follow = true;
+    private Position? LivePosition => combat && raid.WatchTimeline && saved == raid.ProfileId &&
+        !editor.Dirty && raid.Position is { } pos && raid.Data?.UsesOrigin(Plan, pos.Phase) == true ? pos : null;
 
     private void TimelineTable()
     {
         bool compact = Space < 695 * S;
-        Title("Timeline");
+        var live = LivePosition;
+        Title(live is { } time ? time.Phase + "  " + EventRow.FormatTime(time.TimeMs) : "Timeline");
         ImGui.SameLine();
-        if (!compact)
+        if (live != null)
+        {
+            ImGui.Checkbox("Follow", ref follow);
+            Hint("Keep the next visible event in view. Scroll to pause following.");
+            ImGui.SameLine();
+        }
+        else if (combat && raid.WatchTimeline)
+        {
+            Label(raid.LastSignal == null ? "Waiting" : "Paused", Warning);
+            ImGui.SameLine();
+        }
+        else if (!compact)
         {
             Label(Quantity(editor.Rows.Length, "event"), Muted);
             ImGui.SameLine();
@@ -73,6 +88,9 @@ internal sealed partial class Window
                 }
             }
 
+            if (live != null && ImGui.IsWindowHovered() && ImGui.GetIO().MouseWheel != 0)
+                follow = false;
+            var upcoming = live is { } now ? editor.Upcoming(now, search, mine ? Slot : null) : null;
             string? last = null;
             foreach (var row in editor.Filter(search, mine ? Slot : null))
             {
@@ -92,9 +110,12 @@ internal sealed partial class Window
                 }
                 ImGui.TableNextRow(ImGuiTableRowFlags.None, MathF.Max(font + 15 * S, 33 * S));
                 ImGui.TableSetColumnIndex(0);
+                if (follow && row == upcoming)
+                    ImGui.SetScrollFromPosY(ImGui.GetCursorPosY() - ImGui.GetScrollY(), .28f);
                 if (!ImGui.IsRectVisible(new Vector2(1, font + 12 * S)))
                     continue;
-                DrawRow(row);
+                DrawRow(row, upcoming != null && row.Hit.Phase == upcoming.Hit.Phase &&
+                    row.Hit.AtMs == upcoming.Hit.AtMs);
             }
             if (last == null)
             {
@@ -111,19 +132,26 @@ internal sealed partial class Window
         }
     }
 
-    private void DrawRow(EventRow row)
+    private void DrawRow(EventRow row, bool next)
     {
         bool selected = row == editor.Selected;
-        if (selected)
+        if (next)
+            ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, U(Accent, .12f));
+        else if (selected)
             ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, U(Selected));
         ImGui.PushID(row.Hit.Id);
-        bool pickedTime = Cell("time", row.Time, selected ? Accent : Muted);
+        bool pickedTime = Cell("time", row.Time, next || selected ? Accent : Muted);
         var a = ImGui.GetItemRectMin();
         var b = ImGui.GetItemRectMax();
         var dl = ImGui.GetWindowDrawList();
         float tick = b.X - 10 * S;
         dl.AddLine(new(tick, a.Y), new(tick, b.Y), U(Edge, .55f), S);
-        dl.AddCircleFilled(new(tick, (a.Y + b.Y) * .5f), (selected ? 4 : 3) * S, U(selected ? Accent : Edge));
+        var center = new Vector2(tick, (a.Y + b.Y) * .5f);
+        if (next)
+            dl.AddTriangleFilled(center + new Vector2(-4, -5) * S, center + new Vector2(5, 0) * S,
+                center + new Vector2(-4, 5) * S, U(Accent));
+        else
+            dl.AddCircleFilled(center, (selected ? 4 : 3) * S, U(selected ? Accent : Edge));
         if (selected)
             dl.AddRectFilled(new(a.X + 3 * S, a.Y), new(a.X + 6 * S, b.Y), U(Accent));
         var picked = pickedTime;

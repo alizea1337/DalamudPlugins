@@ -85,4 +85,33 @@ public class RaidTests
         Assert.False(raid.Tracking);
         Assert.True(Planner.Check(plan)[1].Active);
     }
+
+    [Fact]
+    public void Following_an_empty_role_shows_the_clock_without_enabling_a_reminder()
+    {
+        var raid = new Raid();
+        raid.Observe(1321, 1069, "MCH", 100);
+        raid.WatchTimeline = true;
+        Assert.False(raid.Tracking);
+        raid.Confirm(new Saved(Guid.NewGuid(), EncounterData.For("M9S").Template()), "R2", false, 2000);
+        Assert.True(raid.Tracking);
+        raid.Update(1000, false, true, []);
+        raid.Update(2000, true, true, []);
+        Assert.Null(raid.Update(7200, true, true, [new BossCast(45956, 19167, 11, 0, 4700)]));
+        Assert.Equal("Killer Voice", raid.LastSignal);
+        Assert.Equal(new Position("P1", 5200, 11), raid.Position);
+        Assert.Null(raid.Update(43000, true, true, []));
+        Assert.Null(raid.Position);
+        Assert.NotNull(raid.LastSignal);
+        raid.Wipe();
+        Assert.Null(raid.LastSignal);
+        Assert.False(raid.Tracking);
+        raid.Update(50000, false, true, []);
+        Assert.True(raid.Tracking);
+        raid.WatchTimeline = false;
+        Assert.False(raid.Tracking);
+        raid.Skip();
+        raid.WatchTimeline = true;
+        Assert.False(raid.Tracking);
+    }
 }

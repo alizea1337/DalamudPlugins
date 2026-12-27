@@ -31,7 +31,7 @@ internal sealed unsafe class Renderer : IDisposable
         }
     }
 
-    public static bool HasColour(int rgb, float left, float right)
+    public static bool HasColour(int rgb, float left, float right, float top = 0, float bottom = float.MaxValue)
     {
         uint colour = ImGui.ColorConvertFloat4ToU32(UI.Kit.Colour(rgb));
         var draw = ImGui.GetDrawData();
@@ -39,7 +39,8 @@ internal sealed unsafe class Renderer : IDisposable
         {
             var vertices = new ImDrawListPtr(draw.CmdLists[j]).VtxBuffer;
             for (int i = 0; i < vertices.Size; i++)
-                if (vertices[i].Col == colour && vertices[i].Pos.X >= left && vertices[i].Pos.X <= right)
+                if (vertices[i].Col == colour && vertices[i].Pos.X >= left && vertices[i].Pos.X <= right &&
+                    vertices[i].Pos.Y >= top && vertices[i].Pos.Y <= bottom)
                     return true;
         }
         return false;

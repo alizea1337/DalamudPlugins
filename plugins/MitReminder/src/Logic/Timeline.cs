@@ -23,10 +23,12 @@ internal sealed class Timeline(Phase[] phases)
     private bool knownPull;
 
     public uint ActorBase => lastAnchor == null ? 0 : phases[phaseIndex].Anchors[lastIndex].DataId;
+    public string? LastSignal { get; private set; }
 
     public void Begin(long now, bool late = false)
     {
         running = true;
+        LastSignal = null;
         knownPull = !late;
         origin = late ? null : now;
         phaseIndex = lastIndex = -1;
@@ -38,6 +40,7 @@ internal sealed class Timeline(Phase[] phases)
     public void Stop()
     {
         running = false;
+        LastSignal = null;
         LoseSync();
     }
 
@@ -118,7 +121,9 @@ internal sealed class Timeline(Phase[] phases)
             phaseIndex = next.Phase;
             lastIndex = next.Index;
             lastAnchor = next.Start;
-            origin = next.Start - phases[phaseIndex].Anchors[lastIndex].AtMs;
+            var signal = phases[phaseIndex].Anchors[lastIndex];
+            origin = next.Start - signal.AtMs;
+            LastSignal = signal.Name;
             actor = next.Actor;
         }
 
@@ -137,7 +142,9 @@ internal sealed class Timeline(Phase[] phases)
             return Math.Abs(start - zero - anchor.AtMs) <= Tolerance;
         var opening = anchor.AtMs == phase.Anchors[0].AtMs;
         if (phaseIndex == -1 && knownPull)
-            return phase.Checkpoint && opening && Math.Abs(start - origin!.Value - anchor.AtMs) <= Tolerance;
+            // A missed opener can be recovered only near a known pull, in a valid starting phase.
+            return phase.Checkpoint && anchor.AtMs - phase.Anchors[0].AtMs <= Horizon &&
+                Math.Abs(start - origin!.Value - anchor.AtMs) <= Tolerance;
 
         if (phaseIndex >= 0 && p != phaseIndex)
         {

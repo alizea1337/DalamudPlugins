@@ -146,4 +146,21 @@ public class TimelineTests
         }
         Assert.Null(clock.Update(12000, [one]));
     }
+
+    [Fact]
+    public void Missing_the_opener_can_recover_at_a_later_measured_cast_in_the_same_checkpoint()
+    {
+        var clock = new Timeline(EncounterData.For("M9S").Phases);
+        clock.Begin(2000);
+        Assert.Null(clock.Update(16900, []));
+        var hardcore = new BossCast(45914, 19167, 25, 300, 2700);
+        Assert.Equal(new Position("P1", 15600, 25), clock.Update(17628, [hardcore]));
+        Assert.Equal("Hardcore", clock.LastSignal);
+        var stomp = new BossCast(45898, 19167, 25, 150, 3800);
+        Assert.Equal(new Position("P1", 25650, 25), clock.Update(28150, [stomp]));
+        Assert.Equal(30500, clock.Update(33000, [])?.TimeMs);
+        clock.Begin(0);
+        Assert.Null(clock.LastSignal);
+        Assert.Null(clock.Update(22400, [hardcore]));
+    }
 }

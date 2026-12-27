@@ -115,4 +115,18 @@ public class EditorTests
         Assert.Null(parsed.Plan.Uses[0].Covers);
         Assert.True(editor.Checks[0].Active);
     }
+
+    [Fact]
+    public void Follow_uses_the_current_phase_and_visible_events_without_changing_the_edit()
+    {
+        var e = new Editor(EncounterData.For("M9S").Template());
+        var selected = e.Selected;
+        var now = new Position("P1", 74900, 67);
+        Assert.Equal(75500, e.Upcoming(now, "", null)?.Hit.AtMs);
+        Assert.Equal("Half Moon", e.Upcoming(now, "Magic", null)?.Hit.Name);
+        Assert.Equal(78500, e.Upcoming(now with { TimeMs = 75501 }, "", null)?.Hit.AtMs);
+        Assert.Null(e.Upcoming(now, "", "R1"));
+        Assert.Null(e.Upcoming(now with { Phase = "P2" }, "", null));
+        Assert.Same(selected, e.Selected);
+    }
 }

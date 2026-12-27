@@ -138,6 +138,9 @@ internal sealed partial class Window : IDisposable
     public void OnFrame(bool inCombat)
     {
         combat = inCombat;
+        raid.WatchTimeline = Open && saved != null && saved == raid.ProfileId && !editor.Dirty;
+        if (!combat)
+            follow = true;
         if (!Open || combat)
         {
             CancelPaste();
@@ -345,12 +348,28 @@ internal sealed partial class Window : IDisposable
         if (Button($"Review ({Plan.Review.Count})"))
             StartReview();
         ImGui.SameLine();
-        string status = message.Length > 0 ? message : combat ? "In combat · Saving and importing are paused." :
+        string status = combat && !error ? CombatStatus() : message.Length > 0 ? message :
             raid.Visit.Slot != null ? $"{raid.Visit.Fight!.Code} · {raid.Visit.Slot} · {raid.Job} · Waiting for a cast" :
             "Reminders off · Confirm your position when you enter a duty.";
         ImGui.AlignTextToFramePadding();
         Label(Short(status, Math.Max(12, (int)(Space / (ImGui.GetFontSize() * 0.6f)))), error ? Danger : Muted);
         Hint(status);
+    }
+
+    private string CombatStatus()
+    {
+        if (raid.ProfileId == null)
+            return "Reminders off · Confirm a role to follow the fight.";
+        if (!raid.WatchTimeline)
+            return "Open the confirmed group profile to follow the fight. Saving and importing are paused.";
+        if (raid.Position is not { } position)
+            return raid.LastSignal == null ? "Waiting for a matching boss cast." :
+                $"Sync paused after {raid.LastSignal}. Waiting for another confirmed cast.";
+        if (LivePosition == null)
+            return "The phase origin in this profile differs from the fight. Following is paused.";
+        var upcoming = editor.Upcoming(position, search, mine ? Slot : null);
+        string status = $"Synced · {raid.LastSignal}";
+        return upcoming == null ? status : $"{status}   /   {upcoming.Hit.Name} in {Seconds(upcoming.Hit.AtMs - position.TimeMs)} s";
     }
 
     public void Stop()

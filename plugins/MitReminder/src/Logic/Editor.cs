@@ -24,7 +24,7 @@ internal sealed class EventRow(Mechanic hit)
                  string.Join(' ', Uses.Select(i => uses[i].Use.Slot + " " + uses[i].Use.Action));
     }
 
-    private static string FormatTime(int ms)
+    public static string FormatTime(int ms)
     {
         int tenths = (ms + 50) / 100;
         return $"{tenths / 600:00}:{tenths / 10 % 60:00}.{tenths % 10}";
@@ -90,8 +90,19 @@ internal sealed class Editor
     }
 
     public IEnumerable<EventRow> Filter(string search, string? slot) =>
-        Rows.Where(r => (slot == null || r.ForSlot(slot).Length > 0 || r.Covered.Contains(slot)) &&
-                        r.Search.Contains(search, StringComparison.OrdinalIgnoreCase));
+        Rows.Where(r => Visible(r, search, slot));
+
+    private static bool Visible(EventRow row, string search, string? slot) =>
+        (slot == null || row.ForSlot(slot).Length > 0 || row.Covered.Contains(slot)) &&
+        row.Search.Contains(search, StringComparison.OrdinalIgnoreCase);
+
+    public EventRow? Upcoming(Position now, string search, string? slot)
+    {
+        foreach (var row in Rows)
+            if (row.Hit.Phase == now.Phase && row.Hit.AtMs >= now.TimeMs && Visible(row, search, slot))
+                return row;
+        return null;
+    }
 
     public void Select(string? id, string? slot = null)
     {

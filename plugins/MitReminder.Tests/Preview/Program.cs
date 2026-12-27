@@ -23,6 +23,8 @@ profiles.Add(sample with { Profile = "Static A" });
 try
 {
     Show("M9S", 1402, 550, 1);
+    Show("M9S", 1402, 550, 1, sync: true);
+    Show("M9S", 1280, 720, 1.25f, sync: true);
     Show("M12S", 1350, 705, 1);
     Show("M9S", 985, 554, 1);
     Show("M9S", 1280, 720, 1.25f);
@@ -36,15 +38,16 @@ finally
 }
 Console.WriteLine("Previews in " + folder);
 
-void Show(string name, int width, int height, float scale)
+void Show(string name, int width, int height, float scale, bool sync = false)
 {
     using var renderer = new Renderer(width, height, scale);
     var raid = new Raid();
     using var window = new Window(profiles, raid) { Open = true };
 
+    bool inCombat = false;
     void Frame()
     {
-        window.OnFrame(false);
+        window.OnFrame(inCombat);
         ImGui.NewFrame();
         if (window.Open)
         {
@@ -85,6 +88,31 @@ void Show(string name, int width, int height, float scale)
     if (raid.Visit.Slot != (name == "M9S" ? "R2" : "M1"))
         throw new InvalidOperationException($"Role confirmation failed for {name} at {width}.");
     window.Open = true;
+    if (sync)
+    {
+        Frame();
+        raid.Update(0, false, true, []);
+        inCombat = true;
+        raid.Update(1000, true, true, []);
+        Capture("Waiting");
+        raid.Update(6187, true, true, [new BossCast(45956, 19167, 45, 0, 4700)]);
+        raid.Update(16328, true, true, [new BossCast(45914, 19167, 45, 0, 2700)]);
+        raid.Update(26485, true, true, [new BossCast(45898, 19167, 45, 0, 3800)]);
+        raid.Update(42735, true, true, [new BossCast(45917, 19167, 45, 0, 3500)]);
+        raid.Update(56094, true, true, [new BossCast(45875, 19167, 45, 0, 4700)]);
+        raid.Update(71469, true, true, [new BossCast(45904, 19167, 45, 0, 4000)]);
+        raid.Update(75969, true, true, []);
+        Capture("Synced");
+        if (raid.Position?.TimeMs != 75000 ||
+            !Renderer.HasColour(Kit.Accent, 65 * scale, 86 * scale, 148 * scale, 328 * scale) ||
+            !Renderer.HasColour(0x59BFFF, 0, width * .4f, 148 * scale, 328 * scale))
+            throw new InvalidOperationException("The live timeline did not follow the observed cast.");
+        raid.Update(108000, true, true, []);
+        Capture("Paused");
+        if (raid.Position != null)
+            throw new InvalidOperationException("Unconfirmed clock did not pause.");
+        return;
+    }
     if (name == "M9S" && width == 1402)
     {
         Frame();
