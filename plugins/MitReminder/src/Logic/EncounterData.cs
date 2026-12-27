@@ -11,19 +11,34 @@ internal sealed record EncounterData(string Fight, string Source, Phase[] Phases
 
     public static EncounterData For(string fight) => Catalogue[fight];
 
-    public bool CanBind(Planned row, uint actorBaseId)
+    public bool UsesOrigin(Plan plan, string phase)
     {
-        if (row.Skill?.Target is not ("enemy" or "nearbyEnemies"))
+        var stated = plan.PhaseStarts?.GetValueOrDefault(phase);
+        if (phase == "P1" && stated == null)
             return true;
-        if (!SameSource(row.Hit, actorBaseId))
-            return false;
-        foreach (var hit in row.LinkedHits)
-            if (!SameSource(hit, actorBaseId))
-                return false;
-        return true;
+        foreach (var known in Phases)
+            if (known.Id == phase)
+                return known.Origin == stated;
+        return false;
     }
 
-    private bool SameSource(Mechanic hit, uint actorBaseId)
+    public bool CanBind(Planned row, uint actorBaseId) =>
+        !NeedsEnemy(row) || actorBaseId != 0 && DamageSource(row) == actorBaseId;
+
+    public bool HasTarget(Planned row) => !NeedsEnemy(row) || DamageSource(row) != 0;
+
+    private static bool NeedsEnemy(Planned row) => row.Skill?.Target is "enemy" or "nearbyEnemies";
+
+    private uint DamageSource(Planned row)
+    {
+        var first = DamageSource(row.Hit);
+        foreach (var hit in row.LinkedHits)
+            if (DamageSource(hit) != first)
+                return 0;
+        return first;
+    }
+
+    private uint DamageSource(Mechanic hit)
     {
         Hit? match = null;
         foreach (var source in Hits)
@@ -32,10 +47,10 @@ internal sealed record EncounterData(string Fight, string Source, Phase[] Phases
                 (source.Id != hit.Id && source.Name != hit.Name))
                 continue;
             if (match != null || source.Uncertain || source.DataId == 0 || source.Branch != null)
-                return false;
+                return 0;
             match = source;
         }
-        return match?.DataId == actorBaseId;
+        return match?.DataId ?? 0;
     }
 
     public Plan Template()

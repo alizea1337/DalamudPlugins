@@ -93,4 +93,22 @@ public class EditorTests
         Assert.Equal("p1-stack-1", editor.Selected?.Hit.Id);
         Assert.False(editor.Dirty);
     }
+
+    [Fact]
+    public void Confirming_a_continuation_checks_its_duration_and_does_not_add_a_press()
+    {
+        const string sheet = "Phase|Time|Event|M2|Offset\nP1|1:37.3|Fourth-wall Fusion|Feint|-2.3\nP1|1:47.3|The Fixer|➔ Feint|";
+        var parsed = Import.Read(sheet, "M12S", "P1");
+        var editor = new Editor(parsed.Plan);
+        var question = Assert.Single(parsed.Plan.Review);
+        Assert.Equal("Feint", question.Action);
+        Assert.Throws<InvalidDataException>(() => editor.ResolveLink(0, 0, "p1-fixer-3"));
+        Assert.Single(editor.Plan.Review);
+        editor.ResolveLink(0, 0, question.Event!);
+        Assert.Empty(editor.Plan.Review);
+        Assert.Equal("p1-fixer-2", Assert.Single(Assert.Single(editor.Plan.Uses).Covers!));
+        Assert.Single(parsed.Plan.Review);
+        Assert.Null(parsed.Plan.Uses[0].Covers);
+        Assert.True(editor.Checks[0].Active);
+    }
 }

@@ -14,6 +14,7 @@ internal static class Planner
     public static Planned[] Check(Plan plan, string? slot = null, string? actualJob = null, int? actualLevel = null)
     {
         int sync = Encounter.Find(plan.Fight)!.Level;
+        var data = EncounterData.For(plan.Fight);
         var events = plan.Events.ToDictionary(e => e.Id);
         var rows = new Planned[plan.Uses.Count];
         for (int i = 0; i < rows.Length; i++)
@@ -26,7 +27,9 @@ internal static class Planner
             {
                 LinkedHits = use.Covers?.Select(id => events[id]).ToArray() ?? []
             };
-            if (skill == null)
+            if (!data.UsesOrigin(plan, row.Hit.Phase))
+                row.Problem = "Confirm the phase origin and event times before assigning this use.";
+            else if (skill == null)
                 row.Problem = "Choose a known defensive action.";
             else
                 row.Problem = CheckUse(row, skill, level);
@@ -129,10 +132,8 @@ internal static class Planner
         var hit = plan.Events.First(e => e.Id == use.Event);
         if (use.Action != "Feint" || hit.DamageType is not ("magical" or "physical" or "mixed"))
             return null;
-        string replacement = job switch
-        {
-            "BRD" => "Troubadour", "MCH" => "Tactician", "DNC" => "Shield Samba", _ => "Addle"
-        };
+        if (!Actions.IsRanged(job) || Actions.PartyMitigation(job) is not { } replacement)
+            return null;
         var proposed = plan with { Uses = [.. plan.Uses] };
         proposed.Uses[index] = use with { Action = replacement };
         var row = Check(proposed, use.Slot, job, level)[index];

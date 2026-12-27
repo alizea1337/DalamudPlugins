@@ -21,7 +21,7 @@ internal sealed partial class Window
         overlay.Stop();
     }
 
-    private bool IsRanged() => raid.Job is "BRD" or "DNC" or "MCH" or "RDM" or "SMN" or "BLM" or "PCT";
+    private bool IsRanged() => Actions.IsRanged(raid.Job);
 
     private void RememberChoice()
     {

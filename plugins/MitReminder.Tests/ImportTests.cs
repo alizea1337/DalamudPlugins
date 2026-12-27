@@ -129,4 +129,26 @@ public class ImportTests
         Assert.Equal("OT", Assert.Single(preview.Plan.Uses).Slot);
         Assert.Null(Assert.Single(preview.Plan.Review).Slot);
     }
+
+    [Theory]
+    [InlineData("if the tanks are marked")]
+    [InlineData("Nur wenn blau")]
+    [InlineData("not needed")]
+    [InlineData("unless shielded")]
+    public void Notes_cannot_hide_a_condition_on_an_otherwise_certain_use(string note)
+    {
+        var preview = Import.Read("Event|Time|M1|Offset|Notes\nThe Fixer|0:15.6|Feint|-3|" + note, "M12S", "P1");
+        Assert.Empty(preview.Plan.Uses);
+        Assert.Equal("M1", Assert.Single(preview.Plan.Review).Slot);
+    }
+
+    [Fact]
+    public void A_different_phase_origin_is_for_review_only()
+    {
+        var plan = Exchange.Read(ExchangeTests.Example());
+        plan.PhaseStarts!["P2"] = "At the first hit";
+        var preview = Import.Read(Exchange.Write(plan), "M12S", "P1");
+        Assert.DoesNotContain(preview.Plan.Uses, use => use.Event == "p2-aflame-1");
+        Assert.Contains("origin", Assert.Single(preview.Plan.Review).Reason);
+    }
 }

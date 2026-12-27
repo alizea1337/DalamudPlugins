@@ -12,6 +12,7 @@ internal static class Kit
 
     public static float S { get; set; } = 1;
     public static float Space => ImGui.GetContentRegionAvail().X;
+    public static string Quantity(int count, string noun) => $"{count} {noun}" + (count == 1 ? "" : "s");
     public static unsafe string Dash => ImGui.GetFont().FindGlyphNoFallback('—') == null ? "-" : "—";
     public static Vector4 Colour(int rgb, float alpha = 1) =>
         new((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, alpha);

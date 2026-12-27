@@ -170,6 +170,20 @@ internal sealed class Editor
             SelectUse(Plan.Uses.Count - 1);
     }
 
+    public void ResolveLink(int question, int origin, string eventId)
+    {
+        var existing = Plan.Uses[origin];
+        var next = Plan with { Uses = [.. Plan.Uses], Review = [.. Plan.Review] };
+        next.Review.RemoveAt(question);
+        next.Uses[origin] = existing with { Covers = [.. existing.Covers ?? [], eventId] };
+        PlanRules.Check(next);
+        var result = Planner.Check(next)[origin];
+        if (!result.Active)
+            throw new InvalidDataException(result.Problem ?? "Choose an enabled assignment.");
+        Change(next);
+        SelectUse(origin);
+    }
+
     public void Change(Plan next)
     {
         PlanRules.Check(next);

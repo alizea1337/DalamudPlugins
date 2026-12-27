@@ -41,6 +41,17 @@ internal static class Actions
 {
     public static readonly Skill[] All = DataFiles.Read<Skill[]>("actions");
 
+    public static bool IsRanged(string? job) => job is "BRD" or "DNC" or "MCH" or "RDM" or "SMN" or "BLM" or "PCT";
+
+    public static string? PartyMitigation(string? job) => job switch
+    {
+        "BRD" => "Troubadour", "DNC" => "Shield Samba", "MCH" => "Tactician",
+        "SMN" or "RDM" or "BLM" or "PCT" => "Addle",
+        "PLD" or "DRK" or "WAR" or "GNB" => "Reprisal",
+        "MNK" or "SAM" or "RPR" or "DRG" or "VPR" or "NIN" => "Feint",
+        _ => null
+    };
+
     public static string? Job(uint id) => id switch
     {
         19 => "PLD", 20 => "MNK", 21 => "WAR", 22 => "DRG", 23 => "BRD", 24 => "WHM", 25 => "BLM",

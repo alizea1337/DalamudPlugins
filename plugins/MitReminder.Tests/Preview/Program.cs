@@ -87,7 +87,63 @@ void Show(string name, int width, int height, float scale)
     {
         Frame();
         Frame();
+        Click(501, 177);
         Click(820, 207);
     }
     Capture(name);
+    if (name == "M9S")
+    {
+        if (!Renderer.HasColour(0x9FCAFF, 0, width * .58f) || !Renderer.HasColour(0xFFB484, 0, width * .58f))
+            throw new InvalidOperationException("The M9S timeline did not draw both damage text colours.");
+        if (width != 1402)
+            return;
+        Click(1018, 464);
+        if (window.Preview?.Name != "Tactician")
+            throw new InvalidOperationException("The R2 chip did not open Tactician.");
+        Click(1018, 464);
+        Click(1082, 242);
+        Click(1235, 28);
+        Capture("Pending");
+        Click(1000, 306);
+        Click(1235, 28);
+        if (profiles.For(name).Single().Plan.Uses[2].OffsetMs != -2100)
+            throw new InvalidOperationException("Applying and saving the offset failed.");
+        Click(974, 377);
+        Click(1105, 377);
+        if (profiles.Display is not { Frame: true, ButtonTime: true, Popup: true })
+            throw new InvalidOperationException("The time and pop-up options must be independent of the frame.");
+        Capture("Settings");
+        Click(731, 26);
+        Capture("Group");
+        Click(995, 26);
+        Capture("Import");
+        Click(66, 197);
+        foreach (var letter in "P1 00:12.600 M1 Feint")
+            ImGui.GetIO().AddInputCharacter(letter);
+        Frame();
+        Click(269, 128);
+        if (!SpinWait.SpinUntil(() =>
+            {
+                Frame();
+                return Renderer.HasColour(0x76E0C8, 720, 875);
+            }, 2000))
+            throw new InvalidOperationException("Import preview did not finish in time.");
+        Capture("Text");
+        Click(785, 157);
+        Capture("Draft");
+        Click(1235, 28);
+        if (profiles.For(name).Count() != 2 || profiles.For(name).Last().Plan.Uses.Single().Action != "Feint" ||
+            raid.ProfileId != id)
+            throw new InvalidOperationException("The draft must save separately without changing the active visit.");
+        profiles.SetDisplay(new());
+    }
+    else
+    {
+        var active = raid.ProfileId;
+        Click(920, 264);
+        if (profiles.For(name).Count() != 2 || profiles.For(name).Last().Plan.Uses[0].Action != "Addle" ||
+            profiles.For(name).First().Plan.Uses[0].Action != "Feint" || raid.ProfileId != active)
+            throw new InvalidOperationException("Confirming Addle must keep the original and the current visit unchanged.");
+        Capture("Copy");
+    }
 }

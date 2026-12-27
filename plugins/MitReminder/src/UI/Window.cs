@@ -31,6 +31,13 @@ internal sealed partial class Window : IDisposable
     private bool fake;
     private bool stashChoice;
     private Plan Plan => editor.Plan;
+    private bool Unapplied => pane switch
+    {
+        Pane.Assignment => draft != null && (editing < 0 || draft != editor.SelectedUse),
+        Pane.Event => true,
+        Pane.Group => groupName != Plan.Profile,
+        _ => false
+    };
     private string Slot => raid.Visit.Fight?.Code == Plan.Fight && raid.Visit.Slot != null ? raid.Visit.Slot : focus;
     public bool Open { get; set; }
     public Skill? Preview => Open ? overlay.Preview : null;
@@ -72,7 +79,7 @@ internal sealed partial class Window : IDisposable
 
     private void Switch(Action action)
     {
-        if (editor.Dirty)
+        if (editor.Dirty || Unapplied)
             discard = action;
         else
             action();
@@ -82,9 +89,13 @@ internal sealed partial class Window : IDisposable
     {
         CancelPaste();
         overlay.Stop();
+        originals.Clear();
         editor = new Editor(selection?.Plan ?? EncounterData.For(fight).Template());
         saved = selection?.Id;
         focus = profiles.Last(fight)?.Slot ?? "M1";
+        int own = Array.FindIndex(editor.Checks, item => item.Use.Slot == Slot);
+        if (own >= 0)
+            editor.SelectUse(own);
         pane = Pane.Assignment;
         search = "";
         mine = false;
@@ -281,13 +292,14 @@ internal sealed partial class Window : IDisposable
         if (Button("Import", enabled: !combat))
             OpenImport();
         ImGui.SameLine();
-        if (Button("Share", enabled: !combat))
+        bool canSave = !combat && pane != Pane.Import && !Unapplied;
+        if (Button("Share", enabled: canSave))
             Try(() =>
             {
                 ImGui.SetClipboardText(Exchange.Write(Plan));
                 Report("Group profile copied. Your local settings stay private.");
             });
-        Hint("Copy the whole group profile as text.");
+        Hint(Unapplied ? "Apply the current edit before sharing." : "Copy the whole group profile as text.");
         ImGui.SameLine();
         if (raid.Visit.Fight != null)
         {
@@ -299,8 +311,10 @@ internal sealed partial class Window : IDisposable
             focus = slot;
         Hint("Choose a position for this visit or filter a plan outside a duty.");
         ImGui.SameLine();
-        if (Button("Save", true, 76 * S, !combat && !profiles.ReadOnly))
+        if (Button("Save", true, 76 * S, canSave && !profiles.ReadOnly))
             Try(() => Save(false));
+        if (Unapplied)
+            Hint("Apply the current edit before saving.");
         ImGui.SameLine();
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - 32 * S));
         if (Button("×##close", width: 31 * S))

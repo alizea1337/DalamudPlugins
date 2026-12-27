@@ -174,8 +174,10 @@ internal sealed class Import
         var press = Field("PRESS");
         var offset = Field("OFFSET", "OFFSET (S)");
         var target = Field("TARGET", "ZIEL");
+        var notes = Field("NOTES", "NOTE", "COMMENT", "COMMENTS", "NOTIZ", "NOTIZEN", "KOMMENTAR");
         bool ambiguous = header.Distinct().Count() != header.Length || cells.Length > header.Length ||
             (press.Length != 0 && (time.Length != 0 || offset.Length != 0)) ||
+            Regex.IsMatch(notes, @"(?i)\b(if|when|unless|only|except|skip|not needed|do not|wenn|nur|falls|nicht|außer)\b") ||
             Field("CONDITION", "BEDINGUNG", "BRANCH", "VARIANT").Length != 0;
         for (int i = 0; i < Math.Min(header.Length, cells.Length); i++)
         {
@@ -187,7 +189,7 @@ internal sealed class Import
             if (Ignore(value) || value is "-" or "—")
                 continue;
             var slot = Position(actionColumn ? Field("SLOT", "ROLE") : key);
-            var skill = Actions.Find(value, 100);
+            var skill = Actions.Find(Regex.Replace(value, @"\A(?:[→➔↓↳⇒]|->)\s*", ""), 100);
             var reference = $"Row {line}, column {i + 1}";
             var hit = Resolve(name, time);
             int? delta = TryOffset(offset, out var ms) ? ms : null;

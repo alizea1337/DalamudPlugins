@@ -31,6 +31,20 @@ internal sealed unsafe class Renderer : IDisposable
         }
     }
 
+    public static bool HasColour(int rgb, float left, float right)
+    {
+        uint colour = ImGui.ColorConvertFloat4ToU32(UI.Kit.Colour(rgb));
+        var draw = ImGui.GetDrawData();
+        for (int j = 0; j < draw.CmdListsCount; j++)
+        {
+            var vertices = new ImDrawListPtr(draw.CmdLists[j]).VtxBuffer;
+            for (int i = 0; i < vertices.Size; i++)
+                if (vertices[i].Col == colour && vertices[i].Pos.X >= left && vertices[i].Pos.X <= right)
+                    return true;
+        }
+        return false;
+    }
+
     public void Save(string path)
     {
         var draw = ImGui.GetDrawData();

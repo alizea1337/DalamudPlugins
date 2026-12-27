@@ -74,4 +74,15 @@ public class RaidTests
         raid.Suspend();
         Assert.False(raid.MatchesActor(123, 0x4AFB));
     }
+
+    [Fact]
+    public void No_enemy_notice_for_unknown_helper_source_even_if_the_time_is_known()
+    {
+        var raid = new Raid();
+        raid.Observe(1327, 1075, "SAM", 100);
+        var plan = Exchange.Read(ExchangeTests.Example());
+        raid.Confirm(new Saved(Guid.NewGuid(), plan), "M2", false, 2000);
+        Assert.False(raid.Tracking);
+        Assert.True(Planner.Check(plan)[1].Active);
+    }
 }

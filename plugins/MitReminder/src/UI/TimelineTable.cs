@@ -14,7 +14,7 @@ internal sealed partial class Window
         ImGui.SameLine();
         if (!compact)
         {
-            Label($"{editor.Rows.Length} events", Muted);
+            Label(Quantity(editor.Rows.Length, "event"), Muted);
             ImGui.SameLine();
         }
         float searchWidth = Math.Clamp(Space - 158 * S, 65 * S, 250 * S);

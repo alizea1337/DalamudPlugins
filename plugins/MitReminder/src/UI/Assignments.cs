@@ -12,6 +12,7 @@ internal sealed partial class Window
     private string previewJob = "Plan";
     private (Plan Plan, int Index, string Slot, string? Job, int Level)? checkedFor;
     private Planned? personal;
+    private bool hasTarget;
     private Skill? alternative;
 
     private bool InDuty => raid.Visit.Fight?.Code == Plan.Fight && raid.Visit.Slot != null;
@@ -32,14 +33,10 @@ internal sealed partial class Window
         if (editor.Selected is not { } row)
             return;
         var job = slot == Slot ? MyJob : Plan.Jobs?.GetValueOrDefault(slot);
-        var skill = job switch
+        var skill = Actions.PartyMitigation(job) ?? slot switch
         {
-            "BRD" => "Troubadour", "DNC" => "Shield Samba", "MCH" => "Tactician",
-            "SMN" or "RDM" or "BLM" or "PCT" => "Addle",
-            "PLD" or "DRK" or "WAR" or "GNB" => "Reprisal",
-            "MNK" or "SAM" or "RPR" or "DRG" or "VPR" or "NIN" => "Feint",
-            _ when job == null && slot is "MT" or "OT" => "Reprisal",
-            _ when job == null && slot is "M1" or "M2" => "Feint",
+            "MT" or "OT" when job == null => "Reprisal",
+            "M1" or "M2" when job == null => "Feint",
             _ => ""
         };
         editing = -1;
@@ -161,10 +158,13 @@ internal sealed partial class Window
             checkedFor = key;
             var mine = Plan.Uses[editing].Slot == Slot && MyJob != null;
             personal = mine ? Planner.Check(Plan, Slot, MyJob, Level)[editing] : editor.Checks[editing];
+            hasTarget = EncounterData.For(Plan.Fight).HasTarget(personal);
             alternative = mine && personal.Problem != null ? Planner.Suggest(Plan, editing, MyJob!, Level) : null;
         }
         if (personal?.Problem is { } problem)
             Label(problem, Warning, true);
+        else if (!hasTarget)
+            Label("Planning only. The damage source is uncertain, so this enemy action cannot trigger a reminder.", Warning, true);
         else if (personal is { Active: true, Job: not null } && !ReminderQueue.CanRemind(personal))
             Label("Planning only. This use needs a verified timing, action or target.", Warning, true);
         if (alternative is not { } skill)
@@ -195,7 +195,7 @@ internal sealed partial class Window
             if (Choice("action", item.Action.Length == 0 ? "Choose action" : item.Action, ActionNames, out var action))
                 item = item with { Action = action, Target = null };
             Field("Position");
-            if (Choice("position", item.Slot, Visit.Slots, out var slot))
+            if (Choice("position", item.Slot.Length == 0 ? "Choose position" : item.Slot, Visit.Slots, out var slot))
                 item = item with { Slot = slot };
             Field("Offset (s)");
             if (SecondsInput("offset", item.OffsetMs, -60000, 0, out var offset))
@@ -296,7 +296,8 @@ internal sealed partial class Window
             new(centre, y + 7 * S), new(centre - 7 * S, y), U(Accent));
         string first = $"Warn  {Seconds(press - display.LeadMs)} s";
         string middle = $"Press  {Seconds(press)} s";
-        string last = $"{(hit.Kind == "cast" ? "Cast" : "Hit")}  {Seconds(hit.AtMs)} s";
+        string endLabel = hit.Kind switch { "cast" => "Cast", "preparation" or "custom" => "Event", _ => "Hit" };
+        string last = $"{endLabel}  {Seconds(hit.AtMs)} s";
         if (ImGui.CalcTextSize(first + middle + last).X + 30 * S >= Space)
         {
             first = "Warn\n" + Seconds(press - display.LeadMs) + " s";

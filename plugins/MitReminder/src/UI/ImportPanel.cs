@@ -16,6 +16,7 @@ internal sealed partial class Window
     private string? importError;
     private int question;
     private Assignment reviewUse = new("", "", "", 0);
+    private readonly Dictionary<Question, string> originals = new(ReferenceEqualityComparer.Instance);
 
     private void OpenImport()
     {
@@ -98,7 +99,7 @@ internal sealed partial class Window
         }
         Label("Pastebin link", Muted);
         ImGui.SetNextItemWidth(MathF.Max(60 * S, Space - 90 * S));
-        ImGui.InputTextWithHint("##link", "https://pastebin.com/…", ref link, 128);
+        ImGui.InputTextWithHint("##link", "https://pastebin.com/...", ref link, 128);
         ImGui.SameLine();
         if (Button("Fetch", width: Space, enabled: link.Length > 0))
             ReadInput(true);
@@ -141,30 +142,40 @@ internal sealed partial class Window
         {
             var next = parsed.Plan;
             Label(next.Profile, Accent, true);
-            Label($"{next.Events.Count} events · {next.Uses.Count} uses · {next.Review.Count} for review", Muted, true);
+            Label($"{Quantity(next.Events.Count, "event")} · {Quantity(next.Uses.Count, "use")} · {next.Review.Count} for review", Muted, true);
             if (Button("Use as new draft", true, enabled: !combat))
                 Switch(() =>
                 {
                     Load(next.Fight, null);
                     editor = new Editor(next);
                     editor.Change(next);
+                    var lines = parsed.Lines.ToLookup(l => l.Ref);
+                    foreach (var q in next.Review)
+                        if (lines[q.Ref].FirstOrDefault() is { } line)
+                            originals[q] = line.Original;
                     ResetForms();
                     if (next.Review.Count > 0)
                         StartReview();
                     Report("Imported into a separate draft. Check the assignments, then save.");
                 });
             ImGui.Separator();
-            if (ImGui.BeginChild("##report"))
+            if (ImGui.BeginTable("##report", 2, ImGuiTableFlags.SizingStretchSame |
+                ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.ScrollY))
             {
+                ImGui.TableSetupColumn("Original");
+                ImGui.TableSetupColumn("Result");
+                ImGui.TableSetupScrollFreeze(0, 1);
+                ImGui.TableHeadersRow();
                 foreach (var line in parsed.Lines)
                 {
+                    ImGui.TableNextColumn();
                     Label(line.Ref, Accent, true);
                     Label(Short(line.Original, 320), Text, true);
+                    ImGui.TableNextColumn();
                     Label(line.Result, Muted, true);
-                    ImGui.Separator();
                 }
+                ImGui.EndTable();
             }
-            ImGui.EndChild();
         }
     }
 
@@ -201,6 +212,8 @@ internal sealed partial class Window
         Label($"{question + 1} / {Plan.Review.Count}", Muted);
         var q = Plan.Review[question];
         Label(q.Ref, Accent, true);
+        if (originals.TryGetValue(q, out var original))
+            Label(Short(original, 480), Text, true);
         Label(q.Reason, Warning, true);
         if (q.Action != null)
             Label(q.Action, Muted, true);
@@ -232,6 +245,8 @@ internal sealed partial class Window
         {
             Timing(selected.Hit, reviewUse.OffsetMs);
             reviewUse = Fields(reviewUse, selected.Hit, Actions.Find(reviewUse.Action, Level));
+            if (LinkEarlier(selected.Hit))
+                return;
             if (q.OffsetMs == null)
                 Label("Check the proposed offset before confirming.", Warning, true);
             if (Button("Confirm use", true, enabled: reviewUse.Action.Length > 0 && reviewUse.Slot.Length > 0))
@@ -245,16 +260,53 @@ internal sealed partial class Window
         Hint("Remove this question without adding a use.");
     }
 
-    private void Resolve(Assignment? assignment)
+    private bool LinkEarlier(Mechanic hit)
     {
+        if (reviewUse.Slot == "" || hit.Kind is "cast" or "preparation")
+            return false;
+        ImGui.SetNextItemWidth(-1);
+        if (!ImGui.BeginCombo("##linkToUse", "Link to an earlier use"))
+            return false;
+        int selected = -1;
+        int count = 0;
+        for (int i = 0; i < editor.Checks.Length; i++)
+        {
+            var origin = editor.Checks[i];
+            if (!origin.Active || origin.Use.Slot != reviewUse.Slot || hit.Phase != origin.Hit.Phase ||
+                hit.Branch != origin.Hit.Branch || origin.Hit.AtMs > hit.AtMs || origin.Hit.Id == hit.Id ||
+                (reviewUse.Action.Length != 0 && origin.Use.Action != reviewUse.Action))
+                continue;
+            count++;
+            ImGui.PushID(i);
+            if (ImGui.Selectable($"{origin.Use.Action} · {Seconds(origin.Press)} s · {origin.Hit.Name.Replace("##", "# #")}"))
+                selected = i;
+            ImGui.PopID();
+        }
+        if (count == 0)
+            Label("No matching earlier use.", Muted);
+        ImGui.EndCombo();
+        if (selected < 0)
+            return false;
         Try(() =>
         {
-            editor.Resolve(question, assignment);
-            if (Plan.Review.Count == 0)
-                ReturnToRow();
-            else
-                StartReview(question);
-            Report("Review updated. Save the draft to keep the change.");
+            editor.ResolveLink(question, selected, hit.Id);
+            AfterReview();
         });
+        return true;
+    }
+
+    private void Resolve(Assignment? assignment) => Try(() =>
+    {
+        editor.Resolve(question, assignment);
+        AfterReview();
+    });
+
+    private void AfterReview()
+    {
+        if (Plan.Review.Count == 0)
+            ReturnToRow();
+        else
+            StartReview(question);
+        Report("Review updated. Save the draft to keep the change.");
     }
 }

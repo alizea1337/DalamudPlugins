@@ -47,6 +47,20 @@ internal sealed partial class Window
         ImGui.SetNextItemWidth(-1);
         ImGui.InputText("##time", ref eventTime, 16);
         Label(Plan.PhaseStarts?.GetValueOrDefault(hit.Phase) ?? "Confirmed pull", Muted, true);
+        var data = EncounterData.For(Plan.Fight);
+        if (!data.UsesOrigin(Plan, hit.Phase))
+        {
+            var known = data.Phases.FirstOrDefault(p => p.Id == hit.Phase);
+            if (known == null)
+                Label("This phase has no timing data. Choose a supported phase.", Warning, true);
+            else
+            {
+                Label("Check all event times in " + hit.Phase + " against the expected origin.", Warning, true);
+                Label(known.Origin, Muted, true);
+                if (Button("Use this origin for all of " + hit.Phase))
+                    Try(() => editor.Change(Plan with { PhaseStarts = new(Plan.PhaseStarts ?? []) { [hit.Phase] = known.Origin } }));
+            }
+        }
         Label("Event type", Muted);
         if (Choice("kind", hit.Kind, PlanRules.Kinds, out var kind))
             hit = hit with { Kind = kind };

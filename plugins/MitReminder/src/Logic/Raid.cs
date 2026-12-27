@@ -45,8 +45,11 @@ internal sealed class Raid
         if (profile.Plan.Fight != Visit.Fight?.Code || Job == null)
             throw new InvalidDataException("Choose a profile for this duty.");
         var planned = Planner.Check(profile.Plan, slot, Job, Level);
+        foreach (var row in planned)
+            if (row.Use.Slot == slot && row.Active && !Data!.HasTarget(row))
+                row.Problem = "The source of the damage is uncertain.";
         var next = new ReminderQueue(planned, slot, leadMs);
-        Visit.Confirm(slot, fakeMelee || Job is "BRD" or "DNC" or "MCH" or "RDM" or "SMN" or "BLM" or "PCT");
+        Visit.Confirm(slot, fakeMelee || Actions.IsRanged(Job));
         ProfileId = profile.Id;
         queue = next;
         Position = null;
