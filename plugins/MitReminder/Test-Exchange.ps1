@@ -42,7 +42,7 @@ $open = Read-Example 'needs-review'
 $fake = Read-Example 'fake-melee'
 $cast = $plan.events | Where-Object id -CEQ 'p1-fixer-1-cast'
 $hit = $plan.events | Where-Object id -CEQ 'p1-fixer-1'
-if ($cast.kind -cne 'cast' -or $cast.atMs -ne 10600 -or $cast.damageType -cne 'none') {
+if ($cast.kind -cne 'cast' -or $cast.atMs -ne 10200 -or $cast.damageType -cne 'none') {
     throw 'Keep the cast separate from the damaging action'
 }
 if ($hit.damageType -cne 'magical' -or $hit.area -cne 'aoe') {
@@ -59,11 +59,11 @@ $presses = foreach ($use in $plan.uses) {
     $time = $event.atMs + $use.offsetMs
     "$($event.phase) $($use.slot) $($use.action) $time"
 }
-if (($presses -join ',') -cne 'P1 M1 Feint 12600,P1 M2 Feint 95000,P2 R2 Addle 12200') {
+if (($presses -join ',') -cne 'P1 M1 Feint 12200,P1 M2 Feint 94800,P2 R2 Addle 12200') {
     throw "Wrong press times or positions in m12s.json ($presses)"
 }
 $linked = $plan.events | Where-Object id -CEQ $plan.uses[1].covers[0]
-if ($linked.id -cne 'p1-fixer-2' -or ($linked.atMs - 95000) -ne 12300) {
+if ($linked.id -cne 'p1-fixer-2' -or ($linked.atMs - 94800) -ne 12300) {
     throw 'The second Feint should cover the later hit with one press'
 }
 if ($open.uses.Count -ne 0 -or $open.review.Count -ne 3) { throw 'Unresolved rows became reminders' }

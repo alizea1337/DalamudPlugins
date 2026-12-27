@@ -7,18 +7,18 @@
       "origin": "Confirmed pull",
       "checkpoint": true,
       "anchors": [
-        {"id":"p1-c403-1-cast","name":"Revolting Ruin III","atMs":10600,"actionId":50179,"dataId":19504,"durationMs":5000,"sourceLine":19,"evidence":"StartsUsing"},
+        {"id":"p1-c403-1-cast","name":"Revolting Ruin III","atMs":10200,"actionId":50179,"dataId":19504,"durationMs":5000,"sourceLine":19,"evidence":"StartsUsing"},
         {"id":"p1-bcf2-1-cast","name":"Graven Image","atMs":26200,"actionId":48370,"dataId":19504,"durationMs":3000,"sourceLine":24,"evidence":"trigger+cast"},
-        {"id":"p1-ba94-1-cast","name":"Mystery Magic","atMs":32400,"actionId":47764,"dataId":19504,"durationMs":5000,"sourceLine":26,"evidence":"trigger+cast"},
-        {"id":"p1-baa6-1-cast","name":"Double-trouble Trap","atMs":41600,"actionId":47782,"dataId":19504,"durationMs":3000,"sourceLine":30,"evidence":"cast"},
-        {"id":"p1-ba94-2-cast","name":"Mystery Magic","atMs":48700,"actionId":47764,"dataId":19504,"durationMs":5000,"sourceLine":34,"evidence":"trigger+cast"},
-        {"id":"p1-c622-1-cast","name":"Light of Judgment","atMs":57700,"actionId":50722,"dataId":19504,"durationMs":5000,"sourceLine":37,"evidence":"trigger+cast"},
-        {"id":"p1-bcf2-2-cast","name":"Graven Image","atMs":77000,"actionId":48370,"dataId":19504,"durationMs":3000,"sourceLine":43,"evidence":"trigger+cast"},
+        {"id":"p1-ba94-1-cast","name":"Mystery Magic","atMs":32200,"actionId":47764,"dataId":19504,"durationMs":5000,"sourceLine":26,"evidence":"trigger+cast"},
+        {"id":"p1-baa6-1-cast","name":"Double-trouble Trap","atMs":41400,"actionId":47782,"dataId":19504,"durationMs":3000,"sourceLine":30,"evidence":"cast"},
+        {"id":"p1-ba94-2-cast","name":"Mystery Magic","atMs":48500,"actionId":47764,"dataId":19504,"durationMs":5000,"sourceLine":34,"evidence":"trigger+cast"},
+        {"id":"p1-c622-1-cast","name":"Light of Judgment","atMs":57600,"actionId":50722,"dataId":19504,"durationMs":5000,"sourceLine":37,"evidence":"trigger+cast"},
+        {"id":"p1-bcf2-2-cast","name":"Graven Image","atMs":77100,"actionId":48370,"dataId":19504,"durationMs":3000,"sourceLine":43,"evidence":"trigger+cast"},
         {"id":"p1-c403-2-cast","name":"Revolting Ruin III","atMs":92100,"actionId":50179,"dataId":19504,"durationMs":5000,"sourceLine":47,"evidence":"cast"},
-        {"id":"p1-c622-2-cast","name":"Light of Judgment","atMs":127400,"actionId":50722,"dataId":19504,"durationMs":5000,"sourceLine":56,"evidence":"trigger+cast"},
+        {"id":"p1-c622-2-cast","name":"Light of Judgment","atMs":127300,"actionId":50722,"dataId":19504,"durationMs":5000,"sourceLine":56,"evidence":"trigger+cast"},
         {"id":"p1-bab9-1-cast","name":"Tele-trouncing","atMs":146500,"actionId":47801,"dataId":19504,"durationMs":5000,"sourceLine":60,"evidence":"cast"},
         {"id":"p1-bcf2-3-cast","name":"Graven Image","atMs":160600,"actionId":48370,"dataId":19504,"durationMs":3000,"sourceLine":64,"evidence":"trigger+cast"},
-        {"id":"p1-ba94-3-cast","name":"Mystery Magic","atMs":181300,"actionId":47764,"dataId":19504,"durationMs":5000,"sourceLine":71,"evidence":"trigger+cast"}
+        {"id":"p1-ba94-3-cast","name":"Mystery Magic","atMs":181400,"actionId":47764,"dataId":19504,"durationMs":5000,"sourceLine":71,"evidence":"trigger+cast"}
       ]
     },
     {
@@ -106,14 +106,14 @@
     }
   ],
   "hits": [
-    {"id":"p1-baaa-1","phase":"P1","atMs":46000,"name":"Explosion","kind":"other","damageType":"magical","area":"aoe","actionId":47786,"dataId":9020,"sourceLine":31,"uncertain":true},
-    {"id":"p1-c622-1","phase":"P1","atMs":62700,"name":"Light of Judgment","kind":"raidwide","damageType":"magical","area":"aoe","actionId":50722,"dataId":19504,"sourceLine":37},
-    {"id":"p1-c24b-1","phase":"P1","atMs":65800,"name":"Hyperdrive","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":49739,"dataId":19504,"sourceLine":38,"uncertain":true},
+    {"id":"p1-baaa-1","phase":"P1","atMs":45900,"name":"Explosion","kind":"other","damageType":"magical","area":"aoe","actionId":47786,"dataId":9020,"sourceLine":31,"uncertain":true},
+    {"id":"p1-c622-1","phase":"P1","atMs":62600,"name":"Light of Judgment","kind":"raidwide","damageType":"magical","area":"aoe","actionId":50722,"dataId":19504,"sourceLine":37},
+    {"id":"p1-c24b-1","phase":"P1","atMs":65700,"name":"Hyperdrive","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":49739,"dataId":19504,"sourceLine":38,"uncertain":true},
     {"id":"p1-c24b-2","phase":"P1","atMs":67800,"name":"Hyperdrive","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":49739,"dataId":19504,"sourceLine":39,"uncertain":true},
-    {"id":"p1-c24b-3","phase":"P1","atMs":69800,"name":"Hyperdrive","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":49739,"dataId":19504,"sourceLine":40,"uncertain":true},
-    {"id":"p1-c622-2","phase":"P1","atMs":132400,"name":"Light of Judgment","kind":"raidwide","damageType":"magical","area":"aoe","actionId":50722,"dataId":19504,"sourceLine":56},
-    {"id":"p1-c24b-4","phase":"P1","atMs":135600,"name":"Hyperdrive","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":49739,"dataId":19504,"sourceLine":57,"uncertain":true},
-    {"id":"p1-c24b-5","phase":"P1","atMs":137700,"name":"Hyperdrive","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":49739,"dataId":19504,"sourceLine":58,"uncertain":true},
+    {"id":"p1-c24b-3","phase":"P1","atMs":69900,"name":"Hyperdrive","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":49739,"dataId":19504,"sourceLine":40,"uncertain":true},
+    {"id":"p1-c622-2","phase":"P1","atMs":132300,"name":"Light of Judgment","kind":"raidwide","damageType":"magical","area":"aoe","actionId":50722,"dataId":19504,"sourceLine":56},
+    {"id":"p1-c24b-4","phase":"P1","atMs":135400,"name":"Hyperdrive","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":49739,"dataId":19504,"sourceLine":57,"uncertain":true},
+    {"id":"p1-c24b-5","phase":"P1","atMs":137500,"name":"Hyperdrive","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":49739,"dataId":19504,"sourceLine":58,"uncertain":true},
     {"id":"p1-c24b-6","phase":"P1","atMs":139700,"name":"Hyperdrive","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":49739,"dataId":19504,"sourceLine":59,"uncertain":true},
     {"id":"p2-c24c-1","phase":"P2","atMs":12500,"name":"Ultimate Embrace","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":49740,"dataId":19506,"sourceLine":107},
     {"id":"p2-babc-1","phase":"P2","atMs":27700,"name":"Forsaken","kind":"raidwide","damageType":"magical","area":"aoe","actionId":47804,"dataId":19506,"sourceLine":108},

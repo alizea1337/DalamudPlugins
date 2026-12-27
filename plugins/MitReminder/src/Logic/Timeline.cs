@@ -3,7 +3,8 @@ namespace MitReminder.Logic;
 // These signals belong to the plugin, never to the editable group profile.
 internal sealed record Phase(string Id, string Origin, bool Checkpoint, Anchor[] Anchors);
 internal readonly record struct Anchor(int AtMs, uint ActionId, uint DataId, int DurationMs,
-    string Id = "", string Name = "", int SourceLine = 0, string Evidence = "", string? Variant = null);
+    string Id = "", string Name = "", int SourceLine = 0, string Evidence = "", string? Variant = null,
+    int? EndMs = null);
 internal readonly record struct BossCast(uint ActionId, uint DataId, uint ActorId, int ElapsedMs, int DurationMs);
 internal readonly record struct Position(string Phase, int TimeMs, uint ActorId);
 

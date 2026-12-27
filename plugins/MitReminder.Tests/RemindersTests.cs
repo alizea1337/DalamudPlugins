@@ -8,18 +8,18 @@ public class RemindersTests
     [Fact]
     public void The_fixer_has_a_single_bounded_warning_and_cannot_reappear_after_expiry()
     {
-        var clock = new Timeline(TimelineTests.TwoPhases);
+        var clock = new Timeline(EncounterData.For("M12S").Phases);
         var queue = Queue();
         clock.Begin(0);
-        Assert.Null(queue.Next(clock.Update(10600, [])));
-        var warning = queue.Next(clock.Update(10600, [TimelineTests.Fixer]))!.Value;
+        Assert.Null(queue.Next(clock.Update(10200, [])));
+        var warning = queue.Next(clock.Update(10200, [TimelineTests.Fixer]))!.Value;
         Assert.Equal(7549u, warning.Skill.Id);
         Assert.Equal(123u, warning.Actor);
         Assert.Equal(2000, warning.RemainingMs);
-        Assert.Equal(0, queue.Next(clock.Update(12600, []))?.RemainingMs);
-        Assert.NotNull(queue.Next(clock.Update(14599, [])));
-        Assert.Null(queue.Next(clock.Update(14600, [])));
-        Assert.Null(queue.Next(new Position("P1", 14400, 123)));
+        Assert.Equal(0, queue.Next(clock.Update(12200, []))?.RemainingMs);
+        Assert.NotNull(queue.Next(clock.Update(14199, [])));
+        Assert.Null(queue.Next(clock.Update(14200, [])));
+        Assert.Null(queue.Next(new Position("P1", 14000, 123)));
     }
 
     [Fact]
@@ -106,18 +106,18 @@ public class RemindersTests
     {
         var plan = Planner.Check(Exchange.Read(ExchangeTests.Example()), "M1", "DRG", 100);
         var queue = new ReminderQueue(plan, "M1", 0);
-        var now = new Position("P1", 12592, 123);
+        var now = new Position("P1", 12192, 123);
         Assert.Null(queue.Next(now));
-        Assert.Equal(0, queue.Next(now with { TimeMs = 12609 })?.RemainingMs);
+        Assert.Equal(0, queue.Next(now with { TimeMs = 12209 })?.RemainingMs);
         queue.Reset();
-        Assert.Null(queue.Next(now with { TimeMs = 12609 }));
+        Assert.Null(queue.Next(now with { TimeMs = 12209 }));
         queue.Reset();
         Assert.Null(queue.Next(now));
         Assert.Null(queue.Next(now with { TimeMs = 13600 }));
         queue.Reset();
         Assert.Null(queue.Next(now));
         Assert.Null(queue.Next(null));
-        Assert.Null(queue.Next(now with { TimeMs = 12609 }));
+        Assert.Null(queue.Next(now with { TimeMs = 12209 }));
     }
 
     [Fact]

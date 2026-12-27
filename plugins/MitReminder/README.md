@@ -40,7 +40,7 @@ M1 a press three seconds before the first hit in M12S.
 
 ```csv
 Phase,Time,Event,M1,Offset
-P1,00:15.600,The Fixer,Feint,-3
+P1,00:15.200,The Fixer,Feint,-3
 ```
 
 **Preview** compares the source rows with the proposed uses. **Use as new draft** opens a separate plan.

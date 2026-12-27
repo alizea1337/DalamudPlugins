@@ -7,8 +7,8 @@
       "origin": "Confirmed pull",
       "checkpoint": true,
       "anchors": [
-        {"id":"p1-7b03-1-cast","name":"Program Loop","atMs":11000,"actionId":31491,"dataId":15708,"durationMs":4000,"sourceLine":14,"evidence":"StartsUsing"},
-        {"id":"p1-7b07-1-cast","name":"Blaster","atMs":21000,"actionId":31495,"dataId":15708,"durationMs":7900,"sourceLine":16,"evidence":"StartsUsing"},
+        {"id":"p1-7b03-1-cast","name":"Program Loop","atMs":10500,"actionId":31491,"dataId":15708,"durationMs":4000,"sourceLine":14,"evidence":"StartsUsing"},
+        {"id":"p1-7b07-1-cast","name":"Blaster","atMs":21200,"actionId":31495,"dataId":15708,"durationMs":7900,"sourceLine":16,"evidence":"StartsUsing"},
         {"id":"p1-7b0b-1-cast","name":"Pantokrator","atMs":64200,"actionId":31499,"dataId":15708,"durationMs":5000,"sourceLine":27,"evidence":"StartsUsing"}
       ]
     },

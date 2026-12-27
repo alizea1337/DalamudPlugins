@@ -3,17 +3,17 @@ namespace MitReminder.Tests;
 public class EncountersTests
 {
     [Theory]
-    [InlineData("M9S", 1, 0xB384, 5400)]
-    [InlineData("M10S", 1, 0xB5B6, 9600)]
-    [InlineData("M11S", 1, 0xB406, 5600)]
-    [InlineData("M12S", 2, 0xB4D7, 10600)]
-    [InlineData("UCOB", 5, 9898, 10600)]
-    [InlineData("UWU", 5, 0x2B53, 6300)]
+    [InlineData("M9S", 1, 0xB384, 5200)]
+    [InlineData("M10S", 1, 0xB5B6, 9200)]
+    [InlineData("M11S", 1, 0xB406, 5200)]
+    [InlineData("M12S", 2, 0xB4D7, 10200)]
+    [InlineData("UCOB", 5, 9898, 11200)]
+    [InlineData("UWU", 5, 0x2B53, 5200)]
     [InlineData("TEA", 4, 18470, 15500)]
-    [InlineData("DSR", 7, 0x62D4, 6000)]
-    [InlineData("TOP", 6, 0x7B03, 11000)]
-    [InlineData("FRU", 5, 0x9CD0, 7400)]
-    [InlineData("DMU", 5, 0xC403, 10600)]
+    [InlineData("DSR", 7, 0x62D4, 5500)]
+    [InlineData("TOP", 6, 0x7B03, 10500)]
+    [InlineData("FRU", 5, 0x9CD0, 7500)]
+    [InlineData("DMU", 5, 0xC403, 10200)]
     public void The_catalogue_has_distinct_editable_events_and_a_cast_entry_for_each_phase(
         string fight, int count, uint action, int at)
     {
@@ -98,9 +98,11 @@ public class EncountersTests
     public void The_M9S_pair_keeps_both_damage_symbols_separate_from_the_cast()
     {
         var rows = new Editor(EncounterData.For("M9S").Template()).Rows;
-        var marker = Assert.Single(rows, r => r.Hit.Name == "Half Moon · Cast" && r.Hit.AtMs == 70000);
+        var marker = Assert.Single(rows, r => r.Hit.Name == "Half Moon · Cast" && r.Hit.AtMs == 70500);
         Assert.Equal(DamageIcon.None, marker.Icon);
-        foreach (var time in new[] { 75100, 78100, 92500, 95500, 109800, 112800, 119900, 122900 })
+        var end = Assert.Single(rows, r => r.Hit.Name == "Half Moon · End" && r.Hit.AtMs == 74800);
+        Assert.Equal(DamageIcon.None, end.Icon);
+        foreach (var time in new[] { 75500, 78500, 92800, 95800, 110200, 113200, 120400, 123400 })
         {
             var pair = rows.Where(r => r.Hit.AtMs == time).ToArray();
             Assert.Collection(pair,
@@ -116,5 +118,55 @@ public class EncountersTests
                     Assert.Equal(DamageIcon.Wand, wand.Icon);
                 });
         }
+    }
+
+    [Fact]
+    public void M9S_measured_cast_sequence_keeps_sync_through_the_first_two_Half_Moons()
+    {
+        var data = EncounterData.For("M9S");
+        var clock = new Timeline(data.Phases);
+        clock.Begin(0);
+        // Observed channel lengths exclude the short delay before the action resolves.
+        (int Start, uint Action, int Duration, int Expected)[] sequence =
+        [
+            (5187, 45956, 4700, 5200), (15328, 45914, 2700, 15300), (25485, 45898, 3800, 25500),
+            (41735, 45917, 3500, 41700), (55094, 45875, 4700, 55000),
+            (70469, 45904, 4000, 70500), (87907, 45904, 4000, 87900)
+        ];
+        foreach (var step in sequence)
+        {
+            var sync = clock.Update(step.Start + 125, [new BossCast(step.Action, 19167, 45, 125, step.Duration)]);
+            Assert.Equal(new Position("P1", step.Expected + 125, 45), sync);
+        }
+        Assert.InRange(clock.Update(92829, [])!.Value.TimeMs, 92700, 92900);
+        Assert.Contains(data.Hits, h => h.Name == "Hardcore" && h.ActionId == 45951 && h.AtMs == 20300);
+        Assert.Contains(data.Hits, h => h.Name == "Vamp Stomp" && h.ActionId == 45940 && h.AtMs == 30500);
+    }
+
+    [Fact]
+    public void Individual_gaps_are_measured_without_shifting_the_rest_of_a_phase()
+    {
+        var garuda = EncounterData.For("UWU").Phases[0];
+        Assert.Equal(22200, garuda.Anchors[1].AtMs);
+        Assert.Contains(garuda.Anchors, a => a.AtMs == 73800 && a.ActionId == 11093);
+        var shockwaves = EncounterData.For("M11S").Hits.Where(h => h.ActionId == 46141);
+        Assert.Equal([342700, 344300, 345800], shockwaves.Select(h => h.AtMs));
+        var m12 = EncounterData.For("M12S");
+        Assert.Equal([40500, 43500, 46500, 49500], m12.Hits.Where(h => h.ActionId == 46230).Select(h => h.AtMs));
+        Assert.Equal(2, m12.Hits.Count(h => h.Phase == "P1" && h.AtMs == 97100));
+    }
+
+    [Fact]
+    public void The_repeat_in_Strength_of_the_Ward_cannot_be_mistaken_for_the_checkpoint()
+    {
+        var clock = new Timeline(EncounterData.For("DSR").Phases);
+        var mercy = new BossCast(25544, 12604, 55, 0, 2700);
+        clock.Begin(0, late: true);
+        Assert.Null(clock.Update(44576, [mercy]));
+        clock.Begin(0);
+        Assert.Equal("P2", clock.Update(8918, [mercy])?.Phase);
+        Assert.NotNull(clock.Update(25850, [new BossCast(25555, 12604, 55, 0, 3700)]));
+        Assert.Equal(new Position("P2", 44400, 55), clock.Update(44576, [mercy]));
+        Assert.NotNull(clock.Update(52894, [new BossCast(25550, 12604, 55, 0, 4400)]));
     }
 }

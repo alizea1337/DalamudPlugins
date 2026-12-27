@@ -10,10 +10,11 @@ and a separate phase clock for each section. See the [licence and attribution](N
 Each file names its source. The rows retain source line numbers. The [encounter modules](https://github.com/awgil/ffxiv_bossmod/tree/dfc735144b0286b8183e76ce44f0b439a7a0a2c4/BossMod/Modules)
 helped cross-check numeric actor IDs, cast durations and mechanics.
 
-- The eleven duties have 42 phase clocks and 564 reference hits. A marker is distinct from a hit.
+- The eleven duties have 42 phase clocks and 568 reference hits. A marker is distinct from a hit.
   The editor groups alternative cast IDs for the same marker. The clock still checks each ID separately.
-- Of 535 candidate cast anchors, 48 use a cast-start reference. The other 487 are estimates from an action
-  and a duration. Live acceptance needs an observed actor, action, plausible duration and a unique timing match.
+- The 554 candidate anchors include 48 source cast starts, 487 identified by action and duration, and
+  19 additional signals from recorded pulls. The evidence field describes how the cast was identified.
+  The clock requires an observed actor, action, plausible duration and a unique timing match.
 - For example, [M9S](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/raid/r9s.txt#L25-L62)
   has separate physical Coffinfiller and magical Half Moon rows at the same time. The template represents
   repeated annotations for a given Coffinfiller time once and marks the attack as conditional on the add.
@@ -22,6 +23,41 @@ helped cross-check numeric actor IDs, cast durations and mechanics.
   point. Prediction ends 35 s after the last accepted cast start. The tentative end for a hit is one second
   before the event, less any casting time. A marker expires one second after its planned press. These bounds
   need measurement per encounter. A matching timestamp alone cannot establish synchronisation.
+
+## Recorded timing checks
+
+Revision 2 adjusts 297 existing hit and cast records, counting alternate IDs. It adds 18 M9S cast signals,
+one DSR repeat and the four later Vamp Stomp and Blast Beat hits. A profile stores its own times.
+Old plans stay unchanged. Compare them with a new template before relying on them. A changed hit time can
+prevent the plugin from verifying the enemy for Feint or Addle. The updated M12S example keeps the same
+offsets. Its P1 Feints are now 82.6 s apart, still too close for a single player.
+
+| Encounter | Recording evidence | What changed |
+| --- | --- | --- |
+| M9S | 7 selected TensorReactions recordings | Opening and repeated boss casts, helper attacks and paired timings through the last observed Hardcore |
+| M10S, M11S | 4 selected recordings each | Stable cast and attack times, including the three separate Shockwaves at 342.7, 344.3 and 345.8 s |
+| M12S | 5 P1 and 5 checkpoint recordings | P1 through the second Fixer and P2 through Blood Mana. The first Sobat can use alternate IDs |
+| DSR | 3 ACT openings, 18 checkpoint openings | P1 through Execution, P2 intervals relative to the 8.5 s opener. A second Mercy at 44.4 s now prevents a false late join |
+| FRU | 7 ACT openings plus 4 comparison recordings | P1 through Burnished Glory. ACT combat entry sets the origin for the template |
+| UCOB, UWU, TOP, DMU | 4 selected recordings each | Selected P1 events only. Garuda's first two Slipstreams are at 5.2 and 22.2 s |
+| TEA | 2 usable openings | No adjustments |
+
+The comparison used the elapsed clock in completed TensorReactions pulls and ACT's
+[game combat transitions, cast starts and action lines](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/docs/LogGuide.md#line-20-0x14-networkstartscasting).
+The clocks can disagree about pull zero. Check the spacing between successive casts as well.
+Match by phase, action ID, source type where available and occurrence. Count one observation per recording,
+coalesce targets and group simultaneous variants. Use tenths of a second and the median of consistent
+observations, normally at least three within a 350 ms range. Keep earlier estimates for sparse or variable
+events. The DSR ward transition varies by about a second. Its reference uses the centre of the observed range
+and the following cast corrects it. The second P1 Fixer uses three starts and its five-second duration, with
+two recorded finishes. Recordings can include replays and pauses. A sample count does not prove independence.
+
+For M9S, the first Half Moon channels started between 70.469 and 70.563 s. The boss action resolved between
+74.720 and 74.829 s. The first helper actions were at 75.437–75.485 s and the second at 78.407–78.485 s.
+The optional Coffinfiller can stop when the add dies. Its last slot follows the matching Half Moon even if
+no Coffinfiller fired. An action can resolve with zero targets. These observations cannot establish damage
+snapshots, a guaranteed safe press deadline or live log delivery latency. Only aggregate findings and
+anonymous, relative test values are included.
 
 ## Actions
 

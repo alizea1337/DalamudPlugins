@@ -9,11 +9,11 @@
   },
   "jobs": { "M1": "DRG", "M2": "SAM", "R2": "RDM" },
   "events": [
-    { "id": "p1-fixer-1-cast", "phase": "P1", "atMs": 10600, "name": "The Fixer · Cast", "kind": "cast", "damageType": "none", "area": "none" },
-    { "id": "p1-fixer-1", "phase": "P1", "atMs": 15600, "name": "The Fixer", "kind": "raidwide", "damageType": "magical", "area": "aoe" },
-    { "id": "p1-stack-1", "phase": "P1", "atMs": 97300, "name": "Fourth-wall Fusion", "kind": "stack", "damageType": "magical", "area": "aoe" },
-    { "id": "p1-buster-1", "phase": "P1", "atMs": 97300, "name": "Visceral Burst", "kind": "tankbuster", "damageType": "magical", "area": "aoe" },
-    { "id": "p1-fixer-2", "phase": "P1", "atMs": 107300, "name": "The Fixer", "kind": "raidwide", "damageType": "magical", "area": "aoe" },
+    { "id": "p1-fixer-1-cast", "phase": "P1", "atMs": 10200, "name": "The Fixer · Cast", "kind": "cast", "damageType": "none", "area": "none" },
+    { "id": "p1-fixer-1", "phase": "P1", "atMs": 15200, "name": "The Fixer", "kind": "raidwide", "damageType": "magical", "area": "aoe" },
+    { "id": "p1-stack-1", "phase": "P1", "atMs": 97100, "name": "Fourth-wall Fusion", "kind": "stack", "damageType": "magical", "area": "aoe" },
+    { "id": "p1-buster-1", "phase": "P1", "atMs": 97100, "name": "Visceral Burst", "kind": "tankbuster", "damageType": "magical", "area": "aoe" },
+    { "id": "p1-fixer-2", "phase": "P1", "atMs": 107100, "name": "The Fixer", "kind": "raidwide", "damageType": "magical", "area": "aoe" },
     { "id": "p2-aflame-1", "phase": "P2", "atMs": 15200, "name": "Arcadia Aflame", "kind": "raidwide", "damageType": "magical", "area": "aoe" }
   ],
   "uses": [

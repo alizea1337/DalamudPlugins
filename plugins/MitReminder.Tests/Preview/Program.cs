@@ -90,7 +90,7 @@ void Show(string name, int width, int height, float scale)
         Frame();
         Frame();
         Click(501, 177);
-        Click(820, 207);
+        Click(820, 240);
     }
     Capture(name);
     if (name == "M9S")
@@ -102,7 +102,7 @@ void Show(string name, int width, int height, float scale)
         var io = ImGui.GetIO();
         io.AddMousePosEvent(312, 212);
         Frame();
-        io.AddMouseWheelEvent(0, -3);
+        io.AddMouseWheelEvent(0, -5);
         Frame();
         io.AddMousePosEvent(-1, -1);
         Click(1018, 464);

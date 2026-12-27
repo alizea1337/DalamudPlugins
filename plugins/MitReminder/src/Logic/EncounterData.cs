@@ -59,12 +59,18 @@ internal sealed record EncounterData(string Fight, string Source, Phase[] Phases
         var events = Hits.Select(h => new Mechanic(h.Id, h.Phase, h.AtMs, h.Name, h.Kind, h.DamageType, h.Area, h.Branch));
         // Alternative IDs for the same cast share a marker. Keep all signals in the live clock.
         var markers = Phases.SelectMany(p => p.Anchors
-            .DistinctBy(a => (a.Variant ?? a.Id, a.AtMs, a.Name)).Select(a =>
-            new Mechanic(a.Id, p.Id, a.AtMs, a.Name + " · Cast", "cast", "none", "none",
-                a.Variant == null ? null : a.Id)));
+            .DistinctBy(a => (a.Variant ?? a.Id, a.AtMs, a.Name)).SelectMany(a => Markers(p.Id, a)));
 
         return new Plan("MitReminder", 1, Fight, Fight + " · Group plan",
             events.Concat(markers).OrderBy(e => int.Parse(e.Phase.AsSpan(1))).ThenBy(e => e.AtMs).ToList(),
-            [], [], "7.58h1 · 1", Phases.ToDictionary(p => p.Id, p => p.Origin));
+            [], [], "7.58h1 · 2", Phases.ToDictionary(p => p.Id, p => p.Origin));
+    }
+
+    private static IEnumerable<Mechanic> Markers(string phase, Anchor a)
+    {
+        string? branch = a.Variant == null ? null : a.Id;
+        yield return new(a.Id, phase, a.AtMs, a.Name + " · Cast", "cast", "none", "none", branch);
+        if (a.EndMs is int end)
+            yield return new(a.Id + "-end", phase, end, a.Name + " · End", "cast", "none", "none", branch);
     }
 }

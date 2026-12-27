@@ -39,11 +39,11 @@ public class ActionsTests
     }
 
     [Fact]
-    public void The_two_feints_are_82400_ms_apart_and_cover_uses_the_synced_duration()
+    public void The_two_feints_are_82600_ms_apart_and_cover_uses_the_synced_duration()
     {
         var plan = Exchange.Read(ExchangeTests.Example());
         var normal = Planner.Check(plan);
-        Assert.Equal(82400, normal[1].Press - normal[0].Press);
+        Assert.Equal(82600, normal[1].Press - normal[0].Press);
         Assert.All(normal, row => Assert.True(row.Active, row.Problem));
         Assert.Contains("duration", Planner.Check(plan, "M2", "SAM", 90)[1].Problem);
         plan.Uses[1] = plan.Uses[1] with { Slot = "M1" };

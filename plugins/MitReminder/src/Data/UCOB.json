@@ -7,8 +7,8 @@
       "origin": "Confirmed pull",
       "checkpoint": true,
       "anchors": [
-        {"id":"p1-26aa-1-cast","name":"Twister","atMs":10600,"actionId":9898,"dataId":8159,"durationMs":2000,"sourceLine":16,"evidence":"trigger+cast"},
-        {"id":"p1-26a9-1-cast","name":"Death Sentence","atMs":19900,"actionId":9897,"dataId":8159,"durationMs":4000,"sourceLine":18,"evidence":"trigger+cast"}
+        {"id":"p1-26aa-1-cast","name":"Twister","atMs":11200,"actionId":9898,"dataId":8159,"durationMs":2000,"sourceLine":16,"evidence":"trigger+cast"},
+        {"id":"p1-26a9-1-cast","name":"Death Sentence","atMs":20400,"actionId":9897,"dataId":8159,"durationMs":4000,"sourceLine":18,"evidence":"trigger+cast"}
       ]
     },
     {
@@ -81,9 +81,9 @@
     }
   ],
   "hits": [
-    {"id":"p1-26a8-1","phase":"P1","atMs":6500,"name":"Plummet","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":9896,"dataId":8159,"sourceLine":14},
-    {"id":"p1-26ac-1","phase":"P1","atMs":15800,"name":"Fireball","kind":"stack","damageType":"magical","area":"aoe","actionId":9900,"dataId":8159,"sourceLine":17},
-    {"id":"p1-26a9-1","phase":"P1","atMs":23900,"name":"Death Sentence","kind":"tankbuster","damageType":"physical","area":"single","actionId":9897,"dataId":8159,"sourceLine":18},
+    {"id":"p1-26a8-1","phase":"P1","atMs":6200,"name":"Plummet","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":9896,"dataId":8159,"sourceLine":14},
+    {"id":"p1-26ac-1","phase":"P1","atMs":16300,"name":"Fireball","kind":"stack","damageType":"magical","area":"aoe","actionId":9900,"dataId":8159,"sourceLine":17},
+    {"id":"p1-26a9-1","phase":"P1","atMs":24400,"name":"Death Sentence","kind":"tankbuster","damageType":"physical","area":"single","actionId":9897,"dataId":8159,"sourceLine":18},
     {"id":"p1-26a8-2","phase":"P1","atMs":27000,"name":"Plummet","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":9896,"dataId":8159,"sourceLine":19},
     {"id":"p2-26b8-1","phase":"P2","atMs":7500,"name":"Heavensfall","kind":"raidwide","damageType":"magical","area":"aoe","actionId":9912,"dataId":6358,"sourceLine":59,"uncertain":true},
     {"id":"p2-26c1-1","phase":"P2","atMs":19100,"name":"Dalamud Dive","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":9921,"dataId":8161,"sourceLine":64},

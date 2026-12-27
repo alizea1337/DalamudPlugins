@@ -101,7 +101,7 @@ public class EditorTests
     [Fact]
     public void Confirming_a_continuation_checks_its_duration_and_does_not_add_a_press()
     {
-        const string sheet = "Phase|Time|Event|M2|Offset\nP1|1:37.3|Fourth-wall Fusion|Feint|-2.3\nP1|1:47.3|The Fixer|➔ Feint|";
+        const string sheet = "Phase|Time|Event|M2|Offset\nP1|1:37.1|Fourth-wall Fusion|Feint|-2.3\nP1|1:47.1|The Fixer|➔ Feint|";
         var parsed = Import.Read(sheet, "M12S", "P1");
         var editor = new Editor(parsed.Plan);
         var question = Assert.Single(parsed.Plan.Review);

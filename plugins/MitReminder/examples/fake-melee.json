@@ -5,7 +5,7 @@
   "profile": "Example only - caster in M1",
   "jobs": { "M1": "RDM" },
   "events": [
-    { "id": "p1-fixer-1", "phase": "P1", "atMs": 15600, "name": "The Fixer", "kind": "raidwide", "damageType": "magical", "area": "aoe" }
+    { "id": "p1-fixer-1", "phase": "P1", "atMs": 15200, "name": "The Fixer", "kind": "raidwide", "damageType": "magical", "area": "aoe" }
   ],
   "uses": [],
   "review": [
