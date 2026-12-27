@@ -16,7 +16,7 @@ internal static partial class Kit
     {
         float width = 0;
         foreach (var label in labels)
-            width = Math.Max(width, ImGui.CalcTextSize(DisplayTerm(label)).X);
+            width = Math.Max(width, ImGui.CalcTextSize(label).X);
         return MathF.Ceiling(width) + 10 * S;
     }
 
@@ -26,18 +26,13 @@ internal static partial class Kit
         bool stack = Space < width + 98 * S;
         if (!stack)
             ImGui.AlignTextToFramePadding();
-        Label(DisplayTerm(name), colour);
+        Label(name, colour);
         if (stack)
             return;
         ImGui.SameLine();
         ImGui.SetCursorScreenPos(start + new Vector2(width, 0));
     }
-    public static string Quantity(int count, string noun) => (German, noun) switch
-    {
-        (true, "event") => $"{count} " + (count == 1 ? "Ereignis" : "Ereignisse"),
-        (true, "use") => $"{count} " + (count == 1 ? "Einsatz" : "Einsätze"),
-        _ => $"{count} {noun}" + (count == 1 ? "" : "s")
-    };
+    public static string Quantity(int count, string noun) => $"{count} {noun}" + (count == 1 ? "" : "s");
     public static unsafe string Dash => ImGui.GetFont().FindGlyphNoFallback('—') == null ? "-" : "—";
     public static Vector4 Colour(int rgb, float alpha = 1) =>
         new((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, alpha);
@@ -164,13 +159,13 @@ internal static partial class Kit
     {
         value = current;
         ImGui.SetNextItemWidth(width);
-        if (!ImGui.BeginCombo("##" + id, DisplayTerm(current)))
+        if (!ImGui.BeginCombo("##" + id, current))
             return false;
         int n = 0;
         foreach (var v in values)
         {
             ImGui.PushID(n++);
-            if (ImGui.Selectable(DisplayTerm(v).Replace("##", "# #"), v == current))
+            if (ImGui.Selectable(v.Replace("##", "# #"), v == current))
                 value = v;
             if (v == current)
                 ImGui.SetItemDefaultFocus();

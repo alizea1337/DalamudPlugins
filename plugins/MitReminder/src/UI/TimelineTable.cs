@@ -16,17 +16,17 @@ internal sealed partial class Window
     {
         bool compact = Space < 695 * S;
         var live = LivePosition;
-        Title(live is { } time ? time.Phase + "  " + EventRow.FormatTime(time.TimeMs) : L("Timeline", "Zeitplan"));
+        Title(live is { } time ? time.Phase + "  " + EventRow.FormatTime(time.TimeMs) : "Timeline");
         ImGui.SameLine();
         if (live != null)
         {
-            ImGui.Checkbox(L("Follow", "Folgen"), ref follow);
-            Hint(L("Keep the next visible event in view. Scroll to pause following.", "Das nächste sichtbare Ereignis im Blick behalten. Scrollen pausiert das Folgen."));
+            ImGui.Checkbox("Follow", ref follow);
+            Hint("Keep the next visible event in view. Scroll to pause following.");
             ImGui.SameLine();
         }
         else if (combat && raid.WatchTimeline)
         {
-            Label(raid.LastSignal == null ? L("Waiting", "Warte") : L("Paused", "Pausiert"), Warning);
+            Label(raid.LastSignal == null ? "Waiting" : "Paused", Warning);
             ImGui.SameLine();
         }
         else if (!compact)
@@ -37,13 +37,13 @@ internal sealed partial class Window
         float searchWidth = Math.Clamp(Space - 158 * S, 65 * S, 250 * S);
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - 158 * S - searchWidth));
         ImGui.SetNextItemWidth(searchWidth);
-        ImGui.InputTextWithHint("##find", L("Find event or skill", "Ereignis oder Aktion suchen"), ref search, 120);
+        ImGui.InputTextWithHint("##find", "Find event or skill", ref search, 120);
         ImGui.SameLine();
-        if (Button(mine ? L("All", "Alle") : L("Mine", "Meine"), mine, 59 * S))
+        if (Button(mine ? "All" : "Mine", mine, 59 * S))
             mine = !mine;
-        Hint(L("Filter by ", "Filter für ") + Slot + L(". Counts still include the group.", ". Die Anzahl bezieht sich auf die ganze Gruppe."));
+        Hint("Filter by " + Slot + ". Counts still include the group.");
         ImGui.SameLine();
-        if (Button(L("+ Event", "+ Ereignis"), width: MathF.Max(68 * S, Space)))
+        if (Button("+ Event", width: MathF.Max(68 * S, Space)))
             Navigate(NewEvent);
 
         var flags = ImGuiTableFlags.ScrollX | ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerH |
@@ -52,7 +52,7 @@ internal sealed partial class Window
         float roleWidth = MathF.Max(26 * S, ImGui.CalcTextSize("MT").X + 9 * S);
         float timeWidth = ImGui.CalcTextSize("00:00.0").X + 31 * S;
         float typeWidth = ImGui.CalcTextSize("AoE · Spread").X + 10 * S;
-        float countWidth = ImGui.CalcTextSize(L("Uses", "Einsätze")).X + 10 * S;
+        float countWidth = ImGui.CalcTextSize("Uses").X + 10 * S;
         float columns = timeWidth + typeWidth + countWidth;
         float inner = Math.Max(Space - 13 * S, columns + 8 * roleWidth + 134 * S);
         roleWidth = Math.Clamp((inner - columns) * 0.071f, roleWidth, MathF.Max(roleWidth, 47 * S));
@@ -65,10 +65,10 @@ internal sealed partial class Window
             if (!table)
                 return;
             void Column(string name, float width) => ImGui.TableSetupColumn(name, ImGuiTableColumnFlags.WidthFixed, width - 6 * S);
-            Column(L("Time", "Zeit"), timeWidth);
-            Column(L("Event", "Ereignis"), eventWidth);
-            Column(L("Type", "Typ"), typeWidth);
-            Column(L("Uses", "Einsätze"), countWidth);
+            Column("Time", timeWidth);
+            Column("Event", eventWidth);
+            Column("Type", typeWidth);
+            Column("Uses", countWidth);
             foreach (var slot in Visit.Slots)
                 Column(slot, roleWidth);
             ImGui.TableSetupScrollFreeze(2, 1);
@@ -77,7 +77,7 @@ internal sealed partial class Window
             {
                 ImGui.TableSetColumnIndex(c);
                 if (c < SlotsStart)
-                    Label(c switch { 0 => L("Time", "Zeit"), 1 => L("Event", "Ereignis"), 2 => L("Type", "Typ"), _ => L("Uses", "Einsätze") }, Muted);
+                    Label(c switch { 0 => "Time", 1 => "Event", 2 => "Type", _ => "Uses" }, Muted);
                 else
                 {
                     var slot = Visit.Slots[c - SlotsStart];
@@ -111,19 +111,20 @@ internal sealed partial class Window
                 }
                 ImGui.TableNextRow(ImGuiTableRowFlags.None, MathF.Max(font + 15 * S, 33 * S));
                 ImGui.TableSetColumnIndex(0);
-                if (follow && row == upcoming)
+                if ((follow && row == upcoming) || (pane == Pane.Review && jumpToReview && row == editor.Selected && live == null))
                     ImGui.SetScrollFromPosY(ImGui.GetCursorPosY() - ImGui.GetScrollY(), .28f);
                 if (!ImGui.IsRectVisible(new Vector2(1, font + 12 * S)))
                     continue;
                 DrawRow(row, upcoming != null && row.Hit.Phase == upcoming.Hit.Phase &&
                     row.Hit.AtMs == upcoming.Hit.AtMs);
             }
+            jumpToReview = false;
             if (last == null)
             {
                 ImGui.TableNextRow();
                 ImGui.TableSetColumnIndex(1);
-                Label(L("No matches", "Keine Treffer"), Muted);
-                Hint(L("Clear the search or turn off Mine.", "Leere die Suche oder schalte den Filter Meine aus."));
+                Label("No matches", Muted);
+                Hint("Clear the search or turn off Mine.");
             }
         }
         finally
@@ -159,7 +160,22 @@ internal sealed partial class Window
         if (ImGui.TableSetColumnIndex(1))
             picked |= EventCell(row, selected);
         picked |= NextCell(2, row.Type, row.Type.Contains("TB") ? Danger : Text);
-        picked |= NextCell(3, row.Count > 0 ? $"[{row.Count}]" : row.Pending > 0 ? "?" : "·", row.Pending > 0 ? Warning : Muted);
+        if (ImGui.TableSetColumnIndex(3))
+        {
+            bool review = row.Pending > 0 || row.Notes > 0;
+            string mark = row.Pending > 0 ? "?" : row.Notes > 0 ? "i" : "";
+            string count = row.Count > 0 ? $"[{row.Count}]{mark}" : review ? mark : "·";
+            if (Cell("3", count, row.Pending > 0 ? Warning : row.Notes > 0 ? Accent : Muted))
+            {
+                if (review)
+                    OpenReview(row, row.Pending == 0);
+                else
+                    picked = true;
+            }
+            if (review)
+                Hint(row.Pending > 0 ? "Review proposed uses for this event"
+                    : "Read notes for this event");
+        }
         if (picked)
             FocusRow(row, null);
 
@@ -181,10 +197,10 @@ internal sealed partial class Window
             if (Cell(slot, text, colour, active > 0, current))
                 FocusRow(row, slot);
             if (uses.Length > 0 && ImGui.IsItemHovered())
-                Hint(string.Join("\n", uses.Select(u => slot + " · " + DisplayTerm(Plan.Uses[u].Action) +
-                    (editor.Checks[u].Problem is { } problem ? " · " + problem : Plan.Uses[u].Enabled == false ? L(" · Off", " · Aus") : ""))));
+                Hint(string.Join("\n", uses.Select(u => slot + " · " + Plan.Uses[u].Action +
+                    (editor.Checks[u].Problem is { } problem ? " · " + problem : Plan.Uses[u].Enabled == false ? " · Off" : ""))));
             else if (linked)
-                Hint(L("Already covered by an earlier use from ", "Bereits abgedeckt durch einen früheren Einsatz von ") + slot);
+                Hint("Already covered by an earlier use from " + slot);
         }
         ImGui.PopID();
     }
@@ -217,7 +233,7 @@ internal sealed partial class Window
         if (ImGui.IsItemHovered())
         {
             if (row.Icon != DamageIcon.None)
-                Hint(row.Hit.Name + " · " + row.DamageLabel(German) + L(" damage", " · Schaden"));
+                Hint(row.Hit.Name + " · " + row.Damage + " damage");
             else if (clipped)
                 Hint(row.Hit.Name);
         }

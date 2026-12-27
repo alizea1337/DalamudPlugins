@@ -13,8 +13,8 @@ It never presses an action or changes a target. This local development build nee
    A **blue sword** beside a name means physical damage. A **lilac wand** means magic damage.
    Mixed hits show both. A diamond marks untyped damage and a question mark marks an unknown type.
    Cast markers carry no damage icon. Hover the name for its meaning. Search accepts English and German
-   damage types and actions, for example `Magic`, `Physisch`, `Tactician` or `Taktiker`. The controls and pop-up
-   follow Dalamud's English or German language setting. Event names stay as written in the plan.
+   damage types and actions, for example `Magic`, `Physisch`, `Tactician` or `Taktiker`. Controls and
+   pop-ups are in English. Event names stay as written in the plan.
 3. Click a position in the event row to add or edit a use. A negative offset moves the press before the event.
    The warning, press and hit times are shown separately. Use **Also covers** to link later hits to the same press.
    A plus in a later row takes you back to that assignment. **Mine** keeps the group totals intact.
@@ -68,7 +68,16 @@ P1,00:15.200,The Fixer,Feint,-3
 ```
 
 **Preview** compares the source rows with the proposed uses. **Use as new draft** opens a separate plan.
-Use **Review** to confirm, link or dismiss uncertain entries. Questions remain inactive until resolved.
+You can save the draft with open questions and notes. Both stay in the shared profile and remain inactive.
+
+- **Review** or **?** opens a proposed use. Check the target and time, then choose **Add to plan** or
+  **Decide later**. **Edit details** lets you change the assignment or link a hit to an earlier use.
+- **Notes** or **i** opens fight instructions. Read the rule and choose **Back to plan**.
+  An optional cooldown also offers **Plan this use**. **Show source** reveals the original reference,
+  any extra context and the option to remove the entry.
+- The [LPDU TOP tank profiles](LPDU.md#top) keep Loop 4 and manual LB3 calls as notes. Each tank gets a
+  separate Meteor target to check. Planned ranged jobs take precedence over the R1 and R2 defaults.
+
 An explicit press such as `P1 00:12.600 M1 Feint` creates a time marker. Enemy actions need a known damage source
 for a live reminder, so use the named hit and offset when available.
 

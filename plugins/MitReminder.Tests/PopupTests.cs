@@ -32,11 +32,12 @@ public class PopupTests
     }
 
     [Theory]
-    [InlineData(0, "Finte jetzt einsetzen")]
-    [InlineData(990, "Finte in 1 Sekunde einsetzen")]
-    [InlineData(1100, "Finte in 2 Sekunden einsetzen")]
-    public void German_countdown_keeps_the_same_press_time(int ms, string expected)
+    [InlineData(0, "Press Feint now")]
+    [InlineData(990, "Press Feint in 1 second")]
+    [InlineData(1100, "Press Feint in 2 seconds")]
+    public void Imported_action_aliases_use_the_English_countdown(int ms, string expected)
     {
-        Assert.Equal(expected, Popup.Message("Finte", ms, german: true));
+        var skill = Assert.IsType<Skill>(Actions.Find("Zermürben", 90));
+        Assert.Equal(expected, Popup.Message(skill.Name, ms));
     }
 }

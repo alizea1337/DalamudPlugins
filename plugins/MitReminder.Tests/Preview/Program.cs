@@ -22,21 +22,46 @@ var sample = Exchange.Read(File.ReadAllText(Path.Combine(AppContext.BaseDirector
 profiles.Add(sample with { Profile = "Static A" });
 try
 {
+    var top = EncounterData.For("TOP").Template() with
+    {
+        Profile = "TOP LPDU · MT PLD / OT GNB",
+        Jobs = new() { ["MT"] = "PLD", ["OT"] = "GNB" },
+        TimelineVersion = "7.58h1 · 2 / LPDU TOP · Tank timings v1",
+        Review = [
+            new("P1/P2!C3", "The target changes every pull.", "p1-7b04-4", "OT", "Heart of Corundum", -2400),
+            new("P6!C10", "Manual tank LB3.", "p6-7bb6-2", "OT", "Gunmetal Soul", -4600),
+            new("P6!B7", "Short to ranged.", "p6-7fbb-1", "MT", "Intervention", -3100),
+            new("P6!C7", "Short to ranged.", "p6-7fbb-1", "OT", "Heart of Corundum", -3100)
+        ]
+    };
+    foreach (var (eventId, name) in new Dictionary<string, string> {
+        ["p1-7b04-4"] = "Loop 4 · Storage Violation", ["p6-7fbb-1"] = "Meteors · hit 1",
+        ["p6-7bb6-2"] = "Magic Number 2 · OT GNB LB3" })
+    {
+        int i = top.Events.FindIndex(e => e.Id == eventId);
+        top.Events[i] = top.Events[i] with { Name = name };
+    }
+    var topId = profiles.Add(top);
+    profiles.Remember("TOP", topId, "OT", false);
+    Show("TOP", 1402, 705, 1);
+    profiles.Replace(topId, top);
+    Show("TOP", 1280, 720, 1.25f);
+    profiles.Replace(topId, top);
+    Show("TOP", 985, 510, 1);
+    profiles.Replace(topId, top);
     Show("M9S", 1402, 550, 1, changeDuringPick: true);
     Show("M9S", 1402, 550, 1);
+    var beforePreview = Exchange.Write(profiles.Copy(id));
     Show("M9S", 1402, 550, 1, sync: true);
     Show("M9S", 1280, 720, 1.25f, sync: true);
-    var beforeLanguage = Exchange.Write(profiles.Copy(id));
-    Show("M9S", 1402, 550, 1, sync: true, german: true);
-    Show("M9S", 1280, 720, 1.25f, sync: true, german: true);
-    if (Exchange.Write(profiles.Copy(id)) != beforeLanguage)
-        throw new InvalidOperationException("Changing language altered the saved profile.");
+    if (Exchange.Write(profiles.Copy(id)) != beforePreview)
+        throw new InvalidOperationException("Previewing the timeline altered the saved profile.");
     Show("M12S", 1350, 705, 1);
     Show("M9S", 985, 554, 1);
     Show("M9S", 1280, 720, 1.25f);
     Show("M9S", 1440, 900, 1.25f);
     Show("M9S", 1402, 550, 1, newProfile: true);
-    Show("M9S", 1280, 720, 1.25f, german: true, newProfile: true);
+    Show("M9S", 1280, 720, 1.25f, newProfile: true);
 }
 finally
 {
@@ -46,7 +71,7 @@ finally
 }
 Console.WriteLine("Previews in " + folder);
 
-void Show(string name, int width, int height, float scale, bool sync = false, bool german = false,
+void Show(string name, int width, int height, float scale, bool sync = false,
     bool changeDuringPick = false, bool newProfile = false)
 {
     using var renderer = new Renderer(width, height, scale);
@@ -63,7 +88,7 @@ void Show(string name, int width, int height, float scale, bool sync = false, bo
             ImGui.SetNextWindowPos(Vector2.Zero);
             ImGui.SetNextWindowSize(new Vector2(width, height));
         }
-        window.Draw(scale, null, [], german);
+        window.Draw(scale, null, []);
         ImGui.Render();
     }
 
@@ -71,7 +96,6 @@ void Show(string name, int width, int height, float scale, bool sync = false, bo
     {
         for (int i = 0; i < 4; i++)
             Frame();
-        if (german) file += "-de";
         renderer.Save(Path.Combine(folder, file + "-" + width + ".png"));
         if (width is 1402 or 1350 && file == name)
             File.Copy(Path.Combine(folder, file + "-" + width + ".png"), Path.Combine(folder, name + ".png"), true);
@@ -98,7 +122,7 @@ void Show(string name, int width, int height, float scale, bool sync = false, bo
     }
 
     var encounter = Encounter.Find(name)!;
-    raid.Observe(encounter.Territory, encounter.Duty, name == "M9S" ? "MCH" : "RDM", 100);
+    raid.Observe(encounter.Territory, encounter.Duty, name switch { "M9S" => "MCH", "TOP" => "GNB", _ => "RDM" }, 100);
     window.Open = false;
     Capture(name + "-entry");
     if (changeDuringPick)
@@ -108,8 +132,8 @@ void Show(string name, int width, int height, float scale, bool sync = false, bo
         changed.Uses[2] = changed.Uses[2] with { Enabled = false };
         profiles.Replace(id, changed);
     }
-    Click(width / 2f + 64, height / 2f + (name == "M9S" ? 160 : 178) * scale);
-    if (raid.Visit.Slot != (name == "M9S" ? "R2" : "M1"))
+    Click(width / 2f + 64, height / 2f + (name is "M9S" or "TOP" ? 160 : 178) * scale);
+    if (raid.Visit.Slot != (name switch { "M9S" => "R2", "TOP" => "OT", _ => "M1" }))
         throw new InvalidOperationException($"Role confirmation failed for {name} at {width}.");
     if (changeDuringPick)
     {
@@ -119,18 +143,59 @@ void Show(string name, int width, int height, float scale, bool sync = false, bo
         return;
     }
     window.Open = true;
+    if (name == "TOP")
+    {
+        Frame();
+        Frame();
+        Click(136 * scale, height - 28 * scale);
+        Capture("Loop");
+        if (width == 1402 && !Renderer.HasColour(Kit.Accent, 887, 972, 277, 297))
+            throw new InvalidOperationException("The Loop note is missing its return button.");
+        Click(925, 435);
+        if (width == 1402)
+        {
+            Click(1340, 89);
+            Capture("Manual-LB");
+            if (!Renderer.HasColour(Kit.Accent, 14, 78, 616, 642))
+                throw new InvalidOperationException("Navigating notes did not focus the second Magic Number.");
+        }
+        if (Renderer.HasColour(Kit.Danger, 85, 800, height - 49, height))
+            throw new InvalidOperationException("A changing tower target offered an invalid fixed assignment.");
+        Click(45 * scale, height - 28 * scale);
+        Capture("Meteor");
+        var profile = raid.ProfileId!.Value;
+        if (width == 1402)
+        {
+            Click(1000, 330);
+            Click(1242, 26);
+            if (profiles.Copy(profile) is not { Uses.Count: 0, Review.Count: 4 })
+                throw new InvalidOperationException("Reading notes or deferring a question changed the plan.");
+            Click(462, 331);
+            Capture("Meteor-row");
+            Click(932, 330);
+            Capture("Meteor-next");
+            Click(932, 349);
+            Click(1242, 26);
+            var saved = new Profiles(temp).Copy(profile);
+            if (saved.Uses.Count != 2 || saved.Uses.Any(u => u.Target != (u.Slot == "OT" ? "R2" : "R1")) ||
+                saved.Review.Count != 2 || saved.Review.Any(q => q.Event == "p6-7fbb-1"))
+                throw new InvalidOperationException("Saving Meteor targets changed a note or missed a decision.");
+        }
+        return;
+    }
     if (newProfile)
     {
         int count = profiles.For(name).Count();
         string original = Exchange.Write(profiles.Copy(id));
-        string group = german ? "Sonntag" : "Weekend";
+        bool scaled = scale > 1;
+        string group = scaled ? "Sunday" : "Weekend";
         Frame();
         Frame();
-        Click(german ? 610 : 731, german ? 32 : 26);
+        Click(scaled ? 610 : 731, scaled ? 32 : 26);
         Capture("Profiles");
-        Click(german ? 1170 : 1320, german ? 106 : 84);
+        Click(scaled ? 1170 : 1320, scaled ? 106 : 84);
         Capture("New-profile");
-        if (!german)
+        if (!scaled)
         {
             TypeText(plan.Profile);
             Capture("Duplicate");
@@ -144,18 +209,18 @@ void Show(string name, int width, int height, float scale, bool sync = false, bo
         }
         TypeText(group);
         inCombat = true;
-        Click(german ? 860 : 940, german ? 270 : 200);
+        Click(scaled ? 860 : 940, scaled ? 270 : 200);
         if (profiles.For(name).Count() != count)
             throw new InvalidOperationException("A duplicate or combat click saved a profile.");
         inCombat = false;
-        Click(german ? 860 : 940, german ? 270 : 200);
+        Click(scaled ? 860 : 940, scaled ? 270 : 200);
         Capture("Created");
         var saved = new Profiles(temp);
         if (saved.For(name).Count() != count + 1 ||
             saved.For(name).Single(p => p.Plan.Profile == group).Plan is not { Uses.Count: 0, Jobs: null, Review.Count: 0 } ||
             raid.ProfileId != id || saved.Last(name)?.ProfileId != id || Exchange.Write(saved.Copy(id)) != original)
             throw new InvalidOperationException("Creating a group should preserve the confirmed profile and start a blank plan.");
-        if (!german)
+        if (!scaled)
         {
             Click(1100, 147);
             TypeText(" team");

@@ -10,6 +10,7 @@ internal sealed class EventRow(Mechanic hit)
     public HashSet<string> Covered { get; } = [];
     public int Count { get; private set; }
     public int Pending { get; set; }
+    public int Notes { get; set; }
     public string Search { get; private set; } = "";
     private readonly Dictionary<string, int[]> slots = [];
 
@@ -41,7 +42,6 @@ internal sealed class EventRow(Mechanic hit)
         DamageIcon.None => ("—", "—"), _ => ("Unknown", "Unbekannt")
     };
     public string Damage => DamageNames.English;
-    public string DamageLabel(bool german) => german ? DamageNames.German : Damage;
     public string Type { get; } = hit.Kind switch
     {
         "cast" or "preparation" => "—",
@@ -59,6 +59,8 @@ internal sealed class Editor
     public Plan Plan { get; private set; }
     public EventRow[] Rows { get; private set; } = [];
     public Planned[] Checks { get; private set; } = [];
+    public ReviewItem[] Items { get; private set; } = [];
+    public int Decisions { get; private set; }
     public EventRow? Selected { get; private set; }
     public int UseIndex { get; private set; } = -1;
     public Assignment? SelectedUse => UseIndex < 0 ? null : Plan.Uses[UseIndex];
@@ -84,9 +86,20 @@ internal sealed class Editor
                     byId[id].Covered.Add(row.Use.Slot);
         }
 
-        foreach (var q in Plan.Review)
-            if (q.Event != null)
-                byId[q.Event].Pending++;
+        Items = new ReviewItem[Plan.Review.Count];
+        Decisions = 0;
+        for (int i = 0; i < Items.Length; i++)
+        {
+            var item = Items[i] = ReviewItem.From(Plan, i);
+            if (!item.IsNote)
+                Decisions++;
+            if (item.Question.Event is not { } id)
+                continue;
+            if (item.IsNote)
+                byId[id].Notes++;
+            else
+                byId[id].Pending++;
+        }
         Rows = byId.Values.OrderBy(r => int.Parse(r.Hit.Phase.AsSpan(1))).ThenBy(r => r.Hit.AtMs).ToArray();
         foreach (var row in Rows)
             row.Index(Checks);
@@ -171,18 +184,32 @@ internal sealed class Editor
         Change(next);
     }
 
-    public void Resolve(int index, Assignment? use)
+    public string? ReviewProblem(int index, Assignment use)
+    {
+        try { ResolveDraft(index, use); }
+        catch (InvalidDataException ex) { return ex.Message; }
+        return null;
+    }
+
+    private Plan ResolveDraft(int index, Assignment? use)
     {
         var next = Plan with { Review = [.. Plan.Review] };
         next.Review.RemoveAt(index);
         if (use != null)
         {
+            if (!Items[index].CanPlan)
+                throw new InvalidDataException("This is a manual instruction.");
             next = next with { Uses = [.. next.Uses, use] };
             PlanRules.Check(next);
             if (Planner.Check(next)[^1].Problem is { } problem)
                 throw new InvalidDataException(problem);
         }
-        Change(next);
+        return next;
+    }
+
+    public void Resolve(int index, Assignment? use)
+    {
+        Change(ResolveDraft(index, use));
         if (use != null)
             SelectUse(Plan.Uses.Count - 1);
     }
@@ -190,8 +217,9 @@ internal sealed class Editor
     public void ResolveLink(int question, int origin, string eventId)
     {
         var existing = Plan.Uses[origin];
-        var next = Plan with { Uses = [.. Plan.Uses], Review = [.. Plan.Review] };
-        next.Review.RemoveAt(question);
+        if (!Items[question].CanPlan)
+            throw new InvalidDataException("This is a manual instruction.");
+        var next = ResolveDraft(question, null) with { Uses = [.. Plan.Uses] };
         next.Uses[origin] = existing with { Covers = [.. existing.Covers ?? [], eventId] };
         PlanRules.Check(next);
         var result = Planner.Check(next)[origin];
