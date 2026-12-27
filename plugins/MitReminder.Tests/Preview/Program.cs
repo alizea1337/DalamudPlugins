@@ -90,6 +90,13 @@ void Show(string name, int width, int height, float scale, bool sync = false, bo
         Frame();
     }
 
+    void TypeText(string value)
+    {
+        foreach (var letter in value)
+            ImGui.GetIO().AddInputCharacter(letter);
+        Frame();
+    }
+
     var encounter = Encounter.Find(name)!;
     raid.Observe(encounter.Territory, encounter.Duty, name == "M9S" ? "MCH" : "RDM", 100);
     window.Open = false;
@@ -125,9 +132,7 @@ void Show(string name, int width, int height, float scale, bool sync = false, bo
         Capture("New-profile");
         if (!german)
         {
-            foreach (var letter in plan.Profile)
-                ImGui.GetIO().AddInputCharacter(letter);
-            Frame();
+            TypeText(plan.Profile);
             Capture("Duplicate");
             if (!Renderer.HasColour(Kit.Warning, 885, 1250, 217, 260))
                 throw new InvalidOperationException("An existing name should show a warning.");
@@ -137,9 +142,7 @@ void Show(string name, int width, int height, float scale, bool sync = false, bo
             Frame();
             Frame();
         }
-        foreach (var letter in group)
-            ImGui.GetIO().AddInputCharacter(letter);
-        Frame();
+        TypeText(group);
         inCombat = true;
         Click(german ? 860 : 940, german ? 270 : 200);
         if (profiles.For(name).Count() != count)
@@ -152,6 +155,20 @@ void Show(string name, int width, int height, float scale, bool sync = false, bo
             saved.For(name).Single(p => p.Plan.Profile == group).Plan is not { Uses.Count: 0, Jobs: null, Review.Count: 0 } ||
             raid.ProfileId != id || saved.Last(name)?.ProfileId != id || Exchange.Write(saved.Copy(id)) != original)
             throw new InvalidOperationException("Creating a group should preserve the confirmed profile and start a blank plan.");
+        if (!german)
+        {
+            Click(1100, 147);
+            TypeText(" team");
+            Click(1320, 84);
+            Click(1100, 165);
+            TypeText(" B");
+            Click(940, 200);
+            if (!Renderer.HasColour(Kit.Warning, 14, 180, 504, 545) || profiles.For(name).Count() != count + 1)
+                throw new InvalidOperationException("Creating a different group lost a pending rename.");
+            Click(294, 522);
+            if (profiles.For(name).Count() != count + 2 || raid.ProfileId != id)
+                throw new InvalidOperationException("Confirming the discard should create a separate profile.");
+        }
         return;
     }
     if (sync)
@@ -251,9 +268,7 @@ void Show(string name, int width, int height, float scale, bool sync = false, bo
         Click(1320, 84);
         Frame();
         Frame();
-        foreach (var letter in "Friday")
-            ImGui.GetIO().AddInputCharacter(letter);
-        Frame();
+        TypeText("Friday");
         Click(940, 200);
         if (!Renderer.HasColour(Kit.Warning, 14, 180, 504, 545) || profiles.For(name).Count() != 1)
             throw new InvalidOperationException("Creating a profile bypassed the draft discard prompt.");
@@ -262,9 +277,7 @@ void Show(string name, int width, int height, float scale, bool sync = false, bo
         Click(995, 26);
         Capture("Import");
         Click(66, 197);
-        foreach (var letter in "P1 00:12.600 M1 Feint")
-            ImGui.GetIO().AddInputCharacter(letter);
-        Frame();
+        TypeText("P1 00:12.600 M1 Feint");
         Click(269, 128);
         if (!SpinWait.SpinUntil(() =>
             {

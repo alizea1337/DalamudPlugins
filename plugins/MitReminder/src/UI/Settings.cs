@@ -9,6 +9,8 @@ internal sealed partial class Window
 {
     private string groupName = "";
     private string newName = "";
+    private string? ProfileLock => combat ? L("Profiles cannot be saved in combat.", "Im Kampf kannst du keine Profile speichern.") :
+        profiles.ReadOnly ? L("Restore the profile backup first.", "Stelle zuerst die Profilsicherung wieder her.") : null;
     private static readonly string[] Jobs = ["Plan", .. PlanRules.Jobs];
     private static readonly string[] GroupJobs = ["Unassigned", .. PlanRules.Jobs];
 
@@ -30,17 +32,21 @@ internal sealed partial class Window
         ImGui.SetNextItemWidth(-1);
         ImGui.InputTextWithHint("##fresh", L("e.g. Sunday group", "z. B. Sonntagsgruppe"), ref newName, 481);
         string name = newName.Trim();
-        bool valid = PlanRules.Label(name);
-        bool taken = valid && profiles.NameTaken(Plan.Fight, name);
-        if (Button(L("Create profile", "Profil erstellen"), true, enabled: valid && !taken && !combat && !profiles.ReadOnly))
-            Switch(() => CreateProfile(name), applyingName: true);
+        string? problem = !PlanRules.IsValidLabel(name)
+            ? L("Enter a name of up to 120 printable characters.", "Gib einen Namen mit bis zu 120 druckbaren Zeichen ein.")
+            : profiles.NameTaken(Plan.Fight, name)
+                ? L("This name is already in use for this duty.", "Diesen Namen gibt es für diesen Kampf bereits.")
+                : null;
+        var blocked = ProfileLock ?? problem;
+        if (Button(L("Create profile", "Profil erstellen"), true, enabled: blocked == null))
+            Switch(() => CreateProfile(name), applyingName: groupName == Plan.Profile || groupName.Trim() == name);
+        if (blocked != null)
+            Hint(blocked);
         ImGui.SameLine();
         if (Button(L("Cancel", "Abbrechen")))
             pane = Pane.Group;
-        if (taken)
-            Label(L("This name is already in use for this duty.", "Diesen Namen gibt es für diesen Kampf bereits."), Warning, true);
-        else if (!valid && name.Length > 0)
-            Label(L("Use up to 120 printable characters.", "Verwende bis zu 120 druckbare Zeichen."), Warning, true);
+        if (problem != null && name.Length > 0)
+            Label(problem, Warning, true);
         else if (raid.ProfileId != null)
             Label(L("Your confirmed profile stays active. Use the role button in the toolbar to switch.",
                 "Dein bestätigtes Profil bleibt aktiv. Über die Rollenwahl oben kannst du wechseln."), Muted, true);
@@ -48,7 +54,7 @@ internal sealed partial class Window
 
     private void CreateProfile(string name)
     {
-        if (combat || profiles.ReadOnly)
+        if (ProfileLock != null)
             return;
         Try(() =>
         {
@@ -61,32 +67,40 @@ internal sealed partial class Window
 
     private void Group()
     {
-        var create = L("New profile", "Neues Profil");
-        var top = ImGui.GetCursorPosY();
-        ImGui.SetCursorPosY(top + 6 * S);
+        var create = L("Add profile", "Profil hinzufügen");
+        var blocked = ProfileLock;
+        var top = ImGui.GetCursorScreenPos();
+        float right = top.X + Space;
+        ImGui.SetCursorScreenPos(top + new Vector2(0, 6 * S));
         Title(L("Group profile", "Gruppenprofil"));
         ImGui.SameLine();
-        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, Space - ImGui.CalcTextSize(create).X - 16 * S));
-        ImGui.SetCursorPosY(top);
-        if (Button(create, true, enabled: !combat && !profiles.ReadOnly))
+        float x = Math.Max(ImGui.GetCursorScreenPos().X, right - ImGui.CalcTextSize(create).X - 16 * S);
+        ImGui.SetCursorScreenPos(new Vector2(x, ImGui.GetItemRectMin().Y - 6 * S));
+        if (Button(create, true, enabled: blocked == null))
         {
             newName = groupName == Plan.Profile ? "" : groupName;
             pane = Pane.NewProfile;
             return;
         }
+        if (blocked != null)
+            Hint(blocked);
         Label(L("Profile name", "Profilname"), Muted);
         ImGui.SetNextItemWidth(-1);
         ImGui.InputText("##name", ref groupName, 481);
         if (Button(L("Rename", "Umbenennen"), enabled: groupName != Plan.Profile))
             Try(() => editor.Change(Plan with { Profile = groupName.Trim() }));
+        if (groupName == Plan.Profile)
+            Hint(L("Enter a different name first.", "Gib zuerst einen anderen Namen ein."));
         ImGui.SameLine();
-        if (Button(L("Save a copy", "Kopie speichern"), enabled: !combat && !profiles.ReadOnly))
+        if (Button(L("Save a copy", "Kopie speichern"), enabled: blocked == null))
             Try(() =>
             {
                 if (groupName != Plan.Profile)
                     editor.Change(Plan with { Profile = groupName.Trim() });
                 Save(true);
             });
+        if (blocked != null)
+            Hint(blocked);
         ImGui.SameLine();
         if (Button(L("Back", "Zurück")))
             Navigate(ReturnToRow);

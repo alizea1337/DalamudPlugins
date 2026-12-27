@@ -5,7 +5,7 @@ It never presses an action or changes a target. This local development build nee
 
 ## Plan a fight
 
-1. Open `/mitreminder` and choose a duty. Open **Group → New profile**, enter a unique name for this duty,
+1. Open `/mitreminder` and choose a duty. Open **Group → Add profile**, enter a unique name for this duty,
    then select **Create profile**. This saves the reference timeline without jobs or assignments. Use the
    profile dropdown to switch groups or choose **New from timeline** to start an unsaved draft.
    The bundled reference timelines cover M9S, M10S, M11S, both parts of M12S, UCOB, UWU, TEA, DSR, TOP, FRU and DMU.

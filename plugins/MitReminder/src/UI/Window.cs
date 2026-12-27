@@ -331,14 +331,18 @@ internal sealed partial class Window : IDisposable
         if (Button("Import", enabled: !combat))
             Navigate(OpenImport);
         ImGui.SameLine();
-        bool canSave = !combat && pane is not (Pane.Import or Pane.NewProfile) && !Unapplied;
+        string? blocked = pane == Pane.NewProfile ? L("Create the new profile or cancel first.", "Erstelle zuerst das neue Profil oder brich ab.") :
+            pane == Pane.Import ? L("Finish the import first.", "Schließe zuerst den Import ab.") :
+            combat ? L("Wait until combat ends.", "Warte bis zum Kampfende.") :
+            Unapplied ? L("Apply the current edit first.", "Übernimm zuerst die Änderung.") : null;
+        bool canSave = blocked == null;
         if (Button(L("Share", "Teilen"), enabled: canSave))
             Try(() =>
             {
                 ImGui.SetClipboardText(Exchange.Write(Plan));
                 Report(L("Group profile copied. Your local settings stay private.", "Gruppenprofil kopiert. Lokale Einstellungen bleiben privat."));
             });
-        Hint(Unapplied ? L("Apply the current edit before sharing.", "Übernimm zuerst die Änderung.") : L("Copy the whole group profile as text.", "Gesamtes Gruppenprofil als Text kopieren."));
+        Hint(blocked ?? L("Copy the whole group profile as text.", "Gesamtes Gruppenprofil als Text kopieren."));
         ImGui.SameLine();
         if (raid.Visit.Fight != null)
         {
@@ -353,8 +357,8 @@ internal sealed partial class Window : IDisposable
         bool primary = canSave && pane == Pane.Assignment && (editor.Selected == null || draft != null && alternative == null);
         if (Button(L("Save", "Speichern"), primary, 76 * S, canSave && !profiles.ReadOnly))
             Try(() => Save(false));
-        if (Unapplied)
-            Hint(L("Apply the current edit before saving.", "Übernimm zuerst die Änderung."));
+        if ((blocked ?? ProfileLock) is { } reason)
+            Hint(reason);
         ImGui.SameLine();
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - 32 * S));
         if (Button("×##close", width: 31 * S))

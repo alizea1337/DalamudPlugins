@@ -16,7 +16,7 @@ internal static class PlanRules
     {
         Require(plan.Format == "MitReminder" && plan.Version == 1, "Expected MitReminder version 1.");
         Require(Encounter.Find(plan.Fight) != null, "Unknown duty.");
-        Require(Label(plan.Profile) && (plan.TimelineVersion == null || Label(plan.TimelineVersion)), "Invalid profile or timeline name.");
+        Require(IsValidLabel(plan.Profile) && (plan.TimelineVersion == null || IsValidLabel(plan.TimelineVersion)), "Invalid profile or timeline name.");
         Require(plan.Events.Count <= 1024 && plan.Uses.Count <= 2048 && plan.Review.Count <= 1024, "Too many rows.");
         Require(plan.Events.Count + plan.Review.Count != 0, "Add an event or a question first.");
         if (plan.Jobs != null)
@@ -26,7 +26,7 @@ internal static class PlanRules
         {
             Require(plan.PhaseStarts.Count > 0, "Remove the empty phase list.");
             foreach (var (phase, start) in plan.PhaseStarts)
-                Require(Phase(phase) && Label(start), "Invalid phase or phase origin.");
+                Require(Phase(phase) && IsValidLabel(start), "Invalid phase or phase origin.");
         }
 
         var events = new Dictionary<string, Mechanic>();
@@ -36,7 +36,7 @@ internal static class PlanRules
             Require(Phase(hit.Phase) && (hit.Phase == "P1" || plan.PhaseStarts?.ContainsKey(hit.Phase) == true),
                 "Provide the origin of each phase after P1.");
             Require(hit.Branch == null || Id(hit.Branch), "Invalid branch.");
-            Require(Label(hit.Name) && hit.AtMs is >= 0 and <= 3600000, "Invalid event name or time.");
+            Require(IsValidLabel(hit.Name) && hit.AtMs is >= 0 and <= 3600000, "Invalid event name or time.");
             Require(Kinds.Contains(hit.Kind) && (hit.Area == null || Areas.Contains(hit.Area)) &&
                 (hit.DamageType == null || DamageTypes.Contains(hit.DamageType)), "Unknown event type, damage or area.");
             if (hit.Kind is "cast" or "preparation")
@@ -60,7 +60,7 @@ internal static class PlanRules
 
         foreach (var question in plan.Review)
         {
-            Require(Label(question.Ref) && Label(question.Reason, 320), "Invalid review reference or reason.");
+            Require(IsValidLabel(question.Ref) && IsValidLabel(question.Reason, 320), "Invalid review reference or reason.");
             CheckRow(events, question.Event, question.Slot, question.Action, question.Target, question.OffsetMs, question.Covers);
         }
     }
@@ -71,7 +71,7 @@ internal static class PlanRules
         Require((slot == null || Visit.Slots.Contains(slot)) && (target == null || Visit.Slots.Contains(target)),
             "Invalid position or target.");
         Require(offset is null or >= -60000 and <= 0, "Use an offset between −60,000 and 0 ms.");
-        Require(action == null || (Label(action) && Regex.IsMatch(action, @"\A[A-Za-z][A-Za-z0-9 .'-]*\z")),
+        Require(action == null || (IsValidLabel(action) && Regex.IsMatch(action, @"\A[A-Za-z][A-Za-z0-9 .'-]*\z")),
             "Use the English action name.");
         Require(id == null || events.ContainsKey(id), "Missing event.");
         if (covers == null)
@@ -91,7 +91,7 @@ internal static class PlanRules
 
     private static bool Id(string text) => text.Length <= 64 && Regex.IsMatch(text, @"\A[a-z][a-z0-9_-]*\z");
     private static bool Phase(string text) => Regex.IsMatch(text, @"\AP[1-9][0-9]?\z");
-    internal static bool Label(string text, int limit = 120) =>
+    internal static bool IsValidLabel(string text, int limit = 120) =>
         !string.IsNullOrWhiteSpace(text) && !text.Any(char.IsControl) && text.EnumerateRunes().Count() <= limit;
 
     private static void Require([DoesNotReturnIf(false)] bool valid, string message)
