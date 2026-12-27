@@ -14,6 +14,7 @@ using Provenance.Core.Logic.Planning;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
+using Provenance.Core.Workers;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Orders.UI;
@@ -1205,7 +1206,7 @@ internal sealed partial class PlanPage : Page
                 if (IsBait(line))
                     chips.Add(new ChipText(new[] { L($"bait for {FishList(line.NeededFor, catalog)}"), L("bait") }, Palette.SupplyColor(Supply.Fish), FontAwesomeIcon.Worm));
                 var price = L($"{line.VendorUnitPrice:N0} gil each");
-                chips.Add(new ChipText(VendorPlace(line.ItemId, catalog) is { Length: > 0 } place ? new[] { price + place, price } : new[] { price },
+                chips.Add(new ChipText(VendorPlace(line.ItemId) is { Length: > 0 } place ? new[] { price + place, price } : new[] { price },
                     Palette.SupplyColor(Supply.Vendor)));
                 break;
             case Supply.Exchange when Plans.BookOffer(line.ItemId) is { } offer:
@@ -1356,7 +1357,7 @@ internal sealed partial class PlanPage : Page
             tip += "\n" + L("Node bonuses:") + "\n" + string.Join("\n", bonus);
         if (line.Supply == Supply.Fish) tip += FishTip(line, catalog);
         if (IsBait(line)) tip += BaitTip(line, catalog);
-        if (line.Supply == Supply.Vendor && catalog.Vendors.For(line.ItemId).OrderBy(o => o.Price).FirstOrDefault() is { } offer)
+        if (line.Supply == Supply.Vendor && MaterialStops.Named(Context, line.ItemId) is { } offer)
             tip += "\n" + L($"Sold by {offer.NpcName}, {offer.PlaceName}.");
         if (line.Supply == Supply.Exchange && line.Remaining > 0 && line.Purchase is { } purchase)
             tip += $"\n{purchase.Text}.";
@@ -1500,10 +1501,10 @@ internal sealed partial class PlanPage : Page
         return " " + L("Or let the run cast Versatile Lure instead (turn it on under Fishing in Settings).");
     }
 
-    /// <summary>" at Material Supplier, Limsa Lominsa Lower Decks" for the cheapest reachable vendor.</summary>
-    private static string VendorPlace(uint itemId, GameCatalog catalog)
+    /// <summary>" at Material Supplier, Limsa Lominsa Lower Decks" for the vendor the plan names (<see cref="MaterialStops.Named"/>).</summary>
+    private string VendorPlace(uint itemId)
     {
-        var offer = catalog.Vendors.For(itemId).OrderBy(o => o.Price).FirstOrDefault();
+        var offer = MaterialStops.Named(Context, itemId);
         return offer == null ? "" : " " + L($"at {offer.NpcName}, {offer.PlaceName}");
     }
 

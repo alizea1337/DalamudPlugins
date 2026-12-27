@@ -39,7 +39,8 @@ internal static class MaterialStops
 
     /// <summary>
     /// Vendor purchases: for each item, a vendor under the price cap in a zone the character can
-    /// get to, closest by <see cref="StopOrder.Vendor"/>; a vendor already on the route is reused when it sells it.
+    /// get to, closest by <see cref="StopOrder.Vendor"/>, in the preferred city when it sells the item (<see cref="ShopCities"/>);
+    /// a vendor already on the route is reused when it sells it.
     /// Vendors that turned a shopper away (<paramref name="avoid"/>) are used only when no other sells the item.
     /// </summary>
     public static List<Purchase> Purchases(CoreContext core, Plan plan, Action<string, bool> log, IReadOnlySet<uint>? avoid = null)
@@ -57,7 +58,7 @@ internal static class MaterialStops
             }
             if (avoid is { Count: > 0 } && offers.Any(o => !avoid.Contains(o.NpcId))) offers = offers.Where(o => !avoid.Contains(o.NpcId)).ToList();
             var onRoute = offers.FirstOrDefault(o => chosen.Any(c => c.Offer.NpcId == o.NpcId));
-            var offer = onRoute ?? offers.OrderBy(choice.Score).First();
+            var offer = onRoute ?? choice.Best(offers)!;
             chosen.Add(new Purchase(line.ItemId, line.Remaining, offer));
         }
         return chosen;
@@ -67,8 +68,13 @@ internal static class MaterialStops
     public static VendorOffer? OtherVendor(CoreContext core, uint itemId, IReadOnlySet<uint> leaveOut)
     {
         var choice = new VendorChoice(core);
-        return choice.Offers(itemId).Where(o => !leaveOut.Contains(o.NpcId)).OrderBy(choice.Score).FirstOrDefault();
+        return choice.Best(choice.Offers(itemId).Where(o => !leaveOut.Contains(o.NpcId)).ToList());
     }
+
+    /// <summary>The vendor the plan names for an item: the cheapest, in the preferred city when it sells it.</summary>
+    public static VendorOffer? Named(CoreContext core, uint itemId)
+        => ShopCities.Prefer(core.Plans.Catalog!.Vendors.For(itemId), core.Config.Navigation.ShopCity, o => o.TerritoryId, _ => false)
+            .OrderBy(o => o.Price).FirstOrDefault();
 
     /// <summary>Which vendors can sell an item (under the price cap, in a zone the character can get to), and how far each is.</summary>
     private sealed class VendorChoice(CoreContext core)
@@ -84,7 +90,12 @@ internal static class MaterialStops
             .Where(o => reachable.TryGetValue(o.TerritoryId, out var r) ? r : reachable[o.TerritoryId] = Teleporter.CanReach(o.TerritoryId))
             .ToList();
 
-        public float Score(VendorOffer o)
+        public VendorOffer? Best(IReadOnlyCollection<VendorOffer> offers)
+            => ShopCities.Prefer(offers, core.Config.Navigation.ShopCity, o => o.TerritoryId, Nearby).OrderBy(Score).FirstOrDefault();
+
+        private bool Nearby(uint zone) => zone == here || City(zone) is var city and not 0 && city == City(here);
+
+        private float Score(VendorOffer o)
         {
             float? fromMe = o.TerritoryId == here && Services.Objects.LocalPlayer is { } me
                 ? System.Numerics.Vector2.Distance(new System.Numerics.Vector2(me.Position.X, me.Position.Z), o.Position) : null;

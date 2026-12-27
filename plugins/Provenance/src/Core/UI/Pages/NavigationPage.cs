@@ -7,6 +7,7 @@ using Dalamud.Interface;
 using Provenance.Core.Game.Nav;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
+using Provenance.Core.Logic.Planning;
 using Provenance.Core.UI.Theme;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -112,8 +113,27 @@ internal sealed class NavigationPage : Page
                 _ => ticketHint,
             }, Palette.TextMuted);
         }
+        ImGui.Dummy(new Vector2(0, 10 * s));
+        var cityHint = L("Limsa Lominsa, Gridania or Ul'dah: when that city sells what a run needs to buy for gil, it buys there. A vendor where your character already is comes first, unless that is another of the three cities. Automatic: the nearest vendor.");
+        using (Ui.Setting(L("Preferred city for shopping"), cityHint))
+        {
+            var pick = (int)nav.ShopCity;
+            if (Ui.Segmented("##shopcity", ShopCityChoices, ref pick, 360 * s))
+            {
+                nav.ShopCity = (ShopCity)pick;
+                Config.Save();
+            }
+            ImGui.Dummy(new Vector2(0, 2 * s));
+            Ui.Wrapped(cityHint, Palette.TextMuted);
+        }
         Ui.EndCard();
     }
+
+    /// <summary>In the order of <see cref="ShopCity"/>; the names are the game's.</summary>
+    private static string[] ShopCityChoices => [L("Automatic"), TownName(ShopCity.LimsaLominsa), TownName(ShopCity.Gridania), TownName(ShopCity.Uldah)];
+
+    private static string TownName(ShopCity city)
+        => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Town>().GetRowOrDefault((uint)city)?.Name.ExtractText() ?? city.ToString();
 
     private static string[] TicketChoices => [L("Ask me"), L("Use a ticket"), L("Pay gil")];
 

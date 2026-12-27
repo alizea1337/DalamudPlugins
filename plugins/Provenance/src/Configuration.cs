@@ -416,6 +416,8 @@ public sealed class NavigationSettings
     /// <summary>"Aetheryte Tickets": when the game asks whether to spend a ticket on a teleport, leave it to the player
     /// (Ask), use a ticket, or pay gil. Provenance answers only that question, recognised by the game's own text.</summary>
     public Core.Logic.Nav.Move.TicketUse TicketUse { get; set; } = Core.Logic.Nav.Move.TicketUse.Ask;
+    /// <summary>"Preferred city for shopping": where runs buy an item for gil when that city sells it too.</summary>
+    public Core.Logic.Planning.ShopCity ShopCity { get; set; } = Core.Logic.Planning.ShopCity.Nearest;
 }
 
 /// <summary>The Security tab: getting unstuck, trades, other plugins, the tripwire, and limits for a run.</summary>
