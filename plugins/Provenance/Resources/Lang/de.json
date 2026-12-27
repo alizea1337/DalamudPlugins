@@ -6267,5 +6267,10 @@
  "{0} is in your Armoury Chest. Move it to your bags, then start again.": "{0} liegt in deinem Arsenal. Lege es in deine Taschen und starte dann erneut.",
  "it is in your Armoury Chest. Move it to your bags, then start again.": "es liegt in deinem Arsenal. Lege es in deine Taschen und starte dann erneut.",
  "Done, except for what couldn't be got: {0}.": "Fertig, bis auf das, was nicht zu bekommen war: {0}.",
- "Couldn't be got: {0}.": "Nicht zu bekommen: {0}."
+ "Couldn't be got: {0}.": "Nicht zu bekommen: {0}.",
+ "another node, so the {0} node comes back": "ein anderer Sammelpunkt, damit der für {0} zurückkommt",
+ "The {0} node is used up. Gathering others near it so that it comes back.": "Der Sammelpunkt für {0} ist abgebaut. Ich sammle an anderen in der Nähe, damit er zurückkommt.",
+ "The node {0} needs is used up, and your run time limit comes before the next try.": "Der Sammelpunkt für {0} ist abgebaut, und dein Zeitlimit endet vor dem nächsten Versuch.",
+ "Waiting for {0}: the node it needs is used up. Trying again at {1} local time.": "Warte auf {0}: Der Sammelpunkt dafür ist abgebaut. Nächster Versuch um {1} Uhr Ortszeit.",
+ "The node for {0} is used up for now. Trying again later.": "Der Sammelpunkt für {0} ist vorerst abgebaut. Ich versuche es später noch einmal."
 }

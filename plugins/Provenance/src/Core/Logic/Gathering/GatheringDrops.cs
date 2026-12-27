@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Provenance.Core.Logic.Gathering;
 
@@ -12,6 +13,9 @@ internal sealed class GatheringDrops
     private readonly HashSet<(uint Item, uint Group)> dropped = new();
 
     public void Drop(uint item, uint group) => dropped.Add((item, group));
+
+    /// <summary>The items dropped at any group.</summary>
+    public IEnumerable<uint> Items => dropped.Select(d => d.Item);
 
     /// <summary>The item is left out at the group: dropped, and its node not in view right now.</summary>
     public bool Blocks(uint item, uint group, bool nodeInView) => !nodeInView && dropped.Contains((item, group));

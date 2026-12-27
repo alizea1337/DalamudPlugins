@@ -51,6 +51,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private DateTimeOffset deadline, checkWindowsAt, nextDeparture, checkSalesAt;
     private DateTimeOffset? firstOpening;
     private LogEntry? windowEntry, pausedHunt;
+    /// <summary>What <see cref="windowEntry"/> waits for is a used-up node, not a window.</summary>
+    private bool windowIsRest;
     private bool resurveyAfterHunt;
     private bool confirmedKill;
 
@@ -70,6 +72,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// <summary>Materials an entry tried alone couldn't get, and why: the entries still to be tried alone that need one aren't sent for it again.</summary>
     private readonly Dictionary<uint, string> outOfReach = [];
     private readonly HashSet<uint> retriedForStock = [];
+    private readonly LogNodeRest nodeRest = new();
     /// <summary>The failure of the last entry tried alone and how many tried alone in a row failed with it (see <see cref="SoloFailuresBeforeStop"/>).</summary>
     private string? soloReason;
     private int soloFailures;
@@ -127,6 +130,19 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         var taken = list.ToList();
         list.Clear();
         return taken;
+    }
+
+    /// <summary>For the bug report: what the session is on, what waits and for what, and what it left out.</summary>
+    public IEnumerable<string> Describe()
+    {
+        const int Shown = 40;
+        yield return $"phase {phase}, \"{Status}\", recorded {Added}, section {begun} begun, {reported} reported, {ready.Count} queued, {retryAlone.Count} to try alone, leftovers {leftovers}";
+        if (batch.Count > 0) yield return $"batch: {string.Join(", ", batch.Select(e => recordedInBatch.Contains(e) ? $"{e.Id} recorded" : $"{e.Id}"))}";
+        foreach (var (entry, wait) in parked.Take(Shown))
+            yield return $"waiting: {entry.Id} {entry.Name} for items {string.Join(", ", wait.Items)}, opens {wait.Opens.LocalDateTime:HH:mm:ss}, back at {wait.Due.LocalDateTime:HH:mm:ss}";
+        foreach (var line in nodeRest.Describe()) yield return line;
+        if (failed.Count > 0) yield return $"left out until a resume: {failed.Count}";
+        foreach (var (entry, why) in failed.Take(Shown)) yield return $"  {entry.Id} {entry.Name}: {why}";
     }
 
     public static string? InventoryBlocker(int freeSlots, int reserve) => freeSlots <= reserve
@@ -318,13 +334,14 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     }
 
     /// <summary>Keeps the earliest departure among the entries waiting for a window (the wait phase and its status use it).</summary>
-    private void TrackWindow(LogEntry entry, DateTimeOffset depart, DateTimeOffset opens)
+    private void TrackWindow(LogEntry entry, DateTimeOffset depart, DateTimeOffset opens, bool rest = false)
     {
         if (NextWindow == null || depart < nextDeparture || depart == nextDeparture && opens < NextWindow)
         {
             nextDeparture = depart;
             NextWindow = opens;
             windowEntry = entry;
+            windowIsRest = rest;
         }
     }
 
@@ -363,10 +380,16 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (NextWindow is { } next && windowEntry is { } timed)
         {
             var when = next.LocalDateTime.ToString("g", Provenance.Core.Logic.Text.Loc.Culture);
-            if (next >= runUntil) { Hold(L($"The next window for {timed.Name} opens at {when} local time, beyond your run time limit.")); return; }
+            if (next >= runUntil)
+            {
+                Hold(windowIsRest ? L($"The node {timed.Name} needs is used up, and your run time limit comes before the next try.")
+                    : L($"The next window for {timed.Name} opens at {when} local time, beyond your run time limit."));
+                return;
+            }
             phase = Phase.Wait;
             checkWindowsAt = now.AddSeconds(30);
-            Status = L($"Waiting for {timed.Name}. The next window opens at {when} local time.");
+            Status = windowIsRest ? L($"Waiting for {timed.Name}: the node it needs is used up. Trying again at {when} local time.")
+                : L($"Waiting for {timed.Name}. The next window opens at {when} local time.");
             return;
         }
         if (firstBlock != null) { Hold(firstBlock); return; }
@@ -393,6 +416,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             var alone = retryAlone.Dequeue();
             if (worker.Recorded(alone) != false) return;
             var facts = batcher.Probe(alone);
+            if (nodeRest.Until(facts.Obtain, now) != null) { ready.Enqueue(alone, FirstOf(alone)); return; } // with the others, later
             if (outOfReach.Keys.FirstOrDefault(facts.Obtain.Contains) is var gone and not 0)
             {
                 failed[alone] = outOfReach[gone];
@@ -439,7 +463,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
         var due = parked.Where(p => now >= p.Value.Due).Select(p => p.Key).ToHashSet();
         var dueItems = due.SelectMany(e => parked[e].Items).ToHashSet();
-        var parkedItems = parked.Where(p => now < p.Value.Due).SelectMany(p => p.Value.Items).ToHashSet();
+        var parkedItems = parked.Where(p => now < p.Value.Due).SelectMany(p => p.Value.Items).Concat(nodeRest.Now(now)).ToHashSet();
         var limits = batcher.Limits();
         var choice = LogBatch.Choose(probed, limits, due, dueItems, parkedItems, batcher.Zones);
         // The batch crafts in its order: by job, then from low to high level (the ranking only chose which entries go).
@@ -473,7 +497,12 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             foreach (var (entry, rank) in picked)
                 if (!chosen.Contains(entry) && choice.Blocked.All(b => b.Entry != entry)) ready.Enqueue(entry, rank);
         var lookedAtSome = picked.Count > 0;
-        if (chosen.Count == 0) heldBack.AddRange(picked.Select(p => p.Entry).Where(e => !failed.ContainsKey(e)));
+        if (chosen.Count == 0)
+        {
+            heldBack.AddRange(picked.Select(p => p.Entry).Where(e => !failed.ContainsKey(e)));
+            foreach (var (entry, facts) in probed)
+                if (facts.Blocked == null && nodeRest.Until(facts.Obtain, now) is { } again) TrackWindow(entry, again, again, rest: true);
+        }
         picked.Clear();
         probed.Clear();
         if (chosen.Count == 0)
@@ -571,6 +600,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         DateTimeOffset now, bool handBack)
     {
         var entries = candidates.Select(c => c.Entry).ToList();
+        nodeRest.BatchBegun();
         batchFacts.Clear();
         foreach (var c in candidates)
             batchFacts[c.Entry] = (c.Facts, ranks.TryGetValue(c.Entry, out var rank) ? rank : FirstOf(c.Entry));
@@ -653,6 +683,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         leftOut = batcher.LeftOut.ToDictionary();
         var failedFor = batcher.FailedFor.ToHashSet();
         var failedItems = batcher.FailedItems.ToArray();
+        var usedUp = batcher.UsedUp.ToArray();
         var shortAfterCraft = batcher.ShortAfterCraft;
         var handedBack = batcher.WindowHandBack;
         worker.Cancel();
@@ -714,9 +745,17 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             var blamed = open.Where(e => failedFor.Contains(e.Id)).ToList();
             if (blamed.Count > 0)
             {
+                bool Needs(LogEntry e, uint item) => batchFacts.TryGetValue(e, out var f) && f.Facts.Obtain.Contains(item);
+                // A node this batch used up comes back: the entries short of nothing else go again later.
+                var resting = usedUp.Where(item => nodeRest.Begin(item,
+                    madeSome: batch.Any(e => !blamed.Contains(e) && !leftOut.ContainsKey(e.Id) && Needs(e, item)), now)).ToHashSet();
+                var again = resting.Count == 0 ? [] : blamed.Where(e => failedItems.All(item => resting.Contains(item) || !Needs(e, item))).ToList();
+                foreach (var entry in again) ready.Enqueue(entry, RankAgain(entry));
+                if (again.Count > 0) notes.Add(L($"The node for {Names(again)} is used up for now. Trying again later."));
                 if (retryAlone.Count > 0)
-                    foreach (var item in failedItems) outOfReach[item] = failure;
-                foreach (var entry in blamed)
+                    foreach (var item in failedItems)
+                        if (!resting.Contains(item)) outOfReach[item] = failure;
+                foreach (var entry in blamed.Except(again))
                 {
                     failed[entry] = failure;
                     notes.Add(L($"{entry.Name} left out: {failure.TrimEnd('.')}."));
@@ -894,6 +933,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         retryAlone.Clear();
         outOfReach.Clear();
         retriedForStock.Clear();
+        nodeRest.Clear();
         soloReason = null;
         soloFailures = 0;
         if (pausedHunt is { } entry)

@@ -102,6 +102,12 @@ internal sealed unsafe class Gatherer
     private readonly HashSet<uint> abandoned = new();
     /// <summary>Items dropped at a node group: every known spot of theirs reached and empty, until the group's node moves.</summary>
     private readonly GatheringDrops drops = new();
+    private readonly NodeRevival revival = new();
+    /// <summary>
+    /// The node chosen is one of the group's others, gathered only so that the current item's used-up node comes back
+    /// (<see cref="NodeRevival"/>); <see cref="nodePoints"/> are theirs then. Decided at each choice.
+    /// </summary>
+    private bool reviving;
     private GatheringSpot spot;
     private (ulong Id, GatheringSpot Spot)? liveDestination;
     /// <summary>The air check of the trip under way (one per trip to a spot; see <see cref="CheckFromAir"/>).</summary>
@@ -131,6 +137,8 @@ internal sealed unsafe class Gatherer
     private Vector3 lastNodePosition;
     /// <summary>The node object last opened (its game object id).</summary>
     private ulong lastNodeObject;
+    /// <summary>Its gathering point.</summary>
+    private uint lastNodePoint;
     /// <summary>
     /// Node objects to leave alone until a moment: the one just gathered (it stays targetable for a moment while it
     /// despawns, and opening it again fails), and one that wouldn't open.
@@ -187,6 +195,8 @@ internal sealed unsafe class Gatherer
     private readonly HashSet<uint> unreachable = new();
     /// <summary>When the gatherer failed because every item still needed is out of reach: those items. Empty otherwise.</summary>
     public IReadOnlyCollection<uint> FailedItems { get; private set; } = [];
+    /// <summary>Those of <see cref="FailedItems"/> given up only because their node was found used up: it comes back later.</summary>
+    public IReadOnlyCollection<uint> UsedUp => FailedItems.Intersect(drops.Items).ToArray();
 
     private GameCatalog Catalog => core.Plans.Catalog!;
     private Func<IReadOnlySet<uint>> reduceNow = () => new HashSet<uint>();
@@ -204,12 +214,12 @@ internal sealed unsafe class Gatherer
         {
             yield return $"node group (base) {n.BaseId}, territory {n.TerritoryId}, {(n.Timed ? "timed" : "regular")}, level {n.Level}, points {string.Join(",", nodePoints)}";
             if (current is { } c)
-                foreach (var s in BasePositions(c.ItemId, n))
+                foreach (var s in SearchSpots(c.ItemId, n))
                 {
                     var visited = ConfirmEmptySite ? TimedWindows.WasEmpty(n, s, GameState.ScheduleNow) : spotSearch.Visited(s);
                     yield return $"  spawn spot: point {s.Point} at {s.At.X:0.0}, {s.At.Y:0.0}, {s.At.Z:0.0}{(visited ? " (visited)" : "")}";
                 }
-            yield return $"spot travelled to: {spot.At.X:0.0}, {spot.At.Y:0.0}, {spot.At.Z:0.0}";
+            yield return $"spot travelled to: {spot.At.X:0.0}, {spot.At.Y:0.0}, {spot.At.Z:0.0}{(reviving ? " (another node of the group, to bring the item's own back)" : "")}";
         }
         if (area is { } a)
             yield return $"area: territory {a.Territory}, centre {a.Centre.X:0.0}, {a.Centre.Z:0.0}, radius {a.Radius:0}, point base {a.PointBase}, class {a.ClassJob}, rounds without a node {areaRounds}";
@@ -258,6 +268,8 @@ internal sealed unsafe class Gatherer
         skipNodes.Clear();
         abandoned.Clear();
         drops.Clear();
+        revival.Clear();
+        reviving = false;
         unreachable.Clear();
         FailedItems = [];
         lastVisitEnd = null;
@@ -292,6 +304,7 @@ internal sealed unsafe class Gatherer
         luckUsed = false;
         collectableFull = false;
         if (node != null && current != null) MarkVisitedAt(lastNodePosition);
+        if (node != null) revival.UsedUp(node.BaseId, lastNodePoint);
         if (lastNodeObject != 0) skipNodes[lastNodeObject] = DateTime.UtcNow + JustGathered;
     }
 
@@ -501,6 +514,7 @@ internal sealed unsafe class Gatherer
             Waiting = false;
             WaitingToRetry = false;
             current = t;
+            reviving = false;
             area = a;
             sharedPoints.Clear();
             nodePoints = a.PointId != 0 ? [a.PointId] : Catalog.Gather.PointsOfBase(a.PointBase).ToHashSet();
@@ -571,8 +585,25 @@ internal sealed unsafe class Gatherer
         node = pick.Point;
         sharedPoints = pick.Shared;
         nodePoints = Catalog.GatherPoints(pick.Target.ItemId).Where(pick.Point.SameSite).Select(p => p.PointId).ToHashSet();
+        // Its own node seen again ends the detour: the way to the others is only worth it while it is gone.
+        reviving = revival.Working(pick.Target.ItemId, pick.Point.BaseId, DateTime.UtcNow)
+            && !(pick.Point.TerritoryId == here && nodePoints.Any(inView.ContainsKey));
+        if (reviving) nodePoints = OtherPoints(pick.Point, nodePoints).Where(p => !revival.WasUsedUp(p)).ToHashSet();
         Go(Step.Gear);
     }
+
+    /// <summary>The group's points in this zone that don't give the item.</summary>
+    private IEnumerable<uint> OtherPoints(GatherPoint site, HashSet<uint> own)
+    {
+        var sheet = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.GatheringPoint>();
+        return Catalog.Gather.PointsOfBase(site.BaseId).Where(p => !own.Contains(p) && sheet.GetRowOrDefault(p)?.TerritoryType.RowId == site.TerritoryId);
+    }
+
+    /// <summary>The spots to look at for the node chosen: the item's own, or those of the group's other points while they are gathered to bring it back.</summary>
+    private List<GatheringSpot> SearchSpots(uint itemId, GatherPoint site) => reviving ? SpotsOf(nodePoints) : BasePositions(itemId, site);
+
+    private List<GatheringSpot> SpotsOf(IEnumerable<uint> gatheringPoints)
+        => gatheringPoints.SelectMany(p => Catalog.Gather.Positions(p).Select(pos => new GatheringSpot(p, pos))).ToList();
 
     /// <summary>
     /// Known spawn spots of a node (every GatheringPoint of the base), each with where to stand. For a quest node in an
@@ -710,12 +741,19 @@ internal sealed unsafe class Gatherer
         else
         {
             liveDestination = null;
-            var spots = BasePositions(current!.Value.ItemId, node);
+            var spots = SearchSpots(current!.Value.ItemId, node);
             var from = inZone ? me : visit?.Position;
             var now = GameState.ScheduleNow;
             var open = ConfirmEmptySite ? TimedWindows.Remaining(node, spots, from, now) : spotSearch.Remaining(spots, from);
             if (open.Count == 0)
             {
+                if (reviving)
+                {
+                    // Every other spot of the group was looked at: back to the item's own.
+                    revival.End();
+                    Go(Step.Choose);
+                    return;
+                }
                 if (area != null && ++areaRounds >= AreaRounds)
                 {
                     Fail(L($"Couldn't find the node for {Catalog.ItemName(current.Value.ItemId)} around the quest's gathering area; gather it yourself."));
@@ -768,7 +806,8 @@ internal sealed unsafe class Gatherer
         var range = AntEggLedge.IsNode(spot.Point, spot.At) ? AntEggLedge.HandoffRange : 2.8f;
         // An ordinary node (stood beside, not at a recorded stand) is left from a varied spot on the side the trip comes from.
         air = null;
-        travel.GoTo(L($"the {Catalog.ItemName(current!.Value.ItemId)} node"), node.TerritoryId, new Vector2(stand.X, stand.Z), range,
+        var item = Catalog.ItemName(current!.Value.ItemId);
+        travel.GoTo(reviving ? L($"another node, so the {item} node comes back") : L($"the {item} node"), node.TerritoryId, new Vector2(stand.X, stand.Z), range,
             VisibleStand, spot.ApproachHeight(stand), variedEnd: stand == spot.At);
         Go(Step.Travel);
     }
@@ -813,7 +852,7 @@ internal sealed unsafe class Gatherer
                 skipNodes[failed.Id] = DateTime.UtcNow + GiveUpFor;
             MarkTravelledSpot(arrived: false);
             // Only a way that fails for the spot itself counts (not a busy teleport or a crowded server); quest areas keep their own bound.
-            if (travel.SpotOutOfReach && !travel.PassingRefusal && area == null && spotSearch.TripFailed(current!.Value.ItemId, node!.BaseId, tried))
+            if (travel.SpotOutOfReach && !travel.PassingRefusal && area == null && !reviving && spotSearch.TripFailed(current!.Value.ItemId, node!.BaseId, tried))
             {
                 DropUnreachableGroup();
                 return;
@@ -926,7 +965,10 @@ internal sealed unsafe class Gatherer
 
     /// <summary>Keeps what the game showed when a spot was called empty, for the bug report.</summary>
     private void RecordEmpty(EmptyHow how)
-        => EmptySpotEvidence.Record(how, node!, current!.Value.ItemId, spot.At, BasePositions(current.Value.ItemId, node!).Select(s => s.At).ToList());
+    {
+        if (reviving) return; // not one of the item's spots
+        EmptySpotEvidence.Record(how, node!, current!.Value.ItemId, spot.At, BasePositions(current.Value.ItemId, node!).Select(s => s.At).ToList());
+    }
 
     /// <summary>Debug line for tuning <see cref="AirCheck.Range"/>: how near the nearest gathering object was when the trip landed.</summary>
     private void LogRangeSample(IGameObject me, IGameObject? live)
@@ -981,6 +1023,19 @@ internal sealed unsafe class Gatherer
     {
         var item = Catalog.ItemName(current!.Value.ItemId);
         var forRun = why == SpotRound.NoNodeFound && !node!.Timed;
+        if (forRun && visit == null && area == null)
+        {
+            var others = SpotsOf(OtherPoints(node!, nodePoints));
+            if (revival.Begin(current.Value.ItemId, node!.BaseId, others, DateTime.UtcNow))
+            {
+                spotSearch.Restart(others);
+                DebugLog.Write("gather", $"the node of group {node.BaseId} for item {current.Value.ItemId} is used up in zone {node.TerritoryId}: "
+                    + $"gathering the group's other points ({others.Count} known spots) to bring it back");
+                log(L($"The {item} node is used up. Gathering others near it so that it comes back."), false);
+                Go(Step.Choose);
+                return;
+            }
+        }
         DebugLog.Write("gather", $"no node of group {node!.BaseId} for item {current.Value.ItemId} at its {count} known spot(s) in zone {node.TerritoryId} "
             + $"after {GatheringSpotSearch.RoundsWithoutNode} rounds ({why}); {(forRun ? "dropping it until its own node shows up" : "giving it up for now")}");
         var reason = why == SpotRound.NoneReached
@@ -1127,7 +1182,7 @@ internal sealed unsafe class Gatherer
     /// </summary>
     private void MarkVisitedAt(Vector3 position, bool arrived = true)
     {
-        var nearest = BasePositions(current!.Value.ItemId, node!)
+        var nearest = SearchSpots(current!.Value.ItemId, node!)
             .Where(s => s.Point != 0 && Across(s.At, position) < 3f).OrderBy(s => Across(s.At, position)).FirstOrDefault();
         if (nearest.Point != 0) spotSearch.Mark(nearest, arrived);
     }
@@ -1147,6 +1202,13 @@ internal sealed unsafe class Gatherer
             || area != null && BasePositions(current!.Value.ItemId, node!).Any(s => s.Point != 0 && !spotSearch.Visited(s)))
         {
             log(L($"{why} Trying another {Catalog.ItemName(current!.Value.ItemId)} node."), false);
+            mustLand = false;
+            NextSpot();
+            return;
+        }
+        if (reviving)
+        {
+            // One node of the detour less; the item's own isn't to blame.
             mustLand = false;
             NextSpot();
             return;
@@ -1256,6 +1318,7 @@ internal sealed unsafe class Gatherer
         Status = goingNow is { } going ? L($"Gathering now with {going.Item2} GP, not waiting for the full rotation") : L("Opening the node");
         lastNodePosition = live.Position;
         lastNodeObject = live.GameObjectId;
+        lastNodePoint = live.BaseId;
         // Only a click that went out counts: while the steps after a refusal are walked no click goes out, and counting those looks
         // used the tries up before the steps were done (0.35.3 report: the node was given up while the character got off its mount).
         var sent = Interact.TryStart(live);
@@ -1301,10 +1364,14 @@ internal sealed unsafe class Gatherer
         {
             // It opened: the give-ups and the empty rounds weren't in a row.
             giveUps.Remove(node.BaseId);
-            if (current is { } found) spotSearch.NodeFound(found.ItemId, node.BaseId);
+            if (current is { } found && !reviving)
+            {
+                spotSearch.NodeFound(found.ItemId, node.BaseId);
+                revival.NodeFound(found.ItemId, node.BaseId);
+            }
         }
         areaRounds = 0;
-        visitStart = current is { } cur && GameState.GatheredAsCollectable(cur.ItemId) && Services.Objects.LocalPlayer is { } p
+        visitStart = current is { } cur && !reviving && GameState.GatheredAsCollectable(cur.ItemId) && Services.Objects.LocalPlayer is { } p
             ? (cur.ItemId, p.CurrentGp, GameState.GatheredInBags(cur.ItemId), DateTime.UtcNow)
             : null;
     }
@@ -1337,7 +1404,7 @@ internal sealed unsafe class Gatherer
     /// <summary>The GP decision at a regular collectable node; null when none applies (setting off, not a collectable, timed node).</summary>
     private (CollectableGpChoice Choice, uint Have, int Max)? GpChoice()
     {
-        if (!core.Config.Run.WaitForCollectableGp || node is not { Timed: false } || current is not { } cur || !GameState.GatheredAsCollectable(cur.ItemId)) return null;
+        if (!core.Config.Run.WaitForCollectableGp || reviving || node is not { Timed: false } || current is not { } cur || !GameState.GatheredAsCollectable(cur.ItemId)) return null;
         if (Services.Objects.LocalPlayer is not { } p) return null;
         // GP kept for a timed node: no waiting or drinking for GP here; the rotation runs on what may be spent.
         var reserve = Reserve(out _);
@@ -1377,7 +1444,7 @@ internal sealed unsafe class Gatherer
         ObserveGatheringSlot?.Invoke(null);
         if (window.Integrity > 1) lastRareSwing = false;
         // Luck of the Pioneer reveals hidden items when the wanted one is hidden.
-        var wantHidden = current is { } cur && Catalog.GatherPoints(cur.ItemId).Any(p => p.Hidden) && slots.All(s => s.ItemId != cur.ItemId);
+        var wantHidden = !reviving && current is { } cur && Catalog.GatherPoints(cur.ItemId).Any(p => p.Hidden) && slots.All(s => s.ItemId != cur.ItemId);
         if (wantHidden && !luckUsed && !window.AnyUnhidden() && GatherActions.Learned(GatherAction.Luck, GameState.JobLevel(job), job))
         {
             luckUsed = true;
@@ -1465,6 +1532,13 @@ internal sealed unsafe class Gatherer
         }
         if (current is { } cur && slots.FirstOrDefault(s => s.ItemId == cur.ItemId && Wanted(s)) is { } mine) return (true, mine);
         if (slots.FirstOrDefault(Wanted) is { } other) return (true, other);
+        if (reviving)
+        {
+            var take = NodeRevival.Filler(slots.Where(s => !s.Collectable).Select(s => s.ItemId).ToList(),
+                id => Items.IsCrystal(id) && GameState.BagCount(id) < 9000, id => GameState.BagCount(id) is > 0 and < 900,
+                roomForNew: Stock.FreeSlots() > core.Config.Security.MinFreeSlots + 1);
+            return (false, take == 0 ? null : slots.First(s => s.ItemId == take));
+        }
         if (current is { } c2 && slots.FirstOrDefault(s => s.ItemId == c2.ItemId) is { } same) return (false, same);
         if (slots.FirstOrDefault(s => Items.IsCrystal(s.ItemId)) is { } crystal) return (false, crystal);
         return (false, slots.FirstOrDefault(s => !s.Collectable));

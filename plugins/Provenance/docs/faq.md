@@ -584,7 +584,6 @@ timers pause during a stun, and so do the short waits while searching.
 
 The Crafting Log works through ten levels at a time: first levels 1 to 10 for all the jobs you picked, then 11 to 20
 and so on. A recipe that waits for a closed timed node doesn't hold the next levels up; Logbook goes back for it.
-With a *Craft here* place selected, it waits for the node with the recipe's group instead.
 Within those levels it plans up to ten missing recipes together and counts each as soon as the game records it.
 It groups recipes that need the same materials or different items from the same gathering point. Among equally
 convenient points, it prefers the one with more items still needed. Limited gathering attempts can mean a return
@@ -607,10 +606,10 @@ the new spot and untick the old one before resuming.
 
 While a timed node is closed, Logbook can craft ready recipes from the group at that place if crafting
 while waiting is on and there is time for the return trip. If you're already there, you need at least two minutes
-to craft after allowing for the return trip and the time set for leaving early. It stays put if
+to craft after allowing for the return trip and the time set for leaving early. It doesn't make that trip if
 *Go to the next timed node while waiting* is off or it can't confirm a way back. It can still gather other materials for the group.
-With no *Craft here* place selected, the usual travel rules apply and Logbook can work on other groups
-while it waits.
+When nothing is left to do for the group, or a return trip no longer fits, Logbook works on other recipes and
+comes back a few minutes before the node opens.
 
 If a recipe needs a particular piece of equipment, check the ingredient marked *Unselected*. When
 Provenance asks, choose the piece you want to use in the game's crafting log within one minute.
@@ -673,6 +672,12 @@ Fish Guide. On a voyage started from the Fish Guide, Logbook sells spare catches
 10 bag slots are free, and keeps the ingredients of every unfinished Crafting Log recipe. If you
 reach your free-slot limit at sea, it puts the rod away and waits for any remaining catches to reach your
 bags.
+
+### What happens when a node is used up before there is enough?
+
+A regular gathering node comes back once other nodes near it have been used up. When the only place for a material runs
+out, the gatherer uses up to four others near it, then looks at the place again. The Crafting Log also comes back
+later for a recipe whose node stayed away, and leaves it out only after three batches in a row got nothing for it.
 
 ### What happens when only timed entries or voyage fish are left?
 
