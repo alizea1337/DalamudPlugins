@@ -44,7 +44,7 @@ internal sealed partial class Window
     private void OpenReview(EventRow? row, bool notes) => Navigate(() =>
     {
         var items = editor.Items.Where(i => i.IsNote == notes && (row == null || row.Hit.Id == i.Question.Event));
-        var item = items.FirstOrDefault(i => i.Question.Slot == Slot) ?? items.First();
+        var item = items.FirstOrDefault(i => i.Draft.Slot == Slot) ?? items.First();
         StartReview(item.Index, notes);
     });
 
@@ -78,8 +78,11 @@ internal sealed partial class Window
     private string PageName(ReviewItem item)
     {
         var q = item.Question;
-        string? name = item.Kind == ReviewKind.Note ? NoteName(q) : null;
-        name ??= Plan.Events.Find(e => e.Id == q.Event)?.Name ?? q.Ref;
+        if (item.Kind == ReviewKind.LimitBreak)
+            return TopLimitBreak.EventName(q.Event) + (item.Draft.Slot == "" ? " · Confirm tank jobs"
+                : $" · {item.Draft.Slot} · {item.Draft.Action}");
+        string? name = item.Kind == ReviewKind.Note ? FightNote(q).Name : null;
+        name ??= Array.Find(editor.Rows, e => e.Hit.Id == q.Event)?.Name ?? q.Ref;
         return (q.Slot == null ? "" : q.Slot + " · ") + name +
             (q.Action == null ? "" : " · " + q.Action);
     }
@@ -90,7 +93,9 @@ internal sealed partial class Window
         ImGui.AlignTextToFramePadding();
         Label((notes ? "Notes" : "Review") + $"   {page + 1} / {pages.Length}", Muted);
         ImGui.SameLine();
-        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - 154 * S));
+        var start = ImGui.GetCursorScreenPos();
+        float buttons = 146 * S + ImGui.GetStyle().ItemSpacing.X;
+        ImGui.SetCursorScreenPos(new(start.X + MathF.Max(0, Space - buttons), start.Y));
         int selected = page;
         if (Button("Previous", width: 73 * S, enabled: page > 0))
             selected--;
@@ -188,6 +193,9 @@ internal sealed partial class Window
         });
         ReviewTime(item.Draft, item.Question.OffsetMs != null);
         Label(Instructions(item), Text, true);
+        if (item.Kind == ReviewKind.LimitBreak && item.Draft.Slot != "" &&
+            (item.Question.Slot != item.Draft.Slot || item.Question.Action != item.Draft.Action))
+            Label("Your jobs differ from the imported order. Check the rest of the tank plan before using it.", Warning, true);
         Label(item.Kind == ReviewKind.Optional
             ? "Leave this as a note unless your group wants to plan the extra use."
             : "No answer needed. This note stays in the profile.", Muted, true);
@@ -215,8 +223,8 @@ internal sealed partial class Window
         ReviewTime(reviewUse, reviewUse.Action.Length > 0);
         if (item.Kind == ReviewKind.Use)
         {
-            if (originals.TryGetValue(item.Question, out var original))
-                Label(Short(original, 320), Muted, true);
+            if (originals.TryGetValue(item.Question.Ref, out var original))
+                Label(Short(original, 480), Muted, true);
             Label(item.Question.Reason, Text, true);
             if (item.Question.OffsetMs == null && editor.Selected != null)
                 Label("Check the proposed press time before adding this use.", Warning, true);
@@ -231,7 +239,8 @@ internal sealed partial class Window
         }
         if (skill?.Mode == "review")
             Label("Planning only. No hotbar reminder for this action.", Muted, true);
-        string? blocked = MissingField(reviewUse, skill);
+        string? missing = MissingField(reviewUse, skill);
+        string? blocked = missing;
         if (blocked == null)
         {
             if (checkedUse != reviewUse)
@@ -261,7 +270,7 @@ internal sealed partial class Window
         Hint("Return to the plan and leave this entry open.");
         if (showDetails)
         {
-            if (editor.Selected is { } row && LinkEarlier(row.Hit))
+            if (missing == null && editor.Selected is { } row && LinkEarlier(row.Hit))
                 return true;
             if (item.IsNote && Button("Back to note"))
                 Navigate(() => ShowPage(page));
@@ -274,7 +283,7 @@ internal sealed partial class Window
     private void SelectReviewEvent()
     {
         var selected = editor.Selected;
-        static string Describe(EventRow e) => $"{e.Hit.Phase} / {e.Time} · {e.Hit.Name}";
+        static string Describe(EventRow e) => $"{e.Hit.Phase} / {e.Time} · {e.Name}";
         ImGui.SetNextItemWidth(-1);
         if (ImGui.BeginCombo("##event", selected == null ? "Choose an event" : Describe(selected)))
         {
@@ -306,12 +315,12 @@ internal sealed partial class Window
         for (int i = 0; i < editor.Checks.Length; i++)
         {
             var origin = editor.Checks[i];
-            if (!origin.Active || origin.Use.Slot != reviewUse.Slot || !PlanRules.CanCover(origin.Hit, hit) ||
-                (reviewUse.Action.Length != 0 && origin.Use.Action != reviewUse.Action))
+            if (!Editor.CanLink(origin, reviewUse, hit))
                 continue;
             count++;
             ImGui.PushID(i);
-            if (ImGui.Selectable($"{origin.Use.Action} · {Seconds(origin.Press)} s · {origin.Hit.Name.Replace("##", "# #")}"))
+            string target = origin.Use.Target == null ? "" : $" for {origin.Use.Target}";
+            if (ImGui.Selectable($"{origin.Use.Action}{target} · {Seconds(origin.Press)} s · {origin.Hit.Name.Replace("##", "# #")}"))
                 selected = i;
             ImGui.PopID();
         }
@@ -322,7 +331,7 @@ internal sealed partial class Window
             return false;
         Try(() =>
         {
-            editor.ResolveLink(CurrentItem.Index, selected, hit.Id);
+            editor.ResolveLink(CurrentItem.Index, selected, reviewUse);
             AfterReview();
         });
         return true;
@@ -337,7 +346,7 @@ internal sealed partial class Window
     private void AfterReview()
     {
         var item = CurrentItem;
-        originals.Remove(item.Question);
+        originals.Remove(item.Question.Ref);
         StartReview(item.Index, item.IsNote);
         Report("Draft updated. Save the profile to keep the change.");
     }

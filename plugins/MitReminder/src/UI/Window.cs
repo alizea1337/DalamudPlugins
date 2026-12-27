@@ -423,7 +423,7 @@ internal sealed partial class Window : IDisposable
             return "The phase origin in this profile differs from the fight. Following is paused.";
         var upcoming = editor.Upcoming(position, search, mine ? Slot : null);
         string status = "Synced · " + raid.LastSignal + (raid.FromAct ? " (ACT)" : "");
-        return (upcoming == null ? status : $"{status}   /   {upcoming.Hit.Name} in {Seconds(upcoming.Hit.AtMs - position.TimeMs)} s") + act;
+        return (upcoming == null ? status : $"{status}   /   {upcoming.Name} in {Seconds(upcoming.Hit.AtMs - position.TimeMs)} s") + act;
     }
 
     public void Stop()

@@ -2,27 +2,39 @@ namespace MitReminder.Logic;
 
 internal enum DamageIcon { None, Sword, Wand, Both, Untyped, Unknown }
 
-internal sealed class EventRow(Mechanic hit)
+internal sealed class EventRow(Mechanic hit, string? name = null)
 {
     public Mechanic Hit { get; } = hit;
+    public string Name { get; } = name ?? hit.Name;
     public string Time { get; } = FormatTime(hit.AtMs);
     public List<int> Uses { get; } = [];
     public HashSet<string> Covered { get; } = [];
     public int Count { get; private set; }
-    public int Pending { get; set; }
-    public int Notes { get; set; }
+    public List<ReviewItem> Review { get; } = [];
+    public int Pending { get; private set; }
+    public int Notes => Review.Count - Pending;
     public string Search { get; private set; } = "";
     private readonly Dictionary<string, int[]> slots = [];
 
     public int[] ForSlot(string slot) => slots.GetValueOrDefault(slot) ?? [];
+    public bool Includes(string slot) => slots.ContainsKey(slot) || Covered.Contains(slot);
 
     public void Index(Planned[] uses)
     {
         Count = Uses.Count(i => uses[i].Active);
         foreach (var group in Uses.GroupBy(i => uses[i].Use.Slot))
             slots[group.Key] = group.ToArray();
-        Search = $"{Hit.Phase} {Time} {Hit.Name} {Damage} {DamageNames.German} {Type} {Hit.Kind} " +
+        foreach (var item in Review)
+        {
+            if (!item.IsNote)
+                Pending++;
+            if (item.Draft.Slot.Length > 0)
+                slots.TryAdd(item.Draft.Slot, []);
+        }
+        Search = $"{Hit.Phase} {Time} {Name} {Damage} {DamageNames.German} {Type} {Hit.Kind} " +
                  string.Join(' ', Uses.Select(i => $"{uses[i].Use.Slot} {uses[i].Use.Action} {uses[i].Skill?.De}"));
+        if (Review.Count > 0)
+            Search += " " + string.Join(' ', Review.Select(i => $"{i.Draft.Slot} {i.Draft.Action}"));
     }
 
     public static string FormatTime(int ms)
@@ -76,7 +88,7 @@ internal sealed class Editor
     private void Index()
     {
         Checks = Planner.Check(Plan);
-        var byId = Plan.Events.ToDictionary(e => e.Id, e => new EventRow(e));
+        var byId = Plan.Events.ToDictionary(e => e.Id, e => new EventRow(e, TopLimitBreak.Label(Plan, e)));
         for (int i = 0; i < Checks.Length; i++)
         {
             var row = Checks[i];
@@ -95,21 +107,18 @@ internal sealed class Editor
                 Decisions++;
             if (item.Question.Event is not { } id)
                 continue;
-            if (item.IsNote)
-                byId[id].Notes++;
-            else
-                byId[id].Pending++;
+            byId[id].Review.Add(item);
         }
         Rows = byId.Values.OrderBy(r => int.Parse(r.Hit.Phase.AsSpan(1))).ThenBy(r => r.Hit.AtMs).ToArray();
         foreach (var row in Rows)
             row.Index(Checks);
     }
 
-    public IEnumerable<EventRow> Filter(string search, string? slot) =>
-        Rows.Where(r => Visible(r, search, slot));
+    public IEnumerable<EventRow> Filter(string search, string? slot, EventRow? reveal = null) =>
+        Rows.Where(r => r == reveal || Visible(r, search, slot));
 
     private static bool Visible(EventRow row, string search, string? slot) =>
-        (slot == null || row.ForSlot(slot).Length > 0 || row.Covered.Contains(slot)) &&
+        (slot == null || row.Includes(slot)) &&
         row.Search.Contains(search, StringComparison.OrdinalIgnoreCase);
 
     public EventRow? Upcoming(Position now, string search, string? slot)
@@ -191,19 +200,30 @@ internal sealed class Editor
         return null;
     }
 
-    private Plan ResolveDraft(int index, Assignment? use)
+    private Plan ResolveDraft(int index, Assignment? use, int? link = null)
     {
         var next = Plan with { Review = [.. Plan.Review] };
         next.Review.RemoveAt(index);
-        if (use != null)
+        if (use == null)
+            return next;
+        if (!Items[index].CanPlan)
+            throw new InvalidDataException("This is a manual instruction.");
+
+        if (link is { } origin)
         {
-            if (!Items[index].CanPlan)
-                throw new InvalidDataException("This is a manual instruction.");
-            next = next with { Uses = [.. next.Uses, use] };
-            PlanRules.Check(next);
-            if (Planner.Check(next)[^1].Problem is { } problem)
-                throw new InvalidDataException(problem);
+            var hit = Plan.Events.Find(h => h.Id == use.Event);
+            if (hit == null || !CanLink(Checks[origin], use, hit))
+                throw new InvalidDataException("Choose an earlier use with the same position, action and target.");
+            var existing = Plan.Uses[origin];
+            next = next with { Uses = [.. Plan.Uses] };
+            next.Uses[origin] = existing with { Covers = [.. existing.Covers ?? [], use.Event, .. use.Covers ?? []] };
         }
+        else
+            next = next with { Uses = [.. Plan.Uses, use] };
+        PlanRules.Check(next);
+        var result = Planner.Check(next)[link ?? (next.Uses.Count - 1)];
+        if (!result.Active)
+            throw new InvalidDataException(result.Problem ?? "Choose an enabled assignment.");
         return next;
     }
 
@@ -214,18 +234,14 @@ internal sealed class Editor
             SelectUse(Plan.Uses.Count - 1);
     }
 
-    public void ResolveLink(int question, int origin, string eventId)
+    public static bool CanLink(Planned origin, Assignment use, Mechanic hit) =>
+        origin.Active && origin.Use.Slot == use.Slot && origin.Use.Action == use.Action &&
+        origin.Use.Target == use.Target && PlanRules.CanCover(origin.Hit, hit) &&
+        origin.Use.Covers?.Contains(hit.Id) != true;
+
+    public void ResolveLink(int question, int origin, Assignment use)
     {
-        var existing = Plan.Uses[origin];
-        if (!Items[question].CanPlan)
-            throw new InvalidDataException("This is a manual instruction.");
-        var next = ResolveDraft(question, null) with { Uses = [.. Plan.Uses] };
-        next.Uses[origin] = existing with { Covers = [.. existing.Covers ?? [], eventId] };
-        PlanRules.Check(next);
-        var result = Planner.Check(next)[origin];
-        if (!result.Active)
-            throw new InvalidDataException(result.Problem ?? "Choose an enabled assignment.");
-        Change(next);
+        Change(ResolveDraft(question, use, origin));
         SelectUse(origin);
     }
 

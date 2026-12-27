@@ -106,9 +106,9 @@ public class EditorTests
         var editor = new Editor(parsed.Plan);
         var question = Assert.Single(parsed.Plan.Review);
         Assert.Equal("Feint", question.Action);
-        Assert.Throws<InvalidDataException>(() => editor.ResolveLink(0, 0, "p1-fixer-3"));
+        Assert.Throws<InvalidDataException>(() => editor.ResolveLink(0, 0, editor.Items[0].Draft with { Event = "p1-fixer-3" }));
         Assert.Single(editor.Plan.Review);
-        editor.ResolveLink(0, 0, question.Event!);
+        editor.ResolveLink(0, 0, editor.Items[0].Draft);
         Assert.Empty(editor.Plan.Review);
         Assert.Equal("p1-fixer-2", Assert.Single(Assert.Single(editor.Plan.Uses).Covers!));
         Assert.Single(parsed.Plan.Review);

@@ -142,4 +142,81 @@ public sealed class ReviewTests
         plan.Uses[0] = plan.Uses[0] with { Enabled = false };
         Assert.Equal("R2", Assert.Single(new Editor(plan).Items).Draft.Target);
     }
+
+    [Fact]
+    public void Earlier_uses_require_the_same_action_caster_and_target()
+    {
+        var q = new Question("Row 4", "Continuation", "second", "OT", "Heart of Corundum", -2000, "R2");
+        var plan = Top(q);
+        plan.Events.Add(new("first", "P1", 15000, "First", "other"));
+        plan.Events.Add(new("second", "P1", 17000, "Second", "other"));
+        plan.Uses.Add(new("first", "OT", "Heart of Corundum", -2000, "R1"));
+        var editor = new Editor(plan);
+        var draft = editor.Items[0].Draft;
+        foreach (var invalid in new[] { draft, draft with { Target = null },
+            draft with { Target = "R1", Slot = "MT" }, draft with { Target = "R1", Action = "Intervention" } })
+        {
+            Assert.Throws<InvalidDataException>(() => editor.ResolveLink(0, 0, invalid));
+            Assert.Single(editor.Plan.Review);
+            Assert.Null(editor.Plan.Uses[0].Covers);
+        }
+        editor.ResolveLink(0, 0, draft with { Target = "R1" });
+        Assert.Empty(editor.Plan.Review);
+        Assert.Equal("second", Assert.Single(editor.Plan.Uses[0].Covers!));
+    }
+
+    [Fact]
+    public void Mine_includes_notes_and_pending_targets_and_can_reveal_a_filtered_question_temporarily()
+    {
+        var editor = new Editor(Top(Loop, Meteor));
+        Assert.Equal(2, editor.Filter("", "OT").Count());
+        Assert.Empty(editor.Filter("", "MT"));
+        var loop = Assert.Single(editor.Filter("Heart of Corundum", "OT"), r => r.Notes == 1);
+        Assert.Same(loop, Assert.Single(editor.Filter("No matches", "MT", loop)));
+        Assert.Empty(editor.Filter("No matches", "MT"));
+    }
+
+    [Fact]
+    public void Swapping_jobs_updates_manual_LB3_calls_and_markers_without_rewriting_the_source()
+    {
+        var order = new[] { "WAR", "DRK", "PLD", "GNB" };
+        var actions = new[] { "Land Waker", "Dark Force", "Last Bastion", "Gunmetal Soul" };
+        var plan = Top(new("P6!B2", "Memory", "p6-7ba1-1", "MT", "Last Bastion", -4800),
+            new("P6!B9", "Magic 1", "p6-7bb6-1", "MT", "Last Bastion", -4600),
+            new("P6!C10", "Magic 2", "p6-7bb6-2", "OT", "Gunmetal Soul", -4600));
+        plan.Events.Add(new("p6-lb3-1", "P6", 63000, "LB3 MT PLD · Cosmo Memory", "custom"));
+        plan.Events.Add(new("p6-lb-order", "P6", 0, "LB3 order · PLD / PLD / GNB", "custom"));
+        var editor = new Editor(plan);
+        foreach (var mt in order)
+        foreach (var ot in order.Where(job => job != mt))
+        {
+            editor.Change(plan with { Jobs = new() { ["MT"] = mt, ["OT"] = ot } });
+            bool mtFirst = Array.IndexOf(order, mt) < Array.IndexOf(order, ot);
+            string first = mtFirst ? "MT" : "OT", last = mtFirst ? "OT" : "MT";
+            string firstJob = mtFirst ? mt : ot, lastJob = mtFirst ? ot : mt;
+            Assert.Equal(new[] { first, first, last }, editor.Items.Select(i => i.Draft.Slot));
+            Assert.Equal(actions[Array.IndexOf(order, firstJob)], editor.Items[0].Draft.Action);
+            Assert.Equal(actions[Array.IndexOf(order, lastJob)], editor.Items[2].Draft.Action);
+            Assert.Equal($"LB3 {first} {firstJob} · Cosmo Memory", editor.Rows.Single(r => r.Hit.Id == "p6-lb3-1").Name);
+            Assert.Equal($"LB3 order · {firstJob} / {firstJob} / {lastJob}", editor.Rows.Single(r => r.Hit.Id == "p6-lb-order").Name);
+            Assert.Equal("LB3 MT PLD · Cosmo Memory", editor.Plan.Events.Single(e => e.Id == "p6-lb3-1").Name);
+            Assert.Equal("MT", editor.Plan.Review[0].Slot);
+            Assert.Empty(editor.Plan.Uses);
+        }
+        editor.Change(plan with { Jobs = new() { ["MT"] = "DRK", ["OT"] = "DRK" } });
+        Assert.All(editor.Items, i => Assert.Empty(i.Draft.Slot));
+        Assert.DoesNotContain("PLD", editor.Rows.Single(r => r.Hit.Id == "p6-lb3-1").Name);
+        editor.Change(plan with { Jobs = null, TimelineVersion = "Other strategy" });
+        Assert.Equal("LB3 MT PLD · Cosmo Memory", editor.Rows.Single(r => r.Hit.Id == "p6-lb3-1").Name);
+    }
+
+    [Fact]
+    public void Personalised_marker_text_is_kept_even_if_the_profile_retains_the_original_version()
+    {
+        var plan = Top();
+        plan.Events.Add(new("p6-lb3-1", "P6", 63000, "LB3 after the first tick · Cosmo Memory", "custom"));
+        plan.Events.Add(new("p6-lb-order", "P6", 0, "LB3 order · confirm in voice", "custom"));
+        var editor = new Editor(plan);
+        Assert.All(editor.Rows, row => Assert.Equal(row.Hit.Name, row.Name));
+    }
 }

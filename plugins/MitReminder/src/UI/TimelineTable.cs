@@ -93,7 +93,8 @@ internal sealed partial class Window
                 follow = false;
             var upcoming = live is { } now ? editor.Upcoming(now, search, mine ? Slot : null) : null;
             string? last = null;
-            foreach (var row in editor.Filter(search, mine ? Slot : null))
+            var reveal = pane == Pane.Review && live == null ? editor.Selected : null;
+            foreach (var row in editor.Filter(search, mine ? Slot : null, reveal))
             {
                 if (row.Hit.Phase != last)
                 {
@@ -192,7 +193,7 @@ internal sealed partial class Window
                 if (editor.Checks[u].Active) active++;
             bool linked = row.Covered.Contains(slot);
             var text = active > 1 ? $"×{active}" : active == 1 ? slot : uses.Length > 0 ? "!" : linked ? "+" : "·";
-            bool current = selected && editor.SelectedUse?.Slot == slot;
+            bool current = selected && (pane == Pane.Review ? reviewUse.Slot : editor.SelectedUse?.Slot) == slot && uses.Length > 0;
             int colour = active > 0 || linked ? Role(slot) : uses.Length > 0 ? Warning : Edge;
             if (Cell(slot, text, colour, active > 0, current))
                 FocusRow(row, slot);
@@ -211,7 +212,7 @@ internal sealed partial class Window
         var size = new Vector2(Math.Max(1, Space), ImGui.GetFontSize() + 8 * S);
         bool clicked = ImGui.Selectable("##event", false, ImGuiSelectableFlags.None, size);
         var dl = ImGui.GetWindowDrawList();
-        var name = row.Hit.Name;
+        var name = row.Name;
         float gap = row.Icon == DamageIcon.None ? 0 : 5 * S;
         float limit = Math.Max(1, size.X - DamageMarks.Width(row.Icon) - gap);
         float width = ImGui.CalcTextSize(name).X;
@@ -221,7 +222,7 @@ internal sealed partial class Window
             int count = Math.Min(name.Length, Math.Max(1, (int)(name.Length * limit / width)));
             do
             {
-                name = Short(row.Hit.Name, count--);
+                name = Short(row.Name, count--);
                 width = ImGui.CalcTextSize(name).X;
             } while (width > limit && count > 0);
         }
@@ -233,9 +234,9 @@ internal sealed partial class Window
         if (ImGui.IsItemHovered())
         {
             if (row.Icon != DamageIcon.None)
-                Hint(row.Hit.Name + " · " + row.Damage + " damage");
+                Hint(row.Name + " · " + row.Damage + " damage");
             else if (clipped)
-                Hint(row.Hit.Name);
+                Hint(row.Name);
         }
         return clicked;
     }

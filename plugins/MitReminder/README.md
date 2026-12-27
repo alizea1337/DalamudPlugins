@@ -74,13 +74,19 @@ P1,00:15.200,The Fixer,Feint,-3
 **Preview** compares the source rows with the proposed uses. **Use as new draft** opens a separate plan.
 You can save the draft with open questions and notes. Both stay in the shared profile and remain inactive.
 
-- **Review** or **?** opens a proposed use. Check the target and time, then choose **Add to plan** or
-  **Decide later**. **Edit details** lets you change the assignment or link a hit to an earlier use.
+- **Review** or **?** opens a proposed use. Check the recipient and time. Choose **Add for R1** or
+  **Add for R2** for a Meteor target, **Add to plan** for an untargeted use, or **Decide later**.
+  **Edit details** lets you change the assignment or link a hit to an earlier use with the same target.
 - **Notes** or **i** opens fight instructions. Read the rule and choose **Back to plan**.
   An optional cooldown also offers **Plan this use**. **Show source** reveals the original reference,
   any extra context and the option to remove the entry.
 - The [LPDU TOP tank profiles](LPDU.md#top) keep Loop 4 and manual LB3 calls as notes. Each tank gets a
   separate Meteor target to check. Planned ranged jobs take precedence over the R1 and R2 defaults.
+  The LB3 labels follow your planned tank jobs. Changing jobs leaves the original source and cooldowns
+  intact, so choose the matching tank profile when you change the line-up.
+- **Mine** includes your open questions and notes. While reviewing outside combat the selected event
+  stays visible even if your search would hide it. Pasted source text is available until you switch plans.
+  The shared profile contains the questions and source references, without a copy of the pasted rows.
 
 An explicit press such as `P1 00:12.600 M1 Feint` creates a time marker. Enemy actions need a known damage source
 for a live reminder, so use the named hit and offset when available.

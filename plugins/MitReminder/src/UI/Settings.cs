@@ -63,14 +63,6 @@ internal sealed partial class Window
         });
     }
 
-    private static bool DeleteButton(string label, bool enabled = true)
-    {
-        ImGui.PushStyleColor(ImGuiCol.Text, Colour(Danger));
-        bool clicked = Button(label, enabled: enabled);
-        ImGui.PopStyleColor();
-        return clicked;
-    }
-
     private void DeleteProfile()
     {
         var entry = profiles.For(Plan.Fight).FirstOrDefault(p => p.Id == saved);
@@ -152,7 +144,7 @@ internal sealed partial class Window
         if (right - ImGui.GetItemRectMax().X >= deleteWidth + ImGui.GetStyle().ItemSpacing.X)
         {
             ImGui.SameLine();
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, Space - deleteWidth));
+            ImGui.SetCursorScreenPos(new Vector2(right - deleteWidth, ImGui.GetCursorScreenPos().Y));
         }
         if (DeleteButton(deleteLabel, deleteBlocked == null))
         {

@@ -12,7 +12,10 @@ internal sealed record ReviewItem(int Index, Question Question, ReviewKind Kind,
         var q = plan.Review[index];
         var kind = Classify(plan, q);
         var target = kind == ReviewKind.Meteors ? MeteorTarget(plan, q) : q.Target;
-        return new(index, q, kind, new(q.Event ?? "", q.Slot ?? "", q.Action ?? "", q.OffsetMs ?? -3000,
+        var lb = kind == ReviewKind.LimitBreak ? TopLimitBreak.Owner(plan, q.Event == "p6-7bb6-2") : null;
+        var slot = kind == ReviewKind.LimitBreak ? lb?.Slot : q.Slot;
+        var action = kind == ReviewKind.LimitBreak ? lb?.Action : q.Action;
+        return new(index, q, kind, new(q.Event ?? "", slot ?? "", action ?? "", q.OffsetMs ?? -3000,
             target, Covers: q.Covers));
     }
 
@@ -20,7 +23,7 @@ internal sealed record ReviewItem(int Index, Question Question, ReviewKind Kind,
     // Match their source cells and event IDs, never the translated display name or free-form reason.
     private static ReviewKind Classify(Plan plan, Question q)
     {
-        if (plan.Fight != "TOP" || plan.TimelineVersion?.EndsWith(" / LPDU TOP · Tank timings v1", StringComparison.Ordinal) != true)
+        if (!TopLimitBreak.Applies(plan))
             return ReviewKind.Use;
         if (q is { Target: null, Slot: "MT" or "OT" } && ShortCooldown(q.Action))
         {

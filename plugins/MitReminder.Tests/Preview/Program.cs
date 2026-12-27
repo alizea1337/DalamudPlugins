@@ -48,6 +48,9 @@ try
     Show("TOP", 1280, 720, 1.25f);
     profiles.Replace(topId, top);
     Show("TOP", 985, 510, 1);
+    profiles.Replace(topId, top with { Review = [new("Row 6", "Confirm who receives this cooldown.",
+        "p1-7b04-4", "OT", "Heart of Corundum", -2400)] });
+    Show("TOP", 1402, 705, 1, missingTarget: true);
     profiles.Replace(topId, top);
     Show("M9S", 1402, 550, 1, changeDuringPick: true);
     Show("M9S", 1402, 550, 1);
@@ -73,7 +76,7 @@ finally
 Console.WriteLine("Previews in " + folder);
 
 void Show(string name, int width, int height, float scale, bool sync = false,
-    bool changeDuringPick = false, bool newProfile = false, bool deleteProfile = false)
+    bool changeDuringPick = false, bool newProfile = false, bool deleteProfile = false, bool missingTarget = false)
 {
     using var renderer = new Renderer(width, height, scale);
     var raid = new Raid();
@@ -144,6 +147,21 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         return;
     }
     window.Open = true;
+    if (missingTarget)
+    {
+        Frame();
+        Frame();
+        Click(45, 675);
+        Capture("Choose-target");
+        if (!Renderer.HasColour(Kit.Warning, 880, 1380, 170, 530))
+            throw new InvalidOperationException("A target is required before confirming a targeted cooldown.");
+        Click(920, 363);
+        Click(1240, 27);
+        if (profiles.Copy(raid.ProfileId!.Value) is not { Uses.Count: 0, Review.Count: 1 } ||
+            Renderer.HasColour(Kit.Danger, 85, 800, height - 49, height))
+            throw new InvalidOperationException("Saving a question without a target should leave it open.");
+        return;
+    }
     if (deleteProfile)
     {
         Frame();

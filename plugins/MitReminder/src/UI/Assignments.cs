@@ -69,8 +69,8 @@ internal sealed partial class Window
             return;
         }
         ImGui.SetCursorPosY(afterTitle - 4 * S);
-        Title(Short(row.Hit.Name, Math.Max(12, (int)((Space - 95 * S) / (ImGui.GetFontSize() * .78f)))));
-        Hint(row.Hit.Name);
+        Title(Short(row.Name, Math.Max(12, (int)((Space - 95 * S) / (ImGui.GetFontSize() * .78f)))));
+        Hint(row.Name);
         UseTabs(row);
         if (row.Pending > 0 || row.Notes > 0)
             ReviewButtons(row);

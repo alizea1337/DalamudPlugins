@@ -155,6 +155,14 @@ internal static partial class Kit
         return clicked;
     }
 
+    public static bool DeleteButton(string label, bool enabled = true)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, Colour(Danger));
+        bool clicked = Button(label, enabled: enabled);
+        ImGui.PopStyleColor();
+        return clicked;
+    }
+
     public static bool Choice(string id, string current, IEnumerable<string> values, out string value, float width = -1)
     {
         value = current;

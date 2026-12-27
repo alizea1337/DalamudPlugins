@@ -15,7 +15,9 @@ internal sealed partial class Window
     private string phase = "P1";
     private string? importError;
     private int previewDecisions;
-    private readonly Dictionary<Question, string> originals = new(ReferenceEqualityComparer.Instance);
+    // Saving clones the plan. Row references stay stable until a different plan is loaded.
+    // Keep pasted source text local to this editing session, outside the shared profile.
+    private readonly Dictionary<string, string> originals = [];
 
     private void OpenImport()
     {
@@ -155,7 +157,7 @@ internal sealed partial class Window
                     var lines = parsed.Lines.ToLookup(l => l.Ref);
                     foreach (var q in next.Review)
                         if (lines[q.Ref].FirstOrDefault() is { } line && line.Original != (q.Action ?? q.Event ?? "Question"))
-                            originals[q] = line.Original;
+                            originals[q.Ref] = line.Original;
                     ResetForms();
                     if (editor.Decisions > 0)
                         StartReview();
