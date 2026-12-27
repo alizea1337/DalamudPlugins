@@ -22,8 +22,9 @@ internal sealed class Import
         this.phase = phase;
     }
 
-    public static ImportPreview Read(string text, string fight, string phase)
+    public static ImportPreview Read(string text, string fight, string phase, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         Exchange.CheckSize(text);
         text = text.TrimStart('\uFEFF');
         if (string.IsNullOrWhiteSpace(text) || text.Count(c => c == '\n') > 4096 || text.Contains('\0'))
@@ -37,6 +38,7 @@ internal sealed class Import
         {
             foreach (var use in source.Uses)
             {
+                token.ThrowIfCancellationRequested();
                 var line = new ImportLine($"Use {sheet.assignments.Count + 1}", use.Event, $"{use.Slot} · {use.Action}");
                 sheet.lines.Add(line);
                 sheet.assignments.Add(line);
@@ -46,21 +48,24 @@ internal sealed class Import
         }
         else
         {
-            sheet.Parse(text);
+            sheet.Parse(text, token);
             if (source.Uses.Count == 0 && source.Review.Count == 0)
                 throw new InvalidDataException("No assignments found. Paste the table and include its headings.");
         }
 
-        sheet.ReviewConflicts();
+        sheet.ReviewConflicts(token);
+        token.ThrowIfCancellationRequested();
         Exchange.Write(source);
         return new(source, sheet.lines);
     }
 
-    private void ReviewConflicts()
+    private void ReviewConflicts(CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         var checkedRows = Planner.Check(plan);
         for (int i = checkedRows.Length - 1; i >= 0; i--)
         {
+            token.ThrowIfCancellationRequested();
             var row = checkedRows[i];
             if (row.Problem == null || row.Use.Enabled == false)
                 continue;
@@ -72,7 +77,7 @@ internal sealed class Import
         }
     }
 
-    private void Parse(string text)
+    private void Parse(string text, CancellationToken token)
     {
         var delimiter = text.Contains('\t') ? "\t" : text.Contains('|') ? "|" : text.Contains(';') ? ";" : ",";
         using var parser = new TextFieldParser(new StringReader(text)) { HasFieldsEnclosedInQuotes = true };
@@ -81,6 +86,7 @@ internal sealed class Import
         {
             while (!parser.EndOfData)
             {
+                token.ThrowIfCancellationRequested();
                 long line = parser.LineNumber;
                 var cells = parser.ReadFields();
                 if (cells == null)

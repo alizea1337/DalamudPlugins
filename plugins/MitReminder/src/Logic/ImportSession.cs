@@ -22,8 +22,7 @@ internal sealed class ImportSession : IDisposable
             {
                 token.ThrowIfCancellationRequested();
                 text = fetch == null ? input : await fetch(input, token).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
-                return new ImportResult(text, Import.Read(text, fight, phase), null);
+                return new ImportResult(text, Import.Read(text, fight, phase, token), null);
             }
             catch (InvalidDataException ex) { return new ImportResult(text, null, ex.Message); }
             catch (OperationCanceledException) { return new ImportResult(null, null, "Import cancelled or timed out."); }

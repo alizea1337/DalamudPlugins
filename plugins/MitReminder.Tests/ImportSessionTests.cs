@@ -33,4 +33,14 @@ public class ImportSessionTests
         Assert.Null(result?.Preview);
         Assert.DoesNotContain("secret", Assert.IsType<string>(result?.Error));
     }
+
+    [Fact]
+    public void A_cancelled_preview_stops_before_processing_sheet_rows()
+    {
+        using var source = new CancellationTokenSource();
+        source.Cancel();
+        var stopped = Assert.Throws<OperationCanceledException>(() =>
+            Import.Read("Time,Event,M1\n00:15.200,The Fixer,Feint", "M12S", "P1", source.Token));
+        Assert.Equal(source.Token, stopped.CancellationToken);
+    }
 }
