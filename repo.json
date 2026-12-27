@@ -73,7 +73,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**Changed**\n\n- Changed the order in which the Logbook works through the Crafting Log, the Gathering Log and the Fish Guide: ten levels at a time, first levels 1 to 10, then 11 to 20 and so on. The Crafting Log does them for all the jobs you picked together. What waits for a timed node, a time or a weather doesn't hold up the next levels, unless you picked a *Craft here* place for the Crafting Log.\n- Changed when the Logbook sells: after every ten levels, not only with fewer than 10 bag slots free. It sells what is left of the things it made, gathered, caught or bought from a vendor for gil. What you already had stays. *Sell spare Logbook items* still turns all selling off.\n- Changed what the Logbook keeps when it sells: materials for your order on Plan and, in the Crafting Log, for the levels it is working on and for recipes waiting for a timed node. Materials only later levels need are sold too, and gathered or bought again when their turn comes. The Gathering Log and the Fish Guide no longer keep materials for the Crafting Log. After an Ocean Fishing voyage it sells as before.\n\n**Bugs Fixed**\n\n- Fixed a bug that stopped the Logbook's fishing with the rod out when it used Chum before the first cast.\n- Fixed a bug that filled your bags during the Crafting Log: materials it had gathered, caught or bought were never sold.\n- Fixed a bug that kept the rest of a stack from being sold once the Logbook had used part of it.\n- Fixed a bug that left the rod out in Cosmic Exploration when you stopped between Chum and the first cast.\r\n",
+    "Changelog": "**New**\n\n- Added *Preferred city for shopping* to the *Navigation* page: pick Limsa Lominsa, Gridania or Ul'dah, and a run buys there whenever that city sells what it needs for gil. A vendor the run visits anyway, or one where your character already is outside the three cities, comes first. *Automatic* takes the nearest vendor, as before.\n- Added repairs while gathering and fishing: when your gear falls below *Repair gear below*, your character repairs it between gathering points and fishing holes, in the Logbook too. It needs Dark Matter of a high enough grade in your bags. If a repair fails in the Logbook, the run log says why.\n\n**Changed**\n\n- Changed how the Logbook makes gear that a later Crafting Log recipe needs as an ingredient: that gear and its parts are now made in normal quality.\n\n**Bugs Fixed**\n\n- Fixed a bug that made the Logbook skip Crafting Log entries such as the Toothed Goathorn Staff: it had made the gear they need in high quality and then waited for you to choose it. High-quality gear you already have in your bags still has to be chosen by hand.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -95,13 +95,13 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.59.0.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.59.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.59.0/latest.zip",
+    "AssemblyVersion": "0.60.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.60.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.60.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1798296638
+    "LastUpdate": 1798387744
   },
   {
     "Author": "alizea1337",
