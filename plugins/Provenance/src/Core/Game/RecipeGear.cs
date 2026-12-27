@@ -120,7 +120,8 @@ internal sealed unsafe class RecipeGear
         {
             var source = action != GearAction.Ready ? "" : choice.AutomaticSelection(reading) ? " (row matches Provenance's selection)" : " (row differs from Provenance's selection or none was sent)";
             DebugLog.Write("crafter", $"equipment ingredient {ItemId}, recipe {recipeId}, slot {Index}: {action}{source} ({Notice}), "
-                + $"fits {fits}, available {available.Nq}/{available.Hq}, other storage clear {frame.OtherStorageClear}, plain {frame.Plain}");
+                + $"fits {fits}, available {available.Nq}/{available.Hq}, other storage clear {frame.OtherStorageClear}, plain {frame.Plain}, "
+                + $"{frame.Copies.Length} in the bags, {runHqUnused} HQ made by the run and unused");
         }
         lastAction = action;
         if (action == GearAction.Ready) SelectedHq = reading.Hq == 1;

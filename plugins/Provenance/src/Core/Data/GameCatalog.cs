@@ -133,6 +133,7 @@ internal sealed class GameCatalog : IGameCatalog
     public uint SoleItemWithIcon(uint icon) => soleItemByIcon.GetValueOrDefault(icon);
     public IReadOnlyList<RecipeInfo> RecipesFor(uint itemId) => recipesByItem.TryGetValue(itemId, out var l) ? l : NoRecipes;
     public RecipeInfo? Recipe(uint recipeId) => recipesById.GetValueOrDefault(recipeId);
+    public IEnumerable<RecipeInfo> Recipes => recipesById.Values;
 
     /// <summary>Cosmic Exploration's mission recipes, which the planner never uses (they only open during their mission).</summary>
     private readonly Dictionary<uint, RecipeInfo> cosmicRecipes = new();

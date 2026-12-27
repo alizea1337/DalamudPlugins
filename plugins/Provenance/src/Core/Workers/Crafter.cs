@@ -115,6 +115,21 @@ internal sealed unsafe class Crafter
     /// <summary>The first action of the rotation a full re-plan wrote (-1: none this craft).</summary>
     private int replannedFrom = -1;
     /// <summary>The craft makes a later recipe's equipment piece or a part for it: its rotation adds no quality, and it doesn't react to conditions.</summary>
+    /// <summary>
+    /// The queue is a piece of a longer list (the Crafting Log): equipment that any recipe takes as an ingredient gets no quality,
+    /// whether or not that recipe is queued. Its HQ copy would wait for the player when the recipe's turn comes.
+    /// </summary>
+    public bool PlainEquipmentParts { get; init; }
+    private (Data.GameCatalog Catalog, HashSet<uint> Items)? equipmentParts;
+
+    private HashSet<uint> EquipmentParts()
+    {
+        var catalog = core.Plans.Catalog!;
+        if (equipmentParts is not { } known || known.Catalog != catalog)
+            equipmentParts = known = (catalog, catalog.Recipes.Select(RecipeGear.ItemOf).Where(id => id != 0).ToHashSet());
+        return known.Items;
+    }
+
     private bool normalQualityPart;
     /// <summary>HQ items this run crafted and hasn't used: the equipment picker may take such a piece for the player.</summary>
     private readonly RunCraftedHq runHq = new();
@@ -1035,7 +1050,8 @@ internal sealed unsafe class Crafter
         // given only NQ pieces or HQ ones this run crafted (anything else waits for the player), and far above the recipe the
         // fastest rotation's Delicate Synthesis fills the quality (2026-12-20 report). Nor does it react to conditions (WatchStep); a re-plan after a refusal is swapped too.
         normalQualityPart = solvingFor is { TargetQuality: 0 }
-            && CraftWithoutQuality.PartsWithoutQuality([r, .. pending.Select(j => j.Recipe)], RecipeGear.ItemOf).Contains(r.ItemId);
+            && CraftWithoutQuality.PartsWithoutQuality([r, .. pending.Select(j => j.Recipe)], RecipeGear.ItemOf,
+                PlainEquipmentParts ? EquipmentParts() : null).Contains(r.ItemId);
         if (normalQualityPart && CraftWithoutQuality.WithoutQuality(solution) is { } plain)
         {
             DebugLog.Write("crafter", $"recipe {r.RecipeId} is or goes into a later recipe's equipment piece: rotation {string.Join(" ", solution.Actions)} "

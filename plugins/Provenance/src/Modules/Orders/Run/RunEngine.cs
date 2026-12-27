@@ -225,7 +225,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         this.plans = plans;
         this.vendorSpending = vendorSpending;
         hosted = owner != null;
-        Crafter = new Crafter(core, Add) { CanCraftBetweenWindows = MayCraftForSpace, HoldMateria = () => orderSpace.Active };
+        Crafter = new Crafter(core, Add) { CanCraftBetweenWindows = MayCraftForSpace, HoldMateria = () => orderSpace.Active, PlainEquipmentParts = hosted };
         Crafter.Crafted += OnCrafted;
         Shopper = new Shopper(core, Add, () => GilLeft, vendorSpending ?? limits.Vendors, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         Retainers = new RetainerRun(core, Add);

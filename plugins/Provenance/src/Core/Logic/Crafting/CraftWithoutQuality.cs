@@ -62,12 +62,16 @@ public static class CraftWithoutQuality
     /// when a queued recipe makes it, and every queued part below it.
     /// </summary>
     /// <param name="equipmentIngredient">The piece of equipment a recipe takes as an ingredient; 0 when it takes none.</param>
-    public static IReadOnlySet<uint> PartsWithoutQuality(IReadOnlyList<RecipeInfo> queued, Func<RecipeInfo, uint> equipmentIngredient)
+    /// <param name="laterEquipment">Equipment that recipes outside the queue take (the rest of the Crafting Log): made without quality too.</param>
+    public static IReadOnlySet<uint> PartsWithoutQuality(IReadOnlyList<RecipeInfo> queued, Func<RecipeInfo, uint> equipmentIngredient,
+        IReadOnlySet<uint>? laterEquipment = null)
     {
         var makers = new Dictionary<uint, RecipeInfo>();
         foreach (var recipe in queued) makers.TryAdd(recipe.ItemId, recipe);
         var parts = new HashSet<uint>();
         var open = new Stack<uint>(queued.Select(equipmentIngredient).Where(makers.ContainsKey));
+        if (laterEquipment != null)
+            foreach (var item in makers.Keys.Where(laterEquipment.Contains)) open.Push(item);
         while (open.TryPop(out var item))
         {
             if (!parts.Add(item)) continue;

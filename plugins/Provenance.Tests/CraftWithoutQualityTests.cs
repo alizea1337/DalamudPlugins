@@ -131,4 +131,16 @@ public class CraftWithoutQualityTests
 
         Assert.Empty(CraftWithoutQuality.PartsWithoutQuality(queued, r => r.ItemId == Reinforced ? Elmo : 0));
     }
+
+    [Fact]
+    public void An_item_another_recipe_of_the_log_takes_as_equipment_gets_no_quality_although_that_recipe_is_not_queued_yet()
+    {
+        // 0.59.0 report: Goathorn Staff was a Crafting Log entry of its own, made HQ; Toothed Goathorn Staff, three batches later,
+        // then waited for the player to choose it and was left out.
+        List<RecipeInfo> queued = [Recipe(Ingot, Ore), Recipe(Leather), Recipe(Elmo, Ingot)];
+
+        var parts = CraftWithoutQuality.PartsWithoutQuality(queued, _ => 0, laterEquipment: new HashSet<uint> { Elmo, Vambraces });
+
+        Assert.Equal(new HashSet<uint> { Elmo, Ingot }, parts);
+    }
 }
