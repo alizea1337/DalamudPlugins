@@ -22,22 +22,24 @@ public class PopupTests
     }
 
     [Theory]
-    [InlineData(2000, "Press Feint in 2 seconds")]
-    [InlineData(1000, "Press Feint in 1 second")]
-    [InlineData(1, "Press Feint in 1 second")]
-    [InlineData(0, "Press Feint now")]
+    [InlineData(10000, "Press in 10 seconds")]
+    [InlineData(2000, "Press in 2 seconds")]
+    [InlineData(1000, "Press in 1 second")]
+    [InlineData(1, "Press in 1 second")]
+    [InlineData(0, "Press now")]
     public void Counts_to_the_press_instead_of_the_hit(int ms, string text)
     {
-        Assert.Equal(text, Popup.Message("Feint", ms));
+        Assert.Equal(text, Popup.Cue(ms));
     }
 
     [Theory]
-    [InlineData(0, "Press Feint now")]
-    [InlineData(990, "Press Feint in 1 second")]
-    [InlineData(1100, "Press Feint in 2 seconds")]
+    [InlineData(0, "Press now")]
+    [InlineData(990, "Press in 1 second")]
+    [InlineData(1100, "Press in 2 seconds")]
     public void Imported_action_aliases_use_the_English_countdown(int ms, string expected)
     {
         var skill = Assert.IsType<Skill>(Actions.Find("Zermürben", 90));
-        Assert.Equal(expected, Popup.Message(skill.Name, ms));
+        Assert.Equal("Feint", skill.Name);
+        Assert.Equal(expected, Popup.Cue(ms));
     }
 }

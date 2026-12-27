@@ -59,16 +59,32 @@ internal sealed class Overlay(ActionArt art)
 
         if (!settings.Popup && !Moving)
             return settings;
-        var message = Popup.Message(skill.Name, ms);
-        if (Preview != null)
-            message = "Preview · " + message;
-        var textSize = ImGui.CalcTextSize(message);
-        var size = Vector2.Min(viewport.Size, new Vector2(textSize.X + 76 * S, Math.Max(56 * S, textSize.Y + 20 * S)));
+        var prefix = Preview != null ? "Preview · " : "";
+        var cue = prefix + Popup.Cue(ms);
+        float font = ImGui.GetFontSize(), nameSize = font * 1.15f;
+        // Reserve the full lead time so the notice stays put as the seconds change.
+        float textWidth = Math.Max(ImGui.CalcTextSize(skill.Name).X * 1.15f,
+            ImGui.CalcTextSize(prefix + "Press in 10 seconds").X);
+        float block = nameSize + 5 * S + font;
+        var size = Vector2.Min(viewport.Size,
+            new Vector2(textWidth + 76 * S, Math.Max(60 * S, block + 18 * S)));
         var origin = viewport.Pos + Popup.Position(settings, viewport.Size, size);
-        dl.AddRectFilled(origin, origin + size, U(Back, 0.98f), 9 * S);
-        dl.AddRect(origin, origin + size, U(Accent), 9 * S, ImDrawFlags.None, 1.5f * S);
-        art.Draw(dl, skill, origin + new Vector2(10 * S, (size.Y - 36 * S) / 2), 36 * S);
-        dl.AddText(origin + new Vector2(57 * S, (size.Y - textSize.Y) / 2), U(Text), message);
+        dl.AddRectFilled(origin, origin + size, U(Back, .98f), 9 * S);
+        dl.AddRect(origin, origin + size, U(Accent), 9 * S,
+            ImDrawFlags.None, 1.5f * S);
+        art.Draw(dl, skill, origin + new Vector2(10 * S, (size.Y - 40 * S) / 2), 40 * S);
+
+        var line = origin + new Vector2(62 * S, (size.Y - block) / 2);
+        dl.AddText(ImGui.GetFont(), nameSize, line, U(Text), skill.Name);
+        line.Y += nameSize + 5 * S;
+        bool now = ms <= 0;
+        if (now)
+        {
+            var pad = new Vector2(6, 1) * S;
+            dl.AddRectFilled(line - pad, line + ImGui.CalcTextSize(cue) + pad,
+                U(Accent), 4 * S);
+        }
+        dl.AddText(line, U(now ? Ink : Accent), cue);
 
         // A live notice uses only the draw list. This input area exists exclusively in the positioning preview.
         if (Moving)

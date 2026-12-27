@@ -100,6 +100,15 @@ void CheckNotice(float scale)
     if (!Renderer.HasIcon(skill.Name) || ImGui.GetIO().WantCaptureMouse || ImGui.GetIO().WantCaptureKeyboard)
         throw new InvalidOperationException("The live reminder must show the icon without taking mouse or keyboard input.");
     renderer.Save(Path.Combine(folder, $"Notice-{(int)(100 * scale)}.png"));
+    var origin = Renderer.IconPosition(skill.Name);
+    foreach (int seconds in new[] { 10, 1, 0 })
+    {
+        notice = notice with { RemainingMs = seconds * 1000 };
+        Draw(overlay, display);
+        if (Renderer.IconPosition(skill.Name) != origin || Renderer.HasColour(Kit.Ink, 0, 580) != (seconds == 0))
+            throw new InvalidOperationException("The notice shifted during its countdown or lost its press cue.");
+        renderer.Save(Path.Combine(folder, $"Notice-{seconds}s-{(int)(100 * scale)}.png"));
+    }
     Draw(overlay, display with { Popup = false });
     if (Renderer.HasIcon(skill.Name))
         throw new InvalidOperationException("The icon must disappear when pop-ups are disabled.");
@@ -112,6 +121,9 @@ void CheckNotice(float scale)
     if (!Renderer.HasIcon("Dismantle") || Renderer.HasIcon(skill.Name))
         throw new InvalidOperationException("The pop-up preview must use the selected action's icon.");
     renderer.Save(Path.Combine(folder, $"Notice-preview-{(int)(100 * scale)}.png"));
+    overlay.Play(Actions.All.MaxBy(a => a.Name.Length)!, display, true);
+    Draw(overlay, display);
+    renderer.Save(Path.Combine(folder, $"Notice-long-{(int)(100 * scale)}.png"));
 }
 
 void Show(string name, int width, int height, float scale, bool sync = false,

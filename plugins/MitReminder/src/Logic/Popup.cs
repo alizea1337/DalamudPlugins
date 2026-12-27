@@ -13,10 +13,10 @@ internal static class Popup
         return display with { X = Math.Clamp(relative.X, 0, 1), Y = Math.Clamp(relative.Y, 0, 1) };
     }
 
-    public static string Message(string action, int ms) => ((ms + 999) / 1000) switch
+    public static string Cue(int ms) => ((ms + 999) / 1000) switch
     {
-        <= 0 => $"Press {action} now",
-        1 => $"Press {action} in 1 second",
-        var n => $"Press {action} in {n} seconds"
+        <= 0 => "Press now",
+        1 => "Press in 1 second",
+        var n => $"Press in {n} seconds"
     };
 }

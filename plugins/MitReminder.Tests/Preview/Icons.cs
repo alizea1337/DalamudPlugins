@@ -1,3 +1,4 @@
+using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Lumina;
 using Lumina.Data;
@@ -34,6 +35,23 @@ internal sealed unsafe partial class Renderer
                     return true;
         }
         return false;
+    }
+
+    public static Vector2 IconPosition(string name)
+    {
+        long id = IconBase + Actions.All.Single(a => a.Name == name).Id;
+        var draw = ImGui.GetDrawData();
+        for (int j = 0; j < draw.CmdListsCount; j++)
+        {
+            var list = new ImDrawListPtr(draw.CmdLists[j]);
+            for (int i = 0; i < list.CmdBuffer.Size; i++)
+            {
+                var cmd = list.CmdBuffer[i];
+                if (cmd.ElemCount != 0 && (long)cmd.TextureId.Handle == id)
+                    return list.VtxBuffer[(int)cmd.VtxOffset + list.IdxBuffer[(int)cmd.IdxOffset]].Pos;
+            }
+        }
+        throw new InvalidOperationException($"Missing icon for {name}.");
     }
 
     private static Dictionary<uint, Atlas> LoadIcons()
