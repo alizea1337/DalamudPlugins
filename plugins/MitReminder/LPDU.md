@@ -7,13 +7,15 @@ The other fights are guidance for planning and imports. MitReminder does not cha
 
 ## TOP
 
-In the twelve **LPDU TOP · Tank timings v1** profiles, **Review** has two proposed assignments. Open
+The [import guide](AI-IMPORT.md#lpdu-top) explains how to generate **LPDU TOP · Tank timings v1**
+profiles for six tank pairs in both orders. The [party excerpt](examples/top-party.json) shows how
+to keep the two proposed Meteor assignments in **Review**. Open
 **Notes** for pull instructions, optional cooldowns and manual LB3 timings. Both can stay in a saved profile.
 The [EU index](https://ultimateuncoiled.com/top-pug-strats/) links the general sheet and an older tank guide.
 The table uses the older guide for two target rules where the general sheet leaves the choice open.
 
-The party picker adds the five phase tabs to these tank plans. Choose one H1, one H2, a physical
-ranged DPS and a caster. M1 and M2 each have Feint. The [opening healer sets](https://docs.google.com/spreadsheets/d/1Dlnye-i7SZ0ZZ7TY7r8SKMu3nMj_PZI45zy2QqDzuCU/edit?gid=871196336#gid=871196336)
+For a full-party plan, include the five phase tabs. Choose one H1, one H2, a physical ranged DPS
+and a caster. M1 and M2 each have Feint. The [opening healer sets](https://docs.google.com/spreadsheets/d/1Dlnye-i7SZ0ZZ7TY7r8SKMu3nMj_PZI45zy2QqDzuCU/edit?gid=871196336#gid=871196336)
 are proposals. Check cooldowns on fast kills, especially Tactician between P4 Stack 2 and P5 Delta.
 The [P6 sheet](https://docs.google.com/spreadsheets/d/1Dlnye-i7SZ0ZZ7TY7r8SKMu3nMj_PZI45zy2QqDzuCU/edit?gid=197143206#gid=197143206)
 assigns healer LB3 to H1 after Magic Number 1 and H2 after Magic Number 2.

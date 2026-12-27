@@ -40,6 +40,7 @@ function Read-Example([string]$name) {
 $plan = Read-Example 'm12s'
 $open = Read-Example 'needs-review'
 $fake = Read-Example 'fake-melee'
+$party = Read-Example 'top-party'
 $cast = $plan.events | Where-Object id -CEQ 'p1-fixer-1-cast'
 $hit = $plan.events | Where-Object id -CEQ 'p1-fixer-1'
 if ($cast.kind -cne 'cast' -or $cast.atMs -ne 10200 -or $cast.damageType -cne 'none') {
@@ -70,7 +71,8 @@ if ($open.uses.Count -ne 0 -or $open.review.Count -ne 3) { throw 'Unresolved row
 if ($fake.jobs.M1 -cne 'RDM' -or $fake.uses.Count -ne 0 -or $fake.review.Count -ne 1 -or
     $fake.review[0].slot -cne 'M1' -or $fake.review[0].action -cne 'Feint' -or
     $fake.review[0].reason -notmatch 'Addle') { throw 'Fake melee needs review on the original slot' }
-Write-Output 'Passed all three examples, including times, linked hits, unresolved rows and fake melee.'
+if (@($party.uses.slot | Sort-Object -Unique).Count -ne 8) { throw 'Expected all eight positions in top-party.json' }
+Write-Output 'Passed all four examples, including times, linked hits, unresolved rows, fake melee and full-party assignments.'
 
 $matrix = 0
 foreach ($fight in 'M9S','M10S','M11S','M12S','UCOB','UWU','TEA','DSR','TOP','FRU','DMU') {

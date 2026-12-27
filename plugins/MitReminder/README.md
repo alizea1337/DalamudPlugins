@@ -1,7 +1,10 @@
 # MitReminder
 
 MitReminder is a standalone Dalamud plugin for planning group mitigation and showing your own visual reminders.
-It never presses an action or changes a target. This local development build needs in-game verification before release.
+It never presses an action or changes a target.
+
+[Add the repository to Dalamud](../../README.md#install), install **MitReminder** from the plugin installer
+and open `/mitreminder`. See [what's new](CHANGELOG.md) or [convert a mitigation sheet](#make-a-template-from-a-mitigation-sheet).
 
 ## Plan a fight
 
@@ -84,9 +87,9 @@ You can save the draft with open questions and notes. Both stay in the shared pr
   separate Meteor target to check. Planned ranged jobs take precedence over the R1 and R2 defaults.
   The LB3 labels follow your planned tank jobs. Changing jobs leaves the original source and cooldowns
   intact, so choose the matching tank profile when you change the line-up.
-- In the full-party TOP profiles, choose your healers and ranged jobs in the offline picker before
-  importing. Both melee positions have Feint. **Notes** includes suggested healer sets, conditional
-  uses and manual healer LB3 calls. Check the actual Magic Number debuff before using healer LB3.
+- For a full-party TOP plan, import the file for your tank order, healers and ranged jobs. The
+  [example](examples/top-party.json) includes all eight positions. **Notes** can include proposed healer
+  sets, conditional uses and manual healer LB3 calls. Wait for the Magic Number debuff before using healer LB3.
   Pet commands, setup actions and ground placement are for planning only.
 - **Mine** includes your open questions and notes. While reviewing outside combat the selected event
   stays visible even if your search would hide it. Pasted source text is available until you switch plans.
@@ -104,22 +107,39 @@ backup while keeping the damaged file.
 
 ## Make a template from a mitigation sheet
 
-Give an assistant the source, the fight and this folder. For example, “Convert the M12S P1 and P2 tabs in this Google Sheet to a MitReminder profile. Put uncertain assignments in review.”
+Give your assistant the sheet link or an export with headers, the fight and your group composition.
+MitReminder imports the result locally. It does not send your plan to an AI service.
+You can copy this prompt and replace the bracketed parts.
+
+```text
+Read https://github.com/alizea1337/DalamudPlugins/blob/main/plugins/MitReminder/AI-IMPORT.md
+and follow its linked schema, encounter data and action catalogue.
+Convert [sheet or attachment] for [fight and strategy]. Use [jobs by position].
+Read every phase tab and include all eight positions. Propose missing press times from
+casts and cooldowns. Keep uncertain assignments in review and explain assumptions separately.
+Return one importable MitReminder v1 JSON file for each requested line-up.
+```
+
+For LPDU TOP you can add “Generate all six tank pairs in both MT/OT orders. Keep the P6 LB3 priority
+by job and leave both Meteor targets for confirmation.” Import only the file for your group.
 
 - [Instructions for AI assistants](AI-IMPORT.md) cover Google Docs, Sheets, plain text, Pastebin and existing profiles.
 - [JSON Schema](mitreminder-v1.schema.json) defines the accepted fields, units and limits.
+- [TOP party excerpt](examples/top-party.json) shows 12 planned presses across all eight positions,
+  two Meteor decisions and three notes. It illustrates the format and covers only part of the encounter.
 - [Two phases](examples/m12s.json) shows three uses, one of which is intended to cover two hits. [Incomplete sheet](examples/needs-review.json) keeps uncertain assignments out of the action list.
 - [Fake melee](examples/fake-melee.json) keeps a Red Mage on M1. Feint stays under review until the group confirms a compatible assignment.
 
-The examples illustrate the format. The timings combine [recorded pull checks](DATA.md#recorded-timing-checks) with [M12S timeline references](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/raid/r12s.txt#L13-L43) and a [separate phase-two origin](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/raid/r12s.txt#L340-L346). The assignments and offsets are illustrative. Check damage sources, hit times and cooldowns with your group before using a plan.
+The M12S examples combine [recorded pull checks](DATA.md#recorded-timing-checks) with [M12S timeline references](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/raid/r12s.txt#L13-L43) and a [separate phase-two origin](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/raid/r12s.txt#L340-L346). The assignments and offsets are illustrative. Check damage sources, hit times and cooldowns with your group before using a plan.
 
 The [action records](https://v2.xivapi.com/api/sheet/Action?version=a6763f1ad063eb10&rows=46295,46294,47545,46376&fields=Name,AttackType.Name,CastType,EffectRange) and [mechanic descriptions](https://www.icy-veins.com/ffxiv/aac-heavyweight-m4-door-boss-savage-raid-guide) inform the example classifications. An AoE tankbuster and a party stack can happen at the same time. The cast marker carries its own ID so it cannot be confused with the hit.
 
-## Development limits
+## Reminder limits
 
-The [timing and action references](DATA.md) are starting points for editing. This build has no in-game timing,
-button placement or performance sign-off. Ambiguous anchors, expired uses and unresolved branches suppress
-reminders. Pre-pull notices and expanded controller holds are disabled. Direct normal, cross and double-cross
+The [timing and action references](DATA.md) are starting points for editing. Live timing, button placement
+and performance still need in-game checks. Ambiguous casts, expired uses and unresolved branches suppress
+reminders. If a whole phase goes unseen, reminders can stay paused until the next pull.
+Pre-pull notices and expanded controller holds are disabled. Direct normal, cross and double-cross
 button matching needs live checks. A hidden or uncertain button never switches on the optional pop-up.
 The game adapter only considers supported direct actions. Party-member targeting, conditional resources and
 other unverified actions remain available for planning.

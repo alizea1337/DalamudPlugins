@@ -1,0 +1,47 @@
+{
+  "format": "MitReminder",
+  "version": 1,
+  "fight": "TOP",
+  "profile": "Example only · TOP party excerpt",
+  "timelineVersion": "7.58h1 · 2 / LPDU TOP · Tank timings v1",
+  "phaseStarts": {
+    "P1": "Confirmed pull",
+    "P3": "Omega action 0x7B13 before the intermission",
+    "P4": "Omega action 0x7B47 after the P3 DPS check",
+    "P6": "Transition action 0x7F72 before Alpha Omega"
+  },
+  "jobs": {"MT": "PLD", "OT": "GNB", "H1": "WHM", "H2": "SCH", "R1": "MCH", "R2": "RDM"},
+  "events": [
+    {"id": "p1-7b0f-1", "phase": "P1", "atMs": 81300, "name": "Panto 1 · Condensed Wave Cannon", "kind": "stack", "damageType": "magical", "area": "aoe"},
+    {"id": "p1-7b0e-1", "phase": "P1", "atMs": 81300, "name": "Panto 1 · Guided Missile", "kind": "spread", "damageType": "magical", "area": "aoe"},
+    {"id": "p1-7b0f-2", "phase": "P1", "atMs": 87300, "name": "Panto 2 · Condensed Wave Cannon", "kind": "stack", "damageType": "magical", "area": "aoe"},
+    {"id": "p1-7b0f-3", "phase": "P1", "atMs": 93300, "name": "Panto 3 · Condensed Wave Cannon", "kind": "stack", "damageType": "magical", "area": "aoe"},
+    {"id": "p3-bugs-1", "phase": "P3", "atMs": 65400, "name": "Latent 1 · bug damage", "kind": "other", "damageType": "magical", "area": "aoe"},
+    {"id": "p4-7b7f-2", "phase": "P4", "atMs": 36800, "name": "Stack 2 · Wave Cannon", "kind": "stack", "damageType": "magical", "area": "aoe"},
+    {"id": "p6-7fbb-1", "phase": "P6", "atMs": 236700, "name": "Meteors · hit 1", "kind": "spread", "damageType": "magical", "area": "aoe"},
+    {"id": "p6-lb3-2", "phase": "P6", "atMs": 262100, "name": "LB3 MT PLD · Magic Number 1", "kind": "custom", "damageType": "none", "area": "none"},
+    {"id": "p6-7bb6-1", "phase": "P6", "atMs": 266700, "name": "Magic Number 1 · MT PLD LB3", "kind": "raidwide", "damageType": "magical", "area": "aoe"},
+    {"id": "p6-healer-lb-1", "phase": "P6", "atMs": 267200, "name": "H1 healer LB3 · wait for Magic Number 1 debuff", "kind": "custom", "damageType": "none", "area": "none"}
+  ],
+  "uses": [
+    {"event": "p1-7b0f-1", "slot": "MT", "action": "Divine Veil", "offsetMs": -5500},
+    {"event": "p1-7b0f-1", "slot": "OT", "action": "Heart of Light", "offsetMs": -5500, "covers": ["p1-7b0f-2"]},
+    {"event": "p1-7b0f-1", "slot": "H1", "action": "Temperance", "offsetMs": -4900, "covers": ["p1-7b0e-1", "p1-7b0f-2", "p1-7b0f-3"]},
+    {"event": "p1-7b0f-1", "slot": "H2", "action": "Sacred Soil", "offsetMs": -4500, "covers": ["p1-7b0e-1", "p1-7b0f-2"]},
+    {"event": "p1-7b0f-1", "slot": "M1", "action": "Feint", "offsetMs": -2400, "covers": ["p1-7b0e-1", "p1-7b0f-2"]},
+    {"event": "p1-7b0f-1", "slot": "R1", "action": "Tactician", "offsetMs": -1600, "covers": ["p1-7b0e-1", "p1-7b0f-2", "p1-7b0f-3"]},
+    {"event": "p1-7b0f-1", "slot": "R2", "action": "Magick Barrier", "offsetMs": -2600, "covers": ["p1-7b0e-1", "p1-7b0f-2"]},
+    {"event": "p1-7b0f-3", "slot": "M2", "action": "Feint", "offsetMs": -2400},
+    {"event": "p1-7b0f-3", "slot": "R1", "action": "Dismantle", "offsetMs": -2300},
+    {"event": "p1-7b0f-3", "slot": "R2", "action": "Addle", "offsetMs": -2300},
+    {"event": "p3-bugs-1", "slot": "H2", "action": "Adloquium", "offsetMs": -7000, "target": "H2"},
+    {"event": "p3-bugs-1", "slot": "H2", "action": "Deployment Tactics", "offsetMs": -3200, "target": "H2"}
+  ],
+  "review": [
+    {"ref": "P4!J5", "event": "p4-7b7f-2", "slot": "R1", "action": "Tactician", "offsetMs": -4600, "reason": "Optional. Save Tactician for Delta unless the group arranges other cover for it."},
+    {"ref": "P6!B7", "reason": "Confirm the physical ranged player for MT. Check the recast after Dive 2.", "event": "p6-7fbb-1", "slot": "MT", "action": "Intervention", "offsetMs": -3100},
+    {"ref": "P6!C7", "reason": "Confirm the caster for OT. Check the recast after Dive 2.", "event": "p6-7fbb-1", "slot": "OT", "action": "Heart of Corundum", "offsetMs": -3100},
+    {"ref": "P6!B9", "reason": "Manual tank LB3 for Magic Number 1. Confirm the order in the cutscene.", "event": "p6-7bb6-1", "slot": "MT", "action": "Last Bastion", "offsetMs": -4600},
+    {"ref": "Party note · P6!D9", "event": "p6-healer-lb-1", "slot": "H1", "reason": "H1 uses healer LB3 after the first Magic Number debuff appears. The marker is an estimate."}
+  ]
+}

@@ -9,6 +9,7 @@ public class ExchangeTests
 
     [Theory]
     [InlineData("m12s", 6, 3, 0)]
+    [InlineData("top-party", 10, 12, 5)]
     [InlineData("fake-melee", 1, 0, 1)]
     [InlineData("needs-review", 0, 0, 3)]
     public void Examples_round_trip_with_positions_times_and_questions_intact(string file, int events, int uses, int review)

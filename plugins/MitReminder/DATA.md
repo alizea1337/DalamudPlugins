@@ -19,7 +19,7 @@ helped cross-check numeric actor IDs, cast durations and mechanics.
   has separate physical Coffinfiller and magical Half Moon rows at the same time. The template represents
   repeated annotations for a given Coffinfiller time once and marks the attack as conditional on the add.
   The Half Moon hit variants share a damage type. Neither row establishes a safe debuff target.
-- The development clock accepts up to 500 ms duration drift and a 2.5 s timing difference for matching a known
+- The clock accepts up to 500 ms duration drift and a 2.5 s timing difference for matching a known
   point. Prediction ends 35 s after the last accepted signal. The tentative end for a hit is one second
   before the event, less any casting time. A marker expires one second after its planned press. These bounds
   need measurement per encounter. A matching timestamp alone cannot establish synchronisation.
@@ -95,7 +95,11 @@ Adloquium and Deployment Tactics can cover simultaneous hits on the same player 
 Deployment Tactics. For a refreshed barrier, the planner compares when the spell lands with the earlier
 hit that may consume the shield. It cannot tell how much of a shield survived a hit.
 
-## Checks before release
+## In-game verification checklist
+
+These live checks remain open. Simulated casts cover missed pull starts with both native and ACT signals.
+If the last out-of-combat update was more than 2.5 seconds ago, the clock waits for an unambiguous cast
+before trusting the timeline.
 
 1. Recheck the data and the [hotbar layout](https://github.com/aers/FFXIVClientStructs/blob/1f97c64bc2a89ffae4b64cb3eb19551c1b2a708e/FFXIVClientStructs/FFXIV/Client/UI/AddonActionBarBase.cs)
    against the installed client and SDK after a patch.

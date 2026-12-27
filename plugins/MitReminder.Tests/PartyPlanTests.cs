@@ -2,6 +2,22 @@ namespace MitReminder.Tests;
 
 public sealed class PartyPlanTests
 {
+    [Fact]
+    public void Party_example_imports_all_slots_and_only_asks_for_the_two_Meteor_targets()
+    {
+        var text = ExchangeTests.Example("top-party");
+        var plan = Import.Read(text, "TOP", "P1").Plan;
+        Assert.Equal(Exchange.Write(Exchange.Read(text)), Exchange.Write(plan));
+        Assert.All(Visit.Slots, slot => Assert.Contains(plan.Uses, use => use.Slot == slot));
+        Assert.All(Planner.Check(plan), row => Assert.True(row.Active, row.Problem));
+        var editor = new Editor(plan);
+        Assert.Equal(2, editor.Decisions);
+        Assert.Equal(["R1", "R2"], editor.Items.Where(i => !i.IsNote).Select(i => i.Draft.Target));
+        Assert.Equal("Tactician", Assert.Single(editor.Items, i => i.Kind == ReviewKind.Optional).Draft.Action);
+        Assert.Equal("MT", Assert.Single(editor.Items, i => i.Kind == ReviewKind.LimitBreak).Draft.Slot);
+        Assert.Equal("H1", Assert.Single(editor.Items, i => i.Kind == ReviewKind.Note).Question.Slot);
+    }
+
     [Theory]
     [InlineData("Liturgy of the Bell", "WHM", 25862, 20000, 180000)]
     [InlineData("Aspected Helios", "AST", 3601, 15000, 2500)]
