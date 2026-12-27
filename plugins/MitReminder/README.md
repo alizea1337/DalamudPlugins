@@ -5,7 +5,9 @@ It never presses an action or changes a target. This local development build nee
 
 ## Plan a fight
 
-1. Open `/mitreminder` and choose a duty. Start with **New from timeline** or open a saved group profile.
+1. Open `/mitreminder` and choose a duty. Open **Group → New profile**, enter a unique name for this duty,
+   then select **Create profile**. This saves the reference timeline without jobs or assignments. Use the
+   profile dropdown to switch groups or choose **New from timeline** to start an unsaved draft.
    The bundled reference timelines cover M9S, M10S, M11S, both parts of M12S, UCOB, UWU, TEA, DSR, TOP, FRU and DMU.
 2. Set planned jobs under **Group**. Select an event to edit its phase, time, type, damage or branch.
    A **blue sword** beside a name means physical damage. A **lilac wand** means magic damage.

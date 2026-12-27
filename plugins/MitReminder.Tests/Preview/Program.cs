@@ -35,6 +35,8 @@ try
     Show("M9S", 985, 554, 1);
     Show("M9S", 1280, 720, 1.25f);
     Show("M9S", 1440, 900, 1.25f);
+    Show("M9S", 1402, 550, 1, newProfile: true);
+    Show("M9S", 1280, 720, 1.25f, german: true, newProfile: true);
 }
 finally
 {
@@ -44,7 +46,8 @@ finally
 }
 Console.WriteLine("Previews in " + folder);
 
-void Show(string name, int width, int height, float scale, bool sync = false, bool german = false, bool changeDuringPick = false)
+void Show(string name, int width, int height, float scale, bool sync = false, bool german = false,
+    bool changeDuringPick = false, bool newProfile = false)
 {
     using var renderer = new Renderer(width, height, scale);
     var raid = new Raid();
@@ -109,6 +112,48 @@ void Show(string name, int width, int height, float scale, bool sync = false, bo
         return;
     }
     window.Open = true;
+    if (newProfile)
+    {
+        int count = profiles.For(name).Count();
+        string original = Exchange.Write(profiles.Copy(id));
+        string group = german ? "Sonntag" : "Weekend";
+        Frame();
+        Frame();
+        Click(german ? 610 : 731, german ? 32 : 26);
+        Capture("Profiles");
+        Click(german ? 1170 : 1320, german ? 106 : 84);
+        Capture("New-profile");
+        if (!german)
+        {
+            foreach (var letter in plan.Profile)
+                ImGui.GetIO().AddInputCharacter(letter);
+            Frame();
+            Capture("Duplicate");
+            if (!Renderer.HasColour(Kit.Warning, 885, 1250, 217, 260))
+                throw new InvalidOperationException("An existing name should show a warning.");
+            Click(940, 200);
+            Click(1015, 200);
+            Click(1320, 84);
+            Frame();
+            Frame();
+        }
+        foreach (var letter in group)
+            ImGui.GetIO().AddInputCharacter(letter);
+        Frame();
+        inCombat = true;
+        Click(german ? 860 : 940, german ? 270 : 200);
+        if (profiles.For(name).Count() != count)
+            throw new InvalidOperationException("A duplicate or combat click saved a profile.");
+        inCombat = false;
+        Click(german ? 860 : 940, german ? 270 : 200);
+        Capture("Created");
+        var saved = new Profiles(temp);
+        if (saved.For(name).Count() != count + 1 ||
+            saved.For(name).Single(p => p.Plan.Profile == group).Plan is not { Uses.Count: 0, Jobs: null, Review.Count: 0 } ||
+            raid.ProfileId != id || saved.Last(name)?.ProfileId != id || Exchange.Write(saved.Copy(id)) != original)
+            throw new InvalidOperationException("Creating a group should preserve the confirmed profile and start a blank plan.");
+        return;
+    }
     if (sync)
     {
         Frame();
@@ -196,13 +241,24 @@ void Show(string name, int width, int height, float scale, bool sync = false, bo
         Capture("Half-Moon");
         Click(731, 26);
         Capture("Group");
-        Click(902, 428);
+        Click(902, 440);
         if (!profiles.Display.UseAct || raid.ProfileId != id)
             throw new InvalidOperationException("ACT opt-in should leave the confirmed profile intact.");
         Capture("ACT-Settings");
-        Click(902, 428);
+        Click(902, 440);
         if (profiles.Display.UseAct)
             throw new InvalidOperationException("ACT could not be turned off.");
+        Click(1320, 84);
+        Frame();
+        Frame();
+        foreach (var letter in "Friday")
+            ImGui.GetIO().AddInputCharacter(letter);
+        Frame();
+        Click(940, 200);
+        if (!Renderer.HasColour(Kit.Warning, 14, 180, 504, 545) || profiles.For(name).Count() != 1)
+            throw new InvalidOperationException("Creating a profile bypassed the draft discard prompt.");
+        Click(202, 522);
+        Click(1015, 200);
         Click(995, 26);
         Capture("Import");
         Click(66, 197);

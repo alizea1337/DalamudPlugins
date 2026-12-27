@@ -91,7 +91,7 @@ internal static class PlanRules
 
     private static bool Id(string text) => text.Length <= 64 && Regex.IsMatch(text, @"\A[a-z][a-z0-9_-]*\z");
     private static bool Phase(string text) => Regex.IsMatch(text, @"\AP[1-9][0-9]?\z");
-    private static bool Label(string text, int limit = 120) =>
+    internal static bool Label(string text, int limit = 120) =>
         !string.IsNullOrWhiteSpace(text) && !text.Any(char.IsControl) && text.EnumerateRunes().Count() <= limit;
 
     private static void Require([DoesNotReturnIf(false)] bool valid, string message)

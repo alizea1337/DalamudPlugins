@@ -34,6 +34,19 @@ internal sealed class Profiles
     public IEnumerable<Saved> For(string fight) => state.Profiles.Where(p => p.Plan.Fight == fight);
     public Plan Copy(Guid id) => Clone(Get(id).Plan);
 
+    public bool NameTaken(string fight, string name) =>
+        state.Profiles.Exists(p => p.Plan.Fight == fight &&
+            p.Plan.Profile.Trim().Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    public Saved Create(string fight, string name)
+    {
+        name = name.Trim();
+        if (NameTaken(fight, name))
+            throw new InvalidDataException("This profile name is already in use for this fight.");
+        var plan = EncounterData.For(fight).Template() with { Profile = name };
+        return Get(Add(plan));
+    }
+
     public Guid Add(Plan plan)
     {
         var entry = new Saved(Guid.NewGuid(), Clone(plan));

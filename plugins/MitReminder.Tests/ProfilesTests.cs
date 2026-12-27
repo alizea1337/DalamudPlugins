@@ -67,4 +67,31 @@ public sealed class ProfilesTests : IDisposable
         Assert.Single(Directory.GetFiles(dir));
         Assert.Equal(3, new Profiles(dir).Copy(id).Uses.Count);
     }
+
+    [Fact]
+    public void Creating_a_named_profile_starts_from_the_fight_and_preserves_the_active_plan()
+    {
+        var store = new Profiles(dir);
+        var original = Exchange.Read(ExchangeTests.Example());
+        var id = store.Add(original);
+        store.Remember("M12S", id, "MT", false);
+        var second = store.Create("M12S", "  Weekend group  ");
+        var third = store.Create("M12S", "Team two");
+        Assert.NotEqual(id, second.Id);
+        Assert.NotEqual(third.Id, second.Id);
+        Assert.Equal("Weekend group", second.Plan.Profile);
+        Assert.Equal(EncounterData.For("M12S").Template().Events, second.Plan.Events);
+        Assert.Empty(second.Plan.Uses);
+        Assert.Empty(second.Plan.Review);
+        Assert.Null(second.Plan.Jobs);
+        Assert.Throws<InvalidDataException>(() => store.Create("M12S", "WEEKEND GROUP"));
+        Assert.Throws<InvalidDataException>(() => store.Create("M12S", "   "));
+        Assert.Throws<InvalidDataException>(() => store.Create("M12S", new string('a', 121)));
+        Assert.Equal("Weekend group", store.Create("TOP", "Weekend group").Plan.Profile);
+        var reloaded = new Profiles(dir);
+        Assert.Equal(3, reloaded.For("M12S").Count());
+        Assert.Equal("Team two", reloaded.Copy(third.Id).Profile);
+        Assert.Equal(id, reloaded.Last("M12S")?.ProfileId);
+        Assert.Equal(Exchange.Write(original), Exchange.Write(reloaded.Copy(id)));
+    }
 }

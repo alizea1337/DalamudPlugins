@@ -7,7 +7,7 @@ namespace MitReminder.UI;
 
 internal sealed partial class Window : IDisposable
 {
-    private enum Pane { Assignment, Event, Group, Import, Review }
+    private enum Pane { Assignment, Event, Group, NewProfile, Import, Review }
 
     private readonly Profiles profiles;
     private readonly Raid raid;
@@ -38,6 +38,7 @@ internal sealed partial class Window : IDisposable
         Pane.Assignment => draft != null && (editing < 0 || draft != editor.SelectedUse),
         Pane.Event => true,
         Pane.Group => groupName != Plan.Profile,
+        Pane.NewProfile => !string.IsNullOrWhiteSpace(newName) || groupName != Plan.Profile,
         _ => false
     };
     private string Slot => raid.Visit.Fight?.Code == Plan.Fight && raid.Visit.Slot != null ? raid.Visit.Slot : focus;
@@ -86,9 +87,9 @@ internal sealed partial class Window : IDisposable
         discard = action;
     }
 
-    private void Switch(Action action)
+    private void Switch(Action action, bool applyingName = false)
     {
-        if (editor.Dirty || Unapplied)
+        if (editor.Dirty || (!applyingName && Unapplied))
             ConfirmChange(L("Discard unsaved changes?", "Ungespeicherte Änderungen verwerfen?"), L("Discard", "Verwerfen"), action);
         else
             action();
@@ -269,6 +270,7 @@ internal sealed partial class Window : IDisposable
                 switch (pane)
                 {
                     case Pane.Group: Group(); break;
+                    case Pane.NewProfile: NewProfile(); break;
                     case Pane.Event: EditEvent(); break;
                     case Pane.Import: PreviewImport(); break;
                     case Pane.Review: Review(); break;
@@ -329,7 +331,7 @@ internal sealed partial class Window : IDisposable
         if (Button("Import", enabled: !combat))
             Navigate(OpenImport);
         ImGui.SameLine();
-        bool canSave = !combat && pane != Pane.Import && !Unapplied;
+        bool canSave = !combat && pane is not (Pane.Import or Pane.NewProfile) && !Unapplied;
         if (Button(L("Share", "Teilen"), enabled: canSave))
             Try(() =>
             {

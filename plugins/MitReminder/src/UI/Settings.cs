@@ -8,6 +8,7 @@ namespace MitReminder.UI;
 internal sealed partial class Window
 {
     private string groupName = "";
+    private string newName = "";
     private static readonly string[] Jobs = ["Plan", .. PlanRules.Jobs];
     private static readonly string[] GroupJobs = ["Unassigned", .. PlanRules.Jobs];
 
@@ -18,16 +19,68 @@ internal sealed partial class Window
         pane = Pane.Group;
     }
 
+    private void NewProfile()
+    {
+        Title(L("New profile", "Neues Profil"));
+        Label(L($"Start with the {Plan.Fight} timeline and no planned jobs or assignments.",
+            $"Beginne mit dem Zeitplan für {Plan.Fight} ohne geplante Jobs oder Einsätze."), Muted, true);
+        Label(L("Profile name", "Profilname"), Muted);
+        if (ImGui.IsWindowAppearing())
+            ImGui.SetKeyboardFocusHere();
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##fresh", L("e.g. Sunday group", "z. B. Sonntagsgruppe"), ref newName, 481);
+        string name = newName.Trim();
+        bool valid = PlanRules.Label(name);
+        bool taken = valid && profiles.NameTaken(Plan.Fight, name);
+        if (Button(L("Create profile", "Profil erstellen"), true, enabled: valid && !taken && !combat && !profiles.ReadOnly))
+            Switch(() => CreateProfile(name), applyingName: true);
+        ImGui.SameLine();
+        if (Button(L("Cancel", "Abbrechen")))
+            pane = Pane.Group;
+        if (taken)
+            Label(L("This name is already in use for this duty.", "Diesen Namen gibt es für diesen Kampf bereits."), Warning, true);
+        else if (!valid && name.Length > 0)
+            Label(L("Use up to 120 printable characters.", "Verwende bis zu 120 druckbare Zeichen."), Warning, true);
+        else if (raid.ProfileId != null)
+            Label(L("Your confirmed profile stays active. Use the role button in the toolbar to switch.",
+                "Dein bestätigtes Profil bleibt aktiv. Über die Rollenwahl oben kannst du wechseln."), Muted, true);
+    }
+
+    private void CreateProfile(string name)
+    {
+        if (combat || profiles.ReadOnly)
+            return;
+        Try(() =>
+        {
+            var entry = profiles.Create(Plan.Fight, name);
+            Load(entry.Plan.Fight, entry);
+            ShowGroup();
+            Report(L("Profile created.", "Profil erstellt."));
+        });
+    }
+
     private void Group()
     {
+        var create = L("New profile", "Neues Profil");
+        var top = ImGui.GetCursorPosY();
+        ImGui.SetCursorPosY(top + 6 * S);
         Title(L("Group profile", "Gruppenprofil"));
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, Space - ImGui.CalcTextSize(create).X - 16 * S));
+        ImGui.SetCursorPosY(top);
+        if (Button(create, true, enabled: !combat && !profiles.ReadOnly))
+        {
+            newName = groupName == Plan.Profile ? "" : groupName;
+            pane = Pane.NewProfile;
+            return;
+        }
         Label(L("Profile name", "Profilname"), Muted);
         ImGui.SetNextItemWidth(-1);
         ImGui.InputText("##name", ref groupName, 481);
         if (Button(L("Rename", "Umbenennen"), enabled: groupName != Plan.Profile))
             Try(() => editor.Change(Plan with { Profile = groupName.Trim() }));
         ImGui.SameLine();
-        if (Button(L("Save a copy", "Kopie speichern"), true, enabled: !combat && !profiles.ReadOnly))
+        if (Button(L("Save a copy", "Kopie speichern"), enabled: !combat && !profiles.ReadOnly))
             Try(() =>
             {
                 if (groupName != Plan.Profile)
