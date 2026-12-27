@@ -19,7 +19,7 @@ internal sealed partial class Window
                     _ => q.Action!
                 };
                 var order = q.Slot == "MT" ? "first" : "second";
-                return $"Read the party list from the top. {q.Slot} protects the {order} player marked 4. If that’s you, use {self} on yourself.";
+                return $"Read the party list from the top. {q.Slot} protects the {order} player marked 4. If that's you, use {self} on yourself.";
             case ReviewKind.Meteors:
                 return (q.Slot == "MT" ? "MT protects the physical ranged DPS." :
                     "OT protects the caster.") +
@@ -47,7 +47,7 @@ internal sealed partial class Window
         "LPDU TOP · Timing check" =>
             ("Phase timings", "Press times are estimates for each phase. Check tank swaps, resources and cooldowns at transitions. Edit existing uses in the timeline."),
         "TOP · sync gaps" =>
-            ("Early cooldowns before sync", "Track early cooldowns yourself until the timeline syncs, especially before Solar Rays in P5. See the source for your job’s timings."),
+            ("Early cooldowns before sync", "Track early cooldowns yourself until the timeline syncs, especially before Solar Rays in P5. See the source for timings by job."),
         "General tank D2" =>
             ("Opening auto-attacks", "The opening tank should plan protection for the first auto-attacks. Check the countdown yourself."),
         "General tank · PLD image" =>
@@ -55,7 +55,7 @@ internal sealed partial class Window
         "General tank!B3" or "General tank!C3" =>
             (null, "Use Rampart as P1 ends so it still covers Solar Ray. Watch the actual phase change."),
         "General tank!D5:D6" =>
-            (null, "After Party Synergy, agree who covers auto-attacks. Reprisal and DRK’s Dark Mind are optional."),
+            (null, "After Party Synergy, agree who covers auto-attacks. Reprisal and Dark Mind are optional."),
         "General tank!B6:B9" =>
             (null, "Check the MT cooldown from Limitless before Latent 2. This timing needs at least 119.6s between the starts of P2 and P3."),
         "General tank!D8:D11" =>
