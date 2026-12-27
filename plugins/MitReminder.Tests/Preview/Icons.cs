@@ -23,21 +23,12 @@ internal sealed unsafe partial class Renderer
         return new ImTextureID(id);
     }
 
-    public static bool HasIcon(string name, int count = 1)
-    {
-        long id = IconBase + Actions.All.Single(a => a.Name == name).Id;
-        var draw = ImGui.GetDrawData();
-        for (int j = 0; j < draw.CmdListsCount; j++)
-        {
-            var commands = new ImDrawListPtr(draw.CmdLists[j]).CmdBuffer;
-            for (int i = 0; i < commands.Size; i++)
-                if (commands[i].ElemCount != 0 && (long)commands[i].TextureId.Handle == id && --count == 0)
-                    return true;
-        }
-        return false;
-    }
+    public static bool HasIcon(string name, int count = 1) => FindIcon(name, count) != null;
 
-    public static Vector2 IconPosition(string name)
+    public static Vector2 IconPosition(string name) =>
+        FindIcon(name, 1) ?? throw new InvalidOperationException($"Missing icon for {name}.");
+
+    private static Vector2? FindIcon(string name, int count)
     {
         long id = IconBase + Actions.All.Single(a => a.Name == name).Id;
         var draw = ImGui.GetDrawData();
@@ -47,11 +38,11 @@ internal sealed unsafe partial class Renderer
             for (int i = 0; i < list.CmdBuffer.Size; i++)
             {
                 var cmd = list.CmdBuffer[i];
-                if (cmd.ElemCount != 0 && (long)cmd.TextureId.Handle == id)
+                if (cmd.ElemCount != 0 && (long)cmd.TextureId.Handle == id && --count == 0)
                     return list.VtxBuffer[(int)cmd.VtxOffset + list.IdxBuffer[(int)cmd.IdxOffset]].Pos;
             }
         }
-        throw new InvalidOperationException($"Missing icon for {name}.");
+        return null;
     }
 
     private static Dictionary<uint, Atlas> LoadIcons()

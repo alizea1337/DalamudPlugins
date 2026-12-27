@@ -50,22 +50,22 @@ try
     Show("TOP", 985, 510, 1);
     profiles.Replace(topId, top with { Review = [new("Row 6", "Confirm who receives this cooldown.",
         "p1-7b04-4", "OT", "Heart of Corundum", -2400)] });
-    Show("TOP", 1402, 705, 1, missingTarget: true);
+    Show("TOP", 1402, 705, 1, Scenario.MissingTarget);
     profiles.Replace(topId, top);
-    Show("M9S", 1402, 550, 1, changeDuringPick: true);
-    Show("M9S", 1402, 550, 1, picker: true);
-    Show("M9S", 1402, 550, 1, picker: true, keyboard: true);
+    Show("M9S", 1402, 550, 1, Scenario.ChangeDuringPick);
+    Show("M9S", 1402, 550, 1, Scenario.Picker);
+    Show("M9S", 1402, 550, 1, Scenario.Picker, keyboard: true);
     var unknown = profiles.Copy(id);
     unknown.Uses[2] = unknown.Uses[2] with { Action = "Unrecognised mitigation" };
     profiles.Replace(id, unknown);
-    Show("M9S", 1402, 550, 1, unknownAction: true);
+    Show("M9S", 1402, 550, 1, Scenario.UnknownAction);
     profiles.Replace(id, plan);
     CheckNotice(1);
     CheckNotice(1.25f);
     Show("M9S", 1402, 550, 1);
     var beforePreview = Exchange.Write(profiles.Copy(id));
-    Show("M9S", 1402, 550, 1, sync: true);
-    Show("M9S", 1280, 720, 1.25f, sync: true);
+    Show("M9S", 1402, 550, 1, Scenario.Sync);
+    Show("M9S", 1280, 720, 1.25f, Scenario.Sync);
     if (Exchange.Write(profiles.Copy(id)) != beforePreview)
         throw new InvalidOperationException("Previewing the timeline altered the saved profile.");
     Show("M12S", 1350, 705, 1);
@@ -73,9 +73,9 @@ try
     Show("M9S", 985, 554, 1);
     Show("M9S", 1280, 720, 1.25f);
     Show("M9S", 1440, 900, 1.25f);
-    Show("M9S", 1402, 550, 1, newProfile: true);
-    Show("M9S", 1280, 720, 1.25f, newProfile: true);
-    Show("TOP", 1402, 705, 1, deleteProfile: true);
+    Show("M9S", 1402, 550, 1, Scenario.NewProfile);
+    Show("M9S", 1280, 720, 1.25f, Scenario.NewProfile);
+    Show("TOP", 1402, 705, 1, Scenario.DeleteProfile);
 }
 finally
 {
@@ -133,9 +133,7 @@ void CheckNotice(float scale)
     renderer.Save(Path.Combine(folder, $"Notice-long-{(int)(100 * scale)}.png"));
 }
 
-void Show(string name, int width, int height, float scale, bool sync = false,
-    bool changeDuringPick = false, bool newProfile = false, bool deleteProfile = false, bool missingTarget = false,
-    bool picker = false, bool keyboard = false, bool unknownAction = false)
+void Show(string name, int width, int height, float scale, Scenario scenario = Scenario.Normal, bool keyboard = false)
 {
     using var renderer = new Renderer(width, height, scale);
     if (keyboard)
@@ -200,14 +198,14 @@ void Show(string name, int width, int height, float scale, bool sync = false,
     raid.Observe(encounter.Territory, encounter.Duty, name switch { "M9S" => "MCH", "TOP" => "GNB", _ => "RDM" }, 100);
     window.Open = false;
     Capture(name + "-entry");
-    if (picker)
+    if (scenario == Scenario.Picker)
     {
         Click(710, 248);
         Key(ImGuiKey.Escape);
         if (!raid.Visit.AwaitingRole)
             throw new InvalidOperationException("Closing the profile dropdown also skipped the role prompt.");
     }
-    if (changeDuringPick)
+    if (scenario == Scenario.ChangeDuringPick)
     {
         // The editor can save a replacement while the floating picker is still open.
         var changed = profiles.Copy(id);
@@ -217,7 +215,7 @@ void Show(string name, int width, int height, float scale, bool sync = false,
     Click(width / 2f + 64, height / 2f + (name is "M9S" or "TOP" ? 160 : 178) * scale);
     if (raid.Visit.Slot != (name switch { "M9S" => "R2", "TOP" => "OT", _ => "M1" }))
         throw new InvalidOperationException($"Role confirmation failed for {name} at {width}.");
-    if (changeDuringPick)
+    if (scenario == Scenario.ChangeDuringPick)
     {
         if (raid.ProfileId != id || raid.Tracking)
             throw new InvalidOperationException("The role picker armed a disabled assignment from a superseded profile.");
@@ -225,7 +223,7 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         return;
     }
     window.Open = true;
-    if (missingTarget)
+    if (scenario == Scenario.MissingTarget)
     {
         Frame();
         Frame();
@@ -264,7 +262,7 @@ void Show(string name, int width, int height, float scale, bool sync = false,
             throw new InvalidOperationException("Choosing a recipient must resolve the warning and keep the press icon.");
         return;
     }
-    if (deleteProfile)
+    if (scenario == Scenario.DeleteProfile)
     {
         Frame();
         Frame();
@@ -346,7 +344,7 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         }
         return;
     }
-    if (newProfile)
+    if (scenario == Scenario.NewProfile)
     {
         int count = profiles.For(name).Count();
         string original = Exchange.Write(profiles.Copy(id));
@@ -409,7 +407,7 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         }
         return;
     }
-    if (sync)
+    if (scenario == Scenario.Sync)
     {
         Frame();
         raid.Update(0, false, true, []);
@@ -446,14 +444,14 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         Click(501, 177);
         Click(820, 240);
     }
-    if (unknownAction)
+    if (scenario == Scenario.UnknownAction)
     {
         Capture("Action-unknown");
         if (Renderer.HasIcon("Tactician") || !Renderer.HasColour(Kit.Warning, 880, 1370, 178, 410))
             throw new InvalidOperationException("Unknown actions should show a warning and no unrelated icon.");
         return;
     }
-    if (picker)
+    if (scenario == Scenario.Picker)
     {
         var original = Exchange.Write(profiles.Copy(id));
         Click(901, 319);
@@ -685,3 +683,5 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         Capture("Copy");
     }
 }
+
+internal enum Scenario { Normal, Sync, ChangeDuringPick, NewProfile, DeleteProfile, MissingTarget, Picker, UnknownAction }
