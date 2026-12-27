@@ -280,11 +280,19 @@ internal sealed partial class Window
         var a = p + new Vector2(8, 8) * S;
         var b = a + new Vector2(54, 54) * S;
         dl.AddRectFilled(a, b, U(Back), 7 * S);
+        art.Draw(dl, skill, a + new Vector2(3 * S), 48 * S);
         dl.AddRect(a, b, U(Edge), 7 * S);
         if (frame)
             Overlay.Frame(dl, a, b);
-        var key = buttonTime ? $"{(display.LeadMs + 999) / 1000} s" : draft?.Slot ?? Slot;
-        dl.AddText((a + b - ImGui.CalcTextSize(key)) / 2, U(buttonTime ? Warning : Text), key);
+        if (buttonTime)
+        {
+            string key = $"{(display.LeadMs + 999) / 1000} s";
+            var size = ImGui.CalcTextSize(key);
+            var pos = (a + b - size) / 2;
+            var padding = new Vector2(4, 1) * S;
+            dl.AddRectFilled(pos - padding, pos + size + padding, U(Back, .9f), 3 * S);
+            dl.AddText(pos, U(Warning), key);
+        }
         ImGui.Dummy(new Vector2(72, 72) * S);
         ImGui.SameLine();
         ImGui.BeginGroup();

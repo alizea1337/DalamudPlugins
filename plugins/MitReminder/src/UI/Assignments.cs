@@ -10,6 +10,8 @@ internal sealed partial class Window
     private Assignment? draft;
     private int editing = -1;
     private string previewJob = "Plan";
+    private string? playerJob;
+    private int playerLevel;
     private (Plan Plan, int Index, string Slot, string? Job, int Level)? checkedFor;
     private Planned? personal;
     private bool hasTarget;
@@ -32,13 +34,9 @@ internal sealed partial class Window
     {
         if (editor.Selected is not { } row)
             return;
-        var job = slot == Slot ? MyJob : Plan.Jobs?.GetValueOrDefault(slot);
-        var skill = Actions.PartyMitigation(job) ?? slot switch
-        {
-            "MT" or "OT" when job == null => "Reprisal",
-            "M1" or "M2" when job == null => "Feint",
-            _ => ""
-        };
+        var job = slot == Slot ? ActionFilter.ForPlayer(playerJob, playerLevel, Level, MyJob)
+            : new ActionFilter(Plan.Jobs?.GetValueOrDefault(slot), Encounter.Find(Plan.Fight)!.Level);
+        var skill = job.DefaultAction(slot);
         editing = -1;
         draft = new(row.Hit.Id, slot, skill, row.Hit.Kind is "custom" or "cast" ? 0 : -3000);
     }
@@ -240,8 +238,7 @@ internal sealed partial class Window
         if (ImGui.BeginTable("##fields", Space >= 2 * (width + 128 * S) ? 2 : 1, ImGuiTableFlags.SizingStretchSame))
         {
             Field("Action");
-            if (Choice("action", item.Action.Length == 0 ? "Choose action" : item.Action, ActionNames, out var action))
-                item = item with { Action = action, Target = null };
+            item = ActionPicker(item);
             var skill = Actions.Find(item.Action, Level);
             Field("Position");
             if (Choice("position", item.Slot.Length == 0 ? "Choose position" : item.Slot, Visit.Slots, out var slot))
@@ -270,8 +267,6 @@ internal sealed partial class Window
         ImGui.PopStyleVar(2);
         return item;
     }
-
-    private static readonly string[] ActionNames = Actions.All.Select(s => s.Name).Order().ToArray();
 
     private static readonly string[] FieldNames = ["Action", "Position", "Offset (s)", "Warn (s)", "Target", "Also covers"];
 

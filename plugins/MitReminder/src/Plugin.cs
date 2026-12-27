@@ -30,7 +30,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public Plugin(IDalamudPluginInterface plugin, ICommandManager commands, IFramework framework,
         IClientState client, IDutyState duties, ICondition conditions, IObjectTable objects,
-        ITargetManager targets, IGameGui gui, IPluginLog log)
+        ITargetManager targets, IGameGui gui, IPluginLog log, IDataManager data, ITextureProvider textures)
     {
         this.plugin = plugin;
         this.commands = commands;
@@ -40,7 +40,7 @@ public sealed class Plugin : IDalamudPlugin
         this.log = log;
         profiles = new Profiles(plugin.GetPluginConfigDirectory());
         battle = new Battle(client, duties, conditions, objects, targets, gui);
-        window = new Window(profiles, battle.Raid);
+        window = new Window(profiles, battle.Raid, new ActionArt(new ActionIcons(data, textures, log).Find));
 
         if (!commands.AddHandler(Command, new CommandInfo(OnCommand)
             { HelpMessage = "Open mitigation plans. Use /mitreminder off to stop reminders for this visit." }))
@@ -93,7 +93,7 @@ public sealed class Plugin : IDalamudPlugin
                 battle.Clear();
                 window.Stop();
             }
-            window.OnFrame(battle.InCombat);
+            window.OnFrame(battle.InCombat, Actions.Job(battle.JobId), battle.PlayerLevel);
         }
         catch (Exception ex)
         {

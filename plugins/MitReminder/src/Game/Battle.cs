@@ -25,6 +25,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
     public bool InCombat { get; private set; }
     public bool CanDraw { get; private set; }
     public uint JobId { get; private set; }
+    public int PlayerLevel { get; private set; }
     public Notice? Notice { get; private set; }
     public long FrameTime { get; private set; }
 
@@ -36,6 +37,8 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
 
     private void ClearFrame()
     {
+        JobId = 0;
+        PlayerLevel = 0;
         Notice = null;
         IconCount = 0;
         CanDraw = false;
@@ -83,6 +86,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
         }
         CanDraw = !gui.GameUiHidden;
         JobId = player.ClassJob.RowId;
+        PlayerLevel = player.Level;
         var job = Actions.Job(JobId);
         if (job == null)
         {

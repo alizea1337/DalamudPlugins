@@ -5,7 +5,7 @@ using static MitReminder.UI.Kit;
 
 namespace MitReminder.UI;
 
-internal sealed class Overlay
+internal sealed class Overlay(ActionArt art)
 {
     private long pressAt;
     public Skill? Preview { get; private set; }
@@ -62,11 +62,13 @@ internal sealed class Overlay
         var message = Popup.Message(skill.Name, ms);
         if (Preview != null)
             message = "Preview · " + message;
-        var size = Vector2.Min(viewport.Size, ImGui.CalcTextSize(message) + new Vector2(40, 26) * S);
+        var textSize = ImGui.CalcTextSize(message);
+        var size = Vector2.Min(viewport.Size, new Vector2(textSize.X + 76 * S, Math.Max(56 * S, textSize.Y + 20 * S)));
         var origin = viewport.Pos + Popup.Position(settings, viewport.Size, size);
         dl.AddRectFilled(origin, origin + size, U(Back, 0.98f), 9 * S);
         dl.AddRect(origin, origin + size, U(Accent), 9 * S, ImDrawFlags.None, 1.5f * S);
-        dl.AddText(origin + new Vector2(20, 13) * S, U(Text), message);
+        art.Draw(dl, skill, origin + new Vector2(10 * S, (size.Y - 36 * S) / 2), 36 * S);
+        dl.AddText(origin + new Vector2(57 * S, (size.Y - textSize.Y) / 2), U(Text), message);
 
         // A live notice uses only the draw list. This input area exists exclusively in the positioning preview.
         if (Moving)

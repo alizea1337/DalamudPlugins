@@ -11,7 +11,8 @@ internal sealed partial class Window : IDisposable
 
     private readonly Profiles profiles;
     private readonly Raid raid;
-    private readonly Overlay overlay = new();
+    private readonly ActionArt art;
+    private readonly Overlay overlay;
     private readonly Pastebin pastebin = new();
     private Display display;
     private Editor editor;
@@ -19,6 +20,7 @@ internal sealed partial class Window : IDisposable
     private Pane pane;
     private bool combat;
     private bool hasButton;
+    private bool hadPopup;
     private bool mine;
     private string search = "";
     private string focus = "M1";
@@ -46,10 +48,12 @@ internal sealed partial class Window : IDisposable
     public bool Open { get; set; }
     public Skill? Preview => Open ? overlay.Preview : null;
 
-    public Window(Profiles profiles, Raid raid)
+    public Window(Profiles profiles, Raid raid, ActionArt art = default)
     {
         this.profiles = profiles;
         this.raid = raid;
+        this.art = art;
+        overlay = new Overlay(art);
         display = profiles.Display;
         var first = DefaultProfile("M12S");
         editor = new Editor(first?.Plan ?? EncounterData.For("M12S").Template());
@@ -154,8 +158,10 @@ internal sealed partial class Window : IDisposable
     private static string Short(string value, int max) =>
         value.Length <= max ? value : value[..(char.IsHighSurrogate(value[max - 1]) ? max - 1 : max)] + "...";
 
-    public void OnFrame(bool inCombat)
+    public void OnFrame(bool inCombat, string? job, int level)
     {
+        playerJob = job;
+        playerLevel = level;
         combat = inCombat;
         raid.WatchTimeline = Open && saved != null && saved == raid.ProfileId && !editor.Dirty;
         if (!combat)
@@ -220,7 +226,8 @@ internal sealed partial class Window : IDisposable
             try
             {
                 Toolbar();
-                if (ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && !ImGui.IsAnyItemActive() &&
+                // ImGui can dismiss a combo at NewFrame. Its Escape must not also abandon the edit.
+                if (!hadPopup && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && !ImGui.IsAnyItemActive() &&
                     ImGui.IsKeyPressed(ImGuiKey.Escape))
                 {
                     if (discard != null)
@@ -237,6 +244,7 @@ internal sealed partial class Window : IDisposable
                 }
                 ImGui.Separator();
                 Panels();
+                hadPopup = ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup);
             }
             finally { ImGui.EndDisabled(); }
             ImGui.Separator();

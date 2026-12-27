@@ -6,7 +6,7 @@ using Dalamud.Bindings.ImGui;
 namespace MitReminder.Preview;
 
 // Offscreen rasterisation of the native ImGui draw lists. This tool never connects to the game.
-internal sealed unsafe class Renderer : IDisposable
+internal sealed unsafe partial class Renderer : IDisposable
 {
     private sealed record Atlas(int Width, int Height, byte[] Pixels);
     private readonly Dictionary<long, Atlas> atlases = [];

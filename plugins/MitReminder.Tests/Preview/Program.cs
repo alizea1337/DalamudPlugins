@@ -53,6 +53,9 @@ try
     Show("TOP", 1402, 705, 1, missingTarget: true);
     profiles.Replace(topId, top);
     Show("M9S", 1402, 550, 1, changeDuringPick: true);
+    Show("M9S", 1402, 550, 1, picker: true);
+    CheckNotice(1);
+    CheckNotice(1.25f);
     Show("M9S", 1402, 550, 1);
     var beforePreview = Exchange.Write(profiles.Copy(id));
     Show("M9S", 1402, 550, 1, sync: true);
@@ -75,17 +78,56 @@ finally
 }
 Console.WriteLine("Previews in " + folder);
 
+void CheckNotice(float scale)
+{
+    using var renderer = new Renderer(580, 186, scale);
+    var skill = Actions.Find("Heart of Corundum", 90)!;
+    var notice = new Notice(new Planned(plan.Uses[0] with { Action = skill.Name }, plan.Events[0], skill, "GNB"), 1, 1500);
+    var overlay = new Overlay(new ActionArt(renderer.Icon));
+    var display = new Display(Popup: true, Y: .5f);
+    void Draw(Overlay view, Display settings)
+    {
+        ImGui.GetIO().AddMousePosEvent(290, 93);
+        ImGui.NewFrame();
+        Kit.BeginStyle(scale);
+        view.Draw(settings, notice, []);
+        Kit.EndStyle();
+        ImGui.Render();
+    }
+
+    Draw(overlay, display);
+    Draw(overlay, display);
+    if (!Renderer.HasIcon(skill.Name) || ImGui.GetIO().WantCaptureMouse || ImGui.GetIO().WantCaptureKeyboard)
+        throw new InvalidOperationException("The live reminder must show the icon without taking mouse or keyboard input.");
+    renderer.Save(Path.Combine(folder, $"Notice-{(int)(100 * scale)}.png"));
+    Draw(overlay, display with { Popup = false });
+    if (Renderer.HasIcon(skill.Name))
+        throw new InvalidOperationException("The icon must disappear when pop-ups are disabled.");
+    Draw(new Overlay(default), display);
+    if (Renderer.HasIcon(skill.Name) || !Renderer.HasColour(Kit.Text, 150, 500))
+        throw new InvalidOperationException("A missing icon must leave the reminder readable.");
+    renderer.Save(Path.Combine(folder, $"Notice-fallback-{(int)(100 * scale)}.png"));
+    overlay.Play(Actions.Find("Dismantle", 100)!, display, false);
+    Draw(overlay, display);
+    if (!Renderer.HasIcon("Dismantle") || Renderer.HasIcon(skill.Name))
+        throw new InvalidOperationException("The pop-up preview must use the selected action's icon.");
+    renderer.Save(Path.Combine(folder, $"Notice-preview-{(int)(100 * scale)}.png"));
+}
+
 void Show(string name, int width, int height, float scale, bool sync = false,
-    bool changeDuringPick = false, bool newProfile = false, bool deleteProfile = false, bool missingTarget = false)
+    bool changeDuringPick = false, bool newProfile = false, bool deleteProfile = false, bool missingTarget = false,
+    bool picker = false)
 {
     using var renderer = new Renderer(width, height, scale);
     var raid = new Raid();
-    using var window = new Window(profiles, raid) { Open = true };
+    using var window = new Window(profiles, raid, new ActionArt(renderer.Icon)) { Open = true };
 
     bool inCombat = false;
+    string? playerJob = null;
+    int playerLevel = 0;
     void Frame()
     {
-        window.OnFrame(inCombat);
+        window.OnFrame(inCombat, playerJob ?? raid.Job, playerLevel == 0 ? raid.Level : playerLevel);
         ImGui.NewFrame();
         if (window.Open)
         {
@@ -125,6 +167,14 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         Frame();
     }
 
+    void Key(ImGuiKey key)
+    {
+        ImGui.GetIO().AddKeyEvent(key, true);
+        Frame();
+        ImGui.GetIO().AddKeyEvent(key, false);
+        Frame();
+    }
+
     var encounter = Encounter.Find(name)!;
     raid.Observe(encounter.Territory, encounter.Duty, name switch { "M9S" => "MCH", "TOP" => "GNB", _ => "RDM" }, 100);
     window.Open = false;
@@ -156,6 +206,23 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         if (!Renderer.HasColour(Kit.Warning, 880, 1380, 170, 530))
             throw new InvalidOperationException("A target is required before confirming a targeted cooldown.");
         Click(920, 363);
+        Click(917, 393);
+        Capture("Review-edit");
+        Click(1010, 232);
+        Capture("Review-actions");
+        TypeText("nebula");
+        Frame();
+        if (!Renderer.HasIcon("Nebula", 2) || Renderer.HasIcon("Great Nebula"))
+            throw new InvalidOperationException("The Review picker must respect the encounter's level cap.");
+        Key(ImGuiKey.Escape);
+        Click(1010, 232);
+        Frame();
+        TypeText("HoC");
+        Key(ImGuiKey.Enter);
+        Frame();
+        if (!Renderer.HasIcon("Heart of Corundum") || !Renderer.HasColour(Kit.Warning, 880, 1380, 170, 530))
+            throw new InvalidOperationException("Review lost the question or its required target after a search.");
+        Click(920, 423);
         Click(1240, 27);
         if (profiles.Copy(raid.ProfileId!.Value) is not { Uses.Count: 0, Review.Count: 1 } ||
             Renderer.HasColour(Kit.Danger, 85, 800, height - 49, height))
@@ -343,6 +410,79 @@ void Show(string name, int width, int height, float scale, bool sync = false,
         Frame();
         Click(501, 177);
         Click(820, 240);
+    }
+    if (picker)
+    {
+        var original = Exchange.Write(profiles.Copy(id));
+        Click(1010, 214);
+        Capture("Action-picker");
+        if (!Renderer.HasIcon("Tactician", 3) || !Renderer.HasIcon("Dismantle") || Renderer.HasIcon("Feint"))
+            throw new InvalidOperationException("The selected action, search and results must show the current job's icons.");
+        TypeText("Feint");
+        Key(ImGuiKey.Enter);
+        Capture("Action-empty");
+        if (Renderer.HasIcon("Feint") || Renderer.HasIcon("Dismantle") || !Renderer.HasIcon("Tactician"))
+            throw new InvalidOperationException("An empty result must preserve the previous action.");
+        Key(ImGuiKey.Escape);
+        Click(1010, 214);
+        TypeText("dIsM");
+        Capture("Action-search");
+        if (!Renderer.HasIcon("Dismantle", 2))
+            throw new InvalidOperationException("The active result and search field should both show Dismantle.");
+        Key(ImGuiKey.Enter);
+        Capture("Action-picked");
+        if (!Renderer.HasIcon("Dismantle", 2) || Renderer.HasIcon("Tactician"))
+            throw new InvalidOperationException("The new action icon must appear on the field and the inline preview.");
+        Click(1018, 464);
+        if (window.Preview?.Name != "Dismantle")
+            throw new InvalidOperationException("The job-locked picker failed to search and select Dismantle.");
+        Click(1018, 464);
+        Click(1010, 214);
+        Frame();
+        Key(ImGuiKey.DownArrow);
+        Key(ImGuiKey.Enter);
+        if (!Renderer.HasIcon("Tactician", 2) || Renderer.HasIcon("Dismantle"))
+            throw new InvalidOperationException("Down and Enter must select the next matching action.");
+        Click(1010, 214);
+        playerJob = "GNB";
+        playerLevel = 90;
+        Capture("Action-switch");
+        Click(1090, 246);
+        Capture("Action-party");
+        if (!Renderer.HasIcon("Dismantle") || Renderer.HasIcon("Nebula"))
+            throw new InvalidOperationException("Choosing the assigned position should show the party member's actions.");
+        Click(1150, 250);
+        Frame();
+        TypeText("Feint");
+        Capture("Action-all");
+        if (!Renderer.HasIcon("Feint", 2))
+            throw new InvalidOperationException("The explicit group override must make other jobs searchable.");
+        Key(ImGuiKey.Escape);
+        Click(1010, 214);
+        Frame();
+        TypeText("nebula");
+        Capture("Action-upgrade");
+        if (!Renderer.HasIcon("Nebula") || Renderer.HasIcon("Great Nebula"))
+            throw new InvalidOperationException("A class change must refresh the visible actions at the synced level.");
+        playerLevel = 100;
+        Frame();
+        Frame();
+        if (!Renderer.HasIcon("Great Nebula") || Renderer.HasIcon("Nebula"))
+            throw new InvalidOperationException("Level changes must refresh the filtered results while the list is open.");
+        Key(ImGuiKey.Escape);
+        Click(1010, 214);
+        Frame();
+        TypeText("HoC");
+        Capture("Action-initials");
+        if (!Renderer.HasIcon("Heart of Corundum", 2))
+            throw new InvalidOperationException("Initials must find the right action in the open picker.");
+        Click(1070, 316);
+        Frame();
+        if (!Renderer.HasIcon("Heart of Corundum") || Renderer.HasIcon("Tactician"))
+            throw new InvalidOperationException("Clicking a search result must update the unsaved action.");
+        if (original != Exchange.Write(profiles.Copy(id)) || raid.ProfileId != id)
+            throw new InvalidOperationException("Searching or previewing an action changed a saved plan or active profile.");
+        return;
     }
     Capture(name);
     if (name == "M9S")
