@@ -25,7 +25,8 @@ internal static class HostedWait
     /// <param name="decision">The scheduler's decision this tick.</param>
     /// <param name="workNow">A worker is busy or has work it can do now (a node open, a fish biting).</param>
     /// <param name="lead">How early the run sets off for a timed node.</param>
-    public static bool ShouldHandBack(GatherDecision decision, bool workNow, TimeSpan lead)
-        => decision.Mode == GatherMode.Wait && !workNow
+    /// <param name="standing">The run has parts to craft but would only stand there: no time for the trip to its crafting place, or no way to it.</param>
+    public static bool ShouldHandBack(GatherDecision decision, bool workNow, TimeSpan lead, bool standing = false)
+        => (decision.Mode == GatherMode.Wait || standing && decision.Mode == GatherMode.CraftMeanwhile) && !workNow
            && decision.NextWindow is { } wait && wait != TimeSpan.MaxValue && wait > lead + HandBackMargin;
 }

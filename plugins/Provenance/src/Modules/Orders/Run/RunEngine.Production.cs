@@ -257,11 +257,11 @@ internal sealed partial class RunEngine
                 Failure = L("The expedition is no longer running.");
                 return false;
             }
-            // Keep a pinned log group together during closed windows, including on resume.
+            // The place is chosen once: a group that comes back for its node crafts where the others do.
             run.logCraftPlace = LogCraftPlace.ForBatch(strictPlace, core.Config.Places.List,
                 () => PlaceChooser.SavedWaitPlace(core, run.placesFailed), run.logCraftPlace);
             batch = !LogCraftPlace.UseSingle(isBatch, run.logCraftPlace);
-            run.HandBackForWindows = handBack && run.logCraftPlace == null;
+            run.HandBackForWindows = handBack;
             if (run.logCraftPlace != null && run.LogDestination == null)
             {
                 NeedsReview = true;

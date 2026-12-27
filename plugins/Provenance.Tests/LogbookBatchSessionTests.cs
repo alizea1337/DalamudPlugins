@@ -979,16 +979,30 @@ public partial class LogbookBatchSessionTests
         Assert.Contains(run.TakeNotes(), n => n.StartsWith("Heading back for Elder Cane: the node opens at"));
     }
 
+    /// <summary>
+    /// A rapier that needs two timed nodes (0.60.0 report): the group went back for the first and then stood 37 minutes by the
+    /// second. The run itself never hands back on its way to the first (HostedWaitTests.The_way_back_to_a_node...).
+    /// </summary>
     [Fact]
-    public void A_batch_started_for_a_due_window_is_not_handed_back_again()
+    public void A_group_that_needs_two_timed_nodes_works_on_other_entries_before_each()
     {
         var (worker, run) = HandedBackForTheCane();
         Frames(run, Now.AddMinutes(56));
         worker.Finished = true;
-        Frames(run, Now.AddMinutes(57));
-
+        Frames(run, Now.AddMinutes(57)); // back for the first node, four minutes before it opens
         Assert.Equal(Ids(Cane), worker.Batches[2].Ids);
-        Assert.False(worker.Batches[2].HandBack); // even though the file still waits in the queue
+        Assert.True(worker.Batches[2].HandBack);
+
+        worker.HandBack = (Now.AddMinutes(100), new[] { TimedLog }); // the first is gathered; the second opens much later
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(63));
+        Assert.Equal(Ids(File), worker.Batches[3].Ids);
+
+        Frames(run, Now.AddMinutes(95));
+        Assert.True(worker.Stopping);
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(96));
+        Assert.Equal(Ids(Cane), worker.Batches[4].Ids);
     }
 
     [Fact]

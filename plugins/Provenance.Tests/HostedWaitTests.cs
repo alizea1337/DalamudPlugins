@@ -64,6 +64,36 @@ public sealed class HostedWaitTests
         Assert.False(HostedWait.ShouldHandBack(Decide(TimeSpan.FromMinutes(69), canCraft: true), workNow: false, Lead));
     }
 
+    /// <summary>
+    /// 0.60.0 report: parts could be crafted, but the trip to the saved house didn't fit before the node opened, so the run stood
+    /// by the closed node for 8 minutes with hundreds of other entries to do.
+    /// </summary>
+    [Theory]
+    [InlineData(10, true)]
+    [InlineData(69, true)]
+    [InlineData(7, false)] // within the lead and the margin
+    public void It_hands_back_when_something_can_be_crafted_but_not_before_the_node_opens(int minutes, bool handsBack)
+    {
+        Assert.Equal(handsBack, HostedWait.ShouldHandBack(Decide(TimeSpan.FromMinutes(minutes), canCraft: true), workNow: false, Lead, standing: true));
+    }
+
+    [Fact]
+    public void Standing_beside_ordinary_work_or_a_busy_worker_is_no_reason_to_hand_back()
+    {
+        Assert.False(HostedWait.ShouldHandBack(Decide(TimeSpan.FromMinutes(69), ordinaryLeft: true), workNow: false, Lead, standing: true));
+        Assert.False(HostedWait.ShouldHandBack(Decide(TimeSpan.FromMinutes(69), canCraft: true), workNow: true, Lead, standing: true));
+    }
+
+    /// <summary>A group that goes back for its node may hand back again for a later one, but never on its way to the first.</summary>
+    [Fact]
+    public void The_way_back_to_a_node_is_within_the_wait_that_never_hands_back()
+    {
+        Assert.True(Provenance.Modules.Logbook.Logic.LogSession.DueAllowance < HostedWait.HandBackMargin);
+        var atDue = Lead + Provenance.Modules.Logbook.Logic.LogSession.DueAllowance;
+        Assert.False(HostedWait.ShouldHandBack(Decide(atDue), workNow: false, Lead));
+        Assert.False(HostedWait.ShouldHandBack(Decide(atDue, canCraft: true), workNow: false, Lead, standing: true));
+    }
+
     [Fact]
     public void It_keeps_going_while_ordinary_materials_or_a_worker_still_have_work()
     {

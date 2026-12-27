@@ -37,7 +37,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private static readonly TimeSpan ActionTime = TimeSpan.FromHours(2);
     /// <summary>
     /// How long before a parked group's run would set off the session goes back for it (stops the batch, plans the group).
-    /// Kept under the run's hand-back margin (5 minutes beyond the lead), so the group's run goes ahead and never hands back again.
+    /// Kept under the run's hand-back margin (5 minutes beyond the lead), so the group's run never hands back on its way to the node.
     /// </summary>
     internal static readonly TimeSpan DueAllowance = TimeSpan.FromMinutes(3);
 
@@ -498,10 +498,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         // candidates again, so they never stop this batch for a window that is already being worked on.
         foreach (var entry in due) parked.Remove(entry);
         begun = Math.Max(begun, entries.Max(e => LogSection.Of(e.Level)));
-        // Handing back only pays when there is other work to turn to meanwhile. A group going back before its node opens
-        // goes ahead (its run starts within the lead and the margin, and must not hand back again); one that only got
-        // there after the opening may have missed the window, and may hand back rather than stand by the node again.
-        StartBatch(batcher, startWith, ranks, now, handBack: !(now < opensAt) && ready.Count > 0);
+        // Handing back only pays when there is other work to turn to meanwhile. A group going back for its node may hand back too: for a
+        // second timed node, or a window it missed. On its way to the first it never does, as it sets off within the run's margin.
+        StartBatch(batcher, startWith, ranks, now, handBack: ready.Count > 0);
     }
 
     /// <summary>Goes to sell in the middle of the work: for bag space, or after a hunt that gave way.</summary>

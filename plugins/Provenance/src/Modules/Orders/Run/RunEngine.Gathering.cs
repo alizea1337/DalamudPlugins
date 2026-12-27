@@ -319,9 +319,9 @@ internal sealed partial class RunEngine
     /// A run for an expedition that asked for it, with only closed timed nodes left and the next one opening well beyond
     /// the lead: it hands the character back rather than stand there (the expedition works on other entries meanwhile).
     /// </summary>
-    private bool WindowHandBackDue(GatherDecision decision, bool workNow)
+    private bool WindowHandBackDue(GatherDecision decision, bool workNow, bool standing = false)
         => hosted && HandBackForWindows && tripSpot == null && Phase == RunPhase.Running
-           && HostedWait.ShouldHandBack(decision, workNow, TimeSpan.FromMinutes(Settings.TimedLeadMinutes));
+           && HostedWait.ShouldHandBack(decision, workNow, WindowLead, standing);
 
     /// <summary>
     /// A scrip round with only closed timed nodes left, the next one opening well beyond the lead, and enough gathered to

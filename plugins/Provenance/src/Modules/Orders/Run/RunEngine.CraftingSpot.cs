@@ -154,7 +154,7 @@ internal sealed partial class RunEngine
         {
             if (placeBetween) HandBackToGathering(log: false);
             if (safeHere && craft && logCraftPlace == null) { StartCraftingBetween(next); return true; }
-            StandAndWait(gatheringWait.Status);
+            StandOrHandBack(decision, gatheringWait.Status);
             return true;
         }
         if (Services.Objects.LocalPlayer is not { IsDead: false } me || GameState.AreaLoads.Loading || InDuty) return false;
@@ -166,7 +166,7 @@ internal sealed partial class RunEngine
             requiredPlace: craft ? LogDestination : null);
         if (standReason != null)
         {
-            StandAndWait(standReason);
+            StandOrHandBack(decision, standReason);
             return true;
         }
         if (place == null && safeHere)
@@ -210,6 +210,13 @@ internal sealed partial class RunEngine
         gatheringWait.Failed(DateTimeOffset.UtcNow, why);
         StandAndWait(gatheringWait.Status);
         Add(gatheringWait.Status, true);
+    }
+
+    /// <summary>An expedition with other entries to do gets the character back rather than have it stand here.</summary>
+    private void StandOrHandBack(GatherDecision decision, string reason)
+    {
+        if (WindowHandBackDue(decision, workNow: false, standing: true)) HandBackForWindow(decision.NextWindow!.Value);
+        else StandAndWait(reason);
     }
 
     private void StandAndWait(string reason)
