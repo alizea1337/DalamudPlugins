@@ -163,4 +163,22 @@ public class TimelineTests
         Assert.Null(clock.LastSignal);
         Assert.Null(clock.Update(22400, [hardcore]));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ravensbeak_needs_a_phase_even_when_the_other_occurrences_are_only_known_hits(bool viaAct)
+    {
+        var data = EncounterData.For("UCOB");
+        var clock = new Timeline(data.Phases, data.Hits);
+        Position? Ravensbeak() => viaAct
+            ? clock.Update(128500, [], [new ActSignal(9910, 8161, 42, 100, 4000)])
+            : clock.Update(128500, [new BossCast(9910, 8161, 42, 100, 4000)]);
+
+        clock.Begin(0, late: true);
+        Assert.Null(Ravensbeak()); // Also listed in P4, with no reliable cast time there.
+        clock.Begin(0, late: true);
+        Assert.Equal("P2", clock.Update(27200, [new BossCast(9922, 8161, 42, 0, 3000)])?.Phase);
+        Assert.Equal(new Position("P2", 128500, 42), Ravensbeak());
+    }
 }

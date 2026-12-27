@@ -195,6 +195,13 @@ internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
                 if (signal.DataId == anchor.DataId && signal.ActionId == anchor.ActionId &&
                     (phase != other || signal.AtMs != anchor.AtMs))
                     return false;
+        // Some phases list only the resolved action. A missing cast time there does not make
+        // the earlier cast unique, e.g. Ravensbeak in UCOB P2 and P4.
+        if (hits != null)
+            foreach (var hit in hits)
+                if (hit.Phase != phase.Id && hit.DataId == anchor.DataId &&
+                    (hit.ActionId == anchor.ActionId || hit.Variants?.Contains(anchor.ActionId) == true))
+                    return false;
         return true;
     }
 
