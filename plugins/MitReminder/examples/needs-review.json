@@ -1,0 +1,13 @@
+{
+  "format": "MitReminder",
+  "version": 1,
+  "fight": "M12S",
+  "profile": "Example only - incomplete sheet",
+  "events": [],
+  "uses": [],
+  "review": [
+    { "ref": "P1 G2", "slot": "M1", "action": "Feint", "reason": "Feint affects an enemy. Confirm a time after combat begins." },
+    { "ref": "P1 G5", "slot": "M1", "action": "Feint", "reason": "The row groups a stack and The Fixer. Which hit starts the window and when should M1 press Feint?" },
+    { "ref": "P2 row 8", "reason": "D1 has a continuation arrow. Confirm the slot and the original use before linking another hit." }
+  ]
+}

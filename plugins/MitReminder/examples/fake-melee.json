@@ -1,0 +1,21 @@
+{
+  "format": "MitReminder",
+  "version": 1,
+  "fight": "M12S",
+  "profile": "Example only - caster in M1",
+  "jobs": { "M1": "RDM" },
+  "events": [
+    { "id": "p1-fixer-1", "phase": "P1", "atMs": 15600, "name": "The Fixer", "kind": "raidwide", "damageType": "magical", "area": "aoe" }
+  ],
+  "uses": [],
+  "review": [
+    {
+      "ref": "P1 G3",
+      "event": "p1-fixer-1",
+      "slot": "M1",
+      "action": "Feint",
+      "offsetMs": -3000,
+      "reason": "RDM is playing M1 and cannot use Feint. Would Addle cover the intended damage without clashing with another use? Confirm before assigning it."
+    }
+  ]
+}

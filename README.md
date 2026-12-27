@@ -20,6 +20,11 @@ https://raw.githubusercontent.com/alizea1337/DalamudPlugins/main/repo.json
 | [Provenance](plugins/Provenance) | Turns a Teamcraft list into finished items: gathers, buys and crafts every material for you. | stable |
 | [Tenpai](plugins/Tenpai) | Doman Mahjong tile advice, optional autoplay and statistics. | stable |
 
+## Mitigation planning
+
+For MitReminder templates from Google Docs, Sheets, Pastebin or copied text, follow the
+[AI import guide](plugins/MitReminder/AI-IMPORT.md). The format is a draft. The plugin is in planning.
+
 ## Releasing
 
 Push a tag named `<Plugin>-v<version>` (for example `Keystroke-v0.1.0`). The workflow builds the

@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MitReminder group profile v1 (proposed)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "fight", "profile", "events", "uses", "review"],
+  "properties": {
+    "format": { "const": "MitReminder" },
+    "version": { "const": 1 },
+    "fight": { "enum": ["M9S", "M10S", "M11S", "M12S", "UCOB", "UWU", "TEA", "DSR", "TOP", "FRU", "DMU"] },
+    "profile": { "$ref": "#/$defs/label" },
+    "timelineVersion": { "$ref": "#/$defs/label" },
+    "phaseStarts": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/phase" },
+      "additionalProperties": { "$ref": "#/$defs/label" }
+    },
+    "jobs": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/slot" },
+      "additionalProperties": {
+        "enum": ["PLD", "WAR", "DRK", "GNB", "WHM", "SCH", "AST", "SGE", "MNK", "DRG", "NIN", "SAM", "RPR", "VPR", "BRD", "MCH", "DNC", "BLM", "SMN", "RDM", "PCT"]
+      }
+    },
+    "events": { "type": "array", "maxItems": 1024, "items": { "$ref": "#/$defs/event" } },
+    "uses": { "type": "array", "maxItems": 2048, "uniqueItems": true, "items": { "$ref": "#/$defs/use" } },
+    "review": { "type": "array", "maxItems": 1024, "items": { "$ref": "#/$defs/question" } }
+  },
+  "anyOf": [
+    { "properties": { "events": { "minItems": 1 } } },
+    { "properties": { "uses": { "maxItems": 0 }, "review": { "minItems": 1 } } }
+  ],
+  "if": { "properties": { "events": { "contains": { "properties": { "phase": { "not": { "const": "P1" } } } } } } },
+  "then": {
+    "required": ["phaseStarts"],
+    "properties": { "phaseStarts": { "not": { "propertyNames": { "const": "P1" } } } }
+  },
+  "$defs": {
+    "slot": { "enum": ["MT", "OT", "H1", "H2", "M1", "M2", "R1", "R2"] },
+    "text": { "type": "string", "pattern": "\\S", "not": { "pattern": "[\\u0000-\\u001f]" } },
+    "label": { "$ref": "#/$defs/text", "maxLength": 120 },
+    "id": { "type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9_-]*$" },
+    "phase": { "type": "string", "pattern": "^P[1-9][0-9]?$" },
+    "offset": { "type": "integer", "minimum": -60000, "maximum": 0 },
+    "hits": { "type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
+    "action": {
+      "$ref": "#/$defs/label",
+      "description": "English in-game action name, matched to a known action for this job and level during review.",
+      "pattern": "^[A-Za-z][A-Za-z0-9 .'-]*$"
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "phase", "atMs", "name", "kind"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "phase": { "$ref": "#/$defs/phase" },
+        "branch": { "$ref": "#/$defs/id" },
+        "atMs": { "type": "integer", "minimum": 0, "maximum": 3600000 },
+        "name": { "$ref": "#/$defs/label" },
+        "kind": { "enum": ["cast", "raidwide", "tankbuster", "conditional-tankbuster", "stack", "spread", "other", "custom", "preparation"] },
+        "damageType": { "enum": ["magical", "physical", "mixed", "untyped", "unknown", "none"] },
+        "area": { "enum": ["aoe", "single", "unknown", "none"] }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "cast" } } },
+          "then": { "properties": { "damageType": { "const": "none" }, "area": { "const": "none" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "preparation" } } },
+          "then": { "properties": { "atMs": { "const": 0 }, "damageType": { "const": "none" }, "area": { "const": "none" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "raidwide" } } },
+          "then": { "properties": { "area": { "const": "aoe" } } }
+        }
+      ]
+    },
+    "use": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event", "slot", "action", "offsetMs"],
+      "properties": {
+        "event": { "$ref": "#/$defs/id" },
+        "slot": { "$ref": "#/$defs/slot" },
+        "action": { "$ref": "#/$defs/action" },
+        "target": { "$ref": "#/$defs/slot" },
+        "enabled": { "type": "boolean", "default": true },
+        "offsetMs": { "$ref": "#/$defs/offset" },
+        "covers": { "$ref": "#/$defs/hits" }
+      }
+    },
+    "question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "reason"],
+      "dependentRequired": { "covers": ["event"] },
+      "properties": {
+        "ref": { "$ref": "#/$defs/label" },
+        "slot": { "$ref": "#/$defs/slot" },
+        "action": { "$ref": "#/$defs/action" },
+        "event": { "$ref": "#/$defs/id" },
+        "target": { "$ref": "#/$defs/slot" },
+        "offsetMs": { "$ref": "#/$defs/offset" },
+        "covers": { "$ref": "#/$defs/hits" },
+        "reason": { "$ref": "#/$defs/text", "maxLength": 320 }
+      }
+    }
+  }
+}
