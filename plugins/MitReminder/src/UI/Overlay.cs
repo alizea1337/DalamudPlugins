@@ -39,7 +39,7 @@ internal sealed class Overlay
         {
             foreach (var rect in icons)
             {
-                if (rect.Min.X < 0 || rect.Min.Y < 0 || rect.Max.X > viewport.Size.X || rect.Max.Y > viewport.Size.Y)
+                if (!rect.Inside(viewport.Size))
                     continue;
                 var a = rect.Min + viewport.Pos;
                 var b = rect.Max + viewport.Pos;

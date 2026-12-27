@@ -1,3 +1,4 @@
+using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Command;
 using Dalamud.Game.DutyState;
 using Dalamud.Interface.Utility;
@@ -112,6 +113,7 @@ public sealed class Plugin : IDalamudPlugin
             return;
         try
         {
+            battle.ViewportSize = ImGui.GetMainViewport().Size;
             window.Draw(ImGuiHelpers.GlobalScale, battle.Notice, battle.Icons.AsSpan(0, battle.IconCount));
         }
         catch (Exception ex)

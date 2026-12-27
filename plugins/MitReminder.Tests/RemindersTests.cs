@@ -133,20 +133,52 @@ public class RemindersTests
         Assert.False(data.CanBind(Planner.Check(plan)[0], 0x4AFB));
     }
 
-    [Fact]
-    public void Missing_Addle_target_does_not_hide_Magick_Barrier_for_the_same_hit()
+    private static ReminderQueue RedMageQueue()
     {
         var plan = Exchange.Read(ExchangeTests.Example()) with
         {
             Uses = [new("p1-fixer-1", "R2", "Addle", -4000), new("p1-fixer-1", "R2", "Magick Barrier", -2000)]
         };
-        var queue = new ReminderQueue(Planner.Check(plan, "R2", "RDM", 100), "R2", 2000);
+        return new ReminderQueue(Planner.Check(plan, "R2", "RDM", 100), "R2", 2000);
+    }
+
+    [Fact]
+    public void Missing_Addle_target_does_not_hide_Magick_Barrier_for_the_same_hit()
+    {
+        var queue = RedMageQueue();
         static Availability Ready(Notice n) => n.Skill.Name == "Addle" ? Availability.Unavailable : Availability.Ready;
         Assert.Null(queue.Next(new Position("P1", 10200, 12), Ready));
         var next = queue.Next(new Position("P1", 11300, 12), Ready);
         Assert.Equal("Magick Barrier", next?.Skill.Name);
         Assert.Equal(1900, next?.RemainingMs);
         Assert.Equal("Magick Barrier", queue.Next(new Position("P1", 11400, 12))?.Skill.Name);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void A_hidden_button_cannot_claim_a_cue_or_reappear_after_the_press(bool frame, bool buttonTime)
+    {
+        var queue = RedMageQueue();
+        var settings = new Display(frame, buttonTime);
+        Rect[] visible = [new(new(10, 10), new(50, 50))];
+        Rect[] addle = [];
+        Availability Check(Notice cue) =>
+            Hotbar.CanShow(settings, cue.Skill.Name == "Addle" ? addle : visible, new(1920, 1080))
+                ? Availability.Ready : Availability.Unavailable;
+
+        Assert.Null(queue.Next(new Position("P1", 10200, 12), Check));
+        addle = [new(new(-10, 10), new(30, 50))];
+        Assert.Null(queue.Next(new Position("P1", 11190, 12), Check));
+        Assert.Equal("Magick Barrier", queue.Next(new Position("P1", 11210, 12), Check)?.Skill.Name);
+        addle = visible;
+        Assert.Equal("Magick Barrier", queue.Next(new Position("P1", 13000, 12), Check)?.Skill.Name);
+
+        queue.Reset();
+        addle = [];
+        settings = new Display(false, false, Popup: true);
+        Assert.Equal("Addle", queue.Next(new Position("P1", 10200, 12), Check)?.Skill.Name);
+        Assert.False(Hotbar.CanShow(new Display(false, false), visible, new(1920, 1080)));
     }
 
     [Fact]

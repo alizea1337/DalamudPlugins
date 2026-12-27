@@ -16,10 +16,12 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
     private readonly EffectObserver effects = new();
     private ActLog? act;
     private Func<Notice, Availability>? check;
+    private Display currentDisplay = new();
     private long nextScan;
     public Raid Raid { get; } = new();
     public Rect[] Icons { get; } = new Rect[152];
     public int IconCount { get; private set; }
+    public Vector2 ViewportSize { private get; set; }
     public bool InCombat { get; private set; }
     public bool CanDraw { get; private set; }
     public uint JobId { get; private set; }
@@ -119,6 +121,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
                 logged = ResolveSignals(act, log);
             nextScan = now + 33;
         }
+        currentDisplay = display;
         var due = Raid.Update(now, InCombat, alive && n >= 0, casts[..Math.Max(0, n)], log[..logged],
             check ??= CheckAvailability);
         if (due is not { } cue || !CanDraw || !duties.IsDutyStarted)
@@ -127,8 +130,6 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
             return;
         }
         Notice = cue;
-        if (display.Frame || display.ButtonTime)
-            IconCount = buttons.Read(JobId, cue.Skill.Id, Icons);
     }
 
     private void StopAct()
@@ -206,8 +207,16 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
         var effect = CheckEffect(player, holder, skill);
         if (effect != Availability.Ready)
             return effect;
-        return am->GetActionStatus(ActionType.Action, skill.Id, target, true, true) == 0 &&
-            am->GetCurrentCharges(skill.Id) > 0 ? Availability.Ready : Availability.Unavailable;
+        if (am->GetActionStatus(ActionType.Action, skill.Id, target, true, true) != 0 ||
+            am->GetCurrentCharges(skill.Id) == 0)
+            return Availability.Unavailable;
+
+        // Check before the queue commits to a cue. A hidden button must not block a visible one.
+        int count = currentDisplay.Frame || currentDisplay.ButtonTime ? buttons.Read(JobId, skill.Id, Icons) : 0;
+        if (!Hotbar.CanShow(currentDisplay, Icons.AsSpan(0, count), ViewportSize))
+            return Availability.Unavailable;
+        IconCount = count;
+        return Availability.Ready;
     }
 
     private Availability CheckEffect(IPlayerCharacter player, IBattleChara holder, Skill skill)

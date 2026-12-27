@@ -11,10 +11,25 @@ internal readonly record struct Button(bool Visible, bool Occupied, bool Direct,
 }
 
 internal readonly record struct Node(Vector2 Position, Vector2 Origin, Vector2 Scale, float Rotation, bool Visible);
-internal readonly record struct Rect(Vector2 Min, Vector2 Max);
+internal readonly record struct Rect(Vector2 Min, Vector2 Max)
+{
+    public bool Inside(Vector2 viewport) =>
+        Min.X >= 0 && Min.Y >= 0 && Max.X <= viewport.X && Max.Y <= viewport.Y;
+}
 
 internal static class Hotbar
 {
+    public static bool CanShow(Display display, ReadOnlySpan<Rect> icons, Vector2 viewport)
+    {
+        if (display.Popup)
+            return true;
+        if (display.Frame || display.ButtonTime)
+            foreach (var icon in icons)
+                if (icon.Inside(viewport))
+                    return true;
+        return false;
+    }
+
     // Expanded holds do not have a verified correspondence between UI and command indices.
     public static int Slot(Bar mode, int bar, int index) => mode switch
     {
