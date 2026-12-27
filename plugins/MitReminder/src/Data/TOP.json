@@ -1,0 +1,146 @@
+{
+  "fight": "TOP",
+  "source": "https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/06-ew/ultimate/the_omega_protocol.txt",
+  "phases": [
+    {
+      "id": "P1",
+      "origin": "Confirmed pull",
+      "checkpoint": true,
+      "anchors": [
+        {"id":"p1-7b03-1-cast","name":"Program Loop","atMs":11000,"actionId":31491,"dataId":15708,"durationMs":4000,"sourceLine":14,"evidence":"StartsUsing"},
+        {"id":"p1-7b07-1-cast","name":"Blaster","atMs":21000,"actionId":31495,"dataId":15708,"durationMs":7900,"sourceLine":16,"evidence":"StartsUsing"},
+        {"id":"p1-7b0b-1-cast","name":"Pantokrator","atMs":64200,"actionId":31499,"dataId":15708,"durationMs":5000,"sourceLine":27,"evidence":"StartsUsing"}
+      ]
+    },
+    {
+      "id": "P2",
+      "origin": "Party Synergy arena map change 3.4 seconds before Firewall",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p2-7b40-1-cast","name":"Firewall","atMs":3400,"actionId":31552,"dataId":15712,"durationMs":3000,"sourceLine":50,"evidence":"StartsUsing"},
+        {"id":"p2-7e6a-1-cast","name":"Solar Ray","atMs":9500,"actionId":32362,"dataId":15712,"durationMs":5000,"sourceLine":52,"evidence":"trigger+cast"},
+        {"id":"p2-7b3e-1-cast","name":"Party Synergy","atMs":27900,"actionId":31550,"dataId":15712,"durationMs":3000,"sourceLine":55,"evidence":"cast"},
+        {"id":"p2-7b38-1-cast","name":"Limitless Synergy","atMs":77400,"actionId":31544,"dataId":15713,"durationMs":5000,"sourceLine":70,"evidence":"cast"}
+      ]
+    },
+    {
+      "id": "P3",
+      "origin": "Omega action 0x7B13 before the intermission",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p3-7b55-1-cast","name":"Hello, World","atMs":36300,"actionId":31573,"dataId":15717,"durationMs":5000,"sourceLine":104,"evidence":"StartsUsing"},
+        {"id":"p3-7b6f-1-cast","name":"Latent Defect","atMs":55400,"actionId":31599,"dataId":15717,"durationMs":9000,"sourceLine":112,"evidence":"StartsUsing"},
+        {"id":"p3-7b6f-2-cast","name":"Latent Defect","atMs":76400,"actionId":31599,"dataId":15717,"durationMs":9000,"sourceLine":118,"evidence":"StartsUsing"},
+        {"id":"p3-7b6f-3-cast","name":"Latent Defect","atMs":97500,"actionId":31599,"dataId":15717,"durationMs":9000,"sourceLine":122,"evidence":"StartsUsing"},
+        {"id":"p3-7b6f-4-cast","name":"Latent Defect","atMs":118800,"actionId":31599,"dataId":15717,"durationMs":9000,"sourceLine":126,"evidence":"StartsUsing"},
+        {"id":"p3-7b64-1-cast","name":"Critical Error","atMs":142100,"actionId":31588,"dataId":15717,"durationMs":8000,"sourceLine":131,"evidence":"StartsUsing"},
+        {"id":"p3-7b6b-1-cast","name":"Oversampled Wave Cannon","atMs":161400,"actionId":31595,"dataId":15717,"durationMs":10000,"sourceLine":135,"evidence":"trigger+cast","variant":"p3-135"},
+        {"id":"p3-7b6c-1-cast","name":"Oversampled Wave Cannon","atMs":161400,"actionId":31596,"dataId":15717,"durationMs":10000,"sourceLine":135,"evidence":"trigger+cast","variant":"p3-135"}
+      ]
+    },
+    {
+      "id": "P4",
+      "origin": "Omega action 0x7B47 after the P3 DPS check",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p4-7b81-1-cast","name":"Wave Cannon","atMs":16400,"actionId":31617,"dataId":15717,"durationMs":5000,"sourceLine":147,"evidence":"cast"}
+      ]
+    },
+    {
+      "id": "P5",
+      "origin": "Successful Blue Screen action 0x7B7C",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p5-81ac-1-cast","name":"Solar Ray","atMs":18600,"actionId":33196,"dataId":15720,"durationMs":5000,"sourceLine":180,"evidence":"cast"},
+        {"id":"p5-7b88-1-cast","name":"Run: ****mi* (Delta Version)","atMs":35000,"actionId":31624,"dataId":15720,"durationMs":5000,"sourceLine":183,"evidence":"cast"},
+        {"id":"p5-81ac-2-cast","name":"Solar Ray","atMs":100200,"actionId":33196,"dataId":15720,"durationMs":5000,"sourceLine":212,"evidence":"cast"},
+        {"id":"p5-8014-1-cast","name":"Run: ****mi* (Sigma Version)","atMs":116700,"actionId":32788,"dataId":15720,"durationMs":5000,"sourceLine":215,"evidence":"trigger+cast"},
+        {"id":"p5-81ad-1-cast","name":"Solar Ray","atMs":189300,"actionId":33197,"dataId":15720,"durationMs":5000,"sourceLine":245,"evidence":"cast"},
+        {"id":"p5-8015-1-cast","name":"Run: ****mi* (Omega Version)","atMs":205700,"actionId":32789,"dataId":15720,"durationMs":5000,"sourceLine":248,"evidence":"trigger+cast"},
+        {"id":"p5-81ad-2-cast","name":"Solar Ray","atMs":271800,"actionId":33197,"dataId":15720,"durationMs":5000,"sourceLine":274,"evidence":"cast"}
+      ]
+    },
+    {
+      "id": "P6",
+      "origin": "Transition action 0x7F72 before Alpha Omega",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p6-7ba1-1-cast","name":"Cosmo Memory","atMs":61800,"actionId":31649,"dataId":15725,"durationMs":6000,"sourceLine":287,"evidence":"trigger+cast"},
+        {"id":"p6-7ba2-1-cast","name":"Cosmo Arrow","atMs":76200,"actionId":31650,"dataId":15725,"durationMs":6000,"sourceLine":293,"evidence":"cast"},
+        {"id":"p6-7ba6-1-cast","name":"Cosmo Dive","atMs":91300,"actionId":31654,"dataId":15725,"durationMs":5600,"sourceLine":294,"evidence":"trigger+cast"},
+        {"id":"p6-7bac-1-cast","name":"Unlimited Wave Cannon","atMs":110400,"actionId":31660,"dataId":15725,"durationMs":5000,"sourceLine":302,"evidence":"trigger+cast"},
+        {"id":"p6-7ba9-1-cast","name":"Wave Cannon","atMs":133000,"actionId":31657,"dataId":15725,"durationMs":10900,"sourceLine":311,"evidence":"trigger+cast"},
+        {"id":"p6-7ba2-2-cast","name":"Cosmo Arrow","atMs":152700,"actionId":31650,"dataId":15725,"durationMs":6000,"sourceLine":318,"evidence":"cast"},
+        {"id":"p6-7ba9-2-cast","name":"Wave Cannon","atMs":166900,"actionId":31657,"dataId":15725,"durationMs":10900,"sourceLine":321,"evidence":"trigger+cast"},
+        {"id":"p6-7bac-2-cast","name":"Unlimited Wave Cannon","atMs":186700,"actionId":31660,"dataId":15725,"durationMs":5000,"sourceLine":328,"evidence":"trigger+cast"},
+        {"id":"p6-7ba6-2-cast","name":"Cosmo Dive","atMs":204400,"actionId":31654,"dataId":15725,"durationMs":5600,"sourceLine":335,"evidence":"trigger+cast"},
+        {"id":"p6-7bb0-1-cast","name":"Cosmo Meteor","atMs":226600,"actionId":31664,"dataId":15725,"durationMs":5000,"sourceLine":344,"evidence":"trigger+cast"},
+        {"id":"p6-7bb6-1-cast","name":"Magic Number","atMs":261700,"actionId":31670,"dataId":15725,"durationMs":5000,"sourceLine":360,"evidence":"StartsUsing"},
+        {"id":"p6-7bb6-2-cast","name":"Magic Number","atMs":277800,"actionId":31670,"dataId":15725,"durationMs":5000,"sourceLine":364,"evidence":"StartsUsing"}
+      ]
+    }
+  ],
+  "hits": [
+    {"id":"p1-7b04-1","phase":"P1","atMs":29100,"name":"Storage Violation","kind":"other","damageType":"magical","area":"aoe","actionId":31492,"dataId":9020,"sourceLine":18,"uncertain":true},
+    {"id":"p1-7b04-2","phase":"P1","atMs":38100,"name":"Storage Violation","kind":"other","damageType":"magical","area":"aoe","actionId":31492,"dataId":9020,"sourceLine":20,"uncertain":true},
+    {"id":"p1-7b04-3","phase":"P1","atMs":47100,"name":"Storage Violation","kind":"other","damageType":"magical","area":"aoe","actionId":31492,"dataId":9020,"sourceLine":22,"uncertain":true},
+    {"id":"p1-7b04-4","phase":"P1","atMs":56100,"name":"Storage Violation","kind":"other","damageType":"magical","area":"aoe","actionId":31492,"dataId":9020,"sourceLine":24,"uncertain":true},
+    {"id":"p1-7b0f-1","phase":"P1","atMs":81300,"name":"Condensed Wave Cannon Kyrios","kind":"stack","damageType":"magical","area":"aoe","actionId":31503,"dataId":9020,"sourceLine":30,"uncertain":true},
+    {"id":"p1-7b0e-1","phase":"P1","atMs":81300,"name":"Guided Missile Kyrios","kind":"spread","damageType":"magical","area":"aoe","actionId":31502,"dataId":9020,"sourceLine":31,"uncertain":true},
+    {"id":"p1-7b0f-2","phase":"P1","atMs":87300,"name":"Condensed Wave Cannon Kyrios","kind":"stack","damageType":"magical","area":"aoe","actionId":31503,"dataId":9020,"sourceLine":32,"uncertain":true},
+    {"id":"p1-7b0e-2","phase":"P1","atMs":87300,"name":"Guided Missile Kyrios","kind":"spread","damageType":"magical","area":"aoe","actionId":31502,"dataId":9020,"sourceLine":33,"uncertain":true},
+    {"id":"p1-7b0f-3","phase":"P1","atMs":93300,"name":"Condensed Wave Cannon Kyrios","kind":"stack","damageType":"magical","area":"aoe","actionId":31503,"dataId":9020,"sourceLine":34,"uncertain":true},
+    {"id":"p1-7b0e-3","phase":"P1","atMs":93300,"name":"Guided Missile Kyrios","kind":"spread","damageType":"magical","area":"aoe","actionId":31502,"dataId":9020,"sourceLine":35,"uncertain":true},
+    {"id":"p1-7b0f-4","phase":"P1","atMs":99300,"name":"Condensed Wave Cannon Kyrios","kind":"stack","damageType":"magical","area":"aoe","actionId":31503,"dataId":9020,"sourceLine":36,"uncertain":true},
+    {"id":"p1-7b0e-4","phase":"P1","atMs":99300,"name":"Guided Missile Kyrios","kind":"spread","damageType":"magical","area":"aoe","actionId":31502,"dataId":9020,"sourceLine":37,"uncertain":true},
+    {"id":"p1-7b11-1","phase":"P1","atMs":108000,"name":"Wave Cannon Kyrios","kind":"other","damageType":"magical","area":"aoe","actionId":31505,"dataId":9020,"sourceLine":40,"uncertain":true},
+    {"id":"p1-7b10-1","phase":"P1","atMs":108000,"name":"Diffuse Wave Cannon Kyrios","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":31504,"dataId":9020,"sourceLine":39,"uncertain":true},
+    {"id":"p1-7b11-2","phase":"P1","atMs":116800,"name":"Wave Cannon Kyrios","kind":"other","damageType":"magical","area":"aoe","actionId":31505,"dataId":9020,"sourceLine":41,"uncertain":true},
+    {"id":"p2-7e6a-1","phase":"P2","atMs":14500,"name":"Solar Ray","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":32362,"dataId":15712,"sourceLine":52},
+    {"id":"p2-7b2f-1","phase":"P2","atMs":47700,"name":"Optimized Fire III","kind":"spread","damageType":"magical","area":"aoe","actionId":31535,"dataId":9020,"sourceLine":60,"uncertain":true},
+    {"id":"p2-7b30-1","phase":"P2","atMs":59100,"name":"Spotlight","kind":"stack","damageType":"magical","area":"aoe","actionId":31536,"dataId":9020,"sourceLine":64,"uncertain":true},
+    {"id":"p2-7b29-1","phase":"P2","atMs":110000,"name":"Pile Pitch","kind":"stack","damageType":"magical","area":"aoe","actionId":31529,"dataId":15714,"sourceLine":78,"uncertain":true},
+    {"id":"p3-7b54-1","phase":"P3","atMs":27300,"name":"High-powered Sniper Cannon","kind":"stack","damageType":"magical","area":"aoe","actionId":31572,"dataId":9020,"sourceLine":98,"uncertain":true},
+    {"id":"p3-7b53-1","phase":"P3","atMs":28400,"name":"Sniper Cannon","kind":"spread","damageType":"magical","area":"aoe","actionId":31571,"dataId":9020,"sourceLine":99,"uncertain":true},
+    {"id":"p3-7b55-1","phase":"P3","atMs":41300,"name":"Hello, World","kind":"raidwide","damageType":"magical","area":"aoe","actionId":31573,"dataId":15717,"sourceLine":106},
+    {"id":"p3-7b63-1","phase":"P3","atMs":66900,"name":"Patch","kind":"raidwide","damageType":"magical","area":"aoe","actionId":31587,"dataId":9020,"sourceLine":116,"uncertain":true},
+    {"id":"p3-7b63-2","phase":"P3","atMs":87900,"name":"Patch","kind":"raidwide","damageType":"magical","area":"aoe","actionId":31587,"dataId":9020,"sourceLine":120,"uncertain":true},
+    {"id":"p3-7b63-3","phase":"P3","atMs":109000,"name":"Patch","kind":"raidwide","damageType":"magical","area":"aoe","actionId":31587,"dataId":9020,"sourceLine":124,"uncertain":true},
+    {"id":"p3-7b63-4","phase":"P3","atMs":127500,"name":"Patch","kind":"raidwide","damageType":"magical","area":"aoe","actionId":31587,"dataId":9020,"sourceLine":127,"uncertain":true},
+    {"id":"p3-7b63-5","phase":"P3","atMs":133500,"name":"Patch","kind":"raidwide","damageType":"magical","area":"aoe","actionId":31587,"dataId":9020,"sourceLine":129,"uncertain":true},
+    {"id":"p3-7b64-1","phase":"P3","atMs":150100,"name":"Critical Error","kind":"raidwide","damageType":"magical","area":"aoe","actionId":31588,"dataId":15717,"sourceLine":132},
+    {"id":"p4-7b7f-1","phase":"P4","atMs":27000,"name":"Wave Cannon","kind":"stack","damageType":"magical","area":"aoe","actionId":31615,"dataId":9020,"sourceLine":149,"uncertain":true},
+    {"id":"p4-7b7f-2","phase":"P4","atMs":36800,"name":"Wave Cannon","kind":"stack","damageType":"magical","area":"aoe","actionId":31615,"dataId":9020,"sourceLine":158,"uncertain":true},
+    {"id":"p4-7b7f-3","phase":"P4","atMs":46900,"name":"Wave Cannon","kind":"stack","damageType":"magical","area":"aoe","actionId":31615,"dataId":9020,"sourceLine":164,"uncertain":true},
+    {"id":"p5-7b7c-1","phase":"P5","atMs":0,"name":"Blue Screen","kind":"raidwide","damageType":"magical","area":"aoe","actionId":31612,"dataId":9020,"sourceLine":174,"uncertain":true},
+    {"id":"p5-81ac-1","phase":"P5","atMs":23600,"name":"Solar Ray","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":33196,"dataId":15720,"sourceLine":180},
+    {"id":"p5-7b01-1","phase":"P5","atMs":26800,"name":"Solar Ray","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":31489,"dataId":15720,"sourceLine":181},
+    {"id":"p5-7b88-1","phase":"P5","atMs":40000,"name":"Run: ****mi* (Delta Version)","kind":"raidwide","damageType":"magical","area":"aoe","actionId":31624,"dataId":15720,"sourceLine":183},
+    {"id":"p5-7b6d-1","phase":"P5","atMs":73600,"name":"Oversampled Wave Cannon","kind":"spread","damageType":"magical","area":"aoe","actionId":31597,"dataId":9020,"sourceLine":197,"uncertain":true},
+    {"id":"p5-81ac-2","phase":"P5","atMs":105200,"name":"Solar Ray","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":33196,"dataId":15720,"sourceLine":212},
+    {"id":"p5-7b01-2","phase":"P5","atMs":108500,"name":"Solar Ray","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":31489,"dataId":15720,"sourceLine":213},
+    {"id":"p5-8014-1","phase":"P5","atMs":121700,"name":"Run: ****mi* (Sigma Version)","kind":"raidwide","damageType":"magical","area":"aoe","actionId":32788,"dataId":15720,"sourceLine":215},
+    {"id":"p5-81ad-1","phase":"P5","atMs":194300,"name":"Solar Ray","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":33197,"dataId":15720,"sourceLine":245},
+    {"id":"p5-7b02-1","phase":"P5","atMs":197400,"name":"Solar Ray","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":31490,"dataId":15720,"sourceLine":246},
+    {"id":"p5-8015-1","phase":"P5","atMs":210700,"name":"Run: ****mi* (Omega Version)","kind":"raidwide","damageType":"magical","area":"aoe","actionId":32789,"dataId":15720,"sourceLine":248},
+    {"id":"p5-7b6d-2","phase":"P5","atMs":245800,"name":"Oversampled Wave Cannon","kind":"spread","damageType":"magical","area":"aoe","actionId":31597,"dataId":9020,"sourceLine":259,"uncertain":true},
+    {"id":"p5-81ad-2","phase":"P5","atMs":276800,"name":"Solar Ray","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":33197,"dataId":15720,"sourceLine":274},
+    {"id":"p5-7b02-2","phase":"P5","atMs":279900,"name":"Solar Ray","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":31490,"dataId":15720,"sourceLine":275},
+    {"id":"p6-7f72-1","phase":"P6","atMs":0,"name":"Blind Faith","kind":"raidwide","damageType":"magical","area":"aoe","actionId":32626,"dataId":9020,"sourceLine":283,"uncertain":true},
+    {"id":"p6-7ba1-1","phase":"P6","atMs":67800,"name":"Cosmo Memory","kind":"raidwide","damageType":"magical","area":"aoe","actionId":31649,"dataId":15725,"sourceLine":287},
+    {"id":"p6-7ba7-1","phase":"P6","atMs":99300,"name":"Cosmo Dive","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":31655,"dataId":9020,"sourceLine":296,"uncertain":true},
+    {"id":"p6-7ba8-1","phase":"P6","atMs":99300,"name":"Cosmo Dive","kind":"stack","damageType":"magical","area":"aoe","actionId":31656,"dataId":9020,"sourceLine":295,"uncertain":true},
+    {"id":"p6-7baa-1","phase":"P6","atMs":144300,"name":"Wave Cannon","kind":"stack","damageType":"magical","area":"aoe","actionId":31658,"dataId":15725,"sourceLine":312,"uncertain":true},
+    {"id":"p6-7baa-2","phase":"P6","atMs":178200,"name":"Wave Cannon","kind":"stack","damageType":"magical","area":"aoe","actionId":31658,"dataId":15725,"sourceLine":322,"uncertain":true},
+    {"id":"p6-7ba7-2","phase":"P6","atMs":212400,"name":"Cosmo Dive","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":31655,"dataId":9020,"sourceLine":337,"uncertain":true},
+    {"id":"p6-7ba8-2","phase":"P6","atMs":212400,"name":"Cosmo Dive","kind":"stack","damageType":"magical","area":"aoe","actionId":31656,"dataId":9020,"sourceLine":336,"uncertain":true},
+    {"id":"p6-7fbb-1","phase":"P6","atMs":236700,"name":"Cosmo Meteor","kind":"spread","damageType":"magical","area":"aoe","actionId":32699,"dataId":9020,"sourceLine":347,"uncertain":true},
+    {"id":"p6-7fbb-2","phase":"P6","atMs":237700,"name":"Cosmo Meteor","kind":"spread","damageType":"magical","area":"aoe","actionId":32699,"dataId":9020,"sourceLine":348,"uncertain":true},
+    {"id":"p6-7fbb-3","phase":"P6","atMs":242700,"name":"Cosmo Meteor","kind":"spread","damageType":"magical","area":"aoe","actionId":32699,"dataId":9020,"sourceLine":351,"uncertain":true},
+    {"id":"p6-7fbb-4","phase":"P6","atMs":243700,"name":"Cosmo Meteor","kind":"spread","damageType":"magical","area":"aoe","actionId":32699,"dataId":9020,"sourceLine":352,"uncertain":true},
+    {"id":"p6-7bb3-1","phase":"P6","atMs":254700,"name":"Cosmo Meteor","kind":"stack","damageType":"magical","area":"aoe","actionId":31667,"dataId":9020,"sourceLine":354,"uncertain":true},
+    {"id":"p6-7bb4-1","phase":"P6","atMs":254700,"name":"Cosmo Meteor","kind":"spread","damageType":"magical","area":"aoe","actionId":31668,"dataId":9020,"sourceLine":355,"uncertain":true},
+    {"id":"p6-7bb6-1","phase":"P6","atMs":266700,"name":"Magic Number","kind":"raidwide","damageType":"magical","area":"aoe","actionId":31670,"dataId":15725,"sourceLine":361},
+    {"id":"p6-7bb6-2","phase":"P6","atMs":282800,"name":"Magic Number","kind":"raidwide","damageType":"magical","area":"aoe","actionId":31670,"dataId":15725,"sourceLine":365}
+  ]
+}

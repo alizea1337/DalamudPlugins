@@ -2,7 +2,8 @@ namespace MitReminder.Logic;
 
 // These signals belong to the plugin, never to the editable group profile.
 internal sealed record Phase(string Id, string Origin, bool Checkpoint, Anchor[] Anchors);
-internal readonly record struct Anchor(int AtMs, uint ActionId, uint DataId, int DurationMs);
+internal readonly record struct Anchor(int AtMs, uint ActionId, uint DataId, int DurationMs,
+    string Id = "", string Name = "", int SourceLine = 0, string Evidence = "", string? Variant = null);
 internal readonly record struct BossCast(uint ActionId, uint DataId, uint ActorId, int ElapsedMs, int DurationMs);
 internal readonly record struct Position(string Phase, int TimeMs, uint ActorId);
 
@@ -106,15 +107,24 @@ internal sealed class Timeline(Phase[] phases)
 
         if (p == phaseIndex && origin is long zero)
             return Math.Abs(start - zero - anchor.AtMs) <= Tolerance;
+        var opening = anchor.AtMs == phase.Anchors[0].AtMs;
         if (phaseIndex == -1 && knownPull)
-            return phase.Checkpoint && index == 0 && Math.Abs(start - origin!.Value - anchor.AtMs) <= Tolerance;
+            return phase.Checkpoint && opening && Math.Abs(start - origin!.Value - anchor.AtMs) <= Tolerance;
 
-        // A transition may take arbitrarily long. Only a distinct cast identifies a new origin.
-        if (phaseIndex >= 0 && p != phaseIndex && (p != phaseIndex + 1 || index != 0))
-            return false;
+        if (phaseIndex >= 0 && p != phaseIndex)
+        {
+            if (p != phaseIndex + 1 || !opening)
+                return false;
+            // The final confirmed cast of the previous phase disambiguates a repeated opener.
+            if (lastAnchor is long previous &&
+                phases[phaseIndex].Anchors[lastIndex].AtMs == phases[phaseIndex].Anchors[^1].AtMs &&
+                start - previous - anchor.AtMs is >= 0 and <= 180000)
+                return true;
+        }
         if (p == phaseIndex && index == lastIndex)
             return false;
 
+        // On late entry there is no pull time to distinguish two occurrences of the same cast.
         foreach (var other in phases)
             foreach (var signal in other.Anchors)
                 if (signal.DataId == anchor.DataId && signal.ActionId == anchor.ActionId &&

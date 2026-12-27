@@ -1,0 +1,143 @@
+{
+  "fight": "UCOB",
+  "source": "https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/04-sb/ultimate/unending_coil_ultimate.txt",
+  "phases": [
+    {
+      "id": "P1",
+      "origin": "Confirmed pull",
+      "checkpoint": true,
+      "anchors": [
+        {"id":"p1-26aa-1-cast","name":"Twister","atMs":10600,"actionId":9898,"dataId":8159,"durationMs":2000,"sourceLine":16,"evidence":"trigger+cast"},
+        {"id":"p1-26a9-1-cast","name":"Death Sentence","atMs":19900,"actionId":9897,"dataId":8159,"durationMs":4000,"sourceLine":18,"evidence":"trigger+cast"}
+      ]
+    },
+    {
+      "id": "P2",
+      "origin": "Twintania final Neurolink spawn, 7.5 seconds before Heavensfall",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p2-26c2-1-cast","name":"Bahamut's Favor","atMs":27200,"actionId":9922,"dataId":8161,"durationMs":3000,"sourceLine":68,"evidence":"cast"},
+        {"id":"p2-26b6-1-cast","name":"Ravensbeak","atMs":128400,"actionId":9910,"dataId":8161,"durationMs":4000,"sourceLine":112,"evidence":"trigger+cast"}
+      ]
+    },
+    {
+      "id": "P3",
+      "origin": "Seventh Umbral Era action (Bahamut Prime)",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p3-26d5-1-cast","name":"Flatten","atMs":21000,"actionId":9941,"dataId":8168,"durationMs":4000,"sourceLine":292,"evidence":"trigger+cast"},
+        {"id":"p3-26e2-1-cast","name":"Quickmarch Trio","atMs":28000,"actionId":9954,"dataId":8168,"durationMs":4000,"sourceLine":295,"evidence":"trigger+cast"},
+        {"id":"p3-26d5-2-cast","name":"Flatten","atMs":60700,"actionId":9941,"dataId":8168,"durationMs":4000,"sourceLine":308,"evidence":"trigger+cast"},
+        {"id":"p3-26e3-1-cast","name":"Blackfire Trio","atMs":68800,"actionId":9955,"dataId":8168,"durationMs":4000,"sourceLine":311,"evidence":"trigger+cast"},
+        {"id":"p3-26d6-1-cast","name":"Gigaflare","atMs":91500,"actionId":9942,"dataId":8168,"durationMs":6000,"sourceLine":321,"evidence":"trigger+cast"},
+        {"id":"p3-26e4-1-cast","name":"Fellruin Trio","atMs":120000,"actionId":9956,"dataId":8168,"durationMs":4000,"sourceLine":327,"evidence":"trigger+cast"},
+        {"id":"p3-26b1-1-cast","name":"Aetheric Profusion","atMs":135400,"actionId":9905,"dataId":8159,"durationMs":5000,"sourceLine":332,"evidence":"cast"},
+        {"id":"p3-26d6-2-cast","name":"Gigaflare","atMs":142500,"actionId":9942,"dataId":8168,"durationMs":6000,"sourceLine":336,"evidence":"trigger+cast"},
+        {"id":"p3-26d5-3-cast","name":"Flatten","atMs":158800,"actionId":9941,"dataId":8168,"durationMs":4000,"sourceLine":338,"evidence":"trigger+cast"},
+        {"id":"p3-26e5-1-cast","name":"Heavensfall Trio","atMs":171800,"actionId":9957,"dataId":8168,"durationMs":4000,"sourceLine":342,"evidence":"trigger+cast"},
+        {"id":"p3-26d6-3-cast","name":"Gigaflare","atMs":205500,"actionId":9942,"dataId":8168,"durationMs":6000,"sourceLine":355,"evidence":"trigger+cast"},
+        {"id":"p3-26e6-1-cast","name":"Tenstrike Trio","atMs":233000,"actionId":9958,"dataId":8168,"durationMs":4000,"sourceLine":361,"evidence":"trigger+cast"},
+        {"id":"p3-26d6-4-cast","name":"Gigaflare","atMs":265200,"actionId":9942,"dataId":8168,"durationMs":6000,"sourceLine":371,"evidence":"trigger+cast"},
+        {"id":"p3-26d5-4-cast","name":"Flatten","atMs":278200,"actionId":9941,"dataId":8168,"durationMs":4000,"sourceLine":372,"evidence":"trigger+cast"},
+        {"id":"p3-26e7-1-cast","name":"Grand Octet","atMs":289200,"actionId":9959,"dataId":8168,"durationMs":4000,"sourceLine":376,"evidence":"trigger+cast"}
+      ]
+    },
+    {
+      "id": "P4",
+      "origin": "Bahamut's Favor action at start of adds",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p4-26ae-1-cast","name":"Generate","atMs":18600,"actionId":9902,"dataId":8159,"durationMs":3000,"sourceLine":405,"evidence":"cast"},
+        {"id":"p4-26aa-1-cast","name":"Twister","atMs":23700,"actionId":9898,"dataId":8159,"durationMs":2000,"sourceLine":406,"evidence":"trigger+cast"},
+        {"id":"p4-26aa-2-cast","name":"Twister","atMs":40800,"actionId":9898,"dataId":8159,"durationMs":2000,"sourceLine":451,"evidence":"trigger+cast"},
+        {"id":"p4-26ba-1-cast","name":"Megaflare","atMs":48800,"actionId":9914,"dataId":8161,"durationMs":5000,"sourceLine":453,"evidence":"cast"},
+        {"id":"p4-26a9-1-cast","name":"Death Sentence","atMs":57900,"actionId":9897,"dataId":8159,"durationMs":4000,"sourceLine":454,"evidence":"trigger+cast"},
+        {"id":"p4-26ae-2-cast","name":"Generate","atMs":81000,"actionId":9902,"dataId":8159,"durationMs":3000,"sourceLine":460,"evidence":"cast"},
+        {"id":"p4-26aa-3-cast","name":"Twister","atMs":86200,"actionId":9898,"dataId":8159,"durationMs":2000,"sourceLine":461,"evidence":"trigger+cast"},
+        {"id":"p4-26aa-4-cast","name":"Twister","atMs":103300,"actionId":9898,"dataId":8159,"durationMs":2000,"sourceLine":524,"evidence":"trigger+cast"},
+        {"id":"p4-26a9-2-cast","name":"Death Sentence","atMs":113500,"actionId":9897,"dataId":8159,"durationMs":4000,"sourceLine":526,"evidence":"trigger+cast"},
+        {"id":"p4-26ba-2-cast","name":"Megaflare","atMs":125400,"actionId":9914,"dataId":8161,"durationMs":5000,"sourceLine":528,"evidence":"cast"}
+      ]
+    },
+    {
+      "id": "P5",
+      "origin": "Teraflare action before Golden Bahamut",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p5-26ec-1-cast","name":"Morn Afah","atMs":45000,"actionId":9964,"dataId":8168,"durationMs":6000,"sourceLine":540,"evidence":"trigger+cast"},
+        {"id":"p5-26ea-1-cast","name":"Akh Morn","atMs":53100,"actionId":9962,"dataId":8168,"durationMs":4000,"sourceLine":541,"evidence":"trigger+cast"},
+        {"id":"p5-26ef-1-cast","name":"Exaflare","atMs":65600,"actionId":9967,"dataId":8168,"durationMs":4000,"sourceLine":542,"evidence":"cast"},
+        {"id":"p5-26ea-2-cast","name":"Akh Morn","atMs":84800,"actionId":9962,"dataId":8168,"durationMs":4000,"sourceLine":543,"evidence":"trigger+cast"},
+        {"id":"p5-26ec-2-cast","name":"Morn Afah","atMs":100300,"actionId":9964,"dataId":8168,"durationMs":6000,"sourceLine":544,"evidence":"trigger+cast"},
+        {"id":"p5-26ef-2-cast","name":"Exaflare","atMs":114400,"actionId":9967,"dataId":8168,"durationMs":4000,"sourceLine":545,"evidence":"cast"},
+        {"id":"p5-26ec-3-cast","name":"Morn Afah","atMs":133600,"actionId":9964,"dataId":8168,"durationMs":6000,"sourceLine":546,"evidence":"trigger+cast"},
+        {"id":"p5-26ea-3-cast","name":"Akh Morn","atMs":147700,"actionId":9962,"dataId":8168,"durationMs":4000,"sourceLine":547,"evidence":"trigger+cast"},
+        {"id":"p5-26ef-3-cast","name":"Exaflare","atMs":164100,"actionId":9967,"dataId":8168,"durationMs":4000,"sourceLine":548,"evidence":"cast"},
+        {"id":"p5-26ec-4-cast","name":"Morn Afah","atMs":183300,"actionId":9964,"dataId":8168,"durationMs":6000,"sourceLine":549,"evidence":"trigger+cast"},
+        {"id":"p5-26ea-4-cast","name":"Akh Morn","atMs":197400,"actionId":9962,"dataId":8168,"durationMs":4000,"sourceLine":550,"evidence":"trigger+cast"},
+        {"id":"p5-26ef-4-cast","name":"Exaflare","atMs":214900,"actionId":9967,"dataId":8168,"durationMs":4000,"sourceLine":551,"evidence":"cast"},
+        {"id":"p5-26ec-5-cast","name":"Morn Afah","atMs":234000,"actionId":9964,"dataId":8168,"durationMs":6000,"sourceLine":552,"evidence":"trigger+cast"}
+      ]
+    }
+  ],
+  "hits": [
+    {"id":"p1-26a8-1","phase":"P1","atMs":6500,"name":"Plummet","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":9896,"dataId":8159,"sourceLine":14},
+    {"id":"p1-26ac-1","phase":"P1","atMs":15800,"name":"Fireball","kind":"stack","damageType":"magical","area":"aoe","actionId":9900,"dataId":8159,"sourceLine":17},
+    {"id":"p1-26a9-1","phase":"P1","atMs":23900,"name":"Death Sentence","kind":"tankbuster","damageType":"physical","area":"single","actionId":9897,"dataId":8159,"sourceLine":18},
+    {"id":"p1-26a8-2","phase":"P1","atMs":27000,"name":"Plummet","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":9896,"dataId":8159,"sourceLine":19},
+    {"id":"p2-26b8-1","phase":"P2","atMs":7500,"name":"Heavensfall","kind":"raidwide","damageType":"magical","area":"aoe","actionId":9912,"dataId":6358,"sourceLine":59,"uncertain":true},
+    {"id":"p2-26c1-1","phase":"P2","atMs":19100,"name":"Dalamud Dive","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":9921,"dataId":8161,"sourceLine":64},
+    {"id":"p2-26b5-1","phase":"P2","atMs":21200,"name":"Bahamut's Claw","kind":"tankbuster","damageType":"physical","area":"single","actionId":9909,"dataId":8161,"sourceLine":67},
+    {"id":"p2-26c5-1","phase":"P2","atMs":48900,"name":"Fireball","kind":"other","damageType":"magical","area":"aoe","actionId":9925,"dataId":8163,"sourceLine":79},
+    {"id":"p2-26b5-2","phase":"P2","atMs":57300,"name":"Bahamut's Claw","kind":"tankbuster","damageType":"physical","area":"single","actionId":9909,"dataId":8161,"sourceLine":81},
+    {"id":"p2-26c5-2","phase":"P2","atMs":64000,"name":"Fireball","kind":"other","damageType":"magical","area":"aoe","actionId":9925,"dataId":8163,"sourceLine":82},
+    {"id":"p2-26bd-1","phase":"P2","atMs":71300,"name":"Thermionic Beam","kind":"stack","damageType":"magical","area":"aoe","actionId":9917,"dataId":8161,"sourceLine":91},
+    {"id":"p2-26c5-3","phase":"P2","atMs":89800,"name":"Fireball","kind":"other","damageType":"magical","area":"aoe","actionId":9925,"dataId":8163,"sourceLine":96},
+    {"id":"p2-26b5-3","phase":"P2","atMs":93200,"name":"Bahamut's Claw","kind":"tankbuster","damageType":"physical","area":"single","actionId":9909,"dataId":8161,"sourceLine":98},
+    {"id":"p2-26c5-4","phase":"P2","atMs":110800,"name":"Fireball","kind":"other","damageType":"magical","area":"aoe","actionId":9925,"dataId":8163,"sourceLine":108},
+    {"id":"p2-26b6-1","phase":"P2","atMs":132400,"name":"Ravensbeak","kind":"tankbuster","damageType":"physical","area":"single","actionId":9910,"dataId":8161,"sourceLine":112},
+    {"id":"p3-26d1-1","phase":"P3","atMs":0,"name":"Seventh Umbral Era","kind":"raidwide","damageType":"magical","area":"aoe","actionId":9937,"dataId":6358,"sourceLine":287,"uncertain":true},
+    {"id":"p3-26d2-1","phase":"P3","atMs":3000,"name":"Calamitous Flame","kind":"raidwide","damageType":"magical","area":"aoe","actionId":9938,"dataId":6358,"sourceLine":288,"uncertain":true},
+    {"id":"p3-26d3-1","phase":"P3","atMs":8000,"name":"Calamitous Blaze","kind":"raidwide","damageType":"magical","area":"aoe","actionId":9939,"dataId":6358,"sourceLine":289,"uncertain":true},
+    {"id":"p3-26d4-1","phase":"P3","atMs":17000,"name":"Flare Breath","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":9940,"dataId":8168,"sourceLine":291},
+    {"id":"p3-26d5-1","phase":"P3","atMs":25000,"name":"Flatten","kind":"tankbuster","damageType":"physical","area":"single","actionId":9941,"dataId":8168,"sourceLine":292},
+    {"id":"p3-26dc-1","phase":"P3","atMs":44300,"name":"Megaflare","kind":"spread","damageType":"magical","area":"aoe","actionId":9948,"dataId":6358,"sourceLine":300,"uncertain":true},
+    {"id":"p3-26de-1","phase":"P3","atMs":48300,"name":"Megaflare","kind":"stack","damageType":"magical","area":"aoe","actionId":9950,"dataId":6358,"sourceLine":303,"uncertain":true},
+    {"id":"p3-26d7-1","phase":"P3","atMs":52600,"name":"Tempest Wing","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":9943,"dataId":8168,"sourceLine":305},
+    {"id":"p3-26d4-2","phase":"P3","atMs":56700,"name":"Flare Breath","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":9940,"dataId":8168,"sourceLine":307},
+    {"id":"p3-26d5-2","phase":"P3","atMs":64700,"name":"Flatten","kind":"tankbuster","damageType":"physical","area":"single","actionId":9941,"dataId":8168,"sourceLine":308},
+    {"id":"p3-26de-2","phase":"P3","atMs":89200,"name":"Megaflare","kind":"stack","damageType":"magical","area":"aoe","actionId":9950,"dataId":6358,"sourceLine":317,"uncertain":true},
+    {"id":"p3-26df-1","phase":"P3","atMs":91200,"name":"Megaflare","kind":"other","damageType":"magical","area":"aoe","actionId":9951,"dataId":6358,"sourceLine":318,"uncertain":true},
+    {"id":"p3-26d6-1","phase":"P3","atMs":97500,"name":"Gigaflare","kind":"raidwide","damageType":"magical","area":"aoe","actionId":9942,"dataId":8168,"sourceLine":321},
+    {"id":"p3-26d7-2","phase":"P3","atMs":139400,"name":"Tempest Wing","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":9943,"dataId":8168,"sourceLine":331},
+    {"id":"p3-26b1-1","phase":"P3","atMs":140400,"name":"Aetheric Profusion","kind":"raidwide","damageType":"magical","area":"aoe","actionId":9905,"dataId":8159,"sourceLine":332},
+    {"id":"p3-26d6-2","phase":"P3","atMs":148500,"name":"Gigaflare","kind":"raidwide","damageType":"magical","area":"aoe","actionId":9942,"dataId":8168,"sourceLine":336},
+    {"id":"p3-26d5-3","phase":"P3","atMs":162800,"name":"Flatten","kind":"tankbuster","damageType":"physical","area":"single","actionId":9941,"dataId":8168,"sourceLine":338},
+    {"id":"p3-26df-2","phase":"P3","atMs":194200,"name":"Megaflare","kind":"other","damageType":"magical","area":"aoe","actionId":9951,"dataId":6358,"sourceLine":349,"uncertain":true},
+    {"id":"p3-26ac-1","phase":"P3","atMs":206500,"name":"Fireball","kind":"stack","damageType":"magical","area":"aoe","actionId":9900,"dataId":8159,"sourceLine":354},
+    {"id":"p3-26d6-3","phase":"P3","atMs":211500,"name":"Gigaflare","kind":"raidwide","damageType":"magical","area":"aoe","actionId":9942,"dataId":8168,"sourceLine":355},
+    {"id":"p3-26d6-4","phase":"P3","atMs":271200,"name":"Gigaflare","kind":"raidwide","damageType":"magical","area":"aoe","actionId":9942,"dataId":8168,"sourceLine":371},
+    {"id":"p3-26d5-4","phase":"P3","atMs":282200,"name":"Flatten","kind":"tankbuster","damageType":"physical","area":"single","actionId":9941,"dataId":8168,"sourceLine":372},
+    {"id":"p3-26df-3","phase":"P3","atMs":332500,"name":"Megaflare","kind":"other","damageType":"magical","area":"aoe","actionId":9951,"dataId":6358,"sourceLine":390,"uncertain":true},
+    {"id":"p4-26b5-1","phase":"P4","atMs":9500,"name":"Bahamut's Claw","kind":"tankbuster","damageType":"physical","area":"single","actionId":9909,"dataId":8161,"sourceLine":401},
+    {"id":"p4-26a8-1","phase":"P4","atMs":9500,"name":"Plummet","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":9896,"dataId":8159,"sourceLine":402,"uncertain":true},
+    {"id":"p4-26ba-1","phase":"P4","atMs":53800,"name":"Megaflare","kind":"raidwide","damageType":"magical","area":"aoe","actionId":9914,"dataId":8161,"sourceLine":453,"uncertain":true},
+    {"id":"p4-26a9-1","phase":"P4","atMs":61900,"name":"Death Sentence","kind":"tankbuster","damageType":"physical","area":"single","actionId":9897,"dataId":8159,"sourceLine":454,"uncertain":true},
+    {"id":"p4-26b6-1","phase":"P4","atMs":61900,"name":"Ravensbeak","kind":"tankbuster","damageType":"physical","area":"single","actionId":9910,"dataId":8161,"sourceLine":455,"uncertain":true},
+    {"id":"p4-26a8-2","phase":"P4","atMs":65900,"name":"Plummet","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":9896,"dataId":8159,"sourceLine":456,"uncertain":true},
+    {"id":"p4-26b5-2","phase":"P4","atMs":65900,"name":"Bahamut's Claw","kind":"tankbuster","damageType":"physical","area":"single","actionId":9909,"dataId":8161,"sourceLine":457,"uncertain":true},
+    {"id":"p4-26a9-2","phase":"P4","atMs":117500,"name":"Death Sentence","kind":"tankbuster","damageType":"physical","area":"single","actionId":9897,"dataId":8159,"sourceLine":526,"uncertain":true},
+    {"id":"p4-26b6-2","phase":"P4","atMs":118100,"name":"Ravensbeak","kind":"tankbuster","damageType":"physical","area":"single","actionId":9910,"dataId":8161,"sourceLine":527,"uncertain":true},
+    {"id":"p4-26ba-2","phase":"P4","atMs":130400,"name":"Megaflare","kind":"raidwide","damageType":"magical","area":"aoe","actionId":9914,"dataId":8161,"sourceLine":528,"uncertain":true},
+    {"id":"p5-26e9-1","phase":"P5","atMs":0,"name":"Teraflare","kind":"raidwide","damageType":"magical","area":"aoe","actionId":9961,"dataId":8168,"sourceLine":536},
+    {"id":"p5-26ec-1","phase":"P5","atMs":51000,"name":"Morn Afah","kind":"stack","damageType":"magical","area":"aoe","actionId":9964,"dataId":8168,"sourceLine":540},
+    {"id":"p5-26ea-1","phase":"P5","atMs":57100,"name":"Akh Morn","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":9962,"dataId":8168,"sourceLine":541},
+    {"id":"p5-26ea-2","phase":"P5","atMs":88800,"name":"Akh Morn","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":9962,"dataId":8168,"sourceLine":543},
+    {"id":"p5-26ec-2","phase":"P5","atMs":106300,"name":"Morn Afah","kind":"stack","damageType":"magical","area":"aoe","actionId":9964,"dataId":8168,"sourceLine":544},
+    {"id":"p5-26ec-3","phase":"P5","atMs":139600,"name":"Morn Afah","kind":"stack","damageType":"magical","area":"aoe","actionId":9964,"dataId":8168,"sourceLine":546},
+    {"id":"p5-26ea-3","phase":"P5","atMs":151700,"name":"Akh Morn","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":9962,"dataId":8168,"sourceLine":547},
+    {"id":"p5-26ec-4","phase":"P5","atMs":189300,"name":"Morn Afah","kind":"stack","damageType":"magical","area":"aoe","actionId":9964,"dataId":8168,"sourceLine":549},
+    {"id":"p5-26ea-4","phase":"P5","atMs":201400,"name":"Akh Morn","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":9962,"dataId":8168,"sourceLine":550},
+    {"id":"p5-26ec-5","phase":"P5","atMs":240000,"name":"Morn Afah","kind":"stack","damageType":"magical","area":"aoe","actionId":9964,"dataId":8168,"sourceLine":552}
+  ]
+}

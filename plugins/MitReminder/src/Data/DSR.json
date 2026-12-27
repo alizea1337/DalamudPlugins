@@ -1,0 +1,173 @@
+{
+  "fight": "DSR",
+  "source": "https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/06-ew/ultimate/dragonsongs_reprise_ultimate.txt",
+  "phases": [
+    {
+      "id": "P1",
+      "origin": "Confirmed pull",
+      "checkpoint": true,
+      "anchors": [
+        {"id":"p1-62d4-1-cast","name":"Holiest of Holy","atMs":6000,"actionId":25300,"dataId":12601,"durationMs":4000,"sourceLine":18,"evidence":"StartsUsing"},
+        {"id":"p1-62da-1-cast","name":"Empty Dimension","atMs":18200,"actionId":25306,"dataId":12602,"durationMs":5000,"sourceLine":20,"evidence":"trigger+cast"},
+        {"id":"p1-62dd-1-cast","name":"Heavensblaze","atMs":23200,"actionId":25309,"dataId":12603,"durationMs":5000,"sourceLine":24,"evidence":"cast"},
+        {"id":"p1-62dc-1-cast","name":"Faith Unmoving","atMs":55800,"actionId":25308,"dataId":12602,"durationMs":4000,"sourceLine":33,"evidence":"trigger+cast"},
+        {"id":"p1-62d4-2-cast","name":"Holiest of Holy","atMs":56900,"actionId":25300,"dataId":12601,"durationMs":4000,"sourceLine":34,"evidence":"trigger+cast"},
+        {"id":"p1-62d4-3-cast","name":"Holiest of Holy","atMs":98200,"actionId":25300,"dataId":12601,"durationMs":4000,"sourceLine":40,"evidence":"trigger+cast"},
+        {"id":"p1-62d4-4-cast","name":"Holiest of Holy","atMs":118200,"actionId":25300,"dataId":12601,"durationMs":4000,"sourceLine":42,"evidence":"trigger+cast"},
+        {"id":"p1-62dc-2-cast","name":"Faith Unmoving","atMs":129600,"actionId":25308,"dataId":12602,"durationMs":4000,"sourceLine":46,"evidence":"trigger+cast"},
+        {"id":"p1-62d4-5-cast","name":"Holiest of Holy","atMs":129600,"actionId":25300,"dataId":12601,"durationMs":4000,"sourceLine":47,"evidence":"trigger+cast"}
+      ]
+    },
+    {
+      "id": "P2",
+      "origin": "King Thordan targetable, 8.5 seconds before Ascalon's Mercy Concealed",
+      "checkpoint": true,
+      "anchors": [
+        {"id":"p2-63c8-1-cast","name":"Ascalon's Mercy Concealed","atMs":8500,"actionId":25544,"dataId":12604,"durationMs":3000,"sourceLine":71,"evidence":"StartsUsing"},
+        {"id":"p2-63d3-1-cast","name":"Strength of the Ward","atMs":24900,"actionId":25555,"dataId":12604,"durationMs":4000,"sourceLine":79,"evidence":"cast"},
+        {"id":"p2-63ce-1-cast","name":"the Dragon's Rage","atMs":51900,"actionId":25550,"dataId":12604,"durationMs":4700,"sourceLine":93,"evidence":"cast"},
+        {"id":"p2-63c6-1-cast","name":"Ancient Quaga","atMs":63500,"actionId":25542,"dataId":12604,"durationMs":6000,"sourceLine":103,"evidence":"trigger+cast"},
+        {"id":"p2-63c7-1-cast","name":"Heavenly Heel","atMs":75700,"actionId":25543,"dataId":12604,"durationMs":4000,"sourceLine":104,"evidence":"trigger+cast"},
+        {"id":"p2-63e1-1-cast","name":"Sanctity of the Ward","atMs":93200,"actionId":25569,"dataId":12604,"durationMs":4000,"sourceLine":111,"evidence":"cast"},
+        {"id":"p2-62dc-1-cast","name":"Faith Unmoving","atMs":139600,"actionId":25308,"dataId":12602,"durationMs":4000,"sourceLine":132,"evidence":"trigger+cast"}
+      ]
+    },
+    {
+      "id": "P3",
+      "origin": "Nidhogg action 0x6708 before Final Chorus",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p3-670d-1-cast","name":"Dive from Grace","atMs":15500,"actionId":26381,"dataId":12605,"durationMs":5000,"sourceLine":160,"evidence":"cast"},
+        {"id":"p3-670b-1-cast","name":"Drachenlance","atMs":67000,"actionId":26379,"dataId":12605,"durationMs":2900,"sourceLine":174,"evidence":"cast"},
+        {"id":"p3-670b-2-cast","name":"Drachenlance","atMs":104900,"actionId":26379,"dataId":12605,"durationMs":2900,"sourceLine":179,"evidence":"cast"}
+      ]
+    },
+    {
+      "id": "P4",
+      "origin": "Right Eye action 0x717A before Resentment",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p4-68be-1-cast","name":"Hatebound","atMs":15600,"actionId":26814,"dataId":12610,"durationMs":3000,"sourceLine":189,"evidence":"cast"},
+        {"id":"p4-68c3-1-cast","name":"Mirage Dive","atMs":41700,"actionId":26819,"dataId":12610,"durationMs":3000,"sourceLine":195,"evidence":"trigger+cast"}
+      ]
+    },
+    {
+      "id": "P5",
+      "origin": "Second King Thordan starts Incarnation",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p5-6b86-1-cast","name":"Incarnation","atMs":0,"actionId":27526,"dataId":12611,"durationMs":4000,"sourceLine":230,"evidence":"StartsUsing"},
+        {"id":"p5-6b87-1-cast","name":"the Dragon's Eye","atMs":7200,"actionId":27527,"dataId":12611,"durationMs":3000,"sourceLine":232,"evidence":"cast"},
+        {"id":"p5-6b89-1-cast","name":"Wrath of the Heavens","atMs":24900,"actionId":27529,"dataId":12611,"durationMs":4000,"sourceLine":236,"evidence":"cast"},
+        {"id":"p5-63ca-1-cast","name":"Ascalon's Mercy Revealed","atMs":42900,"actionId":25546,"dataId":12611,"durationMs":3300,"sourceLine":242,"evidence":"cast"},
+        {"id":"p5-63c6-1-cast","name":"Ancient Quaga","atMs":55400,"actionId":25542,"dataId":12611,"durationMs":6000,"sourceLine":257,"evidence":"trigger+cast"},
+        {"id":"p5-63c7-1-cast","name":"Heavenly Heel","atMs":67800,"actionId":25543,"dataId":12611,"durationMs":4000,"sourceLine":258,"evidence":"trigger+cast"},
+        {"id":"p5-6b92-1-cast","name":"Death of the Heavens","atMs":85200,"actionId":27538,"dataId":12611,"durationMs":4000,"sourceLine":265,"evidence":"cast"},
+        {"id":"p5-63c6-2-cast","name":"Ancient Quaga","atMs":206100,"actionId":25542,"dataId":12611,"durationMs":6000,"sourceLine":290,"evidence":"StartsUsing"},
+        {"id":"p5-63c7-2-cast","name":"Heavenly Heel","atMs":218300,"actionId":25543,"dataId":12611,"durationMs":4000,"sourceLine":292,"evidence":"trigger+cast"}
+      ]
+    },
+    {
+      "id": "P6",
+      "origin": "Both dragons targetable before the first Wyrmsbreath",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p6-6d35-1-cast","name":"Great Wyrmsbreath","atMs":11400,"actionId":27957,"dataId":12613,"durationMs":6300,"sourceLine":309,"evidence":"trigger+cast"},
+        {"id":"p6-6d23-1-cast","name":"Hallowed Wings","atMs":42600,"actionId":27939,"dataId":12613,"durationMs":7500,"sourceLine":320,"evidence":"trigger+cast","variant":"p6-320"},
+        {"id":"p6-6d24-1-cast","name":"Hallowed Wings","atMs":42600,"actionId":27940,"dataId":12613,"durationMs":7500,"sourceLine":320,"evidence":"trigger+cast","variant":"p6-320"},
+        {"id":"p6-6d26-1-cast","name":"Hallowed Wings","atMs":42600,"actionId":27942,"dataId":12613,"durationMs":7500,"sourceLine":320,"evidence":"trigger+cast","variant":"p6-320"},
+        {"id":"p6-6d27-1-cast","name":"Hallowed Wings","atMs":42600,"actionId":27943,"dataId":12613,"durationMs":7500,"sourceLine":320,"evidence":"trigger+cast","variant":"p6-320"},
+        {"id":"p6-6d45-1-cast","name":"Wroth Flames","atMs":62600,"actionId":27973,"dataId":12612,"durationMs":2500,"sourceLine":326,"evidence":"cast"},
+        {"id":"p6-6d46-1-cast","name":"Akh Morn","atMs":67900,"actionId":27974,"dataId":12612,"durationMs":8000,"sourceLine":329,"evidence":"cast"},
+        {"id":"p6-6d2d-1-cast","name":"Hot Tail","atMs":82400,"actionId":27949,"dataId":12612,"durationMs":5500,"sourceLine":336,"evidence":"trigger+cast","variant":"p6-336"},
+        {"id":"p6-6d2b-1-cast","name":"Hot Wing","atMs":82400,"actionId":27947,"dataId":12612,"durationMs":5500,"sourceLine":336,"evidence":"trigger+cast","variant":"p6-336"},
+        {"id":"p6-6d23-2-cast","name":"Hallowed Wings","atMs":110600,"actionId":27939,"dataId":12613,"durationMs":7500,"sourceLine":343,"evidence":"trigger+cast","variant":"p6-343"},
+        {"id":"p6-6d24-2-cast","name":"Hallowed Wings","atMs":110600,"actionId":27940,"dataId":12613,"durationMs":7500,"sourceLine":343,"evidence":"trigger+cast","variant":"p6-343"},
+        {"id":"p6-6d26-2-cast","name":"Hallowed Wings","atMs":110600,"actionId":27942,"dataId":12613,"durationMs":7500,"sourceLine":343,"evidence":"trigger+cast","variant":"p6-343"},
+        {"id":"p6-6d27-2-cast","name":"Hallowed Wings","atMs":110600,"actionId":27943,"dataId":12613,"durationMs":7500,"sourceLine":343,"evidence":"trigger+cast","variant":"p6-343"},
+        {"id":"p6-6d35-2-cast","name":"Great Wyrmsbreath","atMs":131500,"actionId":27957,"dataId":12613,"durationMs":6300,"sourceLine":347,"evidence":"trigger+cast"}
+      ]
+    },
+    {
+      "id": "P7",
+      "origin": "Shockwave action before Alternative End",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p7-6d9b-1-cast","name":"Exaflare's Edge","atMs":29100,"actionId":28059,"dataId":12616,"durationMs":6000,"sourceLine":414,"evidence":"cast"},
+        {"id":"p7-6d93-1-cast","name":"Akh Morn's Edge","atMs":50300,"actionId":28051,"dataId":12616,"durationMs":6000,"sourceLine":421,"evidence":"cast"},
+        {"id":"p7-6d99-1-cast","name":"Gigaflare's Edge","atMs":74900,"actionId":28057,"dataId":12616,"durationMs":8000,"sourceLine":428,"evidence":"trigger+cast"},
+        {"id":"p7-6d9b-2-cast","name":"Exaflare's Edge","atMs":107900,"actionId":28059,"dataId":12616,"durationMs":6000,"sourceLine":435,"evidence":"cast"},
+        {"id":"p7-6d93-2-cast","name":"Akh Morn's Edge","atMs":128900,"actionId":28051,"dataId":12616,"durationMs":6000,"sourceLine":442,"evidence":"cast"},
+        {"id":"p7-6d99-2-cast","name":"Gigaflare's Edge","atMs":154600,"actionId":28057,"dataId":12616,"durationMs":8000,"sourceLine":449,"evidence":"trigger+cast"},
+        {"id":"p7-6d9b-3-cast","name":"Exaflare's Edge","atMs":187900,"actionId":28059,"dataId":12616,"durationMs":6000,"sourceLine":455,"evidence":"cast"},
+        {"id":"p7-6d93-3-cast","name":"Akh Morn's Edge","atMs":208800,"actionId":28051,"dataId":12616,"durationMs":6000,"sourceLine":462,"evidence":"cast"},
+        {"id":"p7-6e2e-1-cast","name":"Morn Afah's Edge","atMs":235600,"actionId":28206,"dataId":12616,"durationMs":10000,"sourceLine":469,"evidence":"cast"}
+      ]
+    }
+  ],
+  "hits": [
+    {"id":"p1-62d4-1","phase":"P1","atMs":10000,"name":"Holiest of Holy","kind":"raidwide","damageType":"magical","area":"aoe","actionId":25300,"dataId":12601,"sourceLine":19},
+    {"id":"p1-62d1-1","phase":"P1","atMs":23200,"name":"Holy Shield Bash","kind":"tankbuster","damageType":"physical","area":"unknown","actionId":25297,"dataId":12601,"sourceLine":21},
+    {"id":"p1-62dd-1","phase":"P1","atMs":28200,"name":"Heavensblaze","kind":"stack","damageType":"magical","area":"aoe","actionId":25309,"dataId":12603,"sourceLine":24},
+    {"id":"p1-62dc-1","phase":"P1","atMs":59800,"name":"Faith Unmoving","kind":"raidwide","damageType":"physical","area":"aoe","actionId":25308,"dataId":12602,"sourceLine":33},
+    {"id":"p1-62d4-2","phase":"P1","atMs":60900,"name":"Holiest of Holy","kind":"raidwide","damageType":"magical","area":"aoe","actionId":25300,"dataId":12601,"sourceLine":34},
+    {"id":"p1-62d5-1","phase":"P1","atMs":69100,"name":"Execution","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":25301,"dataId":12601,"sourceLine":36},
+    {"id":"p1-62d4-3","phase":"P1","atMs":102200,"name":"Holiest of Holy","kind":"raidwide","damageType":"magical","area":"aoe","actionId":25300,"dataId":12601,"sourceLine":40},
+    {"id":"p1-62d4-4","phase":"P1","atMs":122200,"name":"Holiest of Holy","kind":"raidwide","damageType":"magical","area":"aoe","actionId":25300,"dataId":12601,"sourceLine":42},
+    {"id":"p1-62dc-2","phase":"P1","atMs":133600,"name":"Faith Unmoving","kind":"raidwide","damageType":"physical","area":"aoe","actionId":25308,"dataId":12602,"sourceLine":46},
+    {"id":"p1-62d4-5","phase":"P1","atMs":133600,"name":"Holiest of Holy","kind":"raidwide","damageType":"magical","area":"aoe","actionId":25300,"dataId":12601,"sourceLine":47},
+    {"id":"p2-63c5-1","phase":"P2","atMs":14700,"name":"Ascalon's Might","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":25541,"dataId":12604,"sourceLine":74,"uncertain":true},
+    {"id":"p2-63c5-2","phase":"P2","atMs":16300,"name":"Ascalon's Might","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":25541,"dataId":12604,"sourceLine":75,"uncertain":true},
+    {"id":"p2-63c5-3","phase":"P2","atMs":17900,"name":"Ascalon's Might","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":25541,"dataId":12604,"sourceLine":76,"uncertain":true},
+    {"id":"p2-63df-1","phase":"P2","atMs":61300,"name":"Conviction","kind":"other","damageType":"magical","area":"aoe","actionId":25567,"dataId":9020,"sourceLine":100,"uncertain":true},
+    {"id":"p2-63c6-1","phase":"P2","atMs":69500,"name":"Ancient Quaga","kind":"raidwide","damageType":"magical","area":"aoe","actionId":25542,"dataId":12604,"sourceLine":103},
+    {"id":"p2-63c7-1","phase":"P2","atMs":79700,"name":"Heavenly Heel","kind":"tankbuster","damageType":"physical","area":"single","actionId":25543,"dataId":12604,"sourceLine":104},
+    {"id":"p2-63c5-4","phase":"P2","atMs":82900,"name":"Ascalon's Might","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":25541,"dataId":12604,"sourceLine":105,"uncertain":true},
+    {"id":"p2-63c5-5","phase":"P2","atMs":84500,"name":"Ascalon's Might","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":25541,"dataId":12604,"sourceLine":106,"uncertain":true},
+    {"id":"p2-63c5-6","phase":"P2","atMs":86200,"name":"Ascalon's Might","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":25541,"dataId":12604,"sourceLine":107,"uncertain":true},
+    {"id":"p2-63e3-1","phase":"P2","atMs":110700,"name":"Sacred Sever","kind":"stack","damageType":"physical","area":"aoe","actionId":25571,"dataId":12592,"sourceLine":113,"uncertain":true},
+    {"id":"p2-63e3-2","phase":"P2","atMs":112500,"name":"Sacred Sever","kind":"stack","damageType":"physical","area":"aoe","actionId":25571,"dataId":12592,"sourceLine":116,"uncertain":true},
+    {"id":"p2-63e3-3","phase":"P2","atMs":114300,"name":"Sacred Sever","kind":"stack","damageType":"physical","area":"aoe","actionId":25571,"dataId":12592,"sourceLine":117,"uncertain":true},
+    {"id":"p2-63e3-4","phase":"P2","atMs":116100,"name":"Sacred Sever","kind":"stack","damageType":"physical","area":"aoe","actionId":25571,"dataId":12592,"sourceLine":118,"uncertain":true},
+    {"id":"p2-62dc-1","phase":"P2","atMs":143600,"name":"Faith Unmoving","kind":"raidwide","damageType":"physical","area":"aoe","actionId":25308,"dataId":12602,"sourceLine":132},
+    {"id":"p2-63be-1","phase":"P2","atMs":164600,"name":"Ultimate End","kind":"raidwide","damageType":"magical","area":"aoe","actionId":25534,"dataId":9020,"sourceLine":138,"uncertain":true},
+    {"id":"p3-6709-1","phase":"P3","atMs":2300,"name":"Final Chorus","kind":"raidwide","damageType":"magical","area":"aoe","actionId":26377,"dataId":9020,"sourceLine":159,"uncertain":true},
+    {"id":"p3-6714-1","phase":"P3","atMs":30500,"name":"Eye of the Tyrant","kind":"stack","damageType":"magical","area":"aoe","actionId":26388,"dataId":12605,"sourceLine":163},
+    {"id":"p3-6714-2","phase":"P3","atMs":52000,"name":"Eye of the Tyrant","kind":"stack","damageType":"magical","area":"aoe","actionId":26388,"dataId":12605,"sourceLine":170},
+    {"id":"p3-671c-1","phase":"P3","atMs":84000,"name":"Soul Tether","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":26396,"dataId":12605,"sourceLine":177,"uncertain":true},
+    {"id":"p4-68ba-1","phase":"P4","atMs":10200,"name":"Resentment","kind":"raidwide","damageType":"magical","area":"aoe","actionId":26810,"dataId":13119,"sourceLine":188,"uncertain":true},
+    {"id":"p4-68bd-1","phase":"P4","atMs":70600,"name":"Steep in Rage","kind":"raidwide","damageType":"magical","area":"aoe","actionId":26813,"dataId":12610,"sourceLine":200,"uncertain":true},
+    {"id":"p5-72a2-1","phase":"P5","atMs":40800,"name":"Skyward Leap","kind":"spread","damageType":"magical","area":"aoe","actionId":29346,"dataId":12634,"sourceLine":240,"uncertain":true},
+    {"id":"p5-63c6-1","phase":"P5","atMs":61400,"name":"Ancient Quaga","kind":"raidwide","damageType":"magical","area":"aoe","actionId":25542,"dataId":12611,"sourceLine":257},
+    {"id":"p5-63c7-1","phase":"P5","atMs":71800,"name":"Heavenly Heel","kind":"tankbuster","damageType":"physical","area":"single","actionId":25543,"dataId":12611,"sourceLine":258},
+    {"id":"p5-63c5-1","phase":"P5","atMs":75000,"name":"Ascalon's Might","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":25541,"dataId":12611,"sourceLine":259,"uncertain":true},
+    {"id":"p5-63c5-2","phase":"P5","atMs":76600,"name":"Ascalon's Might","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":25541,"dataId":12611,"sourceLine":260,"uncertain":true},
+    {"id":"p5-63c5-3","phase":"P5","atMs":78200,"name":"Ascalon's Might","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":25541,"dataId":12611,"sourceLine":261,"uncertain":true},
+    {"id":"p5-63c6-2","phase":"P5","atMs":212100,"name":"Ancient Quaga","kind":"raidwide","damageType":"magical","area":"aoe","actionId":25542,"dataId":12611,"sourceLine":291},
+    {"id":"p5-63c7-2","phase":"P5","atMs":222300,"name":"Heavenly Heel","kind":"tankbuster","damageType":"physical","area":"single","actionId":25543,"dataId":12611,"sourceLine":292},
+    {"id":"p5-63c5-4","phase":"P5","atMs":225400,"name":"Ascalon's Might","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":25541,"dataId":12611,"sourceLine":293,"uncertain":true},
+    {"id":"p5-63c5-5","phase":"P5","atMs":227000,"name":"Ascalon's Might","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":25541,"dataId":12611,"sourceLine":294,"uncertain":true},
+    {"id":"p5-63c5-6","phase":"P5","atMs":228600,"name":"Ascalon's Might","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":25541,"dataId":12611,"sourceLine":295,"uncertain":true},
+    {"id":"p6-6d3d-1","phase":"P6","atMs":18500,"name":"Staggering Breath","kind":"conditional-tankbuster","damageType":"magical","area":"aoe","actionId":27965,"dataId":9020,"sourceLine":315,"uncertain":true},
+    {"id":"p6-6d42-1","phase":"P6","atMs":37000,"name":"Akh Afah","kind":"stack","damageType":"magical","area":"aoe","actionId":27970,"dataId":12613,"sourceLine":317},
+    {"id":"p6-6d29-1","phase":"P6","atMs":50900,"name":"Hallowed Plume","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":27945,"dataId":9020,"sourceLine":321,"uncertain":true},
+    {"id":"p6-6d46-1","phase":"P6","atMs":75900,"name":"Akh Morn","kind":"stack","damageType":"magical","area":"aoe","actionId":27974,"dataId":12612,"sourceLine":329},
+    {"id":"p6-6d47-1","phase":"P6","atMs":77600,"name":"Akh Morn","kind":"stack","damageType":"magical","area":"aoe","actionId":27975,"dataId":12612,"sourceLine":332,"uncertain":true},
+    {"id":"p6-6d47-2","phase":"P6","atMs":79200,"name":"Akh Morn","kind":"stack","damageType":"magical","area":"aoe","actionId":27975,"dataId":12612,"sourceLine":333,"uncertain":true},
+    {"id":"p6-6d47-3","phase":"P6","atMs":80800,"name":"Akh Morn","kind":"stack","damageType":"magical","area":"aoe","actionId":27975,"dataId":12612,"sourceLine":334,"uncertain":true},
+    {"id":"p6-742c-1","phase":"P6","atMs":89900,"name":"Entangled Flames","kind":"stack","damageType":"magical","area":"aoe","actionId":29740,"dataId":9020,"sourceLine":338,"uncertain":true},
+    {"id":"p6-742b-1","phase":"P6","atMs":89900,"name":"Spreading Flames","kind":"spread","damageType":"magical","area":"aoe","actionId":29739,"dataId":9020,"sourceLine":337,"uncertain":true},
+    {"id":"p6-6d42-2","phase":"P6","atMs":106100,"name":"Akh Afah","kind":"stack","damageType":"magical","area":"aoe","actionId":27970,"dataId":12613,"sourceLine":342},
+    {"id":"p6-6d29-2","phase":"P6","atMs":118200,"name":"Hallowed Plume","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":27945,"dataId":9020,"sourceLine":345,"uncertain":true},
+    {"id":"p6-6d3a-1","phase":"P6","atMs":138600,"name":"Holy Orb","kind":"conditional-tankbuster","damageType":"magical","area":"aoe","actionId":27962,"dataId":9020,"sourceLine":351,"uncertain":true},
+    {"id":"p6-6d39-1","phase":"P6","atMs":138600,"name":"Dark Orb","kind":"conditional-tankbuster","damageType":"magical","area":"aoe","actionId":27961,"dataId":9020,"sourceLine":353,"uncertain":true},
+    {"id":"p6-70e7-1","phase":"P6","atMs":158100,"name":"Touchdown","kind":"raidwide","damageType":"physical","area":"aoe","actionId":28903,"dataId":9020,"sourceLine":359,"uncertain":true},
+    {"id":"p7-71e4-1","phase":"P7","atMs":0,"name":"Shockwave","kind":"raidwide","damageType":"magical","area":"aoe","actionId":29156,"dataId":9020,"sourceLine":409,"uncertain":true},
+    {"id":"p7-7438-1","phase":"P7","atMs":15800,"name":"Alternative End","kind":"raidwide","damageType":"magical","area":"aoe","actionId":29752,"dataId":9020,"sourceLine":412,"uncertain":true},
+    {"id":"p7-730c-1","phase":"P7","atMs":57000,"name":"Akh Morn's Edge","kind":"stack","damageType":"magical","area":"aoe","actionId":29452,"dataId":9020,"sourceLine":422,"uncertain":true},
+    {"id":"p7-6d9a-1","phase":"P7","atMs":83900,"name":"Gigaflare's Edge","kind":"raidwide","damageType":"magical","area":"aoe","actionId":28058,"dataId":9020,"sourceLine":429,"uncertain":true},
+    {"id":"p7-730c-2","phase":"P7","atMs":135600,"name":"Akh Morn's Edge","kind":"stack","damageType":"magical","area":"aoe","actionId":29452,"dataId":9020,"sourceLine":443,"uncertain":true},
+    {"id":"p7-730c-3","phase":"P7","atMs":215500,"name":"Akh Morn's Edge","kind":"stack","damageType":"magical","area":"aoe","actionId":29452,"dataId":9020,"sourceLine":463,"uncertain":true},
+    {"id":"p7-730f-1","phase":"P7","atMs":246300,"name":"Morn Afah's Edge","kind":"stack","damageType":"magical","area":"aoe","actionId":29455,"dataId":9020,"sourceLine":470,"uncertain":true}
+  ]
+}

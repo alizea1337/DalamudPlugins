@@ -1,0 +1,122 @@
+{
+  "fight": "UWU",
+  "source": "https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/04-sb/ultimate/ultima_weapon_ultimate.txt",
+  "phases": [
+    {
+      "id": "P1",
+      "origin": "Confirmed pull",
+      "checkpoint": true,
+      "anchors": [
+        {"id":"p1-2b53-1-cast","name":"Slipstream","atMs":6300,"actionId":11091,"dataId":8722,"durationMs":2500,"sourceLine":18,"evidence":"StartsUsing"},
+        {"id":"p1-2b53-2-cast","name":"Slipstream","atMs":21700,"actionId":11091,"dataId":8722,"durationMs":2500,"sourceLine":23,"evidence":"trigger+cast"},
+        {"id":"p1-2b54-1-cast","name":"Mistral Shriek","atMs":39200,"actionId":11092,"dataId":8722,"durationMs":3000,"sourceLine":29,"evidence":"cast"},
+        {"id":"p1-2b48-1-cast","name":"Friction","atMs":49500,"actionId":11080,"dataId":8722,"durationMs":2000,"sourceLine":30,"evidence":"cast"},
+        {"id":"p1-2b48-2-cast","name":"Friction","atMs":55600,"actionId":11080,"dataId":8722,"durationMs":2000,"sourceLine":31,"evidence":"cast"},
+        {"id":"p1-2b55-1-cast","name":"Aerial Blast","atMs":73800,"actionId":11093,"dataId":8722,"durationMs":3000,"sourceLine":35,"evidence":"trigger+cast"},
+        {"id":"p1-2b4e-1-cast","name":"Wicked Wheel","atMs":97200,"actionId":11086,"dataId":8722,"durationMs":3000,"sourceLine":39,"evidence":"trigger+cast"},
+        {"id":"p1-2b53-3-cast","name":"Slipstream","atMs":119300,"actionId":11091,"dataId":8722,"durationMs":2500,"sourceLine":42,"evidence":"trigger+cast"},
+        {"id":"p1-2b53-4-cast","name":"Slipstream","atMs":139700,"actionId":11091,"dataId":8722,"durationMs":2500,"sourceLine":47,"evidence":"trigger+cast"},
+        {"id":"p1-2b4e-2-cast","name":"Wicked Wheel","atMs":147600,"actionId":11086,"dataId":8722,"durationMs":3000,"sourceLine":48,"evidence":"trigger+cast"},
+        {"id":"p1-2b53-5-cast","name":"Slipstream","atMs":160900,"actionId":11091,"dataId":8722,"durationMs":2500,"sourceLine":51,"evidence":"trigger+cast"}
+      ]
+    },
+    {
+      "id": "P2",
+      "origin": "Ifrit starts the first Crimson Cyclone after Garuda",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p2-2b5f-1-cast","name":"Crimson Cyclone","atMs":0,"actionId":11103,"dataId":8730,"durationMs":3000,"sourceLine":58,"evidence":"StartsUsing"},
+        {"id":"p2-2b5e-1-cast","name":"Hellfire","atMs":7100,"actionId":11102,"dataId":8730,"durationMs":3000,"sourceLine":62,"evidence":"trigger+cast"},
+        {"id":"p2-2b5b-1-cast","name":"Inferno Howl","atMs":40700,"actionId":11099,"dataId":8730,"durationMs":2000,"sourceLine":69,"evidence":"trigger+cast"},
+        {"id":"p2-2b5e-2-cast","name":"Hellfire","atMs":69900,"actionId":11102,"dataId":8730,"durationMs":3000,"sourceLine":76,"evidence":"StartsUsing"},
+        {"id":"p2-2b5b-2-cast","name":"Inferno Howl","atMs":79200,"actionId":11099,"dataId":8730,"durationMs":2000,"sourceLine":78,"evidence":"trigger+cast"},
+        {"id":"p2-2b5f-2-cast","name":"Crimson Cyclone","atMs":91300,"actionId":11103,"dataId":8730,"durationMs":3000,"sourceLine":83,"evidence":"cast"},
+        {"id":"p2-2b5b-3-cast","name":"Inferno Howl","atMs":97200,"actionId":11099,"dataId":8730,"durationMs":2000,"sourceLine":84,"evidence":"trigger+cast"}
+      ]
+    },
+    {
+      "id": "P3",
+      "origin": "Titan starts the first Geocrush",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p3-2cfd-1-cast","name":"Geocrush","atMs":0,"actionId":11517,"dataId":8727,"durationMs":3000,"sourceLine":105,"evidence":"StartsUsing"},
+        {"id":"p3-2b90-1-cast","name":"Earthen Fury","atMs":5300,"actionId":11152,"dataId":8727,"durationMs":3000,"sourceLine":108,"evidence":"cast"},
+        {"id":"p3-2b66-1-cast","name":"Geocrush","atMs":29800,"actionId":11110,"dataId":8727,"durationMs":3000,"sourceLine":114,"evidence":"cast"},
+        {"id":"p3-2b67-1-cast","name":"Upheaval","atMs":37100,"actionId":11111,"dataId":8727,"durationMs":4000,"sourceLine":118,"evidence":"cast"},
+        {"id":"p3-2b66-2-cast","name":"Geocrush","atMs":83300,"actionId":11110,"dataId":8727,"durationMs":3000,"sourceLine":129,"evidence":"cast"}
+      ]
+    },
+    {
+      "id": "P4",
+      "origin": "Freefire action before Lahabrea",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p4-2b72-1-cast","name":"Self-detonate","atMs":3000,"actionId":11122,"dataId":8733,"durationMs":12000,"sourceLine":160,"evidence":"StartsUsing"},
+        {"id":"p4-2b74-1-cast","name":"Dark IV","atMs":24200,"actionId":11124,"dataId":8732,"durationMs":17000,"sourceLine":163,"evidence":"StartsUsing"},
+        {"id":"p4-2b8b-1-cast","name":"Ultima","atMs":45400,"actionId":11147,"dataId":8734,"durationMs":5000,"sourceLine":165,"evidence":"StartsUsing"}
+      ]
+    },
+    {
+      "id": "P5",
+      "origin": "The Ultima Weapon starts its first Tank Purge",
+      "checkpoint": false,
+      "anchors": [
+        {"id":"p5-2b87-1-cast","name":"Tank Purge","atMs":0,"actionId":11143,"dataId":8734,"durationMs":4000,"sourceLine":171,"evidence":"StartsUsing"},
+        {"id":"p5-2b7b-1-cast","name":"Homing Lasers","atMs":9400,"actionId":11131,"dataId":8734,"durationMs":3000,"sourceLine":174,"evidence":"cast"},
+        {"id":"p5-2b76-1-cast","name":"Ultimate Predation","atMs":20500,"actionId":11126,"dataId":8734,"durationMs":3000,"sourceLine":178,"evidence":"StartsUsing"},
+        {"id":"p5-2b7d-1-cast","name":"Radiant Plume","atMs":66700,"actionId":11133,"dataId":8734,"durationMs":3200,"sourceLine":197,"evidence":"cast"},
+        {"id":"p5-2b7e-1-cast","name":"Landslide","atMs":72700,"actionId":11134,"dataId":8734,"durationMs":2200,"sourceLine":200,"evidence":"cast"},
+        {"id":"p5-2b7b-2-cast","name":"Homing Lasers","atMs":91500,"actionId":11131,"dataId":8734,"durationMs":3000,"sourceLine":208,"evidence":"cast"},
+        {"id":"p5-2d4c-1-cast","name":"Ultimate Annihilation","atMs":98800,"actionId":11596,"dataId":8734,"durationMs":3000,"sourceLine":212,"evidence":"StartsUsing"},
+        {"id":"p5-2b87-2-cast","name":"Tank Purge","atMs":134800,"actionId":11143,"dataId":8734,"durationMs":4000,"sourceLine":234,"evidence":"cast"},
+        {"id":"p5-2b7b-3-cast","name":"Homing Lasers","atMs":151200,"actionId":11131,"dataId":8734,"durationMs":3000,"sourceLine":239,"evidence":"cast"},
+        {"id":"p5-2b7d-2-cast","name":"Radiant Plume","atMs":161200,"actionId":11133,"dataId":8734,"durationMs":3200,"sourceLine":241,"evidence":"cast"},
+        {"id":"p5-2b7b-4-cast","name":"Homing Lasers","atMs":176200,"actionId":11131,"dataId":8734,"durationMs":3000,"sourceLine":246,"evidence":"cast"},
+        {"id":"p5-2d4d-1-cast","name":"Ultimate Suppression","atMs":192000,"actionId":11597,"dataId":8734,"durationMs":3000,"sourceLine":253,"evidence":"StartsUsing"},
+        {"id":"p5-2b82-1-cast","name":"Light Pillar","atMs":209700,"actionId":11138,"dataId":8734,"durationMs":2000,"sourceLine":261,"evidence":"cast"},
+        {"id":"p5-2b87-3-cast","name":"Tank Purge","atMs":229200,"actionId":11143,"dataId":8734,"durationMs":4000,"sourceLine":275,"evidence":"cast"},
+        {"id":"p5-2b8b-1-cast","name":"Ultima","atMs":239500,"actionId":11147,"dataId":8734,"durationMs":5000,"sourceLine":277,"evidence":"trigger+cast"},
+        {"id":"p5-2b88-1-cast","name":"Aetheric Boom","atMs":250700,"actionId":11144,"dataId":8734,"durationMs":4000,"sourceLine":278,"evidence":"cast"}
+      ]
+    }
+  ],
+  "hits": [
+    {"id":"p1-2b42-1","phase":"P1","atMs":11400,"name":"Mistral Song","kind":"other","damageType":"magical","area":"aoe","actionId":11074,"dataId":8722,"sourceLine":20},
+    {"id":"p1-2b50-1","phase":"P1","atMs":27600,"name":"Downburst","kind":"other","damageType":"physical","area":"aoe","actionId":11088,"dataId":8722,"sourceLine":24},
+    {"id":"p1-2b55-1","phase":"P1","atMs":76800,"name":"Aerial Blast","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11093,"dataId":8722,"sourceLine":35},
+    {"id":"p1-2b49-1","phase":"P1","atMs":125000,"name":"Mesohigh","kind":"other","damageType":"magical","area":"aoe","actionId":11081,"dataId":8723,"sourceLine":44},
+    {"id":"p2-2b5e-1","phase":"P2","atMs":10100,"name":"Hellfire","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11102,"dataId":8730,"sourceLine":62},
+    {"id":"p2-2b56-1","phase":"P2","atMs":21200,"name":"Incinerate","kind":"tankbuster","damageType":"unknown","area":"aoe","actionId":11094,"dataId":8730,"sourceLine":64},
+    {"id":"p2-2b56-2","phase":"P2","atMs":24300,"name":"Incinerate","kind":"tankbuster","damageType":"unknown","area":"aoe","actionId":11094,"dataId":8730,"sourceLine":65},
+    {"id":"p2-2b56-3","phase":"P2","atMs":28400,"name":"Incinerate","kind":"tankbuster","damageType":"unknown","area":"aoe","actionId":11094,"dataId":8730,"sourceLine":66},
+    {"id":"p2-2b5e-2","phase":"P2","atMs":72900,"name":"Hellfire","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11102,"dataId":8730,"sourceLine":77},
+    {"id":"p2-2b5d-1","phase":"P2","atMs":109600,"name":"Flaming Crush","kind":"stack","damageType":"magical","area":"aoe","actionId":11101,"dataId":8730,"sourceLine":85},
+    {"id":"p2-2b56-4","phase":"P2","atMs":133600,"name":"Incinerate","kind":"tankbuster","damageType":"unknown","area":"aoe","actionId":11094,"dataId":8730,"sourceLine":92},
+    {"id":"p2-2b56-5","phase":"P2","atMs":136700,"name":"Incinerate","kind":"tankbuster","damageType":"unknown","area":"aoe","actionId":11094,"dataId":8730,"sourceLine":93},
+    {"id":"p2-2b56-6","phase":"P2","atMs":140800,"name":"Incinerate","kind":"tankbuster","damageType":"unknown","area":"aoe","actionId":11094,"dataId":8730,"sourceLine":94},
+    {"id":"p2-2b5d-2","phase":"P2","atMs":156000,"name":"Flaming Crush","kind":"stack","damageType":"magical","area":"aoe","actionId":11101,"dataId":8730,"sourceLine":100},
+    {"id":"p3-2cfd-1","phase":"P3","atMs":3000,"name":"Geocrush","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11517,"dataId":8727,"sourceLine":106},
+    {"id":"p3-2b90-1","phase":"P3","atMs":8300,"name":"Earthen Fury","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11152,"dataId":8727,"sourceLine":108},
+    {"id":"p3-2b62-1","phase":"P3","atMs":16400,"name":"Rock Buster","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":11106,"dataId":8727,"sourceLine":109},
+    {"id":"p3-2b63-1","phase":"P3","atMs":19500,"name":"Mountain Buster","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":11107,"dataId":8727,"sourceLine":110},
+    {"id":"p3-2b66-1","phase":"P3","atMs":32800,"name":"Geocrush","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11110,"dataId":8727,"sourceLine":114},
+    {"id":"p3-2b67-1","phase":"P3","atMs":41100,"name":"Upheaval","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11111,"dataId":8727,"sourceLine":118},
+    {"id":"p3-2c18-1","phase":"P3","atMs":54200,"name":"Tumult","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11288,"dataId":8727,"sourceLine":123,"uncertain":true},
+    {"id":"p3-2b66-2","phase":"P3","atMs":86300,"name":"Geocrush","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11110,"dataId":8727,"sourceLine":129},
+    {"id":"p3-2b62-2","phase":"P3","atMs":140000,"name":"Rock Buster","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":11106,"dataId":8727,"sourceLine":147},
+    {"id":"p3-2b63-2","phase":"P3","atMs":144000,"name":"Mountain Buster","kind":"tankbuster","damageType":"physical","area":"aoe","actionId":11107,"dataId":8727,"sourceLine":148},
+    {"id":"p4-2cf5-1","phase":"P4","atMs":0,"name":"Freefire","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11509,"dataId":9020,"sourceLine":158,"uncertain":true},
+    {"id":"p4-2b8b-1","phase":"P4","atMs":50400,"name":"Ultima","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11147,"dataId":8734,"sourceLine":166},
+    {"id":"p5-2b87-1","phase":"P5","atMs":4000,"name":"Tank Purge","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11143,"dataId":8734,"sourceLine":172},
+    {"id":"p5-2b7b-1","phase":"P5","atMs":12400,"name":"Homing Lasers","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":11131,"dataId":8734,"sourceLine":174},
+    {"id":"p5-2b7a-1","phase":"P5","atMs":17400,"name":"Viscous Aetheroplasm","kind":"stack","damageType":"magical","area":"aoe","actionId":11130,"dataId":9020,"sourceLine":175,"uncertain":true},
+    {"id":"p5-2b7b-2","phase":"P5","atMs":94500,"name":"Homing Lasers","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":11131,"dataId":8734,"sourceLine":208},
+    {"id":"p5-2b87-2","phase":"P5","atMs":138800,"name":"Tank Purge","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11143,"dataId":8734,"sourceLine":234},
+    {"id":"p5-2b7b-3","phase":"P5","atMs":154200,"name":"Homing Lasers","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":11131,"dataId":8734,"sourceLine":239},
+    {"id":"p5-2b78-1","phase":"P5","atMs":167500,"name":"Diffractive Laser","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":11128,"dataId":8734,"sourceLine":242},
+    {"id":"p5-2b7b-4","phase":"P5","atMs":179200,"name":"Homing Lasers","kind":"tankbuster","damageType":"magical","area":"aoe","actionId":11131,"dataId":8734,"sourceLine":246},
+    {"id":"p5-2b87-3","phase":"P5","atMs":233200,"name":"Tank Purge","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11143,"dataId":8734,"sourceLine":275},
+    {"id":"p5-2b8b-1","phase":"P5","atMs":244500,"name":"Ultima","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11147,"dataId":8734,"sourceLine":277},
+    {"id":"p5-2b88-1","phase":"P5","atMs":254700,"name":"Aetheric Boom","kind":"raidwide","damageType":"magical","area":"aoe","actionId":11144,"dataId":8734,"sourceLine":278}
+  ]
+}

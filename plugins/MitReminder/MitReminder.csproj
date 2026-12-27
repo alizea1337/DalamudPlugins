@@ -11,6 +11,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="NOTICE.md;LICENSE-cactbot.txt" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="src/Data/*.json" LogicalName="MitReminder.Data.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
