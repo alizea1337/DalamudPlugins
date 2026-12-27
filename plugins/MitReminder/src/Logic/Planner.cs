@@ -1,0 +1,128 @@
+namespace MitReminder.Logic;
+
+internal sealed record Planned(Assignment Use, Mechanic Hit, Skill? Skill, string? Job)
+{
+    public int Press => Hit.AtMs + Use.OffsetMs;
+    public string? Problem { get; set; }
+    public bool Active => Use.Enabled != false && Problem == null;
+}
+
+internal static class Planner
+{
+    // One result per use, in the same order, even when two mechanics happen at the same time.
+    public static Planned[] Check(Plan plan, string? slot = null, string? actualJob = null, int? actualLevel = null)
+    {
+        int sync = Encounter.Find(plan.Fight)!.Level;
+        var events = plan.Events.ToDictionary(e => e.Id);
+        var rows = new Planned[plan.Uses.Count];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var use = plan.Uses[i];
+            var level = use.Slot == slot && actualLevel.HasValue ? Math.Min(sync, actualLevel.Value) : sync;
+            var job = use.Slot == slot && actualJob != null ? actualJob : plan.Jobs?.GetValueOrDefault(use.Slot);
+            var skill = Actions.Find(use.Action, level);
+            var row = rows[i] = new Planned(use, events[use.Event], skill, job);
+            if (skill == null)
+                row.Problem = "Choose a known defensive action.";
+            else
+                row.Problem = CheckUse(row, skill, level, events);
+        }
+        var known = rows.Where(r => r.Use.Enabled != false && r.Skill != null).OrderBy(r => r.Press).ToArray();
+        foreach (var group in known.GroupBy(r => (r.Hit.Phase, r.Use.Slot, r.Skill!.CdGroup)))
+            foreach (var path in Paths(group))
+                CheckRecasts(path);
+        foreach (var group in known.Where(r => r.Skill!.Conflict != null).GroupBy(r => (r.Hit.Phase, r.Skill!.Conflict)))
+            foreach (var path in Paths(group))
+                CheckOverlaps(path);
+        return rows;
+    }
+
+    private static string? CheckUse(Planned row, Skill skill, int level, Dictionary<string, Mechanic> events)
+    {
+        var use = row.Use;
+        if (row.Job != null && !skill.Available(row.Job, level))
+            return $"{row.Job} cannot use {use.Action} at level {level}.";
+        if (level < skill.MinLevel || level > skill.MaxLevel)
+            return $"{use.Action} is unavailable at level {level}.";
+        if (!skill.ValidTarget(use))
+            return "Check the party target for this action.";
+        if (row.Press < 0 || row.Hit.Kind == "preparation")
+            return "Pre-pull reminders need a verified countdown.";
+        if (row.Hit.Kind == "conditional-tankbuster")
+            return "Confirm the tankbuster variant first.";
+        if (skill.MagicOnly && row.Hit.DamageType == "physical")
+            return "This action protects against magic only.";
+        if (use.Covers != null && (skill.OneHitOnly || skill.Effect == "shield"))
+            return "A single hit may consume this effect.";
+        if (row.Hit.Kind is not ("custom" or "cast") && row.Press + skill.CastMs >= row.Hit.AtMs)
+            return "Allow time for the action to take effect before the hit.";
+        var end = row.Press + skill.CastMs + skill.DurationMs;
+        if ((skill.DurationMs > 0 && end <= row.Hit.AtMs) ||
+            use.Covers?.Any(id => events[id].AtMs >= end) == true)
+            return "The planned duration does not cover every hit.";
+        return null;
+    }
+
+    private static IEnumerable<IEnumerable<Planned>> Paths(IEnumerable<Planned> group)
+    {
+        var branches = group.Select(r => r.Hit.Branch).OfType<string>().Distinct().ToArray();
+        if (branches.Length == 0)
+            yield return group;
+        foreach (var branch in branches)
+            yield return group.Where(r => r.Hit.Branch == null || r.Hit.Branch == branch);
+    }
+
+    private static void CheckRecasts(IEnumerable<Planned> rows)
+    {
+        // Charges replenish sequentially, even when two were spent almost together.
+        var pending = new Queue<(int Ready, Planned Row)>();
+        int ready = 0;
+        foreach (var row in rows)
+        {
+            while (pending.TryPeek(out var first) && first.Ready <= row.Press)
+                pending.Dequeue();
+            if (pending.Count >= row.Skill!.Charges)
+            {
+                var reason = $"Shared recast needs {pending.Peek().Ready - row.Press} ms longer.";
+                row.Problem ??= reason;
+                foreach (var item in pending)
+                    item.Row.Problem ??= reason;
+                continue;
+            }
+            ready = Math.Max(ready, row.Press) + row.Skill.RecastMs;
+            pending.Enqueue((ready, row));
+        }
+    }
+
+    private static void CheckOverlaps(IEnumerable<Planned> rows)
+    {
+        Planned? longest = null;
+        foreach (var row in rows)
+        {
+            int end = longest == null ? 0 : longest.Press + longest.Skill!.DurationMs;
+            if (longest != null && end > row.Press)
+            {
+                longest.Problem ??= "These effects do not stack.";
+                row.Problem ??= "These effects do not stack.";
+            }
+            if (row.Press + row.Skill!.DurationMs >= end)
+                longest = row;
+        }
+    }
+
+    public static Skill? Suggest(Plan plan, int index, string job, int level)
+    {
+        var use = plan.Uses[index];
+        var hit = plan.Events.First(e => e.Id == use.Event);
+        if (use.Action != "Feint" || hit.DamageType is not ("magical" or "physical" or "mixed"))
+            return null;
+        string replacement = job switch
+        {
+            "BRD" => "Troubadour", "MCH" => "Tactician", "DNC" => "Shield Samba", _ => "Addle"
+        };
+        var proposed = plan with { Uses = [.. plan.Uses] };
+        proposed.Uses[index] = use with { Action = replacement };
+        var row = Check(proposed, use.Slot, job, level)[index];
+        return row.Active ? row.Skill : null;
+    }
+}

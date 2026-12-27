@@ -55,8 +55,10 @@ internal static class PlanRules
         foreach (var use in plan.Uses)
         {
             CheckRow(events, use.Event, use.Slot, use.Action, use.Target, use.OffsetMs, use.Covers);
+            var skill = Actions.Find(use.Action, Encounter.Find(plan.Fight)!.Level);
+            Require(skill == null || skill.ValidTarget(use), "Invalid party target. Keep uncertain targets in review.");
             var hit = events[use.Event];
-            Require(presses.Add((hit.Phase, hit.Branch, use.Slot, use.Action.ToUpperInvariant(), hit.AtMs + use.OffsetMs)),
+            Require(presses.Add((hit.Phase, hit.Branch, use.Slot, skill?.Name ?? use.Action.ToUpperInvariant(), hit.AtMs + use.OffsetMs)),
                 "Use one assignment and link additional hits to it.");
         }
 

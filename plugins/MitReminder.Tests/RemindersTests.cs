@@ -1,0 +1,74 @@
+namespace MitReminder.Tests;
+
+public class RemindersTests
+{
+    private static ReminderQueue Queue(string job = "DRG", string slot = "M1") =>
+        new(Planner.Check(Exchange.Read(ExchangeTests.Example()), slot, job, 100), slot, 2000);
+
+    [Fact]
+    public void The_fixer_has_a_single_bounded_warning_and_cannot_reappear_after_expiry()
+    {
+        var clock = new Timeline(TimelineTests.TwoPhases);
+        var queue = Queue();
+        clock.Begin(0);
+        Assert.Null(queue.Next(clock.Update(10600, [])));
+        var warning = queue.Next(clock.Update(10600, [TimelineTests.Fixer]))!.Value;
+        Assert.Equal(7549u, warning.Skill.Id);
+        Assert.Equal(123u, warning.Actor);
+        Assert.Equal(2000, warning.RemainingMs);
+        Assert.Equal(0, queue.Next(clock.Update(12600, []))?.RemainingMs);
+        Assert.NotNull(queue.Next(clock.Update(14599, [])));
+        Assert.Null(queue.Next(clock.Update(14600, [])));
+        Assert.Null(queue.Next(new Position("P1", 14400, 123)));
+    }
+
+    [Fact]
+    public void Own_use_loss_of_sync_and_late_join_cannot_replay_a_warning()
+    {
+        var queue = Queue();
+        var now = new Position("P1", 10700, 123);
+        Assert.NotNull(queue.Next(now));
+        queue.Used(7560);
+        Assert.NotNull(queue.Next(now));
+        queue.Used(7549);
+        Assert.Null(queue.Next(now));
+        queue.Reset();
+        Assert.NotNull(queue.Next(now));
+        Assert.Null(queue.Next(null));
+        Assert.Null(queue.Next(now));
+        queue.Reset();
+        Assert.Null(queue.Next(now with { TimeMs = 13000 }));
+        Assert.Null(queue.Next(now));
+        Assert.Null(Queue("RDM").Next(now));
+        Assert.Null(Queue("RDM", "R2").Next(now));
+        Assert.Equal(7560u, Queue("RDM", "R2").Next(new Position("P2", 10200, 124))?.Skill.Id);
+    }
+
+    [Fact]
+    public void The_pull_uses_its_own_snapshot_and_a_covered_hit_never_cues_a_second_press()
+    {
+        var plan = Exchange.Read(ExchangeTests.Example());
+        var queue = new ReminderQueue(Planner.Check(plan, "M2", "SAM", 100), "M2", 2000);
+        plan.Uses.Clear();
+        Assert.NotNull(queue.Next(new Position("P1", 94000, 123)));
+        Assert.Null(queue.Next(new Position("P1", 105300, 123)));
+    }
+
+    [Theory]
+    [InlineData("preparation", "Rampart", "WAR", -4000, 0)]
+    [InlineData("custom", "Rampart", "WAR", 0, 1)]
+    [InlineData("custom", "Feint", "DRG", 0, 1)]
+    [InlineData("raidwide", "Feint", "DRG", -500, 0)]
+    [InlineData("raidwide", "Hallowed Ground", "PLD", -3000, 0)]
+    public void Unknown_preparations_and_unchecked_actions_never_show(string kind, string action, string job, int offset, int count)
+    {
+        var plan = Exchange.Read(ExchangeTests.Example()) with
+        {
+            Events = [new("a", "P1", kind == "preparation" ? 0 : 5000, "A", kind)],
+            Uses = [new("a", "MT", action, offset)]
+        };
+        var queue = new ReminderQueue(Planner.Check(plan, "MT", job, 100), "MT", 2000);
+        Assert.Equal(count == 1, queue.Next(new Position("P1", 3000, 123)) != null);
+        Assert.Null(queue.Next(new Position("P1", 6000, 123)));
+    }
+}

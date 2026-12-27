@@ -10,4 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="src/Data/*.json" LogicalName="MitReminder.Data.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

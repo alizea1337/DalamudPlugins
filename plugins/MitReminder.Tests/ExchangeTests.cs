@@ -71,4 +71,14 @@ public class ExchangeTests
         plan.Review.AddRange(Enumerable.Repeat(new Question("B1", new string('漢', 260)), 800));
         Assert.Throws<InvalidDataException>(() => Exchange.Write(plan));
     }
+
+    [Fact]
+    public void Rejects_a_hostile_assignment_aimed_at_a_party_member_and_duplicate_presses()
+    {
+        var plan = Exchange.Read(Example());
+        var wrong = Example().Replace("\"action\": \"Feint\"", "\"target\":\"OT\", \"action\": \"Feint\"");
+        Assert.Throws<InvalidDataException>(() => Exchange.Read(wrong));
+        plan.Uses.Add(plan.Uses[1] with { Event = "p1-buster-1", Covers = null });
+        Assert.Throws<InvalidDataException>(() => Exchange.Write(plan));
+    }
 }
