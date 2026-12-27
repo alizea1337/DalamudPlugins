@@ -17,14 +17,9 @@ https://raw.githubusercontent.com/alizea1337/DalamudPlugins/main/repo.json
 |---|---|---|
 | [Gambit](plugins/Gambit) | Triple Triad match advice, optional autoplay, deck advice, an NPC tour and statistics. | stable |
 | [Keystroke](plugins/Keystroke) | Automates Keybound Brawler typing with humanized input, auto-queue and reward tracking. | stable |
+| [MitReminder](plugins/MitReminder) | Plan group mitigation, [import raid sheets with an AI assistant](plugins/MitReminder/AI-IMPORT.md) and see reminders for your position. | stable |
 | [Provenance](plugins/Provenance) | Turns a Teamcraft list into finished items: gathers, buys and crafts every material for you. | stable |
 | [Tenpai](plugins/Tenpai) | Doman Mahjong tile advice, optional autoplay and statistics. | stable |
-
-## Mitigation planning
-
-[MitReminder](plugins/MitReminder/README.md) is a standalone development plugin for editing and sharing
-mitigation plans. See the [AI import guide](plugins/MitReminder/AI-IMPORT.md) for templates from raid sheets.
-In-game verification is pending and the plugin is outside the release feed.
 
 ## Releasing
 

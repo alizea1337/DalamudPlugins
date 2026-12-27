@@ -10,7 +10,7 @@
   PROVENANCE_REQUIRE_RAPHAEL=1. Exits non-zero on any failure; the folder is removed either way.
 
 .PARAMETER Plugin
-  Provenance, Keystroke, Tenpai or Gambit.
+  Provenance, Keystroke, Tenpai, Gambit or MitReminder.
 .PARAMETER Version
   The version about to be tagged (optional); also checked against the csproj and the changelog.
 
@@ -18,7 +18,7 @@
   scripts/Check-Release.ps1 -Plugin Provenance
 #>
 param(
-    [Parameter(Mandatory)] [ValidateSet("Provenance", "Keystroke", "Tenpai", "Gambit")] [string] $Plugin,
+    [Parameter(Mandatory)] [ValidateSet("Provenance", "Keystroke", "Tenpai", "Gambit", "MitReminder")] [string] $Plugin,
     [string] $Version = ""
 )
 
