@@ -176,4 +176,65 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         Assert.True(beside.IsComplete && beside.SearchCost != null && beside.Corners.All(c => c.X is <= 16.01f or >= 31.99f || c.Z is <= 16.01f or >= 31.99f), $"{beside}");
         Assert.Equal(straight.Corners, again.Corners);
     }
+
+    /// <summary>A floor, a deck 4 yalms over its far half, one stair between them, and pillars through both.</summary>
+    private static ZoneScene Storeys()
+    {
+        var builder = new ZoneScene.Builder().Floor(0, 0, 64, 48, 0).Floor(30, 0, 64, 48, 4);
+        builder.Place(builder.Mesh([new(22, 0, 38), new(30, 4, 38), new(30, 4, 42), new(22, 0, 42)], [0, 2, 1, 0, 3, 2]), Matrix4x4.Identity);
+        foreach (var (x, z) in new[] { (36f, 10f), (44f, 22f), (52f, 14f), (40f, 34f), (56f, 32f), (48f, 6f) })
+            builder.Block(new(x - 1.5f, 0, z - 1.5f), new(x + 1.5f, 8, z + 1.5f));
+        return builder.Build();
+    }
+
+    [Theory]
+    [InlineData(0f), InlineData(4f)]
+    public void OnEitherOfTwoStoreysTheCornersOfTheOtherAreNothing(float storey)
+    {
+        using var map = Map(Storeys(), Small);
+        var reference = new WayReference(map, y => MathF.Abs(y - storey) < 0.5f);
+        var random = new Random(8);
+        var ways = 0;
+        for (var i = 0; i < 60; i++)
+        {
+            Vector3 On() => reference.Draw(random) with { Y = storey };
+            Vector3 a, b;
+            do (a, b) = (On(), On()); while (a.X < 32 || b.X < 32);
+            // The other storey first, so that its corners were seen by the same searcher.
+            map.FindPath(a with { Y = 4 - storey }, b with { Y = 4 - storey }, 1f, 1f);
+
+            var path = map.FindPath(a, b, 0.05f, 1f);
+
+            // The blocks are hollow: a point drawn inside one has no way out, for either.
+            var best = reference.Shortest(a, b);
+            Assert.True(best != null == (path.SearchCost != null), $"{a} to {b}: {path}, the reference {best}");
+            if (best == null) continue;
+            ways++;
+            Assert.Equal(best.Value, path.SearchCost!.Value, 0.001);
+            Assert.All(path.Corners, c => Assert.InRange(c.Y, storey - 0.3f, storey + 0.5f));
+        }
+        Assert.True(ways > 40, $"{ways}");
+    }
+
+    [Fact]
+    public void FromOneStoreyToTheOtherTheWayGoesByTheStair()
+    {
+        using var map = Map(Storeys(), Small);
+        Vector3 under = new(50, 0, 10), over = new(50, 4, 10);
+
+        foreach (var (from, to) in new[] { (under, over), (over, under) })
+        {
+            var path = map.FindPath(from, to, 1f, 1f);
+
+            Assert.True(path.IsComplete && path.SearchCost != null, $"{path}");
+            Assert.True(MathF.Abs(path.Corners[^1].Y - to.Y) < 0.5f, $"{path.Corners[^1]}");
+            // Twice from the pillars' field to the stair's top at x 30, and the stair itself twice.
+            Assert.InRange(path.Length, 80f, 100f);
+            for (var i = 1; i < path.Corners.Count; i++)
+            {
+                var (a, b) = (path.Corners[i - 1], path.Corners[i]);
+                Assert.True(MathF.Abs(a.Y - b.Y) <= 0.3f + 0.75f * Vector2.Distance(new(a.X, a.Z), new(b.X, b.Z)), $"{a} to {b} leaves the floor");
+            }
+        }
+    }
 }
