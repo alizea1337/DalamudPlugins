@@ -31,7 +31,7 @@ internal sealed partial class Window
             finally { ImGui.EndCombo(); }
         }
 
-        if (picked != null && item.Action != picked.Name)
+        if (picked != null && current?.Id != picked.Id)
         {
             current = picked;
             item = item with { Action = picked.Name, Target = null };
@@ -75,12 +75,15 @@ internal sealed partial class Window
             actionQuery = "";
             actionScope = ActionScope.Player;
         }
-        var job = item.Slot == Slot && !InDuty && previewJob != "Plan"
-            ? previewJob : Plan.Jobs?.GetValueOrDefault(item.Slot);
+        var planned = Plan.Jobs?.GetValueOrDefault(item.Slot);
+        var preview = item.Slot == Slot && !InDuty && previewJob != "Plan" ? previewJob : null;
         int sync = Encounter.Find(Plan.Fight)!.Level;
-        var player = ActionFilter.ForPlayer(playerJob, playerLevel, sync, job);
-        var position = new ActionFilter(job, sync);
-        bool hasPlayer = playerJob != null && playerLevel > 0;
+        var player = ActionFilter.ForPlayer(playerJob, playerLevel, sync, preview ?? planned);
+        var position = new ActionFilter(planned, sync);
+        bool hasPlayer = playerLevel > 0 && player.Job != null && player.Job == playerJob;
+        bool showPosition = planned != null && position != player;
+        if (player.Job == null || actionScope == ActionScope.Position && !showPosition)
+            actionScope = ActionScope.Player;
         bool changed = false;
 
         void Scope(string label, ActionScope scope, string hint)
@@ -101,16 +104,19 @@ internal sealed partial class Window
 
         if (hasPlayer)
             Scope("My job · " + playerJob, ActionScope.Player, "Actions for the job you are playing." +
-                (job != null && job != playerJob ? $" The plan lists {job} on {item.Slot}." : ""));
-        if (position.Job != null && (!hasPlayer || position != player))
-            Scope(item.Slot + " · " + position.Job, hasPlayer ? ActionScope.Position : ActionScope.Player,
-                $"Actions for {item.Slot} as {position.Job} at the encounter level.");
+                (planned != null && planned != playerJob ? $" The plan lists {planned} on {item.Slot}." : ""));
+        else if (player.Job != null)
+            Scope((preview != null ? "Preview" : item.Slot) + " · " + player.Job, ActionScope.Player,
+                $"Actions for {item.Slot} as {player.Job} at the encounter level.");
+        if (showPosition)
+            Scope(item.Slot + " · " + planned, ActionScope.Position,
+                $"Planned actions for {item.Slot} as {planned} at the encounter level.");
         if (player.Job != null)
             Scope("All jobs", ActionScope.All, "Browse all jobs at the encounter level for this edit.");
 
         var filter = actionScope switch
         {
-            ActionScope.Position when job != null => position,
+            ActionScope.Position => position,
             ActionScope.All => new ActionFilter(null, sync),
             _ => player
         };

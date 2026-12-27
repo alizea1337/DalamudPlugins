@@ -49,10 +49,11 @@ try
     profiles.Replace(topId, top);
     Show("TOP", 985, 510, 1);
     profiles.Replace(topId, top with { Review = [new("Row 6", "Confirm who receives this cooldown.",
-        "p1-7b04-4", "OT", "Heart of Corundum", -2400)] });
+        "p1-7b04-4", "OT", "heart of corundum", -2400)] });
     Show("TOP", 1402, 705, 1, Scenario.MissingTarget);
     profiles.Replace(topId, top);
     Show("M9S", 1402, 550, 1, Scenario.ChangeDuringPick);
+    Show("M9S", 1402, 550, 1, Scenario.PreviewJob);
     Show("M9S", 1402, 550, 1, Scenario.Picker);
     Show("M9S", 1402, 550, 1, Scenario.Picker, keyboard: true);
     var unknown = profiles.Copy(id);
@@ -258,8 +259,18 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
         Click(1270, 340);
         Click(1270, 373);
         Capture("Review-target");
+        if (Renderer.HasColour(Kit.Warning, 14, 180, 662, 700))
+            throw new InvalidOperationException("Reselecting an imported action must not prompt to discard an edit.");
         if (Renderer.HasColour(Kit.Warning, 880, 1380, 402, 492) || !Renderer.HasIcon("Heart of Corundum", 2))
             throw new InvalidOperationException("Choosing a recipient must resolve the warning and keep the press icon.");
+        Click(1010, 303);
+        Capture("Review-reselect");
+        if (!Renderer.HasIcon("Heart of Corundum", 4))
+            throw new InvalidOperationException("A differently capitalised action must still be highlighted.");
+        Key(ImGuiKey.Enter);
+        Frame();
+        if (Renderer.HasColour(Kit.Warning, 880, 1380, 402, 492))
+            throw new InvalidOperationException("Reselecting the same imported action must keep its target.");
         return;
     }
     if (scenario == Scenario.DeleteProfile)
@@ -443,6 +454,34 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
         Frame();
         Click(501, 177);
         Click(820, 240);
+    }
+    if (scenario == Scenario.PreviewJob)
+    {
+        raid.Leave();
+        playerJob = "GNB";
+        playerLevel = 90;
+        Frame();
+        Click(1320, 359);
+        Click(1280, 229); // Preview DRK on R2. The plan still has MCH and the player is on GNB.
+        Click(1010, 250);
+        Capture("Preview-scope");
+        if (!Renderer.HasIcon("Heart of Corundum") || Renderer.HasIcon("Dismantle"))
+            throw new InvalidOperationException("The equipped job must take priority over a simulated job.");
+        Click(1090, 246);
+        Capture("Preview-position");
+        Frame();
+        if (!Renderer.HasIcon("Dismantle") || Renderer.HasIcon("Nebula"))
+            throw new InvalidOperationException("Previewing a different job must leave the saved slot available.");
+        playerJob = null;
+        playerLevel = 0;
+        Frame();
+        TypeText("shadowed");
+        Capture("Preview-fallback");
+        if (!Renderer.HasIcon("Shadowed Vigil", 2) || Renderer.HasIcon("Dismantle"))
+            throw new InvalidOperationException("Missing player data must fall back to the simulated job first.");
+        if (profiles.Copy(id).Jobs?["R2"] != "MCH")
+            throw new InvalidOperationException("Preview replaced the planned R2 job.");
+        return;
     }
     if (scenario == Scenario.UnknownAction)
     {
@@ -684,4 +723,4 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
     }
 }
 
-internal enum Scenario { Normal, Sync, ChangeDuringPick, NewProfile, DeleteProfile, MissingTarget, Picker, UnknownAction }
+internal enum Scenario { Normal, Sync, ChangeDuringPick, NewProfile, DeleteProfile, MissingTarget, Picker, UnknownAction, PreviewJob }
