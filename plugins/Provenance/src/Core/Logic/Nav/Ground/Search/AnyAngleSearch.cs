@@ -1,0 +1,529 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Threading;
+using DotRecast.Core.Numerics;
+using DotRecast.Detour;
+
+namespace Provenance.Core.Logic.Nav.Ground.Search;
+
+/// <summary>How an any-angle search ended.</summary>
+internal enum SearchEnd : byte
+{
+    Found,
+    /// <summary>Everything within reach was looked at and no goal is there.</summary>
+    NoWay,
+    /// <summary>The same, but the ground looked at runs into tiles the map doesn't have yet.</summary>
+    NeedsTiles,
+    /// <summary>Stopped at its limit of nodes, or told to stop. It says nothing about whether there is a way.</summary>
+    GaveUp,
+}
+
+/// <summary>A place a search may end at: a polygon and a point on it.</summary>
+internal readonly record struct Goal(long Polygon, Vector3 At);
+
+/// <summary>
+/// The shortest any-angle way over the ground map's polygons (Polyanya: Cui, Harabor and Grastien, "Compromise-free Pathfinding on a
+/// Navigation Mesh", IJCAI 2017), after <c>vleue/polyanya</c>'s <c>src/instance.rs</c> (MIT, see NOTICE.md), with links, several goals and a
+/// limit. It walks stretches of edges instead of polygons: a node is the last point the way turned at (its root), a stretch of an edge that
+/// can be seen from there, and the polygon behind it. Taking a node on through that polygon gives the stretches seen straight on, and, where
+/// an end of the stretch is an obstacle's corner, those seen after turning there. The first goal taken from the queue is the nearest.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Exact: walking, at its length seen from above, and links at the filter's price. Not known here: slopes (today's price measures a walk
+/// along the surface), water, learned and shipped extra costs and the line to keep away from. A way's <see cref="Cost"/> is thus the least
+/// anything can cost by the filter's prices; <see cref="GroundMap"/> weighs what this search leaves out.
+/// </para>
+/// <para>
+/// Differences from the library: corners have names of their own (tile and number), so floors over each other never cut each other off;
+/// links are nodes, with the point they are taken from; a landing already reached as cheaply is dropped, since on plain ground everything
+/// from there on is the same whichever way one came; a goal on the start's polygon waits in the queue, for a link may be cheaper.
+/// </para>
+/// One search at a time; the buffers stay for the next.
+/// </remarks>
+internal sealed class AnyAngleSearch
+{
+    /// <summary>A search stops after this many nodes (starting value: ten times what the longest way across a large zone took in the lab).</summary>
+    internal const int MostNodes = 1_000_000;
+    /// <summary>Lengths and distances from a line under this are nothing, in yalms.</summary>
+    private const double Near = 1e-7;
+    /// <summary>A corner reached this much dearer than before is dropped: under it, rounding could drop the better of two equals.</summary>
+    private const double Tie = 1e-9;
+    /// <summary>A single way on is followed without the queue this many polygons at most.</summary>
+    private const int MostStraightOn = 64;
+
+    private enum Step : byte { Start, Walk, Landing, End }
+
+    private struct Node
+    {
+        /// <summary>The last point the way turned at, and the ends of the stretch seen from it (left and right seen from the root). For a landing: where the link was taken and the corner before it.</summary>
+        public Flat Root, Left, Right;
+        /// <summary>The way's cost up to the root.</summary>
+        public double Cost;
+        /// <summary>The polygon behind the stretch, and the one it was seen through.</summary>
+        public long Polygon, Before;
+        /// <summary>For a landing: the link taken.</summary>
+        public long Link;
+        /// <summary>The names of the root (-1: the start) and of the points at the stretch's ends (-1: somewhere along an edge).</summary>
+        public int RootName, LeftName, RightName;
+        public int Parent;
+        /// <summary>The next node that came into the same polygon.</summary>
+        public int NextHere;
+        public Step Step;
+        /// <summary>For a landing: the way turned at <see cref="Right"/> before the link was taken at <see cref="Left"/>.</summary>
+        public bool Turned;
+    }
+
+    /// <summary>A tile this search has come to: its view, and where its points and polygons start in the search's own lists.</summary>
+    private readonly record struct Touched(TileView View, int Index, int Points, int Polygons);
+
+    private readonly DtNavMesh mesh;
+    private readonly TileViews views;
+    private readonly TileViewBuilder builder;
+    private readonly PriorityQueue<int, double> queue = new();
+    private readonly List<Touched> touched = new();
+    private readonly int[] place;
+    private Node[] nodes = new Node[1024];
+    private int count;
+    /// <summary>By name (points, then the two ends of each link): the least it was reached at, and which corner it is (0 not asked yet, -1 none, else the corner's name plus 1).</summary>
+    private double[] least = new double[4096];
+    private int[] corner = new int[4096];
+    private int names;
+    /// <summary>By polygon: the last node that came into it, or -1.</summary>
+    private int[] here = new int[2048];
+    private int polygons;
+    private Goal[] goals = new Goal[1];
+    private int goalCount;
+    private IDtQueryFilter filter = null!;
+    private bool dry;
+    private IReadOnlySet<long>? shut;
+    private long tick;
+    private int found = -1;
+
+    public AnyAngleSearch(DtNavMesh mesh, TileViews views, Func<TileCoord, bool> has)
+    {
+        this.mesh = mesh;
+        this.views = views;
+        builder = new TileViewBuilder(mesh, has);
+        place = new int[mesh.GetMaxTiles()];
+    }
+
+    /// <summary>What the way found costs: its length seen from above and its links' prices.</summary>
+    public double Cost { get; private set; }
+
+    /// <summary>Which of the goals the way ends at.</summary>
+    public int GoalReached { get; private set; }
+
+    /// <summary>How many nodes the last search made.</summary>
+    public int Nodes => count;
+
+    /// <param name="dry">Keep out of water (the start's and the goals' own polygons don't count).</param>
+    /// <param name="shut">Polygons to keep off, the same way.</param>
+    public SearchEnd Find(long from, Vector3 start, ReadOnlySpan<Goal> to, IDtQueryFilter filter, bool dry = false, IReadOnlySet<long>? shut = null,
+        int limit = MostNodes, CancellationToken stop = default)
+    {
+        Begin(to, filter);
+        this.dry = dry;
+        this.shut = shut;
+        try
+        {
+            var root = new Flat(start.X, start.Z);
+            Add(new Node { Root = root, Polygon = from, RootName = -1, LeftName = -1, RightName = -1, Parent = -1, Step = Step.Start });
+            if (Leave(0) is >= 0 and var only) Queue(only);
+            while (queue.TryDequeue(out var at, out _))
+            {
+                if (nodes[at].Step == Step.End) return Arrived(at);
+                if (count > limit || (at & 1023) == 0 && stop.IsCancellationRequested) return SearchEnd.GaveUp;
+                for (var on = 0; at >= 0 && on < MostStraightOn; on++) at = Take(at);
+                if (at >= 0) Queue(at);
+            }
+            return RanOut() ? SearchEnd.NeedsTiles : SearchEnd.NoWay;
+        }
+        finally { views.Trim(); }
+    }
+
+    private void Begin(ReadOnlySpan<Goal> to, IDtQueryFilter filter)
+    {
+        foreach (var t in touched) place[t.Index] = 0;
+        touched.Clear();
+        queue.Clear();
+        count = names = polygons = 0;
+        found = -1;
+        this.filter = filter;
+        if (goals.Length < to.Length) goals = new Goal[to.Length];
+        to.CopyTo(goals);
+        goalCount = to.Length;
+        tick = views.Tick();
+    }
+
+    private SearchEnd Arrived(int at)
+    {
+        found = at;
+        Cost = nodes[at].Cost + Flat.Distance(nodes[at].Root, nodes[at].Left);
+        GoalReached = nodes[at].LeftName;
+        return SearchEnd.Found;
+    }
+
+    /// <summary>Whether any polygon looked at has an edge towards a tile the map doesn't have.</summary>
+    private bool RanOut()
+    {
+        foreach (var t in touched)
+            for (var p = 0; p < t.View.Polygons; p++)
+                if ((t.View.Kinds[p] & Kind.Open) != 0 && here[t.Polygons + p] >= 0) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// The polygons the way found runs through, start's to goal's, links among them, as Detour's own search would name them. 0 when the room
+    /// given is too small.
+    /// </summary>
+    public int Corridor(Span<long> into)
+    {
+        var length = 0;
+        for (var at = nodes[found].Parent; at >= 0; at = nodes[at].Parent) length += nodes[at].Step == Step.Landing ? 2 : 1;
+        if (length > into.Length) return 0;
+        var k = length;
+        for (var at = nodes[found].Parent; at >= 0; at = nodes[at].Parent)
+        {
+            into[--k] = nodes[at].Polygon;
+            if (nodes[at].Step == Step.Landing) into[--k] = nodes[at].Link;
+        }
+        return length;
+    }
+
+    /// <summary>
+    /// The way's own line: the start, every point it turns at, both ends of every link, the goal. <c>Link</c> is set on the point a link is
+    /// taken from.
+    /// </summary>
+    public List<(Flat At, long Link)> Line()
+    {
+        var line = new List<(Flat At, long Link)> { (nodes[found].Left, 0) };
+        for (var at = found; at >= 0; at = nodes[at].Parent)
+        {
+            Put(nodes[at].Root, 0);
+            if (nodes[at].Step != Step.Landing) continue;
+            line.Add((nodes[at].Left, nodes[at].Link));
+            if (nodes[at].Turned) Put(nodes[at].Right, 0);
+        }
+        line.Reverse();
+        return line;
+
+        void Put(Flat p, long link)
+        {
+            if (Flat.Distance(line[^1].At, p) > Near) line.Add((p, link));
+        }
+    }
+
+    // ---- names ----
+
+    /// <summary>The tile a polygon lies in, its view made and its places in the lists set aside on the first visit.</summary>
+    private Touched TileAt(int index)
+    {
+        if (place[index] is > 0 and var known) return touched[known - 1];
+        var view = views.Of(index, builder);
+        view.LastUsed = tick;
+        var tile = new Touched(view, index, names, polygons);
+        touched.Add(tile);
+        place[index] = touched.Count;
+        var (n, p) = (names + view.Points.Length + 2 * view.Links, polygons + view.Polygons);
+        if (n > least.Length)
+        {
+            Array.Resize(ref least, Math.Max(n, least.Length * 2));
+            Array.Resize(ref corner, least.Length);
+        }
+        if (p > here.Length) Array.Resize(ref here, Math.Max(p, here.Length * 2));
+        least.AsSpan(names, n - names).Fill(double.PositiveInfinity);
+        corner.AsSpan(names, n - names).Clear();
+        here.AsSpan(polygons, p - polygons).Fill(-1);
+        (names, polygons) = (n, p);
+        return tile;
+    }
+
+    private Touched TileOf(long reference, out int polygon)
+    {
+        DtDetour.DecodePolyId(reference, out _, out var index, out polygon);
+        return TileAt(index);
+    }
+
+    /// <summary>The corner at a point, by the one name it has whichever tile it was seen from; -1 where a way has nothing to turn round.</summary>
+    private int CornerAt(int name)
+    {
+        if (name < 0) return -1;
+        if (corner[name] == 0)
+        {
+            var one = FindCorner(name); // Before the list is touched: looking into a neighbour can make it grow.
+            corner[name] = one < 0 ? -1 : one + 1;
+        }
+        return corner[name] < 0 ? -1 : corner[name] - 1;
+    }
+
+    private int FindCorner(int name)
+    {
+        // The tile whose points hold the name: they were given out in the order the tiles were come to.
+        int low = 0, high = touched.Count - 1;
+        while (low < high)
+        {
+            var middle = (low + high + 1) / 2;
+            if (touched[middle].Points <= name) low = middle;
+            else high = middle - 1;
+        }
+        var tile = touched[low];
+        var point = name - tile.Points;
+        if (tile.View.Turnings[point] != Turning.Border) return tile.View.Turnings[point] == Turning.Corner ? name : -1;
+        var settled = views.Settle(tile.Index, tile.View, point, builder);
+        return settled < 0 ? -1 : TileAt((int)((settled - 1) >> 32)).Points + (int)((settled - 1) & uint.MaxValue);
+    }
+
+    // ---- nodes ----
+
+    private int Add(in Node node)
+    {
+        if (count == nodes.Length) Array.Resize(ref nodes, count * 2);
+        nodes[count] = node;
+        return count++;
+    }
+
+    private bool Dearer(int name, double cost) => name >= 0 && cost > least[name] + Tie;
+
+    /// <summary>A node to look at later, unless its root was already reached for less. Its place in the list, or -1.</summary>
+    private int Offer(in Node node)
+    {
+        if (node.RootName >= 0)
+        {
+            if (Dearer(node.RootName, node.Cost)) return -1;
+            if (node.Cost < least[node.RootName]) least[node.RootName] = node.Cost;
+        }
+        return Add(node);
+    }
+
+    private void Queue(int at)
+    {
+        ref var node = ref nodes[at];
+        if (node.Step == Step.End)
+        {
+            queue.Enqueue(at, node.Cost + Flat.Distance(node.Root, node.Left));
+            return;
+        }
+        var ahead = double.PositiveInfinity;
+        for (var g = 0; g < goalCount; g++)
+        {
+            var goal = new Flat(goals[g].At.X, goals[g].At.Z);
+            ahead = Math.Min(ahead, node.Step == Step.Walk ? Ahead(node.Root, node.Left, node.Right, goal) : Flat.Distance(node.Root, goal));
+        }
+        queue.Enqueue(at, node.Cost + ahead);
+    }
+
+    /// <summary>
+    /// The least it can be from a root through its stretch to a goal: straight, or bent at the stretch's nearer end. A goal on the root's own
+    /// side is seen in the mirror of the stretch, as a way to it has to come back.
+    /// </summary>
+    private static double Ahead(Flat root, Flat left, Flat right, Flat goal)
+    {
+        var along = right - left;
+        var length = along.Length;
+        if (length < Near) return Flat.Distance(root, left) + Flat.Distance(left, goal);
+        along *= 1 / length;
+        double rootOff = Flat.Cross(along, root - left), goalOff = Flat.Cross(along, goal - left);
+        double rootAlong = Flat.Dot(root - left, along), goalAlong = Flat.Dot(goal - left, along);
+        var off = Math.Abs(rootOff) + Math.Abs(goalOff);
+        var at = off < 1e-12 ? rootAlong : rootAlong + (goalAlong - rootAlong) * (Math.Abs(rootOff) / off);
+        at = Math.Clamp(at, 0, length);
+        return Math.Sqrt(rootOff * rootOff + (rootAlong - at) * (rootAlong - at)) + Math.Sqrt(goalOff * goalOff + (goalAlong - at) * (goalAlong - at));
+    }
+
+    /// <summary>Takes a node into its polygon. Where exactly one way leads on, that node (to be taken at once), else -1 and the rest is in the queue.</summary>
+    private int Take(int at)
+    {
+        var node = nodes[at];
+        if (Dearer(node.RootName, node.Cost) || Shut(node.Polygon)) return -1;
+        if (node.Step == Step.Landing && Reached(node.Polygon, node.Root, node.Cost)) return -1;
+        return Leave(at);
+    }
+
+    /// <summary>
+    /// Everything that leads on from a node: the goals on its polygon, the links taken there, the stretches to the next polygons. All of it
+    /// goes into the queue, but where one stretch is all there is, that node is given back to be taken at once.
+    /// </summary>
+    private int Leave(int at)
+    {
+        var node = nodes[at];
+        var tile = TileOf(node.Polygon, out var polygon);
+        nodes[at].NextHere = here[tile.Polygons + polygon];
+        here[tile.Polygons + polygon] = at;
+        var before = count;
+        for (var g = 0; g < goalCount; g++)
+            if (goals[g].Polygon == node.Polygon) Finish(at, node, g);
+        foreach (var exit in tile.View.ExitsOf(polygon)) TakeLink(at, node, exit);
+        for (var k = before; k < count; k++) Queue(k);
+        var walks = count;
+        Cross(at, node, tile, polygon);
+        if (count == walks + 1 && walks == before) return walks;
+        for (var k = walks; k < count; k++) Queue(k);
+        return -1;
+    }
+
+    private void Finish(int at, in Node node, int goal)
+    {
+        var target = new Flat(goals[goal].At.X, goals[goal].At.Z);
+        if (!See(node, target, out var root, out var name, out var cost)) return;
+        Add(new Node { Root = root, Left = target, Cost = cost, RootName = name, LeftName = goal, RightName = -1, Parent = at, Step = Step.End });
+    }
+
+    /// <summary>
+    /// The link's landing as a node, at the way's cost to the take-off and the filter's price for the link (its kind, its length, learned
+    /// failures on it, the line to keep away from: all of them the same whoever takes it, so exact).
+    /// </summary>
+    private void TakeLink(int at, in Node node, in Exit exit)
+    {
+        if (exit.Landing == node.Polygon) return;
+        mesh.GetTileAndPolyByRefUnsafe(exit.Link, out var carrier, out var over);
+        if (!filter.PassFilter(exit.Link, carrier, over) || !See(node, exit.From, out var root, out var name, out var cost)) return;
+        var (on, off) = (Corner(carrier.data, over.verts[exit.Entered]), Corner(carrier.data, over.verts[1 - exit.Entered]));
+        cost += Flat.Distance(root, exit.From)
+            + filter.GetCost(on, off, node.Polygon, null, null, exit.Link, carrier, over, exit.Landing, null, null);
+        var tile = TileOf(exit.Link, out _);
+        var landing = tile.Points + tile.View.Points.Length + 2 * (over.index - carrier.data.header.offMeshBase) + exit.Entered;
+        Offer(new Node
+        {
+            Root = exit.To, Left = exit.From, Right = root, Cost = cost, Polygon = exit.Landing, Link = exit.Link,
+            RootName = landing, LeftName = -1, RightName = -1, Parent = at, Step = Step.Landing, Turned = name != node.RootName,
+        });
+    }
+
+    private static RcVec3f Corner(DtMeshData data, int v) => new(data.verts[v * 3], data.verts[v * 3 + 1], data.verts[v * 3 + 2]);
+
+    /// <summary>Whether the search was told to keep off a polygon. One with a goal on it is always open.</summary>
+    private bool Shut(long reference)
+    {
+        if (!dry && shut == null) return false;
+        if (!(dry && (TileOf(reference, out var polygon).View.Kinds[polygon] & Kind.Water) != 0) && shut?.Contains(reference) != true) return false;
+        return !HasGoal(reference);
+    }
+
+    private bool HasGoal(long reference)
+    {
+        for (var g = 0; g < goalCount; g++) if (goals[g].Polygon == reference) return true;
+        return false;
+    }
+
+    /// <summary>Whether a node taken before gets to a point of its polygon for no more than <paramref name="cost"/>.</summary>
+    private bool Reached(long reference, Flat point, double cost)
+    {
+        var tile = TileOf(reference, out var polygon);
+        for (var k = here[tile.Polygons + polygon]; k >= 0; k = nodes[k].NextHere)
+            if (See(nodes[k], point, out var root, out _, out var there) && there + Flat.Distance(root, point) <= cost + Tie) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Where a node's way to a point of its polygon starts straight from: its root when the point is seen through the stretch, else the end of
+    /// the stretch it bends round. False where that end is no corner (another node has the better way there).
+    /// </summary>
+    private bool See(in Node node, Flat point, out Flat root, out int name, out double cost)
+    {
+        (root, name, cost) = (node.Root, node.RootName, node.Cost);
+        if (SeesAll(node)) return true;
+        var (left, right) = (node.Left - root, node.Right - root);
+        bool bendsLeft, bendsRight;
+        if (InLine(node))
+        {
+            bendsLeft = left.Length < right.Length;
+            bendsRight = !bendsLeft;
+        }
+        else
+        {
+            bendsLeft = Flat.Cross(left.Unit, point - root) > Near;
+            bendsRight = !bendsLeft && Flat.Cross(right.Unit, point - root) < -Near;
+        }
+        if (!bendsLeft && !bendsRight) return true;
+        name = CornerAt(bendsLeft ? node.LeftName : node.RightName);
+        root = bendsLeft ? node.Left : node.Right;
+        cost += Flat.Distance(node.Root, root);
+        return name >= 0;
+    }
+
+    /// <summary>Whether everything in the polygon behind is seen: the root lies on it, or on the very stretch.</summary>
+    private static bool SeesAll(in Node node)
+        => node.Step != Step.Walk || Flat.Distance(node.Root, node.Left) < Near || Flat.Distance(node.Root, node.Right) < Near
+            || InLine(node) && Flat.Dot(node.Left - node.Root, node.Right - node.Root) < 0;
+
+    /// <summary>Whether the root lies on the line the stretch lies on, so that it sees nothing but the nearer end of it.</summary>
+    private static bool InLine(in Node node) => Math.Abs(Flat.Cross((node.Left - node.Right).Unit, node.Root - node.Right)) < Near;
+
+    /// <summary>
+    /// The stretches of the polygon's other edges, each cut where the lines of sight past the two ends of the node's own stretch fall on it:
+    /// between them seen from the same root, outside them only after turning at that end, where it is a corner.
+    /// </summary>
+    private void Cross(int at, in Node node, Touched tile, int polygon)
+    {
+        var (root, cost, name) = (node.Root, node.Cost, node.RootName);
+        var all = SeesAll(node);
+        if (!all && InLine(node))
+        {
+            // Along a wall to the nearer end of the stretch, and round it.
+            var left = Flat.Distance(root, node.Left) < Flat.Distance(root, node.Right);
+            name = CornerAt(left ? node.LeftName : node.RightName);
+            var end = left ? node.Left : node.Right;
+            cost += Flat.Distance(root, end);
+            if (name < 0 || Dearer(name, cost)) return;
+            (root, all) = (end, true);
+        }
+        Flat toLeft = default, toRight = default;
+        double leftCost = 0, rightCost = 0;
+        int leftCorner = -1, rightCorner = -1;
+        if (!all)
+        {
+            (toLeft, toRight) = (node.Left - root, node.Right - root);
+            leftCost = cost + toLeft.Length;
+            rightCost = cost + toRight.Length;
+            (toLeft, toRight) = (toLeft.Unit, toRight.Unit);
+            leftCorner = CornerAt(node.LeftName);
+            rightCorner = CornerAt(node.RightName);
+            if (Dearer(leftCorner, leftCost)) leftCorner = -1;
+            if (Dearer(rightCorner, rightCost)) rightCorner = -1;
+        }
+        var points = tile.View.Points;
+        foreach (var piece in tile.View.Ring(polygon))
+        {
+            if (piece.To == 0 || piece.To == node.Before || Pointless(piece.To, tile)) continue;
+            Flat a = points[piece.A], b = points[piece.B];
+            double fromRight = 0, toLeftAt = 1;
+            if (!all)
+            {
+                double ra = Flat.Cross(toRight, a - root), rb = Flat.Cross(toRight, b - root);
+                double la = Flat.Cross(toLeft, a - root), lb = Flat.Cross(toLeft, b - root);
+                fromRight = rb <= Near ? 1 : ra >= -Near ? 0 : ra / (ra - rb);
+                toLeftAt = la >= -Near ? 0 : lb <= Near ? 1 : la / (la - lb);
+            }
+            var r = fromRight <= 0 ? a : fromRight >= 1 ? b : Flat.Lerp(a, b, fromRight);
+            var l = toLeftAt <= 0 ? a : toLeftAt >= 1 ? b : Flat.Lerp(a, b, toLeftAt);
+            int first = tile.Points + piece.A, last = tile.Points + piece.B;
+            if (fromRight > 0 && rightCorner >= 0)
+                Walk(at, node, piece.To, node.Right, rightCorner, rightCost, r, fromRight >= 1 ? last : -1, a, first);
+            if (toLeftAt > fromRight && Flat.Distance(l, r) > Near)
+                Walk(at, node, piece.To, root, name, cost, l, toLeftAt >= 1 ? last : -1, r, fromRight <= 0 ? first : -1);
+            if (toLeftAt < 1 && leftCorner >= 0)
+                Walk(at, node, piece.To, node.Left, leftCorner, leftCost, b, last, l, toLeftAt <= 0 ? first : -1);
+        }
+    }
+
+    private void Walk(int at, in Node node, long to, Flat root, int name, double cost, Flat left, int leftName, Flat right, int rightName)
+        => Offer(new Node
+        {
+            Root = root, Left = left, Right = right, Cost = cost, Polygon = to, Before = node.Polygon, RootName = name, LeftName = leftName, RightName = rightName,
+            Parent = at, Step = Step.Walk,
+        });
+
+    /// <summary>A dead end with no goal on it (told only of tiles already come to: looking into the others costs more than it saves).</summary>
+    private bool Pointless(long reference, Touched from)
+    {
+        DtDetour.DecodePolyId(reference, out _, out var index, out var polygon);
+        if (index != from.Index)
+        {
+            if (place[index] == 0) return false;
+            from = touched[place[index] - 1];
+        }
+        return (from.View.Kinds[polygon] & Kind.DeadEnd) != 0 && !HasGoal(reference);
+    }
+}

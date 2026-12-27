@@ -104,6 +104,12 @@ public sealed class GroundPath
     /// </summary>
     internal int Searched { get; }
 
+    /// <summary>
+    /// What the any-angle search says the way costs (length seen from above, links at their price), where it was the one that found it
+    /// (<see cref="WaySearch.Polyanya"/>); null for Detour's ways.
+    /// </summary>
+    internal double? SearchCost { get; init; }
+
     public bool IsComplete => End == PathEnd.Complete;
 
     /// <summary>

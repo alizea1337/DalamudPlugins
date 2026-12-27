@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Threading;
 using DotRecast.Core.Numerics;
 using DotRecast.Detour;
+using Provenance.Core.Logic.Nav.Ground.Search;
 using Provenance.Core.Logic.Nav.Move;
 
 namespace Provenance.Core.Logic.Nav.Ground;
@@ -249,12 +250,14 @@ public sealed partial class GroundMap : IDisposable
                     // DotRecast throws halfway through joining: the tile is in its mesh and the neighbours hold links to it.
                     TakeOutHalfAdded(tile.Data);
                     if (old.Tile != null) changes[tile.Coord] = Interlocked.Increment(ref revision);
+                    views?.Drop(tile.Coord);
                     throw new InvalidOperationException($"Detour failed while adding tile {tile.Coord} ({e.GetType().Name}: {e.Message}); it is left out.", e);
                 }
                 if (status.Failed()) throw new InvalidOperationException($"Detour would not take tile {tile.Coord} (status {status.Value:X}).");
             }
             tiles[tile.Coord] = (tile, reference);
             tile.Owner = this;
+            views?.Drop(tile.Coord);
             return true;
         }
         finally { gate.ExitWriteLock(); }
@@ -297,6 +300,7 @@ public sealed partial class GroundMap : IDisposable
 
     private void RemoveLocked(TileCoord coord, (GroundTile Tile, long Ref) old)
     {
+        views?.Drop(coord); // While Detour still has the tile: its place in the list may go to another one.
         if (old.Ref != 0) mesh.RemoveTile(old.Ref);
         old.Tile.Owner = null;
         tiles.Remove(coord);
@@ -811,8 +815,35 @@ public sealed partial class GroundMap : IDisposable
             return missing.Count > 0 ? new GroundPath(PathEnd.NeedsTiles, needed: missing) : new GroundPath(PathEnd.GoalOffMesh);
         }
 
+        var anyAngle = waySearch == WaySearch.Polyanya;
+        var (soft, count, endRef, end) = (anyAngle ? AnyAngle(s, startRef, start, goalRef, goal, filter, rules) : null)
+            ?? ByDetour(s, to, reachXz, reachY, startRef, start, goalRef, goal, filter, rules, anyAngle);
+        if (rules?.Learned is not { } learned || learned.Crossings(soft) is not { Count: > 0 } crossings) return soft;
+        var retry = RetryFilter(s, rules, count, crossings);
+        var attempt = s.Query.FindPath(startRef, endRef, Rc(start), Rc(end), retry, s.Path, out var retryCount, MaxPathPolygons);
+        if (attempt.Succeeded() && retryCount > 0 && s.Path[retryCount - 1] == endRef)
+        {
+            var alternate = new GroundPath(soft.End, Corners(s, start, end, retryCount, out var retryLinks), soft.Needed, retryCount, soft.Searched, retryLinks);
+            if (alternate.Corners.Count >= 2 && Vector3.DistanceSquared(alternate.Corners[^1], soft.Corners[^1]) < 0.01f
+                && learned.Crossings(alternate).Count == 0) return alternate;
+        }
+        if (BendAround(s, soft, crossings, rules) is { } bent) return bent;
+        failedAt = crossings[0];
+        return soft;
+    }
+
+    /// <summary>A way found: its corridor lies in the searcher's path, <paramref name="Count"/> polygons long, and ends on <paramref name="EndRef"/> at <paramref name="End"/>.</summary>
+    private readonly record struct Way(GroundPath Path, int Count, long EndRef, Vector3 End);
+
+    /// <summary>
+    /// The way by Detour's search and its repair, or as near as it comes to the goal. With <paramref name="anyAngle"/> the goal's stand-in (see
+    /// inside) is given to the any-angle search first.
+    /// </summary>
+    private Way ByDetour(Searcher s, Vector3 to, float reachXz, float reachY, long startRef, Vector3 start, long goalRef, Vector3 goal, NavFilter filter,
+        NavRules? rules, bool anyAngle)
+    {
         var status = s.Query.FindPath(startRef, goalRef, Rc(start), Rc(goal), filter, s.Path, out var count, MaxPathPolygons);
-        if (status.Failed() || count == 0) return new GroundPath(PathEnd.Unreachable);
+        if (status.Failed() || count == 0) return new Way(new GroundPath(PathEnd.Unreachable), 0, 0, goal);
         var reached = s.Path[count - 1] == goalRef;
         // The goal's nearest floor may be a closed pocket (the hollow inside a rock): then the goal is the nearest floor
         // joined to the start instead, when there is one within reach of it and at most <see cref="JoinedRise"/> above or below it.
@@ -824,6 +855,7 @@ public sealed partial class GroundMap : IDisposable
                 || MathF.Abs(joined.X - to.X) <= 1e-3f && MathF.Abs(joined.Z - to.Z) <= 1e-3f
                 || Closed(joinedRef, PocketLimit) == null))
         {
+            if (anyAngle && AnyAngle(s, startRef, start, joinedRef, joined, filter, rules) is { } better) return better;
             var again = s.Query.FindPath(startRef, joinedRef, Rc(start), Rc(joined), filter, s.Path, out var joinedCount, MaxPathPolygons);
             if (again.Succeeded() && joinedCount > 0 && s.Path[joinedCount - 1] == joinedRef)
             {
@@ -846,18 +878,7 @@ public sealed partial class GroundMap : IDisposable
         var soft = new GroundPath(reason, corners, needed, count, searched, links);
         if (reached && links == null && rules?.Avoid == null && Repaired(s, start, end, filter, rules, soft, count) is { } repaired)
             (soft, count) = repaired;
-        if (rules?.Learned is not { } learned || learned.Crossings(soft) is not { Count: > 0 } crossings) return soft;
-        var retry = RetryFilter(s, rules, count, crossings);
-        var attempt = s.Query.FindPath(startRef, endRef, Rc(start), Rc(end), retry, s.Path, out var retryCount, MaxPathPolygons);
-        if (attempt.Succeeded() && retryCount > 0 && s.Path[retryCount - 1] == endRef)
-        {
-            var alternate = new GroundPath(reason, Corners(s, start, end, retryCount, out var retryLinks), needed, retryCount, searched, retryLinks);
-            if (alternate.Corners.Count >= 2 && Vector3.DistanceSquared(alternate.Corners[^1], soft.Corners[^1]) < 0.01f
-                && learned.Crossings(alternate).Count == 0) return alternate;
-        }
-        if (BendAround(s, soft, crossings, rules) is { } bent) return bent;
-        failedAt = crossings[0];
-        return soft;
+        return new Way(soft, count, endRef, end);
     }
 
     /// <summary>
@@ -1930,6 +1951,8 @@ public sealed partial class GroundMap : IDisposable
     private sealed class Searcher(DtNavMesh mesh)
     {
         public readonly DtNavMeshQuery Query = new(mesh);
+        /// <summary>The any-angle search and its buffers, once the map was asked by it.</summary>
+        public AnyAngleSearch? AnyAngle;
         public long[] Path = new long[MaxPathPolygons];
         /// <summary>A second corridor, built while <see cref="Repaired"/> tries one; swapped with <see cref="Path"/> when tried.</summary>
         public long[] Kept = new long[MaxPathPolygons];
