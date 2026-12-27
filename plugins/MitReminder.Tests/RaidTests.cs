@@ -2,6 +2,49 @@ namespace MitReminder.Tests;
 
 public class RaidTests
 {
+    [Fact]
+    public void Helpers_do_not_crowd_out_an_anchor_or_hide_a_contradictory_cast()
+    {
+        var raid = new Raid();
+        raid.Observe(1327, 1075, "DRG", 100);
+        raid.Confirm(new Saved(Guid.NewGuid(), Exchange.Read(ExchangeTests.Example())), "M1", false, 2000);
+        raid.Update(0, false, true, []);
+        raid.Update(1000, true, true, []);
+        Span<BossCast> casts = stackalloc BossCast[16];
+        int count = 0;
+        var fixer = TimelineTests.Fixer;
+        for (uint i = 1; i <= 20; i++)
+        {
+            Assert.True(raid.TryCollectCast(fixer with { DataId = 9999, ActorId = i }, casts, ref count));
+            Assert.True(raid.TryCollectCast(fixer with { ActionId = 1, ActorId = i }, casts, ref count));
+        }
+        Assert.True(raid.TryCollectCast(fixer, casts, ref count));
+        Assert.Equal(1, count);
+        Assert.NotNull(raid.Update(11200, true, true, casts[..count]));
+        count = 0;
+        Assert.True(raid.TryCollectCast(fixer with { ActionId = 1 }, casts, ref count));
+        Assert.Equal(1, count);
+        Assert.Null(raid.Update(11300, true, true, casts[..count]));
+        Assert.Null(raid.Position);
+        count = 0;
+        Assert.True(raid.TryCollectCast(fixer with { ActionId = 1 }, casts, ref count));
+        Assert.Equal(0, count);
+    }
+
+    [Fact]
+    public void Too_many_relevant_casts_still_signal_overflow()
+    {
+        var raid = new Raid();
+        raid.Observe(1327, 1075, "DRG", 100);
+        Span<BossCast> casts = stackalloc BossCast[1];
+        int count = 0;
+        Assert.True(raid.TryCollectCast(TimelineTests.Fixer, casts, ref count));
+        Assert.True(raid.TryCollectCast(new(1, 2, 3, 0, 1000), casts, ref count));
+        Assert.False(raid.TryCollectCast(TimelineTests.Aflame, casts, ref count));
+        Assert.Equal(1, count);
+        Assert.Equal(TimelineTests.Fixer, casts[0]);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -23,10 +23,16 @@ internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
     private uint actor;
     private bool running;
     private bool knownPull;
+    private readonly HashSet<(uint Action, uint Base)> signals = phases.SelectMany(p => p.Anchors)
+        .Select(a => (a.ActionId, a.DataId)).ToHashSet();
 
     public uint ActorBase => lastAnchor == null ? 0 : phases[phaseIndex].Anchors[lastIndex].DataId;
     public string? LastSignal { get; private set; }
     public bool FromAct { get; private set; }
+
+    // Unknown actions from the tracked actor can contradict the cast we just accepted.
+    public bool Relevant(BossCast cast) => lastAnchor != null && cast.ActorId == actor ||
+        signals.Contains((cast.ActionId, cast.DataId));
 
     public void Begin(long now, bool late = false)
     {

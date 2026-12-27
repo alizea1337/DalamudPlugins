@@ -23,6 +23,17 @@ internal sealed class Raid
     public bool MatchesActor(uint actor, uint dataId) => Position?.ActorId == actor &&
         dataId != 0 && clock?.ActorBase == dataId;
 
+    // Ignore unrelated helpers before they can exhaust the framework scan's fixed buffer.
+    public bool TryCollectCast(BossCast cast, Span<BossCast> buffer, ref int count)
+    {
+        if (clock == null || !clock.Relevant(cast))
+            return true;
+        if (count >= buffer.Length)
+            return false;
+        buffer[count++] = cast;
+        return true;
+    }
+
     public bool Observe(int territory, int duty, string job, int level)
     {
         if (Visit.Fight != null && Visit.Fight.Territory == territory && Visit.Fight.Duty == duty &&

@@ -172,9 +172,9 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
             float total = npc.TotalCastTime;
             if (!(elapsed >= 0 && elapsed <= total && total is > 0 and < 180))
                 continue;
-            if (count == casts.Length)
+            var cast = new BossCast(npc.CastActionId, npc.BaseId, npc.EntityId, (int)(elapsed * 1000), (int)(total * 1000));
+            if (!Raid.TryCollectCast(cast, casts, ref count))
                 return -1;
-            casts[count++] = new(npc.CastActionId, npc.BaseId, npc.EntityId, (int)(elapsed * 1000), (int)(total * 1000));
         }
         return count;
     }
