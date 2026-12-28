@@ -271,6 +271,20 @@ public class NavTakeOffTests
     }
 
     [Fact]
+    public void ASecondJumpRefusedJustBeforeTheHopLandsAddsNoMovementOnTheGround()
+    {
+        // At five frames a second: refused 0.2 s before the hop is down, and the landing itself falls between two frames.
+        var plan = Plan(new Field(), FromTheGround(), TripVariation.ExactMode);
+        var trip = new Trip(FromTheGround(), 3, openAhead: null, exact: true);
+        trip.Planned(plan, 0);
+        var pilot = new Pilot(Start, 0, manual: true, frame: 0.2) { RefuseFollowUps = 2 };
+        while (pilot.T < 1.3) pilot.Step(trip);
+        Assert.Equal(0, pilot.RefuseFollowUps);
+        var landed = pilot.Frames.Where(f => f.T > 0.9).ToList();
+        Assert.All(landed, f => Assert.False(f.Order.Move, $"rode on at {f.T:0.0} s"));
+    }
+
+    [Fact]
     public void APlanInTheAirNeverBuildsARamp()
     {
         var r = new TripRequest(new Vector3(0, 20, 0), Goal, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false) { ExactLanding = true };
