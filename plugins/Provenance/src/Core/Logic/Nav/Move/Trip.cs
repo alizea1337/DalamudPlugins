@@ -736,9 +736,13 @@ public sealed partial class Trip
         return new TripPlan([new TripLeg(LegKind.Walk, points)], false, "", null) { WalkToLaunch = true };
     }
 
+    /// <summary>The last answer to <see cref="Planned"/> found no way to the goal's new place, and the way under way was kept, as it ends in reach of it.</summary>
+    internal bool KeptItsWay { get; private set; }
+
     /// <summary>The way is worked out (first, or again after a step aside).</summary>
     public void Planned(TripPlan plan, double now)
     {
+        KeptItsWay = false;
         var pending = QueryPending;
         CompleteQuery();
         if (Over || planPredatesMapChange) return;
@@ -765,6 +769,7 @@ public sealed partial class Trip
             {
                 unfinishedRetarget = null;
                 endSpotFor = request;
+                KeptItsWay = true;
                 return;
             }
             // Only the first plan's: a re-plan comes after getting stuck, a landing away from its spot or a link's detour, where the

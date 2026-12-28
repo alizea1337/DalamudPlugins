@@ -1959,4 +1959,68 @@ public class NavMoveDriverTests
         Assert.Equal(1, store.Count);
         Assert.Empty(store.Near(Zone, spot, 40, 1000));
     }
+
+    // The way kept for a node seen where its marker is: what still has to be worked out again.
+    private static GoResult NodeSeen(Vector3 wayEnd, Vector3 node)
+    {
+        var marker = 60 * Vector3.UnitZ;
+        var request = Request(Vector3.Zero, marker, 1.8f) with { Floor = RouteFloor.Nearby };
+        var driver = new TripDriver();
+        driver.Go(request, Zone, 0);
+        driver.Planned(Walk(Vector3.Zero, wayEnd), 0);
+        driver.Tick(new NavWorld(new TripSense(0, Vector3.Zero, 0, false, false, false, false), Zone));
+        return driver.Go(request with { To = node, Floor = RouteFloor.Exact }, Zone, 2 * Frame).Result;
+    }
+
+    [Fact]
+    public void ANodeSeenWellAboveItsMarkerOrTheEndOfTheWayIsSearchedFor()
+    {
+        var marker = 60 * Vector3.UnitZ;
+        Assert.Equal(GoResult.Same, NodeSeen(marker, marker + 1.5f * Vector3.UnitY));
+        // Straight above the marker, within what a walk may end below its goal: still another place than the marker's.
+        Assert.Equal(GoResult.Retargeted, NodeSeen(marker, marker + 2.5f * Vector3.UnitY));
+        // Near the marker, but the way ends too far below the node.
+        Assert.Equal(GoResult.Retargeted, NodeSeen(marker - 2 * Vector3.UnitY, marker + 1.5f * Vector3.UnitY));
+    }
+
+    [Fact]
+    public void NoWayIsKeptWhileAnotherIsBeingWorkedOut()
+    {
+        var goal = 60 * Vector3.UnitZ;
+        var asked = Request(Vector3.Zero, goal, 5);
+        var trip = new Trip(asked, 7, null);
+        trip.Planned(Walk(Vector3.Zero, goal), 0);
+        trip.Tick(new TripSense(0, Vector3.Zero, 0, false, false, false, false));
+        Assert.True(trip.KeepWayFor(asked with { To = goal + Vector3.UnitX }));
+        Assert.True(trip.Retarget(goal + 4 * Vector3.UnitX, 5));
+        Assert.False(trip.KeepWayFor(asked with { To = goal + 4 * Vector3.UnitX }));
+    }
+
+    [Fact]
+    public void OnlyAWayThatEndsInReachSaysItWasKeptWhenTheNewSearchFails()
+    {
+        var goal = 40 * Vector3.UnitZ;
+        TripSense Feet(double t, Vector3 at, byte state = 0) => new(t, at, 0, false, false, false, false, MoveState: state);
+        var walk = new Trip(Request(Vector3.Zero, goal, 5), 7, null);
+        walk.Planned(Walk(Vector3.Zero, goal), 0);
+        walk.Tick(Feet(0, Vector3.Zero));
+        Assert.False(walk.KeptItsWay);
+        Assert.True(walk.Retarget(goal + 4 * Vector3.UnitX, 5));
+        walk.Planned(TripPlan.Fail("no way there"), .1);
+        Assert.True(walk.KeptItsWay);
+        Assert.False(walk.Over);
+
+        // Falling off a ledge the answer isn't looked at: the way is worked out again after the landing, whatever it was.
+        Vector3 edge = new(0, 0, 10), below = new(0, -2, 11.5f);
+        goal = new(0, -2, 40);
+        var fall = new Trip(new TripRequest(Vector3.Zero, goal, 1, false, true, false, false, false), 7, null);
+        fall.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, edge, below, goal], Drop: 1)], false, "", null), 0);
+        for (var i = 0; i <= 20; i++) fall.Tick(Feet(i / 12d, i * .5f * Vector3.UnitZ));
+        fall.Tick(Feet(1.7, new Vector3(0, -.1f, 10.3f), 2));
+        fall.Tick(Feet(1.75, new Vector3(0, -.5f, 10.5f), 4));
+        Assert.True(fall.Retarget(goal + 300 * Vector3.UnitX, 1));
+        fall.Planned(TripPlan.Fail("no way there"), 1.8);
+        Assert.False(fall.Over);
+        Assert.False(fall.KeptItsWay);
+    }
 }

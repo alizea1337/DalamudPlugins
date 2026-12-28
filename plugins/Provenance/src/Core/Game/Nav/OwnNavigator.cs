@@ -893,7 +893,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             return;
         }
         planningRequest = null;
-        if (plan is { Failure: { } noWay, Retryable: false } && driver.Trip is { Over: false })
+        if (plan.Failure is { } noWay && driver.Trip is { KeptItsWay: true })
             Note($"no way to the goal's new place ({noWay}); the way under way ends within reach of it and is kept");
         // Once a goal: a report then shows whether the map lacks the water or air over it, and which switched colliders are there.
         if (plan is { MapAnswer: true, Retryable: false } && request.MayFly && request.To != describedGoal)
