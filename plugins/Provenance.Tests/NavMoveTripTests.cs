@@ -1475,6 +1475,34 @@ public class NavMoveTripTests
         Assert.All(sim.Orders.Skip(firstLift), o => Assert.True(o.Move));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // under water it still stands for the frame, as before
+    public void ANewWayTakenOverInFlightIsFlownWithoutAStandingFrame(bool underWater)
+    {
+        var from = new Vector3(0, 30, 0);
+        var sim = new Sim { At = from, Mounted = true, Flying = !underWater, Diving = underWater, Speed = 20f };
+        TripPlan To(Vector3 at, Vector3 goal) => new([new TripLeg(LegKind.Fly, [at, goal], underWater ? AirMode.Dive : AirMode.Fly)], false, "", null);
+        var goal = new Vector3(0, 30, 200);
+        var trip = Started(sim, Request(goal, mayFly: true, mounted: true) with { From = from, Flying = !underWater, Diving = underWater }, To(from, goal));
+        sim.Run(trip, 2);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+
+        goal = new Vector3(20, 32, 200);
+        Assert.True(trip.Retarget(goal, 1.5f));
+        sim.Run(trip, 0.3);
+        var before = sim.Orders.Count;
+        trip.Planned(To(sim.At, goal), sim.T);
+        sim.Run(trip, 1);
+
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        Assert.Equal(underWater ? 1 : 0, sim.Orders.Skip(before).Count(o => !o.Move));
+        // The turn itself keeps its pace: no jerk onto the new heading.
+        var turned = sim.Orders.Skip(before).Where(o => o.Move).Select(o => o.Heading).ToList();
+        for (var i = 1; i < turned.Count; i++)
+            Assert.InRange(MathF.Abs(Heading.Wrap(turned[i] - turned[i - 1])), 0, 160 * MathF.PI / 180 * (float)Frame);
+    }
+
     [Fact]
     public void AFlightCornerTurnedHoveringSetsOffOnceWithoutJolting()
     {

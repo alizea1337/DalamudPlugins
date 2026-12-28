@@ -1301,7 +1301,9 @@ public sealed partial class Trip
                 return TripOrder.Still();
             }
             BeginFollow(s, TripPhase.Cruise);
-            if (ramp == null) return TripOrder.Still();
+            // In the air already (a new way taken over in flight): flown on from this frame, turning as at any corner. A frame without an
+            // order let go of the mount at full speed. Under water it still stands for the frame.
+            if (ramp == null) return s.Diving ? TripOrder.Still() : Following(s, s.Position);
             // Taking off forward: the take-off's corners lie behind or below the mount; it flies on for the ramp's end without a pause,
             // already climbing as the ramp does (not easing up from level).
             while (follower!.Next < ramp.End) follower.PassCorner();
