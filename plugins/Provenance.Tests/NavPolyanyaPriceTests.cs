@@ -390,6 +390,27 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
         Assert.True(now.RoutingCost <= before.RoutingCost + 0.02, $"{now.RoutingCost:0.000} where Detour's costs {before.RoutingCost:0.000}");
     }
 
+    /// <summary>
+    /// From a point on a tile's border where a slope beyond it lies over the level start: the straight way begins on the slope, 2.3 higher, and is as long as the straight line
+    /// from up there. The line from where one stands is shorter, and so is the way along the level ground first.
+    /// </summary>
+    [Fact]
+    public void FromUnderASlopeAtABorderTheWayIsNoDearerThanDetours()
+    {
+        float Slope(float x) => 20.2f - 0.8f * x;
+        using var map = HandLaid.Map((polygon, x, _) => polygon is 3 or 4 ? Slope(x) : 10,
+            [(10, 32), (9, 30.6f), (11, 30.6f)], [(10, 32), (11, 30.6f), (12, 32)], [(11, 30.6f), (12.4f, 32), (12, 32)],
+            [(5.6f, 32), (16.6f, 32), (16.6f, 32.4f)], [(5.6f, 32), (10, 26.6f), (16.6f, 31), (16.6f, 32)], [(12, 32), (12.4f, 32), (12.4f, 34), (12, 34)]);
+        Vector3 from = new(10, 10, 32), to = new(13.2f, Slope(13.2f), 31.6f);
+        map.WaySearch = WaySearch.Detour;
+        var before = map.FindPath(from, to, 0.6f, 1.5f);
+        map.WaySearch = WaySearch.Polyanya;
+        var now = map.FindPath(from, to, 0.6f, 1.5f);
+
+        Assert.True(now.IsComplete);
+        Assert.True(now.RoutingCost <= before.RoutingCost + 0.02, $"{now.RoutingCost:0.000} where Detour's costs {before.RoutingCost:0.000}");
+    }
+
     /// <summary>Hills of up to 10 yalms, some of them too steep to walk, with a few boxes.</summary>
     private static ZoneScene Hills(int seed)
     {
