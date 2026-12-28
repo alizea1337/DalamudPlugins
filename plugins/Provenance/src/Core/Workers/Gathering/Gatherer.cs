@@ -113,6 +113,7 @@ internal sealed unsafe class Gatherer
     /// (<see cref="NodeRevival"/>); <see cref="nodePoints"/> are theirs then. Decided at each choice.
     /// </summary>
     private bool reviving;
+    private readonly ChoiceOnArrival onArrival = new();
     private GatheringSpot spot;
     private (ulong Id, GatheringSpot Spot)? liveDestination;
     /// <summary>The air check of the trip under way (one per trip to a spot; see <see cref="CheckFromAir"/>).</summary>
@@ -544,6 +545,7 @@ internal sealed unsafe class Gatherer
 
     private void Choose()
     {
+        onArrival.Clear();
         // A visit to one node (the Gathering Log) leaves materia and reduction alone, but its gear wears all the same.
         if (visit == null ? upkeep.Begin(neededCollectables, reduceNow()) : upkeep.BeginRepair()) { Go(Step.Upkeep); return; }
         var now = GameState.ScheduleNow;
@@ -824,6 +826,7 @@ internal sealed unsafe class Gatherer
         var me = Services.Objects.LocalPlayer!.Position;
         // A node of this group already in view (the one next to the node just gathered): straight there.
         var inZone = Services.ClientState.TerritoryType == node!.TerritoryId;
+        var sent = spot;
         var seen = inZone ? LiveNode() : null;
         if (seen == null && inZone && ConfirmEmptySite && skipNodes.Count > 0 && LiveNode(includeSkipped: true) != null)
         {
@@ -904,8 +907,13 @@ internal sealed unsafe class Gatherer
         // An ordinary node (stood beside, not at a recorded stand) is left from a varied spot on the side the trip comes from.
         air = null;
         var item = Catalog.ItemName(current!.Value.ItemId);
+        if (onArrival.FromArrival)
+            DebugLog.Write("gather", $"spot chosen again on arrival in zone {node.TerritoryId}: "
+                + (sent.Key == spot.Key ? $"the same one, {Across(me, spot.At):0} yalms away"
+                    : $"point {spot.Point}, {Across(me, spot.At):0} yalms away, instead of point {sent.Point}, {Across(me, sent.At):0} yalms away"));
         travel.GoTo(reviving ? L($"a node near the {item} node") : L($"the {item} node"), node.TerritoryId, new Vector2(stand.X, stand.Z), range,
-            VisibleStand, spot.ApproachHeight(stand), variedEnd: stand == spot.At);
+            VisibleStand, spot.ApproachHeight(stand), variedEnd: stand == spot.At, fromArrival: onArrival.FromArrival);
+        onArrival.TripBegan(!inZone, ownOrder: ConfirmEmptySite || area != null || AntEggLedge.IsNode(spot.Point, spot.At));
         Go(Step.Travel);
     }
 
@@ -936,7 +944,11 @@ internal sealed unsafe class Gatherer
 
     private void TravelTick(IGameObject me)
     {
+        var inZone = Services.ClientState.TerritoryType == node!.TerritoryId;
+        // Before travel's own tick, which weighs the aethernet and a teleport within the zone for the spot it was sent to.
+        if (onArrival.Due(inZone, travel.BeforeFirstStep)) { NextSpot(); return; }
         travel.Tick();
+        if (inZone && travel.Current == Travel.State.Walking) onArrival.SetOff();
         Status = travel.Status;
         if (travel.Current == Travel.State.Failed)
         {

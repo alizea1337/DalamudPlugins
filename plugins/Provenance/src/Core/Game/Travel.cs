@@ -438,7 +438,7 @@ internal sealed unsafe partial class Travel
     /// The rescue a map answer can use: the usual one, but none when the trip just came from that aetheryte or the character stands at
     /// it, as the map would only be asked the same again.
     /// </summary>
-    private Teleporter.Destination? MapAnswerRescue => MayRescue && Rescue() is { } to && teleportedTo != to.AetheryteId
+    private Teleporter.Destination? MapAnswerRescue => MayRescue && Rescue() is { } to && arrival.MayRescueTo(to.AetheryteId)
         && !(Interact.Crystal(to.AetheryteId) is { } crystal && Interact.InReach(crystal) == true) ? to : null;
 
     /// <summary>The shipped table's times to the goal for <see cref="Rescue"/>, asked as the walk begins (null: none to go by).</summary>
@@ -462,10 +462,15 @@ internal sealed unsafe partial class Travel
         return TeleportChoice.Rescue(Options(unlocked, needed: true), goal, table, Spendable) is { } pick ? unlocked.First(d => d.AetheryteId == pick.Id) : null;
     }
 
-    /// <summary>The aetheryte this trip last came out at after a teleport (into the zone, or within it); null before any.</summary>
-    private uint? teleportedTo;
-    /// <summary>The aetheryte of the last teleport asked for: <see cref="teleportedTo"/> once the character has arrived there.</summary>
-    private uint? teleportingTo;
+    /// <summary>The aetheryte this trip last came out at after a teleport.</summary>
+    private readonly TeleportArrival arrival = new();
+
+    /// <summary>
+    /// The character has come out in the goal's zone, its map is ready, and the trip hasn't decided how to go on from there (not on a way
+    /// that leads over a town's aethernet): the moment a caller can still choose another goal without turning the character round.
+    /// </summary>
+    public bool BeforeFirstStep => Current == State.WaitingForMap && !aethernetOnly && !Hopping
+        && Services.ClientState.TerritoryType == territory && Navigator.Ready;
 
     public bool AllowRecoveryTeleport { get; init; } = true;
 
@@ -522,9 +527,13 @@ internal sealed unsafe partial class Travel
     /// navigator's usual. Not for a saved landing, which is walked to like any spot to stand on.
     /// </param>
     /// <param name="heightFromTable"><paramref name="height"/> is the shipped vendor table's, which a patch can make wrong (<see cref="SpotHeight"/>).</param>
+    /// <param name="fromArrival">
+    /// The goal is chosen again where the last trip came out (<see cref="BeforeFirstStep"/>): the trip keeps that aetheryte, so that no map
+    /// answer pays for a teleport to it (<see cref="TeleportArrival"/>).
+    /// </param>
     public void GoTo(string description, uint territoryId, Vector2 approximateXz, float withinYalms, Func<Vector3?>? exactPosition, float? height = null,
         bool useAethernet = true, bool useSavedLanding = true, bool variedEnd = false, bool exactLanding = false, bool landOnGoal = false, float walkRise = 0f,
-        bool heightFromTable = false)
+        bool heightFromTable = false, bool fromArrival = false)
     {
         // A spot the player saved for this NPC: the trip ends there, at its height (walked to like any known spot).
         var saved = SavedLandingFor(useSavedLanding, territoryId, approximateXz);
@@ -598,7 +607,7 @@ internal sealed unsafe partial class Travel
         forceTeleport = false;
         inZoneTeleports = 0;
         choiceMayLand = false;
-        teleportedTo = teleportingTo = null;
+        arrival.NewTrip(fromArrival);
         teleportAsk?.Cancel();
         teleportAsk = null;
         heldTeleport = null;
@@ -979,7 +988,7 @@ internal sealed unsafe partial class Travel
                 if (!forceTeleport && Services.ClientState.TerritoryType == territory && !Services.Condition[ConditionFlag.Casting])
                 {
                     // Or this trip's own teleport, come after it was given up and asked for again.
-                    teleportedTo = teleportingTo;
+                    arrival.Arrived();
                     Enter(State.WaitingForMap, 90);
                     return;
                 }
@@ -1037,7 +1046,7 @@ internal sealed unsafe partial class Travel
                     return;
                 }
                 // Only now: one the game refused isn't where the character comes out.
-                teleportingTo = dest.AetheryteId;
+                arrival.Asked(dest.AetheryteId);
                 teleportClock.Cast(Seconds, inZone: Services.ClientState.TerritoryType == territory);
                 Enter(State.Arriving, 45);
                 return;
@@ -1236,7 +1245,7 @@ internal sealed unsafe partial class Travel
                     if (inZoneChoice) inZoneTeleports++;
                     inZoneChoice = false;
                     if (teleportClock.Arrived(Seconds) is { } took) Measured?.Invoke(took);
-                    if (!Hopping) teleportedTo = teleportingTo;
+                    if (!Hopping) arrival.Arrived();
                     if (hopTo != 0 && !firmamentHop) HopArrived();
                     Enter(State.WaitingForMap, 90);
                     return;
