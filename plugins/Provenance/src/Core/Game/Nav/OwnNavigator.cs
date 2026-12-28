@@ -483,6 +483,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             ReviewMap(stale, null);
         if (planning is { IsCompleted: false } && planWindow.Remaining(Now) == TimeSpan.Zero)
         {
+            if (planningMaps is { } unfinished) Note($"the search ran out of time; what it was still at counts as the rest: {unfinished.TimesLine}");
             driver.PlanningExpired(Now, planWindow);
             CancelPlanning(keepLink: true);
         }
