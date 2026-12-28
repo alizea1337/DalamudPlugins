@@ -325,6 +325,16 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
         Assert.InRange(prices.Of(now), 40, prices.Of(before) + 0.02);
     }
 
+    /// <summary>A flight up to a landing, so long seen from above, one beside it that goes on up and back, and a lift from the foot to the top.</summary>
+    private static GroundMap TwoFlights(float run, float high, Vector3 liftFrom, Vector3 liftTo)
+    {
+        var builder = new ZoneScene.Builder().Floor(-6, 0, 0, 4, 0).Floor(run, 0, run + 3, 9, high / 2).Floor(-6, 5, 0, 9, high);
+        void Flight(float low, float top, float z) => builder.Place(builder.Mesh([new(0, low, z), new(run, top, z), new(run, top, z + 4), new(0, low, z + 4)], [0, 2, 1, 0, 3, 2]), Matrix4x4.Identity);
+        Flight(0, high / 2, 0);
+        Flight(high, high / 2, 5);
+        return NavPolyanyaTests.Map(builder.Build(), NavPolyanyaTests.Small, new GroundLink(liftFrom, liftTo, LinkKind.Lift, true, 1));
+    }
+
     /// <summary>
     /// Up 40 yalms by two flights side by side, or by the lift from the foot to the top: seen from above the walk is the shorter, but the lift's price
     /// has its climb in it and the walk's hasn't.
@@ -333,17 +343,28 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
     [InlineData(30), InlineData(40)]
     public void ALiftThatSavesTheClimbIsTakenWhereDetourTakesIt(float high)
     {
-        const float run = 35;
-        var builder = new ZoneScene.Builder().Floor(-6, 0, 0, 4, 0).Floor(run, 0, run + 3, 9, high / 2).Floor(-6, 5, 0, 9, high);
-        void Flight(float low, float top, float z) => builder.Place(builder.Mesh([new(0, low, z), new(run, top, z), new(run, top, z + 4), new(0, low, z + 4)], [0, 2, 1, 0, 3, 2]), Matrix4x4.Identity);
-        Flight(0, high / 2, 0);
-        Flight(high, high / 2, 5);
-        using var map = NavPolyanyaTests.Map(builder.Build(), NavPolyanyaTests.Small, new GroundLink(new(-3, 0, 2), new(-3, high, 7), LinkKind.Lift, true, 1));
+        using var map = TwoFlights(35, high, new(-3, 0, 2), new(-3, high, 7));
 
         var path = map.FindPath(new(-1, 0, 2), new(-1, high, 7));
 
         Assert.Equal(LinkKind.Lift, Assert.Single(path.Links).Kind);
         Assert.InRange(path.RoutingCost, 72, 76.02f);
+    }
+
+    /// <summary>
+    /// The same up a gentle and even slope: the walk, 75.83 from above, costs as good as nothing over what that length and the climb make together (76.00), and the lift, which costs 75.90, lies
+    /// between. So the climb may not be counted in the least a way can cost.
+    /// </summary>
+    [Fact]
+    public void ALiftAHairCheaperThanAnEvenSlopeIsTaken()
+    {
+        const float high = 5;
+        using var map = TwoFlights(35.6f, high, new(-3, 0, 3.4f), new(-3, high, 5.6f));
+
+        var path = map.FindPath(new(-1.05f, 0, 3.4f), new(-1.05f, high, 5.6f));
+
+        Assert.Equal(LinkKind.Lift, Assert.Single(path.Links).Kind);
+        Assert.InRange(path.RoutingCost, 75, 75.91f);
     }
 
     /// <summary>Hills of up to 10 yalms, some of them too steep to walk, with a few boxes.</summary>
