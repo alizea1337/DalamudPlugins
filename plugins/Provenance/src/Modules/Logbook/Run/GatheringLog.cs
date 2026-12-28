@@ -45,7 +45,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     public bool InSections => true;
     public string? TakeRepairProblem() => gatherer.TakeRepairProblem();
     public bool WindowClosed { get; private set; }
-    public bool TryLater => Failure != null && gatherer.TryAgain.Count > 0;
+    public bool TryLater { get; private set; }
     public bool OwnsOutput(LogOutputAction action, uint itemId)
     {
         if (action != LogOutputAction.Gather || current == null) return false;
@@ -82,7 +82,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     public void Begin(LogEntry entry, int startingGil)
     {
         pendingFailure = null;
-        NeedsReview = WindowClosed = visitedNode = stopping = false;
+        NeedsReview = WindowClosed = TryLater = visitedNode = stopping = false;
         Finished = true;
         Status = L($"Gathering {entry.Name}");
         if (Recorded(entry) is not false || core.Plans.Catalog is not { } catalog) return;
@@ -135,7 +135,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
             pendingFailure = gatherer.Failure;
             current = null;
         }
-        else if (gatherer.Failure is { } why) { pendingFailure = why; RequestStop(); }
+        else if (gatherer.Failure is { } why) { pendingFailure = why; TryLater = gatherer.TryAgain.Count > 0; RequestStop(); }
         else if (gatherer.Waiting && site.Timed && !Eorzea.IsUp(site.Mask, GameState.ScheduleNow))
         { WindowClosed = true; RequestStop(); }
     }

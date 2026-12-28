@@ -106,6 +106,45 @@ public partial class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void An_entry_planned_again_without_being_done_is_no_progress()
+    {
+        // The saw's share of the ore was in the bags, but it wasn't crafted either: the third empty try gives the file up.
+        var worker = new Worker { Facts = { [File.Id] = Needs([Hardsilver]), [Saw.Id] = Needs([Hardsilver]) } };
+        var run = Make(worker, File, Saw);
+        var time = Now;
+        Frames(run, time);
+        for (var round = 1; round <= LogNodeRest.EmptyRounds; round++)
+        {
+            Assert.Equal(round, worker.Batches.Count);
+            NodeUsedUp(worker, File);
+            Frames(run, time = time.AddMinutes(1));
+            Frames(run, time += LogNodeRest.Rest);
+        }
+
+        Assert.Contains(run.TakeNotes(), n => n == "Iron File left out: Can't gather Hardsilver Ore: no node you can reach.");
+    }
+
+    [Fact]
+    public void A_batch_that_failed_at_once_doesnt_send_the_run_straight_back_to_the_node()
+    {
+        var worker = new Worker { Facts = { [File.Id] = Needs([Hardsilver]), [Pick.Id] = Needs([Other]) } };
+        var run = Make(worker, File, Pick);
+        Frames(run, Now);
+        NodeUsedUp(worker, File);
+        Frames(run, Now.AddMinutes(1));
+        Assert.Equal(Ids(Pick), worker.Batches[1].Ids);
+        worker.Failure = "No gil for the teleport.";
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1).AddSeconds(5));
+
+        Assert.Equal(2, worker.Batches.Count); // a few seconds bring no node back
+
+        Frames(run, Now.AddMinutes(1) + LogNodeRest.Rest);
+
+        Assert.Equal(Ids(File), worker.Batches[2].Ids);
+    }
+
+    [Fact]
     public void An_item_that_cant_be_had_at_all_still_leaves_its_entry_out_at_once()
     {
         var worker = new Worker { Facts = { [File.Id] = Needs([Hardsilver]), [Saw.Id] = Needs([Hardsilver, Other]) } };

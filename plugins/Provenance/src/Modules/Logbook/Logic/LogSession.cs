@@ -611,7 +611,6 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         DateTimeOffset now, bool handBack)
     {
         var entries = candidates.Select(c => c.Entry).ToList();
-        nodeRest.BatchBegun();
         batchFacts.Clear();
         foreach (var c in candidates)
             batchFacts[c.Entry] = (c.Facts, ranks.TryGetValue(c.Entry, out var rank) ? rank : FirstOf(c.Entry));
@@ -642,6 +641,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         {
             if (recordedInBatch.Contains(entry) || worker.Recorded(entry) != true) continue;
             recordedInBatch.Add(entry);
+            nodeRest.Recorded();
             Added++;
             recorded.Add(entry);
             notes.Add(L($"Recorded {entry.Name}."));
@@ -759,7 +759,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 bool Needs(LogEntry e, uint item) => batchFacts.TryGetValue(e, out var f) && f.Facts.Obtain.Contains(item);
                 // A node this batch used up comes back, and one it couldn't open may be fine later: the entries short of nothing else go again.
                 var resting = tryAgain.Where(item => nodeRest.Begin(item,
-                    madeSome: batch.Any(e => !blamed.Contains(e) && !leftOut.ContainsKey(e.Id) && Needs(e, item)), now)).ToHashSet();
+                    madeSome: recordedInBatch.Any(e => Needs(e, item)), now)).ToHashSet();
                 var again = resting.Count == 0 ? [] : blamed.Where(e => failedItems.All(item => resting.Contains(item) || !Needs(e, item))).ToList();
                 foreach (var entry in again) ready.Enqueue(entry, RankAgain(entry));
                 if (again.Count > 0) notes.Add(L($"Couldn't get what {Names(again)} needs for now. Trying again later."));

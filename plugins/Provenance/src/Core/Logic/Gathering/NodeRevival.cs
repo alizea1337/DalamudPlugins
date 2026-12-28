@@ -42,10 +42,13 @@ internal sealed class NodeRevival
         => item != 0 && current == (item, group) && usedUp < needed && now < until;
 
     /// <summary>A node closed at this point (whichever item it was gathered for).</summary>
-    /// <param name="usedUp">Gathered to the end. One left before that stays where it is and brings nothing back.</param>
-    public void Closed(uint group, uint point, bool usedUp)
+    /// <param name="integrity">
+    /// What the node showed last, below zero when nothing on it was seen. The gather that uses a node up is taken at 1. One left before
+    /// that (by the player, for a pause, with nothing on it that fits) stays where it is and brings nothing back.
+    /// </param>
+    public void Closed(uint group, uint point, int integrity)
     {
-        if (group == current.Group && opened.Add(point) && usedUp) this.usedUp++;
+        if (group == current.Group && opened.Add(point) && integrity is 0 or 1) usedUp++;
     }
 
     /// <summary>The node at this point had its turn on this detour.</summary>
@@ -70,11 +73,14 @@ internal sealed class NodeRevival
     }
 
     /// <summary>
-    /// What to take at a node gathered only to bring another one back: crystals, else something the bags already hold, else, with
-    /// <paramref name="roomForNew"/>, anything. 0 when nothing fits.
+    /// What to take at a node gathered only to use it up: crystals, else something the bags already hold, else, with
+    /// <paramref name="roomForNew"/>, anything that gets a new stack. 0 when nothing fits: the game refuses what the bags can't take.
     /// </summary>
-    public static uint Filler(IReadOnlyList<uint> items, Func<uint, bool> isCrystal, Func<uint, bool> inBags, bool roomForNew)
-        => items.FirstOrDefault(isCrystal) is var crystal and not 0 ? crystal
-            : items.FirstOrDefault(inBags) is var held and not 0 ? held
-            : roomForNew ? items.FirstOrDefault() : 0;
+    public static uint Filler(IReadOnlyList<uint> items, Func<uint, bool> isCrystal, Func<uint, int> held, bool roomForNew)
+        => items.FirstOrDefault(i => isCrystal(i) && held(i) < CrystalsFull) is var crystal and not 0 ? crystal
+            : items.FirstOrDefault(i => !isCrystal(i) && held(i) is > 0 and < StackFull) is var topUp and not 0 ? topUp
+            : roomForNew ? items.FirstOrDefault(i => !isCrystal(i)) : 0;
+
+    /// <summary>Held of a crystal (9,999 at most) and of a stack (999) from which a node's worth may no longer fit.</summary>
+    private const int CrystalsFull = 9_000, StackFull = 900;
 }

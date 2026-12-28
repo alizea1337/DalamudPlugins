@@ -139,8 +139,6 @@ internal sealed unsafe class Gatherer
     private ulong lastNodeObject;
     /// <summary>Its gathering point.</summary>
     private uint lastNodePoint;
-    /// <summary>The node was closed with gathers left on it: nothing on it fitted.</summary>
-    private bool leftEarly;
     /// <summary>How many of the current item the bags held when the node opened.</summary>
     private int itemsAtOpen;
     /// <summary>
@@ -153,7 +151,9 @@ internal sealed unsafe class Gatherer
     // Inside a node
     private IEnumerator<GatherAction>? plan;
     private Task<IReadOnlyList<GatherAction>>? solving;
+    /// <summary>The gathers left on the node when it was last looked at; below zero before that.</summary>
     private int lastIntegrity;
+    private readonly NodeStall stall = new();
     private bool luckUsed;
     private bool collectableFull;
 
@@ -316,7 +316,7 @@ internal sealed unsafe class Gatherer
         if (node != null && current != null) MarkVisitedAt(lastNodePosition);
         if (node != null)
         {
-            revival.Closed(node.BaseId, lastNodePoint, usedUp: !leftEarly);
+            revival.Closed(node.BaseId, lastNodePoint, lastIntegrity);
             if (!reviving && current is { } own && GameState.GatheredInBags(own.ItemId) > itemsAtOpen) revival.Gained(own.ItemId, node.BaseId);
         }
         if (lastNodeObject != 0) skipNodes[lastNodeObject] = DateTime.UtcNow + JustGathered;
@@ -341,8 +341,9 @@ internal sealed unsafe class Gatherer
 
     public void Resume()
     {
-        // The time paused doesn't count against the wait for a busy game at the node.
+        // The time paused doesn't count against the wait for a busy game or for a change at the node.
         nodeBusySince = default;
+        stall.Reset();
         if (step == Step.Paused) Go(Step.Choose);
     }
 
@@ -468,6 +469,14 @@ internal sealed unsafe class Gatherer
             if (step != Step.Gear) timedGear.Reset();
         }
         if (visit?.OpensAt > GameState.ScheduleNow && step is Step.Approach or Step.Interact) return;
+        // The detour's time is up on the way to another of the group's nodes: back to the item's own spots.
+        if (reviving && step is Step.Travel or Step.Approach && !revival.Working(current!.Value.ItemId, node!.BaseId, DateTime.UtcNow))
+        {
+            travel.Cancel();
+            Navigator.Stop();
+            Go(Step.Choose);
+            return;
+        }
         switch (step)
         {
             case Step.Upkeep:
@@ -1377,7 +1386,8 @@ internal sealed unsafe class Gatherer
     private void OnVisitStart()
     {
         lastClick = default;
-        leftEarly = false;
+        lastIntegrity = -1;
+        stall.Reset();
         itemsAtOpen = current is { } wanted ? GameState.GatheredInBags(wanted.ItemId) : 0;
         nodeBusySince = default;
         rareOpenedAt = node is { OncePerWindow: true } ? GameState.ScheduleNow : null;
@@ -1459,8 +1469,15 @@ internal sealed unsafe class Gatherer
             return;
         }
         nodeBusySince = default;
-        if (CollectableWindow.Open() is { } masterpiece) { WorkCollectable(masterpiece); return; }
-        if (GatheringWindow.Open() is not { } window) { Wait(0.1); return; }
+        var masterpiece = CollectableWindow.Open();
+        var window = masterpiece == null ? GatheringWindow.Open() : null;
+        if (stall.Stuck(masterpiece?.Integrity ?? window?.Integrity ?? 0, masterpiece?.Collectability ?? 0, DateTime.UtcNow))
+        {
+            Fail(L("Nothing happened at the node for a while. Check your bags and the gathering window."));
+            return;
+        }
+        if (masterpiece != null) { lastIntegrity = masterpiece.Integrity; WorkCollectable(masterpiece); return; }
+        if (window == null) { Wait(0.1); return; }
 
         if (lastIntegrity > 0 && window.Integrity > lastIntegrity + 1) plan = null;
         lastIntegrity = window.Integrity;
@@ -1479,7 +1496,6 @@ internal sealed unsafe class Gatherer
         var (useSkills, slot) = PickSlot(slots);
         if (slot == null || (visit != null && !wantHidden && slot.ItemId != current?.ItemId))
         {
-            leftEarly = true;
             Interact.Close("Gathering");
             Wait(1);
             return;
@@ -1558,16 +1574,11 @@ internal sealed unsafe class Gatherer
         }
         if (current is { } cur && slots.FirstOrDefault(s => s.ItemId == cur.ItemId && Wanted(s)) is { } mine) return (true, mine);
         if (slots.FirstOrDefault(Wanted) is { } other) return (true, other);
-        if (reviving)
-        {
-            var take = NodeRevival.Filler(slots.Where(s => !s.Collectable).Select(s => s.ItemId).ToList(),
-                id => Items.IsCrystal(id) && GameState.BagCount(id) < 9000, id => GameState.BagCount(id) is > 0 and < 900,
-                roomForNew: Stock.FreeSlots() > core.Config.Security.MinFreeSlots + 1);
-            return (false, take == 0 ? null : slots.First(s => s.ItemId == take));
-        }
-        if (current is { } c2 && slots.FirstOrDefault(s => s.ItemId == c2.ItemId) is { } same) return (false, same);
-        if (slots.FirstOrDefault(s => Items.IsCrystal(s.ItemId)) is { } crystal) return (false, crystal);
-        return (false, slots.FirstOrDefault(s => !s.Collectable));
+        if (!reviving && current is { } c2 && slots.FirstOrDefault(s => s.ItemId == c2.ItemId && GameState.BagCount(s.ItemId) < 9999 - Math.Max(1, s.Yield)) is { } same)
+            return (false, same);
+        var take = NodeRevival.Filler(slots.Where(s => !s.Collectable).Select(s => s.ItemId).ToList(), Items.IsCrystal, GameState.BagCount,
+            roomForNew: Stock.FreeSlots() > core.Config.Security.MinFreeSlots + 1);
+        return (false, take == 0 ? null : slots.First(s => s.ItemId == take));
     }
 
     private GatherSolverInput SolverInput(GatherSlot slot, GatheringWindow window, bool timedNode)

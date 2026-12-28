@@ -48,10 +48,10 @@ public sealed class NodeRevivalTests
     public void Four_other_nodes_used_up_are_enough_to_look_at_its_own_spot_again()
     {
         var revival = Begun();
-        foreach (var point in new uint[] { 31353, 31354, 31355 }) revival.Closed(Group, point, usedUp: true);
+        foreach (var point in new uint[] { 31353, 31354, 31355 }) revival.Closed(Group, point, integrity: 1);
         Assert.True(revival.Working(HardsilverOre, Group, Now));
 
-        revival.Closed(Group, 31356, usedUp: true);
+        revival.Closed(Group, 31356, integrity: 0);
 
         Assert.False(revival.Working(HardsilverOre, Group, Now));
     }
@@ -61,20 +61,22 @@ public sealed class NodeRevivalTests
     {
         var revival = new NodeRevival();
         Assert.True(revival.Begin(HardsilverOre, Group, Others.Where(s => s.Point is 31353 or 31354).ToList(), Now));
-        revival.Closed(Group, 31353, usedUp: true);
+        revival.Closed(Group, 31353, integrity: 1);
         Assert.True(revival.Working(HardsilverOre, Group, Now));
 
-        revival.Closed(Group, 31354, usedUp: true);
+        revival.Closed(Group, 31354, integrity: 1);
 
         Assert.False(revival.Working(HardsilverOre, Group, Now));
     }
 
-    [Fact]
-    public void A_node_left_with_gathers_on_it_isnt_used_up_but_isnt_opened_again_either()
+    [Theory]
+    [InlineData(4)] // nothing on it fitted in the bags, or the player closed it
+    [InlineData(-1)] // gone before anything on it was seen
+    public void A_node_left_with_gathers_on_it_isnt_used_up_but_isnt_opened_again_either(int integrity)
     {
         var revival = Begun();
-        foreach (var point in new uint[] { 31353, 31354, 31355 }) revival.Closed(Group, point, usedUp: true);
-        revival.Closed(Group, 31356, usedUp: false); // nothing on it fitted in the bags
+        foreach (var point in new uint[] { 31353, 31354, 31355 }) revival.Closed(Group, point, integrity: 1);
+        revival.Closed(Group, 31356, integrity);
 
         Assert.True(revival.Working(HardsilverOre, Group, Now));
         Assert.True(revival.WasOpened(31356));
@@ -85,7 +87,7 @@ public sealed class NodeRevivalTests
     public void Nodes_of_another_group_dont_count()
     {
         var revival = Begun();
-        foreach (var point in new uint[] { 1, 2, 3, 4, 5 }) revival.Closed(356, point, usedUp: true);
+        foreach (var point in new uint[] { 1, 2, 3, 4, 5 }) revival.Closed(356, point, integrity: 1);
 
         Assert.True(revival.Working(HardsilverOre, Group, Now));
     }
@@ -148,12 +150,46 @@ public sealed class NodeRevivalTests
     public void What_is_gathered_only_to_bring_the_node_back_takes_no_new_bag_slot_when_it_can()
     {
         const uint Crystal = 10, Held = 5121, New = 5117;
-        bool InBags(uint item) => item == Held;
+        int InBags(uint item) => item switch { Crystal => 300, Held => 12, _ => 0 };
 
         Assert.Equal(Crystal, NodeRevival.Filler([New, Held, Crystal], i => i == Crystal, InBags, roomForNew: true));
         Assert.Equal(Held, NodeRevival.Filler([New, Held], i => i == Crystal, InBags, roomForNew: true));
         Assert.Equal(New, NodeRevival.Filler([New], i => i == Crystal, InBags, roomForNew: true));
         Assert.Equal(0u, NodeRevival.Filler([New], i => i == Crystal, InBags, roomForNew: false));
         Assert.Equal(0u, NodeRevival.Filler([], i => i == Crystal, InBags, roomForNew: true));
+    }
+
+    [Fact]
+    public void What_the_bags_cant_take_is_never_gathered_as_a_last_resort()
+    {
+        const uint Crystal = 10, Full = 5121, New = 5117;
+        int InBags(uint item) => item switch { Crystal => 9_990, Full => 995, _ => 0 };
+
+        Assert.Equal(0u, NodeRevival.Filler([Crystal], i => i == Crystal, InBags, roomForNew: true)); // crystals never get a second stack
+        Assert.Equal(New, NodeRevival.Filler([Crystal, New], i => i == Crystal, InBags, roomForNew: true));
+        Assert.Equal(0u, NodeRevival.Filler([Crystal, Full], i => i == Crystal, InBags, roomForNew: false));
+        Assert.Equal(Full, NodeRevival.Filler([Full], i => i == Crystal, InBags, roomForNew: true)); // a new stack of it fits
+    }
+
+    [Fact]
+    public void After_the_detour_every_spot_of_the_items_own_node_is_looked_at_again()
+    {
+        var search = new GatheringSpotSearch();
+        GatheringSpot[] own = [Spot(Own, 220, 140)];
+        SpotRound round;
+        do
+        {
+            foreach (var spot in own) search.Mark(spot);
+            round = search.StartAnotherRound(HardsilverOre, Group, own);
+        } while (round == SpotRound.Again);
+        Assert.Equal(SpotRound.NoNodeFound, round);
+
+        // The detour: the other points are looked at and used up.
+        search.Restart(Others);
+        foreach (var spot in Others) search.Mark(spot);
+
+        Assert.Equal(own, search.Remaining(own, null));
+        search.Mark(own[0]);
+        Assert.Equal(SpotRound.Again, search.StartAnotherRound(HardsilverOre, Group, own)); // the full number of rounds again
     }
 }
