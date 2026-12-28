@@ -7,7 +7,7 @@ namespace Provenance.Modules.Logbook.Logic;
 /// <summary>
 /// Materials whose node a batch used up before it had enough. The node comes back, so the entries that need one aren't given up: they
 /// go again after a batch that got something recorded, or after <see cref="Rest"/> when there is no other work. A material that stays away for
-/// <see cref="EmptyRounds"/> batches in a row, with nothing made from it, is given up after all.
+/// <see cref="EmptyRounds"/> batches in a row, with nothing made from it and no more of it in the bags, is given up after all.
 /// </summary>
 internal sealed class LogNodeRest
 {
@@ -15,7 +15,7 @@ internal sealed class LogNodeRest
     public static readonly TimeSpan Rest = TimeSpan.FromMinutes(5);
     public const int EmptyRounds = 3;
 
-    private readonly Dictionary<uint, (DateTimeOffset Until, int Empty)> items = [];
+    private readonly Dictionary<uint, (DateTimeOffset Until, int Empty, int Held)> items = [];
 
     /// <summary>
     /// The game recorded an entry: every rest ends, the time that took is what a node needs to come back. A batch that failed at once took
@@ -28,10 +28,12 @@ internal sealed class LogNodeRest
 
     /// <summary>The batch under way used the item's node up. False when that was once too often: the item is given up.</summary>
     /// <param name="madeSome">At least one entry of the batch that needs the item was recorded.</param>
-    public bool Begin(uint item, bool madeSome, DateTimeOffset now)
+    /// <param name="held">How many of the item the bags hold now: more than the last time is progress too.</param>
+    public bool Begin(uint item, bool madeSome, int held, DateTimeOffset now)
     {
-        var empty = madeSome ? 0 : items.GetValueOrDefault(item).Empty + 1;
-        items[item] = (now + Rest, empty);
+        var before = items.TryGetValue(item, out var last);
+        var empty = madeSome || before && held > last.Held ? 0 : last.Empty + 1;
+        items[item] = (now + Rest, empty, held);
         return empty < EmptyRounds;
     }
 

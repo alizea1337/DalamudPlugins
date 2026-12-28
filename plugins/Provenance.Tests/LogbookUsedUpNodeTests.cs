@@ -106,6 +106,26 @@ public partial class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void Tries_that_bring_some_of_the_item_dont_count_towards_giving_up()
+    {
+        // The file takes five ore and each visit gives one.
+        var worker = new Worker { Facts = { [File.Id] = Needs([Hardsilver]) } };
+        var run = Make(worker, File);
+        var time = Now;
+        Frames(run, time);
+        for (var held = 1; held <= 4; held++)
+        {
+            worker.Bags[Hardsilver] = held;
+            NodeUsedUp(worker, File);
+            Frames(run, time = time.AddMinutes(1));
+            Frames(run, time += LogNodeRest.Rest);
+        }
+
+        Assert.Equal(5, worker.Batches.Count);
+        Assert.DoesNotContain(run.TakeNotes(), n => n.Contains("left out"));
+    }
+
+    [Fact]
     public void An_entry_planned_again_without_being_done_is_no_progress()
     {
         // The saw's share of the ore was in the bags, but it wasn't crafted either: the third empty try gives the file up.

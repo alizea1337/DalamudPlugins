@@ -110,6 +110,10 @@ internal interface ILogBatchWorker : ILogWorker
     IReadOnlyCollection<uint> FailedItems => [];
     /// <summary>Those of <see cref="FailedItems"/> worth another try later: their node was found used up, or was given up for a few minutes.</summary>
     IReadOnlyCollection<uint> TryAgain => [];
+    /// <summary>Entries of the last batch whose craft the game confirmed. Its log can take a moment longer to show them.</summary>
+    IReadOnlyCollection<uint> Made => [];
+    /// <summary>How many of an item the bags hold now.</summary>
+    int Held(uint item) => 0;
     /// <summary>Skipped entries short of a material used by an earlier craft.</summary>
     IReadOnlyCollection<uint> ShortAfterCraft { get; }
     /// <summary>Set when the last batch handed back to wait for a timed node.</summary>

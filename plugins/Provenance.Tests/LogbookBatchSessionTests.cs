@@ -33,6 +33,9 @@ public partial class LogbookBatchSessionTests
         public IReadOnlyCollection<uint> FailedItems { get; set; } = [];
         public IReadOnlyCollection<uint> ShortAfterCraft { get; set; } = [];
         public IReadOnlyCollection<uint> TryAgain { get; set; } = [];
+        public IReadOnlyCollection<uint> Made { get; set; } = [];
+        public readonly Dictionary<uint, int> Bags = [];
+        public int Held(uint item) => Bags.GetValueOrDefault(item);
         public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? HandBack;
         public LogBatchLimits Room = new(100, 5, null);
         public uint CraftingNow;
@@ -71,6 +74,7 @@ public partial class LogbookBatchSessionTests
             FailedFor = [];
             FailedItems = [];
             TryAgain = [];
+            Made = [];
             HandBack = null;
         }
         public LogBatchFacts Probe(LogEntry entry)

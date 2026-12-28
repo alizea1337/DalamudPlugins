@@ -169,6 +169,8 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
     public IReadOnlyCollection<uint> FailedFor => failure == null ? core.RecipeProduction.FailedFor : [];
     public IReadOnlyCollection<uint> FailedItems => failure == null ? core.RecipeProduction.FailedItems : [];
     public IReadOnlyCollection<uint> TryAgain => failure == null ? core.RecipeProduction.TryAgain : [];
+    public IReadOnlyCollection<uint> Made => failure == null ? core.RecipeProduction.Made : [];
+    public int Held(uint item) => GameState.BagCount(item);
     public IReadOnlyCollection<uint> ShortAfterCraft => failure == null ? core.RecipeProduction.ShortAfterCraft : [];
     public WindowHandBack? WindowHandBack => failure == null ? core.RecipeProduction.WindowHandBack : null;
     public int Progress => core.RecipeProduction.ScripSteps;

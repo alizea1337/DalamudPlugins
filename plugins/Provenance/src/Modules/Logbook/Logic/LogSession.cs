@@ -43,6 +43,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// Kept under the run's hand-back margin (5 minutes beyond the lead), so the group's run never hands back on its way to the node.
     /// </summary>
     internal static readonly TimeSpan DueAllowance = TimeSpan.FromMinutes(3);
+    /// <summary>How long the game's log may take to show an entry that was made.</summary>
+    private static readonly TimeSpan RecordTime = TimeSpan.FromSeconds(8);
 
     private readonly PriorityQueue<LogEntry, Rank> ready = new();
     private readonly Dictionary<LogEntry, string> failed = [];
@@ -82,10 +84,12 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     internal const int TryLaterTimes = 3;
     /// <summary>Entries whose node was due and that the batch that went back couldn't take: they lead the next one, while the window is open.</summary>
     private readonly HashSet<LogEntry> stillDue = [];
-    /// <summary>The failure of the last entry tried alone and how many tried alone in a row failed with it (see <see cref="SoloFailuresBeforeStop"/>).</summary>
-    private string? soloReason;
-    private int soloFailures;
-    /// <summary>The same failure on this many entries tried alone in a row is the run's, not the entries': the rest are not tried.</summary>
+    /// <summary>
+    /// The last failure of the entries tried alone, for each kind of entry (<see cref="KindOf"/>), and how many in a row failed with it (see
+    /// <see cref="SoloFailuresBeforeStop"/>).
+    /// </summary>
+    private readonly Dictionary<(uint Job, bool ReadyNow, bool Gathers), (string Reason, int Times)> soloFailures = [];
+    /// <summary>The same failure on this many entries of one kind is the run's, not the entries': the others of that kind are not tried.</summary>
     internal const int SoloFailuresBeforeStop = 2;
     /// <summary>Entries waiting for a timed node a batch handed back for: when to go back, when it opens, the items it waits for.</summary>
     private readonly Dictionary<LogEntry, (DateTimeOffset Due, DateTimeOffset Opens, IReadOnlyCollection<uint> Items)> parked = [];
@@ -102,7 +106,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private bool leftovers, sectionSale;
     private bool selling;
     /// <summary>Entries this survey left out of every batch because they need a node others are parked for: they join that group later.</summary>
-    private readonly List<LogEntry> heldBack = [];
+    private readonly List<(LogEntry Entry, Rank Rank)> heldBack = [];
+    /// <summary>Nothing else can go: every section's <see cref="heldBack"/> entries are looked at once more, for the rest of what they need.</summary>
+    private bool restRound;
+    /// <summary>Until when a batch that is over waits for the record of an entry it made.</summary>
+    private DateTimeOffset? recordsBy;
     /// <summary>The worker's <see cref="ILogBatchWorker.Progress"/> when the batch last got its time.</summary>
     private int progress;
 
@@ -154,8 +162,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (batch.Count > 0) yield return $"batch: {string.Join(", ", batch.Select(e => recordedInBatch.Contains(e) ? $"{e.Id} recorded" : $"{e.Id}"))}";
         foreach (var (entry, wait) in parked.Take(Shown))
             yield return $"waiting: {entry.Id} {entry.Name} for items {string.Join(", ", wait.Items)}, opens {wait.Opens.LocalDateTime:HH:mm:ss}, back at {wait.Due.LocalDateTime:HH:mm:ss}";
-        foreach (var line in nodeRest.Describe()) yield return line;
-        foreach (var (entry, next) in later) yield return $"tried {next.Times} times: {entry.Id} {entry.Name}, not again before {next.At.LocalDateTime:HH:mm:ss}";
+        foreach (var line in nodeRest.Describe().Take(Shown)) yield return line;
+        foreach (var (entry, next) in later.Take(Shown)) yield return $"tried {next.Times} times: {entry.Id} {entry.Name}, not again before {next.At.LocalDateTime:HH:mm:ss}";
         if (failed.Count > 0) yield return $"left out until a resume: {failed.Count}";
         foreach (var (entry, why) in failed.Take(Shown)) yield return $"  {entry.Id} {entry.Name}: {why}";
     }
@@ -190,9 +198,10 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 ConfirmBatch(now);
                 break;
             case Phase.Confirm:
-                if (worker.Recorded(Current!) == true) { Added++; recorded.Add(Current!); AfterEntry(); }
+                if (worker.Recorded(Current!) == true) { Added++; recorded.Add(Current!); later.Remove(Current!); AfterEntry(); }
                 else if (now >= deadline)
                 {
+                    later.Remove(Current!);
                     failed[Current!] = L("The game did not confirm this log entry. Check it before retrying.");
                     AfterEntry();
                 }
@@ -261,6 +270,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         probed.Clear();
         dueReady.Clear();
         heldBack.Clear();
+        restRound = false;
         phase = Phase.Survey;
         Status = L("Checking missing entries");
     }
@@ -382,7 +392,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private void Choose(DateTimeOffset now, DateTimeOffset? runUntil)
     {
         if (batcher != null) { ChooseBatch(batcher, now, runUntil); return; }
-        if (SectionDone(runUntil)) return;
+        if (SectionDone(now, runUntil)) return;
         if (ready.TryDequeue(out var entry, out _))
         {
             consumed = true;
@@ -433,7 +443,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     {
         // A parked group fell due since the last survey, or while the candidates are being planned: survey again so it leads the next batch.
         if (parked.Any(p => IsDue(p.Value, now) && dueReady.Concat(picked).All(c => c.Entry != p.Key))) { NewSurvey(); return; }
-        if (picked.Count == 0 && dueReady.Count == 0 && retryAlone.Count == 0 && SectionDone(runUntil)) return;
+        if (picked.Count == 0 && dueReady.Count == 0 && retryAlone.Count == 0 && SectionDone(now, runUntil)) return;
         if (picked.Count == 0)
         {
             batchLimit = LogBatch.MaxEntries;
@@ -448,10 +458,12 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             if (worker.Recorded(alone) != false) return;
             var facts = batcher.Probe(alone);
             if (nodeRest.Until(facts.Obtain, now) != null) { ready.Enqueue(alone, FirstOf(alone)); return; } // with the others, later
-            if (outOfReach.Keys.FirstOrDefault(facts.Obtain.Contains) is var gone and not 0)
+            var known = outOfReach.Keys.FirstOrDefault(facts.Obtain.Contains) is var gone and not 0 ? outOfReach[gone]
+                : soloFailures.TryGetValue(KindOf(alone, facts), out var same) && same.Times >= SoloFailuresBeforeStop ? same.Reason : null;
+            if (known != null)
             {
-                failed[alone] = outOfReach[gone];
-                notes.Add(L($"{alone.Name} left out: {outOfReach[gone].TrimEnd('.')}."));
+                failed[alone] = known;
+                notes.Add(L($"{alone.Name} left out: {known.TrimEnd('.')}."));
                 return;
             }
             if (beforeEntry?.Invoke() is { } busy) { Hold(busy); return; }
@@ -496,7 +508,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         var dueItems = due.SelectMany(e => parked[e].Items).ToHashSet();
         var parkedItems = parked.Where(p => !due.Contains(p.Key)).SelectMany(p => p.Value.Items).Concat(nodeRest.Now(now)).ToHashSet();
         // Before a wait for a parked group's node: the entries held back for it get the rest they need, as only then can they go along.
-        var restFor = ready.Count > 0 || DueWithin(DueAllowance, now) ? null
+        var restFor = ready.Count > 0 && !restRound || DueWithin(DueAllowance, now) ? null
             : parked.Values.Where(InTime).SelectMany(p => p.Items).Except(nodeRest.Now(now)).ToHashSet();
         var limits = batcher.Limits();
         var choice = LogBatch.Choose(probed, limits, due, dueItems, parkedItems, batcher.Zones, restFor);
@@ -506,7 +518,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         {
             var joint = batcher.ProbeTogether(entries);
             var limit = limits.LimitReason(joint.NewStackItems.Count, joint.Gil);
-            if (joint.Blocked != null || limit != null
+            if (joint.Blocked != null || limit != null || FetchesMore(joint)
                 || !entries.Any(due.Contains) && joint.Obtain.Any(i => parkedItems.Contains(i) && !(choice.RestOnly && restFor!.Contains(i))))
             {
                 // A stack can cover either recipe alone. Try a smaller group next tick, without losing
@@ -533,7 +545,12 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         var lookedAtSome = picked.Count > 0;
         if (chosen.Count == 0)
         {
-            heldBack.AddRange(picked.Select(p => p.Entry).Where(e => !failed.ContainsKey(e)));
+            if (ready.Count == 0 && !restRound && restFor is { Count: > 0 } && heldBack.Count > 0)
+            {
+                restRound = true;
+                foreach (var (entry, rank) in heldBack) ready.Enqueue(entry, rank);
+            }
+            heldBack.AddRange(picked.Where(p => !failed.ContainsKey(p.Entry)));
             foreach (var (entry, facts) in probed)
                 if (facts.Blocked == null && nodeRest.Until(facts.Obtain, now) is { } again) TrackWindow(entry, again, again, rest: true);
         }
@@ -541,7 +558,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         probed.Clear();
         if (chosen.Count == 0)
         {
-            if (ready.Count > 0 || SectionDone(runUntil)) return; // more candidates past the first few, or a sale before the wait
+            if (ready.Count > 0 || SectionDone(now, runUntil)) return; // more candidates past the first few, or a sale before the wait
             // What this survey found waits for a parked group or can't be made: wait for the group, or say why, rather
             // than survey again straight away.
             if (lookedAtSome) consumed = false;
@@ -566,7 +583,22 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         // second timed node, or a window it missed. On its way to the first it never does, as it sets off within the run's margin.
         // Entries that only got the rest join the group they were held back for.
         StartBatch(batcher, startWith, ranks, now, handBack: ready.Count > 0 || retryAlone.Count > 0 || choice.RestOnly);
+
+        // On the way to a node, what goes along was chosen as it needs nothing from elsewhere. What the bags hold may cover each entry but not
+        // all of them.
+        bool FetchesMore(LogBatchFacts joint)
+        {
+            if (!entries.Any(due.Contains) || entries.All(due.Contains)) return false;
+            var alone = probed.Where(c => entries.Contains(c.Entry)).Select(c => c.Facts).ToList();
+            return !joint.Obtain.IsSubsetOf(alone.SelectMany(f => f.Obtain).ToHashSet()) || joint.FromRetainers && !alone.Any(f => f.FromRetainers);
+        }
     }
+
+    /// <summary>
+    /// What a failure two entries share says something about: the job that crafts them, and whether the run had to go for materials. A trip that
+    /// can't be made is no reason to leave out what can be crafted from the bags.
+    /// </summary>
+    private static (uint Job, bool ReadyNow, bool Gathers) KindOf(LogEntry entry, LogBatchFacts facts) => (entry.JobId, facts.ReadyNow, facts.Nodes.Count > 0);
 
     /// <summary>Goes to sell in the middle of the work: for bag space, or after a hunt that gave way.</summary>
     private bool TrySell()
@@ -580,11 +612,20 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     }
 
     /// <summary>
-    /// After the last entry of a section that can go now: what is left over is sold before the next one starts. True when a visit began.
+    /// After the last entry of a section that can go now: what is left over is sold before the next one starts. True when a visit began, or
+    /// waits for a node that is about to open.
     /// </summary>
-    private bool SectionDone(DateTimeOffset? runUntil)
+    private bool SectionDone(DateTimeOffset now, DateTimeOffset? runUntil)
     {
         if (!leftovers || ready.UnorderedItems.Any(r => r.Priority.Section <= begun)) return false;
+        if (selling && DueWithin(DueAllowance, now))
+        {
+            // The visit would take longer than the few minutes left: the group goes first, and the sale takes what it leaves over as well.
+            var (group, wait) = parked.Where(p => InTime(p.Value)).MinBy(p => p.Value.Due);
+            var when = wait.Opens.LocalDateTime.ToString("g", Provenance.Core.Logic.Text.Loc.Culture);
+            Status = L($"Waiting for {group.Name}. The next window opens at {when} local time.");
+            return true;
+        }
         // A single catch or gathered item isn't worth a trip of its own: what a late one gave waits for the next section, for low
         // bags or for the last window this run can still reach. A sale that was interrupted is made up for all the same.
         if (batcher == null && !sectionSale && begun == reported
@@ -607,7 +648,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     {
         if (batcher == null) return [];
         var needed = batch.Where(e => !recordedInBatch.Contains(e) && !failed.ContainsKey(e))
-            .Concat(retryAlone).Concat(parked.Keys).Concat(heldBack).Concat(dueReady.Concat(picked).Select(p => p.Entry));
+            .Concat(retryAlone).Concat(parked.Keys).Concat(heldBack.Concat(dueReady).Concat(picked).Select(p => p.Entry));
         return needed.Concat(ready.UnorderedItems.Where(r => r.Priority.Section <= Math.Max(begun, next)).Select(r => r.Element)).Select(e => e.Id).ToHashSet();
     }
 
@@ -645,7 +686,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         Current = entries[0];
         phase = Phase.Work;
         workerStopping = stoppingForBags = stoppingForWindow = false;
-        leftovers = true;
+        leftovers = consumed = true;
+        recordsBy = null;
         deadline = now.Add(ActionTime);
         if (entries.Count > 1) notes.Add(L($"Planning {entries.Count} entries together: {Names(entries)}."));
         batcher.Begin(entries, startingGil, handBack);
@@ -708,6 +750,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
 
         CreditBatch(now, moreTime: false);
+        if (WaitsForRecord(batcher, now)) return;
         var failure = worker.Failure;
         var yieldedHunt = worker.PausedAfterHunt;
         if (requestedPause != null && requestedStop == null && yieldedHunt)
@@ -751,7 +794,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                     batch.Remove(entry);
                     retryAlone.Enqueue(entry);
                 }
-        open = batch.Where(e => !recordedInBatch.Contains(e)).ToList();
+        open = batch.Where(e => !recordedInBatch.Contains(e) && !failed.ContainsKey(e)).ToList();
         foreach (var entry in open)
             if (leftOut.TryGetValue(entry.Id, out var why))
             {
@@ -759,7 +802,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 notes.Add(L($"{entry.Name} left out: {why.TrimEnd('.')}."));
             }
         open.RemoveAll(e => leftOut.ContainsKey(e.Id));
-        if (failure == null) { soloReason = null; soloFailures = 0; }
+        if (failure == null) soloFailures.Clear();
         if (handedBack is { } back && failure == null && open.Count > 0)
         {
             Park(open, back);
@@ -784,7 +827,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 bool Needs(LogEntry e, uint item) => batchFacts.TryGetValue(e, out var f) && f.Facts.Obtain.Contains(item);
                 // A node this batch used up comes back, and one it couldn't open may be fine later: the entries short of nothing else go again.
                 var resting = tryAgain.Where(item => nodeRest.Begin(item,
-                    madeSome: recordedInBatch.Any(e => Needs(e, item)), now)).ToHashSet();
+                    madeSome: recordedInBatch.Any(e => Needs(e, item)), held: batcher.Held(item), now)).ToHashSet();
                 var again = resting.Count == 0 ? [] : blamed.Where(e => failedItems.All(item => resting.Contains(item) || !Needs(e, item))).ToList();
                 foreach (var entry in again) ready.Enqueue(entry, RankAgain(entry));
                 if (again.Count > 0) notes.Add(L($"Couldn't get what {Names(again)} needs for now. Trying again later."));
@@ -806,6 +849,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             if (open.Count > 1)
             {
                 outOfReach.Clear();
+                soloFailures.Clear();
                 foreach (var entry in open) retryAlone.Enqueue(entry);
                 notes.Add(L("Trying the failed batch's entries one at a time."));
             }
@@ -813,18 +857,10 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             {
                 failed[open[0]] = failure;
                 notes.Add(L($"{open[0].Name} left out: {failure.TrimEnd('.')}."));
-                // Two entries alone failed the same way: the cause is the run's (a missing gearset, no gil), so the rest aren't tried.
-                soloFailures = failure == soloReason ? soloFailures + 1 : 1;
-                soloReason = failure;
-                if (soloFailures >= SoloFailuresBeforeStop)
-                {
-                    foreach (var rest in retryAlone)
-                    {
-                        failed[rest] = failure;
-                        notes.Add(L($"{rest.Name} left out: {failure.TrimEnd('.')}."));
-                    }
-                    retryAlone.Clear();
-                }
+                // Two of a kind failed the same way: the cause is the run's (a missing gearset, no gil), so the others like them aren't tried.
+                var kind = KindOf(open[0], batchFacts[open[0]].Facts);
+                var last = soloFailures.GetValueOrDefault(kind);
+                soloFailures[kind] = (failure, failure == last.Reason ? last.Times + 1 : 1);
             }
             AfterBatch();
             return;
@@ -832,11 +868,27 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (open.Count > 0)
         {
             phase = Phase.Confirm;
-            deadline = now.AddSeconds(8);
+            deadline = now + RecordTime;
             Status = L($"Checking the log for {open[0].Name}");
             return;
         }
         AfterBatch();
+    }
+
+    /// <summary>
+    /// The batch is over, whatever ended it, and the log doesn't show an entry it made yet: it isn't sorted with the ones still to make, or it
+    /// would be made a second time. True while the game has time left to record it.
+    /// </summary>
+    private bool WaitsForRecord(ILogBatchWorker batcher, DateTimeOffset now)
+    {
+        if (requestedStop != null || requestedPause != null || worker.PausedAfterHunt) return false;
+        var made = batch.Where(e => !recordedInBatch.Contains(e) && batcher.Made.Contains(e.Id)).ToList();
+        if (made.Count == 0) return false;
+        recordsBy ??= now + RecordTime;
+        Status = L($"Checking the log for {made[0].Name}");
+        if (now < recordsBy) return true;
+        foreach (var entry in made) failed[entry] = L("The game did not confirm this log entry. Check it before retrying.");
+        return false;
     }
 
     private void ConfirmBatch(DateTimeOffset now)
@@ -889,6 +941,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         {
             Added++;
             recorded.Add(entry);
+            later.Remove(entry);
         }
         // The game can credit the last kill before defence fails. A new survey would skip this entry.
         if (review)
@@ -931,12 +984,16 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 later[entry] = (now + TryLaterAfter, times);
                 notes.Add(L($"{failure.TrimEnd('.')}. Trying {entry.Name} again later."));
             }
-            else failed[entry] = failure;
+            else
+            {
+                later.Remove(entry);
+                failed[entry] = failure;
+            }
             AfterEntry();
             return;
         }
         phase = Phase.Confirm;
-        deadline = now.AddSeconds(8);
+        deadline = now + RecordTime;
         Status = L($"Checking the log for {entry.Name}");
     }
 
@@ -978,8 +1035,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         nodeRest.Clear();
         later.Clear();
         stillDue.Clear();
-        soloReason = null;
-        soloFailures = 0;
+        soloFailures.Clear();
         if (pausedHunt is { } entry)
         {
             pausedHunt = null;

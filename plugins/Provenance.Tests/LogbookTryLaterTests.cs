@@ -36,6 +36,12 @@ public partial class LogbookSessionTests
 
         Frames(run, Now.AddMinutes(1) + LogSession.TryLaterAfter);
         Assert.Equal([Near.Id, Far.Id, Near.Id], worker.Starts.Select(s => s.Id));
+        Assert.Contains(run.Describe(), l => l.StartsWith("tried "));
+
+        worker.TryLater = false;
+        worker.Credit[Near.Id] = worker.Finished = true;
+        Frames(run, Now.AddMinutes(2) + LogSession.TryLaterAfter);
+        Assert.DoesNotContain(run.Describe(), l => l.StartsWith("tried "));
     }
 
     [Fact]
@@ -56,6 +62,7 @@ public partial class LogbookSessionTests
         Assert.Equal(LogSession.TryLaterTimes, worker.Starts.Count);
         Assert.True(run.Paused);
         Assert.Equal($"Copper Ore — {NoLanding}", run.Status);
+        Assert.DoesNotContain(run.Describe(), l => l.StartsWith("tried "));
     }
 
     [Fact]
