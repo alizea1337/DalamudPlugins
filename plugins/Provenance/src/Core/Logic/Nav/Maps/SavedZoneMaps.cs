@@ -67,6 +67,22 @@ public sealed class SavedZoneMaps : IDisposable
         this.log = log;
     }
 
+    private WaySearch waySearch;
+
+    /// <summary>Which search finds the ways over the ground, on the zones loaded and on those still to come.</summary>
+    public WaySearch WaySearch
+    {
+        get { lock (gate) return waySearch; }
+        set
+        {
+            lock (gate)
+            {
+                waySearch = value;
+                foreach (var zone in loaded) zone.Ground.WaySearch = value;
+            }
+        }
+    }
+
     /// <summary>What the loaded maps hold now, unpacked.</summary>
     public long Bytes
     {
@@ -176,6 +192,7 @@ public sealed class SavedZoneMaps : IDisposable
         }
         lock (gate)
         {
+            ground.WaySearch = waySearch;
             loaded.AddFirst(zone);
             bytes += size;
         }

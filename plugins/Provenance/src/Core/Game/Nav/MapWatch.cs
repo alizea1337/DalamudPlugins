@@ -73,6 +73,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
             LearnedCosts = Experience.Costs,
             Store = new FolderMapStore(Path.Combine(Services.PluginInterface.ConfigDirectory.FullName, "maps")),
             Plan = CpuCores.Plan(config.Navigation.BuildSpeed),
+            WaySearch = config.Navigation.WaySearch,
             Log = line => DebugLog.Write("map", line),
             OnWorkerPlan = CpuCores.Apply,
         });
@@ -112,6 +113,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
             speed = nav.BuildSpeed;
             Maps.Plan = CpuCores.Plan(nav.BuildSpeed);
         }
+        Maps.WaySearch = nav.WaySearch;
         Maps.Enabled = true;
 
         // Logged out, or on the way to another zone: that zone's build stops. A trip within the zone (the aethernet,

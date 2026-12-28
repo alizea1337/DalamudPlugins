@@ -56,7 +56,7 @@ public sealed class NavMaps : INavMaps, IDisposable
     {
         get
         {
-            lock (gate) return saved ??= new SavedZoneMaps(env.Store, env.Ground, env.Fixes, env.MemoryBudget / 4, line => env.Log(line), MapSession.Guard(env));
+            lock (gate) return saved ??= new SavedZoneMaps(env.Store, env.Ground, env.Fixes, env.MemoryBudget / 4, line => env.Log(line), MapSession.Guard(env)) { WaySearch = env.WaySearch };
         }
     }
 
@@ -84,6 +84,22 @@ public sealed class NavMaps : INavMaps, IDisposable
         {
             env.Plan = value;
             session?.SetPlan(value);
+        }
+    }
+
+    /// <summary>Which search finds the ways over the ground, from the next question on: in this zone, in the next ones and in the saved maps loaded.</summary>
+    public WaySearch WaySearch
+    {
+        get => env.WaySearch;
+        set
+        {
+            if (env.WaySearch == value) return;
+            lock (gate)
+            {
+                env.WaySearch = value;
+                if (session is { } visit) visit.Ground.WaySearch = value;
+                if (saved is { } others) others.WaySearch = value;
+            }
         }
     }
 
