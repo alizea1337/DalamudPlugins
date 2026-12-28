@@ -912,11 +912,34 @@ internal sealed unsafe class OwnNavigator : IDisposable
             routeGround = planningGround;
             routeRevision = planningRevision;
         }
+        if (plan.Failure == null) NoteExits(plan, request);
         if (driver.Trip is { TimeLimit: > 0 } trip && plan.Failure == null) Note($"time limit {trip.TimeLimit:0} s");
         // Recovery shares its original search deadline, even when the target keeps moving.
         if (reaim != null) StartPlanning(reaim, retry: live.HasOwnSnag);
         else if (!plan.WalkToLaunch && plan.Failure == null && driver.Trip is { WayEnd: { } end } t && Vector3.Distance(end, t.Request.To) is var off and > 1f)
             Note($"the way ends {off:0.0} yalms from the goal itself, as near as the map's ground reaches");
+    }
+
+    /// <summary>The zone, and its loading screen, whose exits were counted in the log.</summary>
+    private (uint Zone, uint Load) exitsCounted;
+
+    /// <summary>
+    /// Writes down when the way just found enters one of the zone's exits that are on: how often that happens, and whether ever on a way
+    /// that is meant to, has to be known before anything keeps ways out of them. The way stays as it is.
+    /// </summary>
+    private void NoteExits(TripPlan plan, TripRequest request)
+    {
+        if (RangeReader.Exits() is not { } exits) return;
+        var here = (saidZone, GameState.AreaLoads.Sequence);
+        if (exitsCounted != here)
+        {
+            exitsCounted = here;
+            Note($"zone exits here: {exits.Count}, {exits.Count(e => e.Active)} of them on");
+        }
+        if (ZoneExit.Entered(plan.Legs, exits) is not var (leg, exit)) return;
+        var ends = exit.Space.Contains(request.To) ? "; the goal lies in it" : exit.Space.Contains(request.From) ? "; the start lies in it" : "";
+        Note($"the way enters a zone exit on leg {leg + 1} of {plan.Legs.Count} ({plan.Legs[leg].Kind}): kind {exit.Kind}, to zone {exit.To}, "
+             + $"{exit.Space.Shape} round {Spot(exit.Space.Middle)}, {Spot(exit.Space.Size)} yalms long{ends}");
     }
 
     /// <summary>
