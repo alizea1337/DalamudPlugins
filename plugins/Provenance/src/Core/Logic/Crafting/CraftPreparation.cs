@@ -52,7 +52,8 @@ internal sealed class CraftPreparation
     private DateTime stableAt;
     private DateTime? started;
 
-    public CraftReadiness Check(uint equippedJob, uint recipeJob, int[] stats, int[]? rotationStats, DateTime now)
+    /// <param name="lastPlan">The class and stats the last craft was planned with; null when the class, the gear or the food changed since.</param>
+    public CraftReadiness Check(uint equippedJob, uint recipeJob, int[] stats, int[]? rotationStats, DateTime now, (uint Job, int[] Stats)? lastPlan = null)
     {
         if (equippedJob != 0 && equippedJob != recipeJob) return CraftReadiness.EquipJob;
         started ??= now;
@@ -60,6 +61,9 @@ internal sealed class CraftPreparation
             previous = null;
         else if (rotationStats != null && stats.SequenceEqual(rotationStats))
             return CraftReadiness.UseRotation;
+        // Already settled for the craft before: nothing to wait for.
+        else if (lastPlan is { } last && last.Job == equippedJob && stats.SequenceEqual(last.Stats))
+            return CraftReadiness.PlanRotation;
         else if (previous == null || !stats.SequenceEqual(previous))
         {
             previous = stats;

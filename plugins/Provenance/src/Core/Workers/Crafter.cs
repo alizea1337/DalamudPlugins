@@ -375,6 +375,7 @@ internal sealed unsafe class Crafter
         // Nothing of an earlier list carries over: a rotation still being worked out, the one in use, its quality.
         solving = null;
         solvingFor = null;
+        lastPlan = null;
         macro.Clear();
         macroHq = null;
         planned = null;
@@ -423,6 +424,7 @@ internal sealed unsafe class Crafter
     public void Resume()
     {
         Progress.Resume();
+        lastPlan = null;
         if (step is Step.Paused or Step.WaitingForReadyRecipe || step == Step.LeaveStance && Progress.AfterLeave == Step.Paused)
         {
             if (serving?.Expired(DateTime.UtcNow) == true) serving = null;
@@ -739,6 +741,7 @@ internal sealed unsafe class Crafter
             Status = L($"Switching to {Current.Recipe.Job}");
             deadline = DateTime.UtcNow + SetupWindow;
             lastEquip = default;
+            lastPlan = null;
         }
         if (DateTime.UtcNow > deadline) { CannotPrepare(L($"Couldn't switch to {Current.Recipe.Job}.")); return; }
         if (equipped != 0 && !GameState.Occupied && DateTime.UtcNow - lastEquip > TimeSpan.FromSeconds(2.5) && !Services.Condition[ConditionFlag.Gathering]
@@ -789,7 +792,11 @@ internal sealed unsafe class Crafter
         }
         var step = SelfRepair.Step();
         if (step.Problem is { } problem) { RepairFailed(problem); return; }
-        if (step.Sent) deadline = CraftRepair.OnInput(now, deadline);
+        if (step.Sent)
+        {
+            deadline = CraftRepair.OnInput(now, deadline);
+            lastPlan = null;
+        }
         Wait(step.Wait);
     }
 
@@ -878,6 +885,7 @@ internal sealed unsafe class Crafter
                 }
                 var accepted = GameState.UseItem(item.ItemId, serving.Hq);
                 serving.Submitted(now, stock, accepted);
+                lastPlan = null;
                 DebugLog.Write("crafter", $"{item.Kind} {item.ItemId}{(serving.Hq ? " HQ" : "")}: attempt {serving.Attempts} {(accepted ? "accepted" : "refused")}, {stock} in the bags before");
                 break;
             case ServingAction.Active:
@@ -928,6 +936,8 @@ internal sealed unsafe class Crafter
     private CraftPreparation? preparation;
     /// <summary>The Craftsmanship, Control and CP the rotation in hand was planned with.</summary>
     private int[]? macroStats;
+    /// <summary>The class and stats the last recipe was planned with; null once the class, the gear, the food or a pause may have changed them.</summary>
+    private (uint Job, int[] Stats)? lastPlan;
 
     /// <summary>
     /// How long food and medicine must last for the next craft not to lose them partway: the craft's steps at the time
@@ -954,7 +964,7 @@ internal sealed unsafe class Crafter
         {
             var stats = GameState.LiveStats(Discipline.Hand);
             var ready = (preparation ??= new()).Check(GameState.CurrentJob, r.Job.ClassJobId(), stats,
-                macro.Count > 0 ? macroStats : null, DateTime.UtcNow);
+                macro.Count > 0 ? macroStats : null, DateTime.UtcNow, lastPlan);
             if (ready == CraftReadiness.EquipJob) { RecoverRecipeJob(); return; }
             if (ready == CraftReadiness.UseRotation) { Go(Step.OpenRecipe); return; }
             if (ready == CraftReadiness.Unavailable) { CannotPrepare(L($"Couldn't read stable crafting stats for {r.Job}. Check the equipped gearset.")); return; }
@@ -964,6 +974,7 @@ internal sealed unsafe class Crafter
                 Wait(0.3);
                 return;
             }
+            lastPlan = (GameState.CurrentJob, stats);
             // Far above a recipe that wants no quality: the game's Quick Synthesis instead of a rotation.
             if ((quickBatch = QuickSynthesizer.Plan(Current!, doneThisJob, stats, core.Config.Crafting, pending,
                     id => IngredientCount(id, false), quickRefused)) > 0)

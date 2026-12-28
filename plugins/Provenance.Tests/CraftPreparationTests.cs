@@ -44,6 +44,33 @@ public sealed class CraftPreparationTests
     }
 
     [Fact]
+    public void The_next_recipe_of_the_same_class_with_the_same_stats_is_planned_at_once()
+    {
+        var preparation = new CraftPreparation();
+        Assert.Equal(CraftReadiness.PlanRotation, preparation.Check(Alchemist, Alchemist, [5933, 5470, 645], null, Start, (Alchemist, RotationStats)));
+    }
+
+    [Fact]
+    public void A_recipe_after_a_change_of_stats_or_class_still_waits_for_them_to_settle()
+    {
+        int[] changed = [5605, 4932, 345];
+        (uint, int[]) lastPlan = (Alchemist, RotationStats);
+        var stats = new CraftPreparation();
+        Assert.Equal(CraftReadiness.Wait, stats.Check(Alchemist, Alchemist, changed, null, Start, lastPlan));
+        Assert.Equal(CraftReadiness.Wait, stats.Check(Alchemist, Alchemist, changed, null, Start.AddSeconds(1.4), lastPlan));
+        Assert.Equal(CraftReadiness.PlanRotation, stats.Check(Alchemist, Alchemist, changed, null, Start.AddSeconds(1.5), lastPlan));
+
+        // The same numbers, but they were another class's.
+        var job = new CraftPreparation();
+        var culinarian = Job.Culinarian.ClassJobId();
+        Assert.Equal(CraftReadiness.Wait, job.Check(culinarian, culinarian, RotationStats, null, Start, lastPlan));
+        Assert.Equal(CraftReadiness.PlanRotation, job.Check(culinarian, culinarian, RotationStats, null, Start.AddSeconds(1.5), lastPlan));
+
+        // The class isn't known yet while it loads.
+        Assert.Equal(CraftReadiness.Wait, new CraftPreparation().Check(0, Alchemist, RotationStats, null, Start, lastPlan));
+    }
+
+    [Fact]
     public void A_job_still_loading_cannot_reuse_old_stats_or_count_as_time_settled()
     {
         var preparation = new CraftPreparation();
