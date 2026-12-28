@@ -114,4 +114,29 @@ public class GatherTargetTests
 
         Assert.Equal(new uint[] { 1, 3 }, new[] { fish, ore, fromFish, fromBoth }.Where(t => GatherTargets.NeedsFisher(t, work, reduceFor)).Select(t => t.ItemId));
     }
+
+    /// <summary>The game refused one fish's bait: the fish caught with another bait, or with a gig, can still be had.</summary>
+    [Fact]
+    public void A_failure_of_one_fish_is_not_the_other_fishes()
+    {
+        GatherTarget Of(uint item, Supply supply) => new(item, supply, 1, 1);
+        GatherTarget refused = Of(1, Supply.Fish), other = Of(2, Supply.Fish), fromRefused = Of(3, Supply.Reduce), fromOther = Of(4, Supply.Reduce);
+        GatherTarget[] work = [refused, other, Of(31, Supply.Fish), Of(41, Supply.Fish)];
+        var reduceFor = new Dictionary<uint, GatherTarget> { [31] = fromRefused, [41] = fromOther };
+        uint[] FailedWith(uint fish) => new[] { refused, other, fromRefused, fromOther }
+            .Where(t => GatherTargets.NeedsFisher(t, work, reduceFor, only: fish)).Select(t => t.ItemId).ToArray();
+
+        Assert.Equal(new uint[] { 1 }, FailedWith(1));
+        Assert.Equal(new uint[] { 3 }, FailedWith(31));
+    }
+
+    /// <summary>The recipes know what a collectable is reduced to, not the collectable: its node's failure belongs to the former.</summary>
+    [Fact]
+    public void A_collectable_that_could_not_be_gathered_stands_for_what_it_is_reduced_to()
+    {
+        var sand = new GatherTarget(3, Supply.Reduce, 1, 1);
+        var reduceFor = new Dictionary<uint, GatherTarget> { [31] = sand, [32] = sand };
+
+        Assert.Equal(new uint[] { 3, 5 }, GatherTargets.Results([31, 5, 32], reduceFor));
+    }
 }

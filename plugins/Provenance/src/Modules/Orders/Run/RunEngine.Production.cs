@@ -96,7 +96,8 @@ internal sealed partial class RunEngine
         public IReadOnlyDictionary<uint, string> LeftOut => leftOut;
         public IReadOnlyCollection<uint> FailedFor => failedFor;
         public IReadOnlyCollection<uint> FailedItems => failedFor.Count > 0 ? run.FailedItems : [];
-        public IReadOnlyCollection<uint> TryAgain => FailedItems.Intersect(run.Gather.TryAgain.Concat(run.Gather.Dropped)).ToArray();
+        public IReadOnlyCollection<uint> TryAgain => FailedItems.Intersect(GatherTargets.Results(run.Gather.TryAgain.Concat(run.Gather.Dropped), run.reduceFor)).ToArray();
+        public IReadOnlyCollection<uint> Made => batch && plans.LogStock is { } stock ? stock.Completed : [];
         public IReadOnlyCollection<uint> ShortAfterCraft { get; private set; } = [];
         public WindowHandBack? WindowHandBack => run.WindowHandBack;
         public long? GilLeft => spending.Remaining(core.Config.Security.MaxGilPerRun);
@@ -143,6 +144,8 @@ internal sealed partial class RunEngine
         public void Begin(IReadOnlyList<RecipeInfo> recipes, bool handBackForWindows, bool strictPlace)
         {
             if (!Reset(isBatch: true, handBackForWindows, strictPlace)) return;
+            // Others of the batch may be ready to craft while a node that was given up can't be tried again yet.
+            run.Gather.LeaveRatherThanRetry |= recipes.Count > 1;
             StartBatch(recipes);
         }
 

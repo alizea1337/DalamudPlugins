@@ -181,6 +181,8 @@ internal sealed unsafe partial class Fisher : IDisposable
     public int Caught(uint itemId) => caught.GetValueOrDefault(itemId);
     /// <summary>Why the fisher gave up (no gearset, no bait anywhere, nothing reachable); the run stops on it.</summary>
     public string? Failure { get; private set; }
+    /// <summary>The one fish the <see cref="Failure"/> belongs to; 0 when no fish can be caught.</summary>
+    public uint FailedFish { get; private set; }
     /// <summary>Has fish to work on and isn't paused (nor stopped and only reeling in).</summary>
     public bool Running => step is not (Step.Idle or Step.Paused or Step.Ending) && targets.Any(t => left(t) > 0);
     /// <summary>Paused, with the rod reeled in and the spearfishing window closed.</summary>
@@ -333,6 +335,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     private void ResetRun()
     {
         Failure = null;
+        FailedFish = 0;
         Status = "";
         Waiting = false;
         pausing = false;
@@ -1022,8 +1025,9 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// Gives up: the run stops on <see cref="Failure"/> (the first reason is kept). What the fisher has out is put
     /// away on the ticks the run keeps giving (<see cref="Step.Ending"/>, <see cref="Busy"/> meanwhile), then Idle.
     /// </summary>
-    private void Fail(string message)
+    private void Fail(string message, bool fishOnly = false)
     {
+        if (Failure == null) FailedFish = fishOnly ? current?.ItemId ?? 0 : 0;
         Failure ??= message;
         Stop();
         Status = Failure;

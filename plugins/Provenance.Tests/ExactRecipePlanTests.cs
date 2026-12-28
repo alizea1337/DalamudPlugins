@@ -157,6 +157,23 @@ public sealed class ExactRecipePlanTests
     }
 
     [Fact]
+    public void Recipes_of_one_job_keep_their_order_when_one_waits_for_another_jobs_part()
+    {
+        var catalog = new FakeCatalog();
+        const uint part = 700, first = 710, second = 711, third = 712, otherJobs = 713;
+        catalog.AddRecipe(part, Job.Armorer, 5, 1, (Ore, 1));
+        var a = catalog.AddRecipe(first, Job.Blacksmith, 51, 1, (Ore, 1));
+        var b = catalog.AddRecipe(second, Job.Blacksmith, 52, 1, (part, 1));
+        var c = catalog.AddRecipe(third, Job.Blacksmith, 53, 1, (Ore, 1));
+        var d = catalog.AddRecipe(otherJobs, Job.Armorer, 51, 1, (Ore, 1));
+
+        var plan = Planner.CraftEachOnce(new[] { a, b, c, d }, catalog, new Dictionary<uint, int>(), new PlannerOptions());
+
+        // The armourer's own recipe goes with the part: that saves a change of job.
+        Assert.Equal(new[] { first, part, otherJobs, second, third }, plan.CraftSteps.Select(s => s.ItemId));
+    }
+
+    [Fact]
     public void A_part_is_still_made_before_what_needs_it_when_that_costs_another_change_of_job()
     {
         var catalog = new FakeCatalog();

@@ -52,7 +52,10 @@ public static class Planner
         return Build(order, catalog, owned, options, exact);
     }
 
-    /// <summary>The crafts with those of one job together as far as their parts allow: ingredients still come before what needs them.</summary>
+    /// <summary>
+    /// The crafts with those of one job together as far as their parts allow: ingredients still come before what needs them, and the recipes
+    /// asked for keep their order within a job.
+    /// </summary>
     private static List<PlanLine> ByJob(List<PlanLine> steps)
     {
         var open = steps.ToList();
@@ -60,7 +63,9 @@ public static class Planner
         while (open.Count > 0)
         {
             var items = open.Select(s => s.ItemId).ToHashSet();
-            var ready = open.Where(s => !s.Recipe!.Ingredients.Any(i => i.ItemId != s.ItemId && items.Contains(i.ItemId))).ToList();
+            var nextOfJob = open.Where(s => s.IsTarget).DistinctBy(s => s.Recipe!.Job).ToHashSet();
+            var ready = open.Where(s => (!s.IsTarget || nextOfJob.Contains(s))
+                && !s.Recipe!.Ingredients.Any(i => i.ItemId != s.ItemId && items.Contains(i.ItemId))).ToList();
             var job = result.Count > 0 ? result[^1].Recipe!.Job : (Job?)null;
             var next = ready.FirstOrDefault(s => s.Recipe!.Job == job) ?? ready.FirstOrDefault() ?? open[0];
             result.Add(next);

@@ -112,7 +112,7 @@ internal sealed partial class RunEngine
         {
             // Nothing still needed can be reached: a batch leaves out only the entries that need it. Other failures
             // (no gearset, a ticket, a trip) belong to the run, so FailedItems stays empty for them.
-            FailedItems = Gather.FailedItems.ToArray();
+            FailedItems = GatherTargets.Results(Gather.FailedItems, reduceFor);
             Stop(failure, true, now: true);
             return;
         }
@@ -131,8 +131,8 @@ internal sealed partial class RunEngine
         }
         if (Fish.Failure is { } fishFailure)
         {
-            // The gatherer can still get the rest: a batch leaves out only the entries that need the fish.
-            FailedItems = Targets.Where(t => Left(t) > 0 && (!Reachable(t) || GatherTargets.NeedsFisher(t, workTargets, reduceFor))).Select(t => t.ItemId).ToArray();
+            // The rest can still be had: a batch leaves out only the entries that need the fish, or any fish when none can be caught.
+            FailedItems = Targets.Where(t => Left(t) > 0 && (!Reachable(t) || GatherTargets.NeedsFisher(t, workTargets, reduceFor, only: Fish.FailedFish))).Select(t => t.ItemId).ToArray();
             Stop(fishFailure, true, now: true);
             return;
         }

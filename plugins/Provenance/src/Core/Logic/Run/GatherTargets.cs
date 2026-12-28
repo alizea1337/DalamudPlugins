@@ -116,7 +116,17 @@ public static class GatherTargets
 
     /// <summary>Only the fisher can get it: a fish, or something reduced from fish alone.</summary>
     /// <param name="reduceFor">Each collectable gathered to be reduced, and the target it is for.</param>
-    public static bool NeedsFisher(GatherTarget target, IReadOnlyCollection<GatherTarget> work, IReadOnlyDictionary<uint, GatherTarget> reduceFor)
-        => target.Supply == Supply.Fish || target.Supply == Supply.Reduce
-            && work.Where(w => reduceFor.TryGetValue(w.ItemId, out var result) && result.ItemId == target.ItemId).All(w => w.Supply == Supply.Fish);
+    /// <param name="only">The one fish the question is about; 0 for all of them.</param>
+    public static bool NeedsFisher(GatherTarget target, IReadOnlyCollection<GatherTarget> work, IReadOnlyDictionary<uint, GatherTarget> reduceFor,
+        uint only = 0)
+    {
+        if (target.Supply == Supply.Fish) return only == 0 || target.ItemId == only;
+        if (target.Supply != Supply.Reduce) return false;
+        var sources = work.Where(w => reduceFor.TryGetValue(w.ItemId, out var result) && result.ItemId == target.ItemId).ToList();
+        return sources.All(w => w.Supply == Supply.Fish) && (only == 0 || sources.Any(w => w.ItemId == only));
+    }
+
+    /// <summary>What these gathered items are wanted for: a collectable gathered to be reduced stands for what it is reduced to.</summary>
+    public static IReadOnlyCollection<uint> Results(IEnumerable<uint> gathered, IReadOnlyDictionary<uint, GatherTarget> reduceFor)
+        => gathered.Select(id => reduceFor.TryGetValue(id, out var result) ? result.ItemId : id).Distinct().ToArray();
 }

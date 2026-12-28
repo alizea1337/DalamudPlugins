@@ -588,7 +588,8 @@ Within those levels it plans up to ten missing recipes together and counts each 
 It groups recipes that need the same materials or different items from the same gathering point. Among equally
 convenient points, it prefers the one with more items still needed. Limited gathering attempts can mean a return
 visit. The log explains when bag space or the gil limit in Security calls for a smaller batch. A batch crafts
-by job, then from the lowest level up; the compact view's *Next* lists the batch's remaining recipes in that order.
+job by job, each job's recipes from the lowest level up, and fits the parts in so that the job changes as rarely as
+possible. The compact view's *Next* lists the batch's remaining recipes by job and level.
 
 ### Where does the Crafting Log craft?
 

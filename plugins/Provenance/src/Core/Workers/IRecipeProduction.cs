@@ -42,6 +42,8 @@ internal interface IRecipeProduction
     IReadOnlyCollection<uint> FailedItems => [];
     /// <summary>Those of <see cref="FailedItems"/> worth another try later: their node was found used up, or was given up for a few minutes.</summary>
     IReadOnlyCollection<uint> TryAgain => [];
+    /// <summary>The recipes the game confirmed a craft of in the last batch, parts included.</summary>
+    IReadOnlyCollection<uint> Made => [];
     /// <summary>Skipped recipes missing an ingredient a confirmed craft used earlier in this batch.</summary>
     IReadOnlyCollection<uint> ShortAfterCraft => [];
 

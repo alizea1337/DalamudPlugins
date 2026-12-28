@@ -225,6 +225,8 @@ internal sealed unsafe class Angler : IDisposable
     public string Status { get; private set; } = "";
     /// <summary>Something that a retry won't fix (hooks unavailable, the job has no usable plan); the run stops on it.</summary>
     public string? Failure { get; private set; }
+    /// <summary>The <see cref="Failure"/> is this fish's alone (its bait, its level, its predators): another can still be tried.</summary>
+    public bool FishOnly { get; private set; }
     /// <summary>Why the last session ended; <see cref="AnglerSignal.None"/> while one runs.</summary>
     public AnglerSignal Signal { get; private set; }
     /// <summary>A session runs (including reeling in at its end).</summary>
@@ -264,6 +266,7 @@ internal sealed unsafe class Angler : IDisposable
         this.job = job;
         Signal = AnglerSignal.None;
         Failure = null;
+        FishOnly = false;
         Active = false;
         Casts = 0;
         MissingBait = 0;
@@ -289,6 +292,7 @@ internal sealed unsafe class Angler : IDisposable
         if (plan.Problem is { } problem)
         {
             Failure = Describe(problem, job);
+            FishOnly = true;
             Status = Failure;
             Services.Log.Warning($"[Angler] No plan for {TargetName()}: {Failure}");
             return;
@@ -618,7 +622,7 @@ internal sealed unsafe class Angler : IDisposable
                 progress.Clear();
                 predatorsDoneAt = null;
                 if (++intuitionMisses >= MaxIntuitionMisses)
-                    Fail(L($"Fisher's Intuition for {Name(p.Target.ItemId)} didn't come after catching its fish {MaxIntuitionMisses} times over."));
+                    Fail(L($"Fisher's Intuition for {Name(p.Target.ItemId)} didn't come after catching its fish {MaxIntuitionMisses} times over."), fishOnly: true);
                 else Services.Log.Information("[Angler] Every predator caught but no Fisher's Intuition; counting them again");
             }
         }
@@ -731,7 +735,7 @@ internal sealed unsafe class Angler : IDisposable
                     }
                     if (++baitTries > MaxBaitTries)
                     {
-                        Fail(L($"Couldn't put {Name(move.Id)} on the line."));
+                        Fail(L($"Couldn't put {Name(move.Id)} on the line."), fishOnly: true);
                         return;
                     }
                 }
@@ -969,7 +973,7 @@ internal sealed unsafe class Angler : IDisposable
                 // The refused change leaves the old bait on the line: name the one that was being put on.
                 var equipped = RodGame.Read().Bait;
                 var tooHigh = baitTried != 0 && baitTried != equipped ? baitTried : equipped != 0 ? equipped : job?.Bait ?? 0;
-                Fail(L($"Your Fisher level is too low for {Name(tooHigh)}."));
+                Fail(L($"Your Fisher level is too low for {Name(tooHigh)}."), fishOnly: true);
                 break;
             case RodMessage.LureHit:
                 // The lure's general success counts only when the lure fish's own line is unknown.
@@ -1033,8 +1037,9 @@ internal sealed unsafe class Angler : IDisposable
     }
 
     /// <summary>A failure the run stops on; the rod is still reeled in and stowed first.</summary>
-    private void Fail(string message)
+    private void Fail(string message, bool fishOnly = false)
     {
+        if (Failure == null) FishOnly = fishOnly;
         Failure ??= message;
         Status = message;
         Services.Log.Warning($"[Angler] {message}");

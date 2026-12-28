@@ -458,7 +458,7 @@ internal sealed unsafe partial class Fisher
     /// <summary>Every frame while the angler fishes; once its session ends (the rod is in), acts on why it ended.</summary>
     private void FishTick(IGameObject me)
     {
-        if (angler.Failure is { } failure) { Fail(failure); return; }
+        if (angler.Failure is { } failure) { Fail(failure, angler.FishOnly); return; }
         if (angler.Active)
         {
             if (angler.Status.Length > 0) Status = angler.Status;
@@ -501,7 +501,7 @@ internal sealed unsafe partial class Fisher
                 // The game says there's no bait while the bags hold it (it can't be selected): retrying won't help.
                 if (GameState.BagCount(missing) > 0 && ++noBaitStreak >= 3)
                 {
-                    Fail(L($"The game keeps saying there's no bait, though {Name(missing)} is in your bags. Select it once by hand, then start again."));
+                    Fail(L($"The game keeps saying there's no bait, though {Name(missing)} is in your bags. Select it once by hand, then start again."), fishOnly: true);
                     return;
                 }
                 // Reel in, then buy more (or fall back to Versatile Lure), then come back.
