@@ -52,6 +52,12 @@ public class NavAnyAngleSearchTests
             return new Goal(reference, at);
         }
 
+        public Goal? TryOn(Vector3 at)
+        {
+            query.FindNearestPoly(new RcVec3f(at.X, at.Y, at.Z), new RcVec3f(0.01f, 1, 0.01f), new NavFilter(NavPolyanyaTests.Small, walkOnly: true), out var reference, out _, out var over);
+            return reference != 0 && over ? new Goal(reference, at) : null;
+        }
+
         public SearchEnd Ask(Vector3 from, Vector3[] to, int limit = AnyAngleSearch.MostNodes, CancellationToken stop = default)
             => Search.Find(On(from).Polygon, from, to.Select(On).ToArray(), filter, limit: limit, stop: stop);
     }
@@ -160,6 +166,55 @@ public class NavAnyAngleSearchTests
         Assert.InRange(bench.Views.Kept, TileViews.Most / 2, TileViews.Most);
         Assert.Equal(SearchEnd.Found, bench.Ask(from, [to]));
         Assert.Equal(cost, bench.Search.Cost);
+    }
+
+    [Fact]
+    public void WaysThatAreBehindAllAlongAnEdgeAreNotFollowed()
+    {
+        // 300 posts on a field and a deck nothing leads to: every post is turned at, and behind it that way soon runs on over ground that some
+        // other way is shorter to every point of.
+        var bench = new Bench(NavPolyanyaTests.Scattered(7, 140, 300, deck: 8), NavPolyanyaTests.Small);
+
+        Assert.Equal(SearchEnd.NoWay, bench.Ask(new(1, 0, 1), [new(70, 8, 70)]));
+
+        Assert.InRange(bench.Search.Nodes, 1, 15_000);
+    }
+
+    /// <summary>
+    /// The same ground kept off, there and back: as far one way as the other. A way dropped as behind another that only gets there over ground
+    /// kept off would show in one of the two.
+    /// </summary>
+    [Theory]
+    [InlineData(51), InlineData(52), InlineData(53), InlineData(54), InlineData(55), InlineData(56)]
+    public void WithGroundKeptOffTheWayIsAsLongThereAsBack(int seed)
+    {
+        var bench = new Bench(NavPolyanyaTests.Scattered(seed, 58, 60), NavPolyanyaTests.Small);
+        var random = new Random(seed);
+        var filter = new NavFilter(NavPolyanyaTests.Small);
+        var all = new HashSet<long>();
+        Vector3 At() => new(58 * random.NextSingle(), 0, 58 * random.NextSingle());
+        for (var i = 0; i < 4000; i++) if (bench.TryOn(At()) is { } some) all.Add(some.Polygon);
+        var ground = all.Order().ToArray();
+        var (ways, longer) = (0, 0);
+        for (var i = 0; i < 400; i++)
+        {
+            if (bench.TryOn(At()) is not { } from || bench.TryOn(At()) is not { } to) continue;
+            Assert.Equal(bench.Search.Find(from.Polygon, from.At, [to], filter), bench.Search.Find(to.Polygon, to.At, [from], filter));
+            var free = bench.Search.Cost;
+            var shut = ground.Where(p => random.Next(100) < 12 && p != from.Polygon && p != to.Polygon).ToHashSet();
+
+            var there = bench.Search.Find(from.Polygon, from.At, [to], filter, shut: shut);
+            var cost = bench.Search.Cost;
+            var back = bench.Search.Find(to.Polygon, to.At, [from], filter, shut: shut);
+
+            Assert.True(there == back, $"{from.At} to {to.At}, {i}: {there} there, {back} back");
+            if (there != SearchEnd.Found) continue;
+            Assert.True(Math.Abs(cost - bench.Search.Cost) < 0.001, $"{from.At} to {to.At}, {i}: {cost} there, {bench.Search.Cost} back");
+            Assert.True(cost > free - 0.001);
+            ways++;
+            if (cost > free + 0.1) longer++;
+        }
+        Assert.True(ways > 60 && longer > 20, $"{ways} ways, {longer} longer for it");
     }
 
     [Fact]

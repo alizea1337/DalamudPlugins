@@ -25,12 +25,13 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         return map;
     }
 
-    /// <summary>A floor with posts and boxes at any angle.</summary>
-    internal static ZoneScene Scattered(int seed, float size, int things)
+    /// <summary>A floor with posts and boxes at any angle, and a deck in the middle of it, that high, where one is asked for.</summary>
+    internal static ZoneScene Scattered(int seed, float size, int things, float? deck = null)
     {
         var random = new Random(seed);
         float Between(float a, float b) => a + (b - a) * random.NextSingle();
         var builder = new ZoneScene.Builder().Floor(0, 0, size, size, 0);
+        if (deck is { } high) builder.Floor(size / 2 - 5, size / 2 - 5, size / 2 + 5, size / 2 + 5, high);
         for (var i = 0; i < things; i++)
         {
             var round = i % 2 == 0;

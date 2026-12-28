@@ -69,6 +69,8 @@ internal sealed class AnyAngleSearch
         public long Link;
         /// <summary>The names of the root (-1: the start) and of the points at the stretch's ends (-1: somewhere along an edge).</summary>
         public int RootName, LeftName, RightName;
+        /// <summary>The names of the two ends of the whole piece of an edge the stretch lies on, its first and its last.</summary>
+        public int First, Last;
         public int Parent;
         /// <summary>The next node that came into the same polygon.</summary>
         public int NextHere;
@@ -91,6 +93,8 @@ internal sealed class AnyAngleSearch
     /// <summary>By name (points, then the two ends of each link): the least it was reached at, and which corner it is (0 not asked yet, -1 none, else the corner's name plus 1).</summary>
     private double[] least = new double[4096];
     private int[] corner = new int[4096];
+    /// <summary>By name: the least some way so far gets to the point for, whether it turns there or not (<see cref="Overtaken"/>).</summary>
+    private double[] seen = new double[4096];
     private int names;
     /// <summary>By polygon: the last node that came into it, or -1.</summary>
     private int[] here = new int[2048];
@@ -268,10 +272,12 @@ internal sealed class AnyAngleSearch
         {
             Array.Resize(ref least, Math.Max(n, least.Length * 2));
             Array.Resize(ref corner, least.Length);
+            Array.Resize(ref seen, least.Length);
         }
         if (p > here.Length) Array.Resize(ref here, Math.Max(p, here.Length * 2));
         least.AsSpan(names, n - names).Fill(double.PositiveInfinity);
         corner.AsSpan(names, n - names).Clear();
+        seen.AsSpan(names, n - names).Fill(double.PositiveInfinity);
         here.AsSpan(polygons, p - polygons).Fill(-1);
         (names, polygons) = (n, p);
         if (dry) RoundWater(tile);
@@ -415,9 +421,25 @@ internal sealed class AnyAngleSearch
         var node = nodes[at];
         if (Dearer(node.RootName, node.Cost) || Shut(node.Polygon)) return -1;
         if (node.Step == Step.Landing && Reached(node.Polygon, node.Root, node.Cost)) return -1;
-        if (node.Step == Step.Walk && SeesAll(node) && WentRound(node)) return -1;
+        if (node.Step == Step.Walk && (Overtaken(node) || SeesAll(node) && WentRound(node))) return -1;
         return Leave(at);
     }
+
+    /// <summary>
+    /// Whether another way is shorter to every point of a node's stretch: one that gets to an end of the edge the stretch lies on and walks
+    /// along the edge from there. Going away from that end the other way gets longer by all of each step and this one by no more than that,
+    /// so where this one is still behind at the far end of the stretch it is behind all along it, and no shortest way comes through here.
+    /// </summary>
+    private bool Overtaken(in Node node)
+    {
+        var tile = TileOf(node.Before, out _);
+        var points = tile.View.Points;
+        return Overtaken(node.First, points[node.First - tile.Points], node.Left, node.Root, node.Cost) || Overtaken(node.Last, points[node.Last - tile.Points], node.Right, node.Root, node.Cost);
+    }
+
+    /// <summary>The same from one end of the edge, with the end of the stretch that is farther from it.</summary>
+    private bool Overtaken(int end, Flat at, Flat far, Flat root, double cost)
+        => seen[end] < double.PositiveInfinity && seen[end] + Flat.Distance(at, far) < cost + Flat.Distance(root, far) - Near;
 
     /// <summary>
     /// Whether the polygon was already looked at from the same corner of it. Most corners have an obstacle at them, which ends the way round
@@ -594,25 +616,35 @@ internal sealed class AnyAngleSearch
             var l = toLeftAt <= 0 ? a : toLeftAt >= 1 ? b : Flat.Lerp(a, b, toLeftAt);
             int first = tile.Points + piece.A, last = tile.Points + piece.B;
             if (fromRight > 0 && rightCorner >= 0)
-                Walk(at, node, piece.To, node.Right, rightCorner, rightCost, r, fromRight >= 1 ? last : -1, a, first);
+                Walk(at, node, piece.To, node.Right, rightCorner, rightCost, r, fromRight >= 1 ? last : -1, a, first, first, a, last, b);
             if (toLeftAt > fromRight && Flat.Distance(l, r) > Near)
-                Walk(at, node, piece.To, root, name, cost, l, toLeftAt >= 1 ? last : -1, r, fromRight <= 0 ? first : -1);
+                Walk(at, node, piece.To, root, name, cost, l, toLeftAt >= 1 ? last : -1, r, fromRight <= 0 ? first : -1, first, a, last, b);
             if (toLeftAt < 1 && leftCorner >= 0)
-                Walk(at, node, piece.To, node.Left, leftCorner, leftCost, b, last, l, toLeftAt <= 0 ? first : -1);
+                Walk(at, node, piece.To, node.Left, leftCorner, leftCost, b, last, l, toLeftAt <= 0 ? first : -1, first, a, last, b);
         }
     }
 
-    private void Walk(int at, in Node node, long to, Flat root, int name, double cost, Flat left, int leftName, Flat right, int rightName)
+    private void Walk(int at, in Node node, long to, Flat root, int name, double cost, Flat left, int leftName, Flat right, int rightName, int first, Flat a, int last, Flat b)
     {
         if (name >= 0)
         {
             if (cost > least[name] + Tie) return;
             if (cost < least[name]) least[name] = cost;
         }
+        Reach(leftName, left, cost + Flat.Distance(root, left));
+        Reach(rightName, right, cost + Flat.Distance(root, right));
+        if (Overtaken(first, a, left, root, cost) || Overtaken(last, b, right, root, cost)) return;
         if (count == nodes.Length) Array.Resize(ref nodes, count * 2);
         ref var next = ref nodes[count++];
         (next.Root, next.Left, next.Right, next.Cost, next.Polygon, next.Before) = (root, left, right, cost, to, node.Polygon);
         (next.RootName, next.LeftName, next.RightName, next.Parent, next.Step) = (name, leftName, rightName, at, Step.Walk);
+        (next.First, next.Last) = (first, last);
+    }
+
+    /// <summary>A point was got to for this much. Not where ground beside it is kept off: there the edge that leaves it may only be got to round that.</summary>
+    private void Reach(int name, Flat at, double cost)
+    {
+        if (name >= 0 && cost < seen[name] && !(TurnsRoundShut(at) || dry && corner[name] == name + 1)) seen[name] = cost;
     }
 
     /// <summary>A dead end with no goal on it (told only of tiles already come to: looking into the others costs more than it saves).</summary>
