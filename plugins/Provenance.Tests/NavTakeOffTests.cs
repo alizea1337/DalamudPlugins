@@ -256,6 +256,21 @@ public class NavTakeOffTests
     }
 
     [Fact]
+    public void AJumpThatEndsUnderWaterStandsForTheFrameAndComesRoundBeforeItSwimsOn()
+    {
+        // From the surface of a lake down along a way that leads off behind the mount: under water nothing has changed.
+        Vector3[] points = [Start, new(0, -2, 0), new(0, -6, -60)];
+        var trip = new Trip(FromTheGround() with { To = points[^1] }, 3, openAhead: null, exact: true);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Fly, points, AirMode.Either)], false, "", null), 0);
+        var on = new TripSense(0, Start, 0, Mounted: true, Flying: false, Diving: false, Busy: false);
+        Assert.Equal(TripPress.Jump, trip.Tick(on).Press);
+        var under = on with { Time = 0.6, Position = points[1], Diving = true };
+        Assert.False(trip.Tick(under).Move);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        Assert.False(trip.Tick(under with { Time = 0.6 + Frame }).Move);
+    }
+
+    [Fact]
     public void APlanInTheAirNeverBuildsARamp()
     {
         var r = new TripRequest(new Vector3(0, 20, 0), Goal, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false) { ExactLanding = true };
