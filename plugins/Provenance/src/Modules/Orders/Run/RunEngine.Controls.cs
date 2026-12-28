@@ -17,7 +17,7 @@ internal sealed partial class RunEngine
 {
     // ------------------------------------------------------------------ controls
 
-    private bool LandWorkInProgress => Gather.OpeningNode || Gather.NodeWindowOpen || Gather.UpkeepBusy || UpkeepOpen;
+    private bool LandWorkInProgress => Gather.NodeUnderWay || Gather.NodeWindowOpen || Gather.UpkeepBusy || UpkeepOpen;
 
     /// <summary>Soft pause: finishes the node being gathered, the catch under way or the item being crafted, then stops.</summary>
     public void Pause()

@@ -416,7 +416,7 @@ internal sealed partial class RunEngine
                 && OrderSpace.WindowFits(left, new(GameState.BagCount(id, false) + hq, hq, StackLimit(id)), free, MinFreeSlots,
                     (MayComeHq(id) ? 1 : 0) + (fish ? 1 : 0));
             return new(id, fish ? Supply.Fish : timed ? Supply.GatherTimed : Supply.Gather,
-                left, timed ? catalog.TimedMask(id) : 0, wait, fits);
+                left, timed ? catalog.TimedMask(id) : 0, wait, fits, Resting: !timed && !fish && Gather.Resting(id));
         }
     }
 

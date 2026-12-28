@@ -246,7 +246,11 @@ internal sealed class Preparation
             End(stopReason ?? L("Stopped."));
             return;
         }
-        if (Scene.Busy) return;
+        if (Scene.Busy)
+        {
+            if (step == Step.Gather) gatherer.ObserveNode();
+            return;
+        }
         if (stopping) { TickStop(); return; }
         if (step is not (Step.Plan or Step.ReelIn) && DateTime.UtcNow >= nextSafety)
         {
@@ -350,7 +354,7 @@ internal sealed class Preparation
             case Step.Gather when gatherer.NeedsReview:
                 End(gatherer.Failure, true);
                 return;
-            case Step.Gather when gatherer.Failure == null && (gatherer.OnNode || gatherer.UpkeepBusy):
+            case Step.Gather when gatherer.Failure == null && (gatherer.NodeUnderWay || gatherer.UpkeepBusy):
                 gatherer.Tick();
                 return;
             case Step.Shop:

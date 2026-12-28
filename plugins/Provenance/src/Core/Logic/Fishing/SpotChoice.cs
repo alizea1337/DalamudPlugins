@@ -52,6 +52,11 @@ public static class SpotChoice
     /// <summary>A window must stay open this long to be worth the way: in this zone (walk to a stand) and from another zone (teleport too).</summary>
     public static readonly TimeSpan MinUsefulHere = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan MinUsefulAway = TimeSpan.FromSeconds(150);
+    /// <summary>
+    /// How early an order sets out for a fishing hole before its lead: the way <see cref="Workable"/> takes off a window. With less, a
+    /// window about as long as that could never be reached in time.
+    /// </summary>
+    public static readonly TimeSpan Trip = MinUsefulAway;
 
     /// <summary>Catching the fish for Fisher's Intuition counts for at most this long in the lead.</summary>
     public static readonly TimeSpan MaxPrep = TimeSpan.FromMinutes(30);

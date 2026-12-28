@@ -25,7 +25,9 @@ public enum GatherMode
 /// <see cref="TimeSpan.MaxValue"/> means no known opening. Null uses the item's uptime mask.
 /// </param>
 /// <param name="Fits">A timed target can still be gathered without using the reserved slots.</param>
-public readonly record struct ScheduledTarget(uint ItemId, Supply Supply, int Left, uint Mask, TimeSpan? Wait = null, bool Fits = false)
+/// <param name="Resting">All its nodes were given up on for a while: nothing to gather for it right now.</param>
+public readonly record struct ScheduledTarget(uint ItemId, Supply Supply, int Left, uint Mask, TimeSpan? Wait = null, bool Fits = false,
+    bool Resting = false)
 {
     /// <summary>Tied to a window: a timed node, or a fish that only bites at some hours or in some weather.</summary>
     public bool Timed => Wait != null || (Supply == Supply.GatherTimed && Mask != 0);
@@ -81,6 +83,8 @@ public static class Interleave
             return new GatherDecision(GatherMode.CraftForSpace, null);
         }
 
+        // Given up on for a while: the time until the next window is free for crafting and for the way there.
+        if (open.Any(t => t.Timed)) open.RemoveAll(t => t.Resting);
         // Anything that isn't tied to a window keeps the gatherer busy.
         if (open.Any(t => !t.Timed)) return new GatherDecision(GatherMode.Gather, null);
 

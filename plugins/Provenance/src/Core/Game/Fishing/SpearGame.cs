@@ -385,8 +385,7 @@ internal sealed unsafe class SpearGame
             blockUntil = Environment.TickCount64 + rng.Next(MinDelayMs, MaxDelayMs + 1);
             return true;
         }
-        if (MinimumCollectability == null) return false;
-        // Block further gigs while the scrip catch is unresolved.
+        // Block further gigs while the catch is unresolved.
         var wait = promptWait.Observe(DateTime.UtcNow, known);
         if (wait.Warn) Services.Log.Warning("[Spearfishing] Unrecognised yes/no after a catch, left alone");
         PromptFailed = wait.Expired;

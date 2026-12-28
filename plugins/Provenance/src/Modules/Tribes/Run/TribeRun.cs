@@ -361,7 +361,7 @@ internal sealed unsafe partial class TribeRun : IActivity
             Log(L("Pause asked for; finishing the item being crafted first."), false);
             return;
         }
-        if ((gathering || step == Step.Gather) && (gatherer.OnNode || Services.Condition[ConditionFlag.Gathering]))
+        if ((gathering || step == Step.Gather) && gatherer.NodeUnderWay)
         {
             Pausing = true;
             Status = L("Pausing after this node");
@@ -591,7 +591,7 @@ internal sealed unsafe partial class TribeRun : IActivity
                 gatherer.Tick();
                 // It failed as it finished: a window it couldn't close is the player's now, anything else shows again on Resume.
                 if (gatherer.NeedsReview) Stop(gatherer.Failure, problem: true);
-                else if (gatherer.Failure != null || !gatherer.OnNode && !Services.Condition[ConditionFlag.Gathering]) PauseNow();
+                else if (gatherer.Failure != null || !gatherer.NodeUnderWay) PauseNow();
                 return;
             }
             if (Pausing && step is Step.Tour or Step.Unlock && stepper.MidFight)
@@ -989,7 +989,7 @@ internal sealed unsafe partial class TribeRun : IActivity
             Go(Step.Planning);
             return;
         }
-        if (!done || gatherer.OnNode || gatherer.UpkeepBusy || Services.Condition[ConditionFlag.Gathering]) return;
+        if (!done || gatherer.NodeUnderWay || gatherer.UpkeepBusy) return;
         StopGatherer();
         Log(L("Gathered the crystals."), false);
         Go(Step.Planning);

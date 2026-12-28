@@ -817,6 +817,18 @@ public class GatheringTallyTests
     }
 
     [Fact]
+    public void The_way_back_to_a_fish_is_counted_once()
+    {
+        var prep = TimeSpan.FromMinutes(3);
+        var lead = TimeSpan.FromMinutes(2);
+        // The fisher allows two and a half minutes for any trip: a shorter one changes nothing, a longer one takes its place.
+        Assert.Equal(TimeSpan.FromMinutes(3.5), LogWindowTrip.FishReturn(TimeSpan.FromMinutes(1.5), prep, lead));
+        Assert.Equal(TimeSpan.FromMinutes(5), LogWindowTrip.FishReturn(TimeSpan.FromMinutes(4), prep, lead));
+        Assert.Equal(TimeSpan.Zero, LogWindowTrip.FishReturn(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.FromMinutes(5)));
+        Assert.Null(LogWindowTrip.FishReturn(null, prep, lead));
+    }
+
+    [Fact]
     public void Hosted_run_can_travel_to_craft_until_the_recipe_or_the_wait_ends()
     {
         var wait = new GatheringWait();

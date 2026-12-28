@@ -56,6 +56,8 @@ internal sealed partial class RunEngine
         /// <summary>What came of it when the game never answered: the player has to look before anything else is bought or handed in.</summary>
         private string? unsettled;
         private GatheringDeparture? departure;
+        /// <summary>What went wrong at a node: said once its window is closed.</summary>
+        private string? failedAtNode;
         /// <summary>A batch of crafting-log entries is running: a skipped recipe is left out instead of failing the run.</summary>
         private bool batch;
         private readonly Dictionary<uint, string> leftOut = new();
@@ -310,6 +312,12 @@ internal sealed partial class RunEngine
                 }
                 if (action != LeaveGathering.Done) return;
                 departure = null;
+                if (failedAtNode != null)
+                {
+                    Failure = failedAtNode;
+                    Cancel();
+                    return;
+                }
             }
             var synthesis = run.Active && run.Crafting && run.Crafter.MustSettleFirst;
             var fishing = FishingUnderWay;
@@ -376,6 +384,14 @@ internal sealed partial class RunEngine
                         : L("The game stayed busy while preparing this recipe.");
                     NeedsReview = RecipeProductionGuard.ReviewTimeout(synthesis, fishing, craftingBatch, finalRepair);
                     DebugLog.Write("crafter", $"recipe production stopped ({decision}, synthesis {synthesis}, fishing {fishing})");
+                    if (!NeedsReview && run.Active && run.Stage == RunStage.Gather && run.Gather.NodeClaimed)
+                    {
+                        // Nothing else starts beside a node that is still open: it is closed first.
+                        failedAtNode = Failure;
+                        Failure = null;
+                        departure = run.Gather.StopAtNode(DateTimeOffset.UtcNow);
+                        return;
+                    }
                     Cancel();
                     return;
                 case ProductionAction.Stop:
@@ -551,7 +567,7 @@ internal sealed partial class RunEngine
             if (run.Active)
             {
                 run.CancelNodeTrip();
-                if (guard.LeavingNode) departure = run.Gather.StopAtNode(DateTimeOffset.UtcNow, run.worker == Worker.Land);
+                if (guard.LeavingNode) departure ??= run.Gather.StopAtNode(DateTimeOffset.UtcNow, run.worker == Worker.Land);
                 if (run.Stage == RunStage.ToPlace || run.placeBetween) run.Home.Cancel();
             }
             if (guard.CraftHandoffRequested && !run.Crafter.Finished)
@@ -579,6 +595,7 @@ internal sealed partial class RunEngine
             }
             pendingStart = false;
             departure = null;
+            failedAtNode = null;
             Finished = true;
         }
 

@@ -924,7 +924,7 @@ internal sealed unsafe class StellarGatherer : IStellarWorker
         if (gathering.Departure != null && session.SamePlace(StellarPlayer.Read()))
         {
             var now = DateTimeOffset.UtcNow;
-            action = Services.Condition[ConditionFlag.Casting] ? gathering.Departure.Next(now, false, false, false, false, null) : Gatherer.LeaveNode(gathering.Departure, now);
+            action = Services.Condition[ConditionFlag.Casting] ? gathering.Departure.Next(now, false, false, false, false, null, readable: false) : Gatherer.LeaveNode(gathering.Departure, now);
         }
         if (action is LeaveGathering.Done or LeaveGathering.NeedsReview) { gathering.Departure = null; gathering.Opening = new(); }
         return action;

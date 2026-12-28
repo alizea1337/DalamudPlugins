@@ -280,7 +280,7 @@ internal sealed partial class CompanyPreparation
             case Step.Gather when gatherer.NeedsReview:
                 End(gatherer.Failure, review: true);
                 return;
-            case Step.Gather when gatherer.Failure == null && (gatherer.OnNode || gatherer.UpkeepBusy):
+            case Step.Gather when gatherer.Failure == null && (gatherer.NodeUnderWay || gatherer.UpkeepBusy):
                 gatherer.Tick();
                 return;
             case Step.Shop:

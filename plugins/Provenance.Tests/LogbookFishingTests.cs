@@ -139,6 +139,18 @@ public class LogbookFishingTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_order_sets_out_in_time_for_a_short_window_even_with_zero_lead(bool here)
+    {
+        var fish = ShippedFish.Get(7906); // Fingers, 87.5 seconds per window.
+        var spot = new SpotCandidate(fish.ItemId, fish.Spots[0], true, TimeSpan.FromMinutes(8), TimeSpan.FromSeconds(87.5), here, 0);
+        var departure = SpotChoice.NextTrip([spot], SpotChoice.Trip, _ => null)!.Value.In;
+        Assert.True(departure > TimeSpan.Zero);
+        Assert.True(SpotChoice.Workable(spot with { Wait = spot.Wait - departure }, SpotChoice.Trip));
+    }
+
+    [Theory]
     [InlineData(7906u)] // Fingers, 87.5 seconds per window.
     [InlineData(33242u)] // Ealad Skaan, also needs a weather transition.
     public void Can_start_a_short_window_at_the_hole_or_travel_in_time_even_with_zero_lead(uint item)

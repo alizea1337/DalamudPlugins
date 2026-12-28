@@ -104,7 +104,11 @@ internal sealed partial class RunEngine
         foreach (var t in workTargets)
         {
             if (t.Supply == Supply.Fish || WorkLeft(t) <= 0 || Gather.Unreachable.Contains(t.ItemId)) continue;
-            if (!Timed(t)) return true;
+            if (!Timed(t))
+            {
+                if (Gather.Resting(t.ItemId)) continue;
+                return true;
+            }
             if (LandWait(t.ItemId, now) is { } w && w <= lead) return true;
         }
         return false;

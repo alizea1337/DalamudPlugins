@@ -157,6 +157,21 @@ public sealed class ExactRecipePlanTests
     }
 
     [Fact]
+    public void Recipes_of_one_job_keep_their_order_when_another_job_needs_the_later_one()
+    {
+        // The armour needs the later smithing entry. The smith's entries are still made in the order asked for, in one go.
+        var catalog = new FakeCatalog();
+        const uint early = 700, late = 701, armour = 710;
+        var a = catalog.AddRecipe(early, Job.Blacksmith, 5, 1, (Ore, 1));
+        var b = catalog.AddRecipe(late, Job.Blacksmith, 6, 1, (Ore, 2));
+        var t = catalog.AddRecipe(armour, Job.Armorer, 5, 1, (late, 1));
+
+        var plan = Planner.CraftEachOnce(new[] { t, a, b }, catalog, new Dictionary<uint, int>(), new PlannerOptions());
+
+        Assert.Equal(new[] { early, late, armour }, plan.CraftSteps.Select(s => s.ItemId));
+    }
+
+    [Fact]
     public void Recipes_of_one_job_keep_their_order_when_one_waits_for_another_jobs_part()
     {
         var catalog = new FakeCatalog();

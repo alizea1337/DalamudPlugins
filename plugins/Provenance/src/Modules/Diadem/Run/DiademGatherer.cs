@@ -157,6 +157,7 @@ internal sealed class DiademGatherer(CoreContext core)
 
     private void Gather(DiademTarget goal, DiademResources data, DateTime now)
     {
+        if (Scene.Busy) land?.ObserveNode();
         if (Scene.Busy || now < augerSettled) return;
         route ??= new DiademNodes(data.Unconfirmed);
         if (land != null && pick != null)

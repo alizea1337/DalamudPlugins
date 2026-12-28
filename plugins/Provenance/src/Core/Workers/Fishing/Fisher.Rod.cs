@@ -42,8 +42,8 @@ internal sealed unsafe partial class Fisher
     private bool switching;
     /// <summary>Times in a row the fisher left the area after the fish sensed something amiss (a catch resets it).</summary>
     private int amissLeaves;
-    /// <summary>Sessions in a row that ended for want of bait while the bags held it.</summary>
-    private int noBaitStreak;
+    /// <summary>Sessions in a row for one fish that ended for want of the same bait while the bags held it.</summary>
+    private (uint Fish, uint Bait, int Times) noBaitStreak;
     private Teleporter.Destination? leaveTo;
     private DateTime lingerUntil;
     private List<Purchase> buying = new();
@@ -66,7 +66,7 @@ internal sealed unsafe partial class Fisher
         lureNoted.Clear();
         standKey = null;
         amissLeaves = 0;
-        noBaitStreak = 0;
+        noBaitStreak = default;
         switching = false;
         standLearned = false;
         leaveTo = null;
@@ -498,7 +498,7 @@ internal sealed unsafe partial class Fisher
         }
         CountSession();
         switching = false;
-        if (signal != AnglerSignal.NoBait) noBaitStreak = 0;
+        if (signal != AnglerSignal.NoBait) noBaitStreak = default;
         if (pausing) { PauseOnceIn(); return; }
         switch (signal)
         {
@@ -512,7 +512,12 @@ internal sealed unsafe partial class Fisher
                 // The bait that ran out can be a predator's (caught first for Fisher's Intuition), not the target's.
                 var missing = angler.MissingBait != 0 ? angler.MissingBait : bait;
                 // The game says there's no bait while the bags hold it (it can't be selected): retrying won't help.
-                if (GameState.BagCount(missing) > 0 && ++noBaitStreak >= 3)
+                if (GameState.BagCount(missing) > 0)
+                {
+                    var target = current?.ItemId ?? 0;
+                    noBaitStreak = (target, missing, noBaitStreak.Fish == target && noBaitStreak.Bait == missing ? noBaitStreak.Times + 1 : 1);
+                }
+                if (noBaitStreak.Times >= 3)
                 {
                     Fail(L($"The game keeps saying there's no bait, though {Name(missing)} is in your bags. Select it once by hand, then start again."), fishOnly: true);
                     return;

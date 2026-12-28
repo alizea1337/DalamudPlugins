@@ -102,6 +102,23 @@ public class TimingTests
     }
 
     [Fact]
+    public void A_material_whose_nodes_were_given_up_for_a_while_does_not_hold_up_crafting_before_a_timed_node()
+    {
+        var now = AtEorzeaHour(1);
+        var lead = TimeSpan.FromMinutes(2);
+        var resting = new ScheduledTarget(1, Supply.Gather, 5, 0, Resting: true);
+        var timed = new ScheduledTarget(2, Supply.GatherTimed, 3, 0, TimeSpan.FromMinutes(6));
+
+        var craft = Interleave.Decide([resting, timed], now, lead, canCraft: true);
+        Assert.Equal(GatherMode.CraftMeanwhile, craft.Mode);
+        Assert.Equal(TimeSpan.FromMinutes(6), craft.NextWindow);
+        Assert.Equal(GatherMode.Wait, Interleave.Decide([resting, timed], now, lead, canCraft: false).Mode);
+        // Its rest is over, or it is all that's left: the gatherer sees to it.
+        Assert.Equal(GatherMode.Gather, Interleave.Decide([resting with { Resting = false }, timed], now, lead, canCraft: true).Mode);
+        Assert.Equal(GatherMode.Gather, Interleave.Decide([resting], now, lead, canCraft: true).Mode);
+    }
+
+    [Fact]
     public void Only_closed_timed_nodes_left_means_craft_meanwhile_or_wait()
     {
         var targets = new[] { new ScheduledTarget(1, Supply.Gather, 0, 0), new ScheduledTarget(2, Supply.GatherTimed, 3, NineToNoon) };

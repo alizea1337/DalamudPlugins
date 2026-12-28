@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.SavedPlaces;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -16,6 +17,14 @@ internal readonly record struct LogWindowTrip(TimeSpan Outbound, TimeSpan? Retur
             ? new Trip(WalkYalms: Vector2.Distance(new(place.X, place.Z), node))
             : teleport();
         return route is { } trip ? TimeSpan.FromSeconds(TripTime.Seconds(trip)) : null;
+    }
+
+    /// <summary>The way back to a fish, on top of the lead for timed nodes: the longer of the route and the trip the fisher allows for, then its preparation.</summary>
+    public static TimeSpan? FishReturn(TimeSpan? route, TimeSpan prep, TimeSpan windowLead)
+    {
+        if (route is not { } way) return null;
+        var before = prep + (way > SpotChoice.Trip ? way : SpotChoice.Trip) - windowLead;
+        return before > TimeSpan.Zero ? before : TimeSpan.Zero;
     }
 }
 

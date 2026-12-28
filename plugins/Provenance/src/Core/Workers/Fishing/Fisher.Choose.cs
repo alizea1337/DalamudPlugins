@@ -87,12 +87,15 @@ internal sealed partial class Fisher
     public TimeSpan LeadFor(uint itemId)
         => core.Plans.Catalog?.Gather.Fish(itemId) is { } f ? Lead(f) : TimeSpan.Zero;
 
-    /// <summary>The trip to a fishing hole. A single catch's trip is worked out for its spot instead (<see cref="SpotChoice.ForOneCatch"/>).</summary>
-    private static readonly TimeSpan Trip = TimeSpan.FromMinutes(1.5);
+    /// <summary><see cref="LeadFor"/> without the trip.</summary>
+    public TimeSpan PrepFor(uint itemId)
+        => core.Plans.Catalog?.Gather.Fish(itemId) is { } f ? Prep(f) : TimeSpan.Zero;
 
-    private TimeSpan Lead(FishInfo f)
-        => SpotChoice.Lead(f, Settings.WindowLeadMinutes, Data.Fish, 60.0 / Math.Max(0.2, core.Config.Timings.FishPerMinute))
-            + (SingleCatch ? TimeSpan.Zero : Trip);
+    private TimeSpan Prep(FishInfo f)
+        => SpotChoice.Lead(f, Settings.WindowLeadMinutes, Data.Fish, 60.0 / Math.Max(0.2, core.Config.Timings.FishPerMinute));
+
+    // A single catch's trip is worked out for its spot instead (SpotChoice.ForOneCatch).
+    private TimeSpan Lead(FishInfo f) => Prep(f) + (SingleCatch ? TimeSpan.Zero : SpotChoice.Trip);
 
     private FishPlaces Places(uint itemId)
     {

@@ -95,6 +95,11 @@ internal sealed unsafe class Gatherer
     /// <summary>Node groups (bases) given up on for a while: no landing next to the node, or it won't open.</summary>
     private readonly Dictionary<uint, DateTime> givenUp = new();
     private static readonly TimeSpan GiveUpFor = TimeSpan.FromMinutes(10);
+    /// <summary>Items with no node to go to now because theirs were given up on, and when the first is tried again.</summary>
+    private Dictionary<uint, DateTime> resting = [];
+    /// <summary>Crystals of which the next swing wouldn't fit any more: how many were held then.</summary>
+    private readonly Dictionary<uint, int> fullAt = [];
+    private const int MostCrystals = 9999;
     /// <summary>Give-ups in a row per node group; at <see cref="MaxGiveUps"/> the group is dropped for the run.</summary>
     private readonly Dictionary<uint, int> giveUps = new();
     private const int MaxGiveUps = 3;
@@ -195,9 +200,14 @@ internal sealed unsafe class Gatherer
     /// <summary>The item the gatherer chose last (0 before its first choice), for the run to say why it gathers that one.</summary>
     public uint CurrentItem => current?.ItemId ?? 0;
     public bool OpeningNode => interaction.PendingUntil > DateTimeOffset.UtcNow || (OwnsNode && !OnNode && NodeWindowOpen);
+    /// <summary>At a node, or one it clicked is still opening or closing: a pause waits for the end of that.</summary>
+    public bool NodeUnderWay => OnNode || OpeningNode || leaving != null;
     private GatheringInteraction interaction = new();
     /// <summary>Items the gatherer can't get anywhere (no known nodes, level, folklore, zone).</summary>
     public IReadOnlyCollection<uint> Unreachable => unreachable;
+    /// <summary>Every node of the item was given up on for a while: nothing to gather for it until the first is tried again.</summary>
+    public bool Resting(uint item) => resting.TryGetValue(item, out var until) && DateTime.UtcNow < until;
+    private bool CarriesNoMore(uint item) => Items.IsCrystal(item) && GameState.BagCount(item) >= fullAt.GetValueOrDefault(item, MostCrystals);
     private readonly HashSet<uint> unreachable = new();
     /// <summary>When the gatherer failed because every item still needed is out of reach: those items. Empty otherwise.</summary>
     public IReadOnlyCollection<uint> FailedItems { get; private set; } = [];
@@ -278,6 +288,8 @@ internal sealed unsafe class Gatherer
         lastIntegrity = 0;
         spotSearch.Clear();
         givenUp.Clear();
+        resting = [];
+        fullAt.Clear();
         giveUps.Clear();
         skipNodes.Clear();
         abandoned.Clear();
@@ -429,6 +441,8 @@ internal sealed unsafe class Gatherer
         if (wasOnNode && !OnNode) ObserveGatheringSlot?.Invoke(0);
 
         if (leaving is var (way, why)) { LeaveStuckNode(way, why); return; }
+        // A node closing takes a few busy frames as well: they don't count towards the next one.
+        if (!NodeWindowOpen) nodeBusySince = default;
         if (WatchesNode)
         {
             // Observe even during an action delay so a closed window cannot lend its receipt to a replacement.
@@ -441,7 +455,7 @@ internal sealed unsafe class Gatherer
                 Fail(GatheringDeparture.ManualClose);
                 return;
             }
-            if (protect && (access == NodeAccess.Pending || open && !OnNode))
+            if (protect && access == NodeAccess.Pending || access != NodeAccess.Foreign && open && !OnNode)
             {
                 if (open && BusyTooLong()) LeaveAndFail(L("The game stayed busy at the node."));
                 return;
@@ -542,7 +556,8 @@ internal sealed unsafe class Gatherer
         var candidates = new List<(GatherTarget Target, GatherPoint Point, long Score)>();
         var closed = new List<(uint Item, TimeSpan? Opens)>();
         var job = GameState.CurrentJob;
-        var skipped = new HashSet<uint>();
+        var skipped = new Dictionary<uint, DateTime>();
+        void Skip(uint item, DateTime until) => skipped[item] = skipped.TryGetValue(item, out var sooner) && sooner < until ? sooner : until;
         var homeWorldNeeded = false;
         // Nodes in view that can be opened, by their point: one right here beats a trip to another spawn spot.
         var me = Services.Objects.LocalPlayer?.Position ?? Vector3.Zero;
@@ -564,7 +579,7 @@ internal sealed unsafe class Gatherer
                         : L($"Can't get to where {Catalog.ItemName(t.ItemId)} is gathered."), true);
                 continue;
             }
-            if (givenUp.TryGetValue(a.PointBase, out var until) && DateTime.UtcNow < until) { skipped.Add(t.ItemId); continue; }
+            if (givenUp.TryGetValue(a.PointBase, out var until) && DateTime.UtcNow < until) { Skip(t.ItemId, until); continue; }
             Waiting = false;
             WaitingToRetry = false;
             current = t;
@@ -580,6 +595,11 @@ internal sealed unsafe class Gatherer
         foreach (var t in targets)
         {
             if (left(t) <= 0 || areas.ContainsKey(t.ItemId)) continue;
+            if (CarriesNoMore(t.ItemId))
+            {
+                if (unreachable.Add(t.ItemId)) log(L($"You can't carry any more {Catalog.ItemName(t.ItemId)}."), true);
+                continue;
+            }
             var any = false;
             var dropped = false;
             var homeOnly = false;
@@ -598,7 +618,7 @@ internal sealed unsafe class Gatherer
                     closed.Add((t.ItemId, TimedWindows.Wait(p.TerritoryId, p.BaseId, p.Mask, now)));
                     continue;
                 }
-                if (givenUp.TryGetValue(p.BaseId, out var until) && DateTime.UtcNow < until) { skipped.Add(t.ItemId); continue; }
+                if (givenUp.TryGetValue(p.BaseId, out var until) && DateTime.UtcNow < until) { Skip(t.ItemId, until); continue; }
                 // Timed nodes first (short windows), then this zone, then the cheapest teleport; the job already on breaks a tie.
                 var cost = p.TerritoryId == here ? 0 : unlocked.Where(d => d.TerritoryId == p.TerritoryId).Select(d => (int)d.GilCost).DefaultIfEmpty(5000).Min();
                 var near = p.TerritoryId == here && inView.TryGetValue(p.PointId, out var seen) && seen < InView ? seen : (float?)null;
@@ -616,6 +636,8 @@ internal sealed unsafe class Gatherer
                     : L($"No node you can reach and gather {Catalog.ItemName(t.ItemId)} at (level, folklore tome, zone, or no known position)."), true);
         }
 
+        resting = skipped.Where(s => candidates.All(c => c.Target.ItemId != s.Key)).ToDictionary(s => s.Key, s => s.Value);
+
         // Every item still needed has no node the character can get to: nothing to wait for.
         var stillNeeded = targets.Where(t => left(t) > 0).ToList();
         if (stillNeeded.Count > 0 && stillNeeded.All(t => unreachable.Contains(t.ItemId)))
@@ -623,6 +645,7 @@ internal sealed unsafe class Gatherer
             if (!homeWorldNeeded) FailedItems = stillNeeded.Select(t => t.ItemId).ToArray();
             TryAgain = FailedItems.Intersect(drops.Items).ToArray();
             Fail(homeWorldNeeded ? L("Return to your Home World to gather at timed nodes, then resume the order.")
+                : stillNeeded.All(t => CarriesNoMore(t.ItemId)) ? L($"You can't carry any more {string.Join(", ", stillNeeded.Select(t => Catalog.ItemName(t.ItemId)))}.")
                 : L($"Can't gather {string.Join(", ", stillNeeded.Select(t => Catalog.ItemName(t.ItemId)))}: no node you can reach (level, folklore tome, zone, no known position, or a node that couldn't be found, landed at or opened). Get them yourself."));
             return;
         }
@@ -632,8 +655,8 @@ internal sealed unsafe class Gatherer
             var soon = TimeSpan.FromMinutes(core.Config.Run.TimedLeadMinutes) + WindowHandBack.Margin;
             if (LeaveRatherThanRetry && skipped.Count > 0 && !closed.Any(c => c.Opens <= soon))
             {
-                FailedItems = stillNeeded.Select(t => t.ItemId).Where(id => skipped.Contains(id) || unreachable.Contains(id)).ToArray();
-                TryAgain = FailedItems.Where(id => skipped.Contains(id) || drops.Items.Contains(id)).ToArray();
+                FailedItems = stillNeeded.Select(t => t.ItemId).Where(id => skipped.ContainsKey(id) || unreachable.Contains(id)).ToArray();
+                TryAgain = FailedItems.Where(id => skipped.ContainsKey(id) || drops.Items.Contains(id)).ToArray();
                 Fail(lastGiveUp);
                 return;
             }
@@ -1624,8 +1647,12 @@ internal sealed unsafe class Gatherer
     /// </summary>
     private (bool UseSkills, GatherSlot? Slot) PickSlot(List<GatherSlot> slots)
     {
-        bool Fits(GatherSlot s) => GameState.BagCount(s.ItemId) + Math.Max(1, s.Yield) <= 9999;
-        bool Wanted(GatherSlot s) => targets.Any(t => t.ItemId == s.ItemId && left(t) > 0) && Fits(s);
+        bool Fits(GatherSlot s) => !Items.IsCrystal(s.ItemId) || GameState.BagCount(s.ItemId) + Math.Max(1, s.Yield) <= MostCrystals;
+        bool Needed(GatherSlot s) => targets.Any(t => t.ItemId == s.ItemId && left(t) > 0);
+        bool Wanted(GatherSlot s) => Needed(s) && Fits(s);
+        // No node can bring it any more: without this the run would go from node to node for it.
+        foreach (var s in slots)
+            if (Needed(s) && !Fits(s)) fullAt[s.ItemId] = GameState.BagCount(s.ItemId);
         if (rareOpenedAt.HasValue && visit == null)
         {
             var wanted = from s in slots

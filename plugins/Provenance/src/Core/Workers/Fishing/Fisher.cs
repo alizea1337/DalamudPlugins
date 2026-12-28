@@ -856,7 +856,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         caught[itemId] = caught.GetValueOrDefault(itemId) + amount;
         // A catch shows the fish still bite here, and that the bait works.
         amissLeaves = 0;
-        noBaitStreak = 0;
+        noBaitStreak = default;
         if (!Needed(itemId)) byCatch[itemId] = byCatch.GetValueOrDefault(itemId) + amount;
         else if (!(collectable ?? (CollectOn || spear.Collect)) && targets.Any(t => t.ItemId == itemId))
             targetCatches[itemId] = targetCatches.GetValueOrDefault(itemId) + amount;
