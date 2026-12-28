@@ -270,6 +270,27 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
         Compare(map, (from, to) => map.FindPath(from, to, 0.5f, 2f) is { IsComplete: true } first ? new NavRules { Avoid = new AvoidLine(first.Corners) } : null, seed);
     }
 
+    /// <summary>
+    /// Ways right along edges of the ground the line lies on: along a tile's border where the polygon beyond is a neighbour of the edge for
+    /// part of it only, and past several polygons on both sides, where Detour names the far end before the crossings on the way there.
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { 32, 27.4f, 0.7f, 32.6f }, new[] { 0, 21, 8, 24, 0, 24, 8, 32, 8, 21, 20, 24, 8, 24, 20, 32, 20, 21, 29, 24, 20, 24, 29, 32, 29, 21, 32, 24, 29, 24, 32, 32, 0, 32, 1, 44, 6, 32, 10, 44, 10, 32, 32, 44 })]
+    [InlineData(new[] { 4.4f, 63.6f, 31.4f, 6.7f }, new[] { 7, 5, 14, 14, 7, 14, 14, 24, 7, 24, 14, 32, 14, 5, 31, 14, 14, 24, 31, 32, 31, 5, 32, 14, 4, 59, 6, 64, 6, 32, 32, 43, 6, 43, 32, 46, 6, 46, 32, 59, 6, 59, 32, 64 })]
+    public void AlongTheEdgeOfTheLinesGroundItIsNeverDearerThanDetours(float[] ends, int[] rectangles)
+    {
+        using var map = HandLaid.Map(rectangles.Chunk(4).Select(r => new (float, float)[] { (r[0], r[1]), (r[2], r[1]), (r[2], r[3]), (r[0], r[3]) }).ToArray());
+        Vector3 from = new(ends[0], 0, ends[1]), to = new(ends[2], 0, ends[3]);
+        map.WaySearch = WaySearch.Detour;
+        var rules = new NavRules { Avoid = new AvoidLine(map.FindPath(from, to, 0.1f, 1f).Corners) };
+        var prices = new Prices(map, rules);
+        var before = map.FindPath(from, to, 0.1f, 1f, rules);
+        map.WaySearch = WaySearch.Polyanya;
+        var now = map.FindPath(from, to, 0.1f, 1f, rules);
+
+        Assert.InRange(prices.Of(now), 40, prices.Of(before) + 0.02);
+    }
+
     /// <summary>Hills of up to 10 yalms, some of them too steep to walk, with a few boxes.</summary>
     private static ZoneScene Hills(int seed)
     {

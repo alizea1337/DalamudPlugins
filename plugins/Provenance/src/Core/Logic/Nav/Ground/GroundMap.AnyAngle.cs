@@ -256,42 +256,58 @@ public sealed partial class GroundMap
         for (var i = 0; i + 1 < n; i++)
         {
             var polygon = s.Straight[i].refs;
-            var (a, b) = (V(s.Straight[i].pos), V(s.Straight[i + 1].pos));
+            var a = V(s.Straight[i].pos);
+            // Along an edge it shares Detour can name the far end before the crossings on the way there.
+            while (i + 2 < n && Back(a, V(s.Straight[i + 1].pos), V(s.Straight[i + 2].pos)))
+            {
+                s.Straight[i + 1] = s.Straight[i];
+                i++;
+            }
+            var b = V(s.Straight[i + 1].pos);
             var length = Vector3.Distance(a, b);
             if (length < 1e-4f || polygon == 0) continue;
             mesh.GetTileAndPolyByRefUnsafe(polygon, out var tile, out var poly);
-            if (poly.GetArea() == GroundTileBuilder.DetourWater && !Along(tile, poly, a, b, Dry))
-            {
-                extra += (Settings.SwimCost - 1) * length;
-                swims = true;
-            }
-            var avoided = filter.AvoidPolygons?.Contains(polygon) == true && !Along(tile, poly, a, b, Kept);
-            if (avoided) extra += AvoidLine.Factor * length;
-            if (avoided || rules?.Extra(a, b) > 0) s.Dear.Add(polygon);
+            var swum = poly.GetArea() == GroundTileBuilder.DetourWater ? length * (1 - Beside(tile, poly, a, b, Dry)) : 0;
+            var avoided = filter.AvoidPolygons?.Contains(polygon) == true ? length * (1 - Beside(tile, poly, a, b, Kept)) : 0;
+            extra += (Settings.SwimCost - 1) * swum + AvoidLine.Factor * avoided;
+            swims |= swum > 0;
+            if (avoided > 0 || rules?.Extra(a, b) > 0) s.Dear.Add(polygon);
         }
         return extra;
+
+        static bool Back(Vector3 from, Vector3 over, Vector3 to)
+        {
+            Vector2 on = new(over.X - from.X, over.Z - from.Z), back = new(to.X - over.X, to.Z - over.Z);
+            return Vector2.Dot(on, back) < 0 && MathF.Abs(on.X * back.Y - on.Y * back.X) < 0.001f * on.Length();
+        }
 
         bool Dry(long beyond) => mesh.GetPolyArea(beyond, out var area).Succeeded() && area == GroundTileBuilder.DetourGround;
         bool Kept(long beyond) => Dry(beyond) && !filter.AvoidPolygons!.Contains(beyond);
     }
 
     /// <summary>
-    /// Whether a piece of a walk through a dear polygon runs along an edge of it with cheap ground beyond: along a shore one walks, and beside
-    /// the line to keep away from one is off it, whichever of the two polygons the corridor goes through.
+    /// How much of a piece of a walk through a dear polygon, from 0 to 1, runs along an edge with cheap ground beyond: along a shore one walks,
+    /// and beside the line to keep away from one is off it, whichever of the two polygons the corridor goes through.
     /// </summary>
-    private bool Along(DtMeshTile tile, DtPoly dear, Vector3 a, Vector3 b, Func<long, bool> cheap)
+    private double Beside(DtMeshTile tile, DtPoly dear, Vector3 a, Vector3 b, Func<long, bool> cheap)
     {
         const float on = 0.001f;
-        for (var link = dear.firstLink; link != DtDetour.DT_NULL_LINK; link = tile.links[link].next)
+        var share = 0.0;
+        for (var k = dear.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
         {
-            var edge = tile.links[link].edge;
-            if (edge >= dear.vertCount) continue;
-            Vector3 p = Corner(tile.data, dear.verts[edge]), q = Corner(tile.data, dear.verts[(edge + 1) % dear.vertCount]);
-            if (Off(a) > on || Off(b) > on) continue;
-            if (cheap(tile.links[link].refs)) return true;
+            var link = tile.links[k];
+            if (link.edge >= dear.vertCount) continue;
+            Vector3 p = Corner(tile.data, dear.verts[link.edge]), q = Corner(tile.data, dear.verts[(link.edge + 1) % dear.vertCount]);
+            if (Off(a) > on || Off(b) > on || !cheap(link.refs)) continue;
+            // Across a tile's border several polygons can share one edge, each its own stretch of it, in 255ths.
+            var (low, high) = link.side == 0xff ? (0, 1) : (link.bmin / 255.0, link.bmax / 255.0);
+            var (from, to) = (At(a), At(b));
+            if (from > to) (from, to) = (to, from);
+            share += Math.Max(0, Math.Min(high, to) - Math.Max(low, from)) / Math.Max(1e-9, to - from);
 
             float Off(Vector3 v) => MathF.Abs((q.X - p.X) * (v.Z - p.Z) - (q.Z - p.Z) * (v.X - p.X)) / MathF.Max(1e-6f, Vector2.Distance(new(p.X, p.Z), new(q.X, q.Z)));
+            double At(Vector3 v) => (((double)v.X - p.X) * (q.X - p.X) + ((double)v.Z - p.Z) * (q.Z - p.Z)) / Math.Max(1e-12, ((double)q.X - p.X) * (q.X - p.X) + ((double)q.Z - p.Z) * (q.Z - p.Z));
         }
-        return false;
+        return share > 0.999 ? 1 : share;
     }
 }
