@@ -395,7 +395,7 @@ internal sealed class QuestTravel
             return;
         }
         var p = leg.Portal;
-        Note($"{what}: through the portal {p.Holder} in zone {p.Territory} (\"{Portals.Question(p.Warp)}\", to zone {p.To})");
+        Note($"{what}: through the portal {p.Holder} in zone {p.Territory} (warp {p.Warp}, to zone {p.To})");
         travel.GoTo(L("the portal"), p.Territory, new Vector2(p.At.X, p.At.Z), 3f, () => Holder(p)?.Position);
         Current = State.ToPortal;
     }
@@ -428,7 +428,7 @@ internal sealed class QuestTravel
         {
             if (StepRules.KnownQuestion(question, new[] { Portals.Question(p.Warp) }))
             {
-                if (QuestSteps.Yes()) Note($"{what}: \"{question}\" -> Yes");
+                if (QuestSteps.Yes()) Note($"{what}: the question of warp {p.Warp} -> Yes");
                 MoveIntent.Expect(30, "a portal");
                 nextTry = DateTime.UtcNow.AddSeconds(2);
                 return;
