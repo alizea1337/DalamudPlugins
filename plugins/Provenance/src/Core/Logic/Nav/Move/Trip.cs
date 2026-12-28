@@ -757,6 +757,14 @@ public sealed partial class Trip
                 unfinishedRetarget = (plan.Failure, plan.NeedsTiles);
                 return;
             }
+            // No way to the goal's new place, but the one under way still ends within reach of it: nothing to give up for.
+            if (unfinishedRetarget.HasValue && !plan.Retryable && !HasOwnSnag && Phase is not (TripPhase.Planning or TripPhase.Replanning)
+                && WayReaches(request))
+            {
+                unfinishedRetarget = null;
+                endSpotFor = request;
+                return;
+            }
             // Only the first plan's: a re-plan comes after getting stuck, a landing away from its spot or a link's detour, where the
             // usual unsticking still applies.
             NoHeadway = plan.StartBlocked;
@@ -851,6 +859,43 @@ public sealed partial class Trip
         if (Phase is not (TripPhase.Walk or TripPhase.Cruise)) return false;
         FollowPreviousRoute(request with { To = to, Range = range, Rise = rise });
         return true;
+    }
+
+    /// <summary>
+    /// The goal was found close to where it was looked for: the way under way is kept for it when it ends within reach of it, end
+    /// spot and landing included, with only the exact goal taken over. False when the way has to be worked out again.
+    /// </summary>
+    internal bool KeepWayFor(TripRequest latest)
+    {
+        if (Phase is not (TripPhase.Mount or TripPhase.TakeOff or TripPhase.Walk or TripPhase.Cruise or TripPhase.Land)
+            || HasOwnSnag || QueryPending || unfinishedRetarget.HasValue || walkingToLaunch || WaitingForTransfer || replanOnLanding
+            || planPredatesMapChange || upAfterRefusal || downElsewhere || !WayReaches(latest)) return false;
+        UpdatePlanningRequest(request with
+        {
+            To = latest.To, Range = latest.Range, Floor = latest.Floor, FloorHint = latest.FloorHint, KnownHeight = latest.KnownHeight,
+        });
+        endSpotFor = request;
+        ShortBy = 0;
+        return true;
+    }
+
+    /// <summary>The way under way ends where <paramref name="latest"/> counts as reached: at its varied end spot, by a landing, on foot or in the air.</summary>
+    private bool WayReaches(TripRequest latest)
+    {
+        if (latest.Floor != RouteFloor.Exact || latest.PreciseEnd || walkingToLaunch || legs.Count == 0 || WayEnd is not { } end) return false;
+        if (endSpot is { } spot)
+            return latest.VariedEnd && Across(spot, latest.To) < latest.SpotRange && MathF.Abs(end.Y - latest.To.Y) <= latest.Rise;
+        switch (legs[^1])
+        {
+            case { Kind: LegKind.Fly, Land: true }:
+                return TripPlanner.GetsThere(end - TripPlanner.Hover * Vector3.UnitY, latest.To, latest.Range, latest.Rise);
+            case { Kind: LegKind.Fly }:
+                return Vector3.Distance(end, latest.To) <= MathF.Max(latest.Range, TripPlanner.Beside);
+            case { Kind: LegKind.Walk }:
+                return Across(end, latest.To) <= latest.Range && MathF.Abs(end.Y - latest.To.Y) <= latest.Rise;
+            default:
+                return false;
+        }
     }
 
     /// <summary>

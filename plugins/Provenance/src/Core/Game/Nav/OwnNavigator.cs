@@ -304,6 +304,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             { PreciseEnd = preciseEnd, VariedEnd = variedWithin > 0 && !preciseEnd, EndRange = preciseEnd ? 0 : variedWithin, ExactLanding = exactLanding, RideFollows = rideFollows && (row?.Mount ?? false), Floor = floor, KnownHeight = knownHeight, LandOnGoal = landOnGoal, MapWaitSeconds = mapWaitSeconds,
               Links = rules, Rise = preciseEnd ? TripPlanner.BesideRise : rise,
               Occupied = preciseEnd ? Array.Empty<Vector3>() : PlayersNear(to, MathF.Max(variedWithin, 0f) + OccupiedReach + LandingReach) };
+        var lookedFor = driver.Trip is { Over: false } before ? before.Request.Floor : RouteFloor.Exact;
         // A cast refuses only a new trip: the one going on may be casting its own mount.
         var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy), waitingForMap: RouteMapStatus != null,
             character: NavigationExperience.Character, continuing: continuing, targetMoved: targetMoved, redirect: redirect);
@@ -317,6 +318,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
                 Note($"[!] not moving to {NavText.Where(to)}: {driver.Failure?.Text}");
                 return false;
             case GoResult.Same:
+                if (lookedFor == RouteFloor.Nearby && driver.Trip?.Request.Floor == RouteFloor.Exact)
+                    Note($"the goal is in view at {NavText.Where(to)}, where it was looked for: the way under way is kept");
+                return true;
             case GoResult.AsCloseAsItGets:
                 return true;
             case GoResult.Retargeted:
@@ -883,6 +887,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
             return;
         }
         planningRequest = null;
+        if (plan is { Failure: { } noWay, Retryable: false } && driver.Trip is { Over: false })
+            Note($"no way to the goal's new place ({noWay}); the way under way ends within reach of it and is kept");
         // Once a goal: a report then shows whether the map lacks the water or air over it, and which switched colliders are there.
         if (plan is { MapAnswer: true, Retryable: false } && request.MayFly && request.To != describedGoal)
         {

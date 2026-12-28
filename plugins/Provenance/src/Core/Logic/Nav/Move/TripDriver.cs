@@ -380,6 +380,10 @@ public sealed class TripDriver
                 }
             }
             if (canReuse && !floorChanged && sameRadius && off <= sameWithin) return Reuse(GoResult.Same, null);
+            // The target came into view where its marker is (measured straight, height included: a node on the floor above isn't there).
+            // A search for it would find the way under way again, and stop the character for that.
+            if (foundTarget && canReuse && sameRadius && Vector3.Distance(old.To, r.To) <= sameWithin && running.KeepWayFor(r))
+                return Reuse(GoResult.Same, null);
             // A deferred marker keeps its provisional position until the next query resolves the floor.
             if (running.DeferForLanding(r)) return Reuse(GoResult.Retargeted, null);
             var movingTarget = sameMode && r.Floor == RouteFloor.Exact && old.Floor is RouteFloor.Exact or RouteFloor.Nearby

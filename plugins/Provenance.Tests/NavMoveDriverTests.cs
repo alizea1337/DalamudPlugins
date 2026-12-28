@@ -760,6 +760,117 @@ public class NavMoveDriverTests
         return (driver, request);
     }
 
+    // A gathering node coming into view on the way to its marker: the trip was stopped short for a new search that found the same way.
+    private static (TripDriver Driver, TripRequest Marker) TowardsNode(TripPlan way, Vector3 marker, bool flying = false)
+    {
+        var from = way.Legs[0].Points[0];
+        var request = Request(from, marker, 1.8f) with
+        {
+            MayFly = flying, MayMount = flying, Flying = flying, Mounted = flying, Floor = RouteFloor.Nearby, VariedEnd = true, EndRange = 2.8f,
+        };
+        var driver = new TripDriver();
+        driver.Go(request, Zone, 0);
+        driver.Planned(way, 0);
+        driver.Tick(new NavWorld(new TripSense(0, from, 0, flying, flying, false, false), Zone));
+        Assert.Equal(flying ? TripPhase.Cruise : TripPhase.Walk, driver.Trip!.Phase);
+        return (driver, request);
+    }
+
+    private static readonly Vector3 NodeMarker = 60 * Vector3.UnitZ;
+
+    private static TripPlan LandingAt(Vector3 spot)
+        => new([new TripLeg(LegKind.Fly, [20 * Vector3.UnitY, spot + TripPlanner.Hover * Vector3.UnitY], Land: true)], false, "", null) { Landing = spot };
+
+    private static TripRequest Seen(TripRequest marker, Vector3 at) => marker with { To = at, Floor = RouteFloor.Exact };
+
+    [Fact]
+    public void ANodeSeenWhereItsMarkerIsKeepsTheWayUnderWay()
+    {
+        var (driver, marker) = TowardsNode(Walk(Vector3.Zero, NodeMarker), NodeMarker);
+        var node = Seen(marker, NodeMarker + new Vector3(0.1f, 0.1f, 0));
+        var (result, plan) = driver.Go(node, Zone, Frame);
+        Assert.Equal(GoResult.Same, result);
+        Assert.Null(plan);
+        Assert.False(driver.Trip!.FollowingPreviousRoute);
+        // The goal is the node itself from then on, so asking again changes nothing either.
+        Assert.Equal(node.To, driver.Trip.Request.To);
+        Assert.Equal(RouteFloor.Exact, driver.Trip.Request.Floor);
+        Assert.Equal(GoResult.Same, driver.Go(node, Zone, 2 * Frame).Result);
+    }
+
+    [Theory]
+    [InlineData(0.15f, 4f)] // the floor above its marker
+    [InlineData(2.5f, 0f)] // farther off than one goal's room
+    public void ANodeSeenOnAnotherFloorOrFartherOffIsSearchedForAsBefore(float across, float up)
+    {
+        var (driver, marker) = TowardsNode(Walk(Vector3.Zero, NodeMarker), NodeMarker);
+        var node = Seen(marker, NodeMarker + new Vector3(across, up, 0));
+        var (result, plan) = driver.Go(node, Zone, Frame);
+        Assert.Equal(GoResult.Retargeted, result);
+        Assert.Equal(node.To, plan!.To);
+    }
+
+    [Fact]
+    public void AFlightThatLandsInReachOfTheNodeSeenKeepsItsLanding()
+    {
+        var (driver, marker) = TowardsNode(LandingAt(NodeMarker + 1.5f * Vector3.UnitX), NodeMarker, flying: true);
+        Assert.Equal(GoResult.Same, driver.Go(Seen(marker, NodeMarker + 0.15f * Vector3.UnitX), Zone, Frame).Result);
+        Assert.Equal(NodeMarker + 1.5f * Vector3.UnitX, driver.Trip!.Variation.Landing);
+    }
+
+    [Fact]
+    public void AFlightThatLandsOutOfReachOfTheNodeSeenIsPlannedAgain()
+    {
+        var (driver, marker) = TowardsNode(LandingAt(NodeMarker + 6 * Vector3.UnitX), NodeMarker, flying: true);
+        Assert.Equal(GoResult.Retargeted, driver.Go(Seen(marker, NodeMarker + 0.15f * Vector3.UnitX), Zone, Frame).Result);
+    }
+
+    [Fact]
+    public void TheVariedEndOfAKeptWayIsStillWhereItStops()
+    {
+        // 2.2 yalms from the node: outside the trip's own range, inside the caller's.
+        var spot = NodeMarker - 2.2f * Vector3.UnitZ;
+        var (driver, marker) = TowardsNode(Walk(Vector3.Zero, spot) with { EndSpot = spot }, NodeMarker);
+        Assert.True(driver.Trip!.ToEndSpot);
+        Assert.Equal(GoResult.Same, driver.Go(Seen(marker, NodeMarker + 0.15f * Vector3.UnitX), Zone, Frame).Result);
+        Assert.True(driver.Trip.ToEndSpot);
+        Assert.Equal(0f, driver.Trip.ShortBy);
+    }
+
+    [Fact]
+    public void AFlightGoesOnToALandingInReachWhenTheSearchForTheNodeSeenFindsNoWay()
+    {
+        var landing = NodeMarker + 1.5f * Vector3.UnitX;
+        var (driver, marker) = TowardsNode(LandingAt(landing), NodeMarker, flying: true);
+        Assert.Equal(GoResult.Retargeted, driver.Go(Seen(marker, NodeMarker + 2.5f * Vector3.UnitX), Zone, Frame).Result);
+        driver.Planned(new TripPlan([], false, "", "no way there"), 2 * Frame);
+        Assert.Equal(TripPhase.Cruise, driver.Trip!.Phase);
+        Assert.False(driver.Trip.FollowingPreviousRoute);
+        Assert.Equal(landing + TripPlanner.Hover * Vector3.UnitY, driver.Trip.WayEnd);
+    }
+
+    [Theory]
+    [InlineData(4f, true)] // farther than one goal's room, so it is searched for, and still in reach
+    [InlineData(8f, false)]
+    public void ANewGoalWithNoWayToItKeepsTheWayThatEndsInReachOfIt(float off, bool goesOn)
+    {
+        var from = Vector3.Zero;
+        var goal = 40 * Vector3.UnitZ;
+        var driver = new TripDriver();
+        var request = Request(from, goal, 5);
+        driver.Go(request, Zone, 0);
+        driver.Planned(Walk(from, goal), 0);
+        driver.Tick(new NavWorld(new TripSense(0, from, 0, false, false, false, false), Zone));
+        Assert.Equal(GoResult.Retargeted, driver.Go(request with { To = goal + off * Vector3.UnitX }, Zone, Frame).Result);
+        driver.Planned(new TripPlan([], false, "", "no way there"), 2 * Frame);
+        Assert.Equal(goesOn, driver.Trip is { Over: false });
+        if (!goesOn) { Assert.Equal("no way there", driver.Trip?.Failure); return; }
+        Assert.Equal(TripPhase.Walk, driver.Trip!.Phase);
+        Assert.False(driver.Trip.FollowingPreviousRoute);
+        var order = driver.Tick(new NavWorld(new TripSense(3 * Frame, from, 0, false, false, false, false), Zone));
+        Assert.True(order.Move);
+    }
+
     [Theory]
     [InlineData(0f)]
     [InlineData(25f)]
