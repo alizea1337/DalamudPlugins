@@ -67,7 +67,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         if (!LogbookCharacter.Ready || core.Plans.Catalog is not { } catalog) return new LogOpportunity(Blocked: L("Waiting for your character."));
         if (survey == null || now >= surveyUntil || surveyCharacter != Services.PlayerState.ContentId || surveyZone != Services.ClientState.TerritoryType)
         {
-            survey = new GatheringSurvey(core, catalog, FailedGroups);
+            survey = new GatheringSurvey(core, catalog, failedGroups);
             surveyUntil = now.AddSeconds(1);
             surveyCharacter = Services.PlayerState.ContentId;
             surveyZone = Services.ClientState.TerritoryType;
@@ -94,7 +94,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         if (Recorded(entry) is not false || core.Plans.Catalog is not { } catalog) return;
         if (gatherer.NodeWindowOpen) { NeedsReview = true; pendingFailure = L("Close the gathering window before starting Logbook."); return; }
         var now = GameState.ScheduleNow;
-        var (opportunity, chosen) = new GatheringSurvey(core, catalog, FailedGroups).Inspect(entry, now);
+        var (opportunity, chosen) = new GatheringSurvey(core, catalog, failedGroups).Inspect(entry, now);
         if (chosen == null) { pendingFailure = opportunity.Blocked; return; }
         if (opportunity.DepartsAt > now) { WindowClosed = true; return; }
         site = chosen.Value;
@@ -154,13 +154,10 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         { WindowClosed = true; RequestStop(); }
     }
 
-    private IReadOnlySet<uint>? FailedGroups(uint entry) => failedGroups.GetValueOrDefault(entry);
-
     private void Failed(uint entry, uint group)
     {
         if (!failedGroups.TryGetValue(entry, out var groups)) failedGroups[entry] = groups = [];
         groups.Add(group);
-        survey = null;
     }
 
     public IEnumerable<string> Describe() => Finished ? [] : gatherer.Describe();

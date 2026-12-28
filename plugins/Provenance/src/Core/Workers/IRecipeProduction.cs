@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
 
 namespace Provenance.Core.Workers;
 
@@ -44,8 +45,8 @@ internal interface IRecipeProduction
     /// <summary>Skipped recipes missing an ingredient a confirmed craft used earlier in this batch.</summary>
     IReadOnlyCollection<uint> ShortAfterCraft => [];
 
-    /// <summary>The last batch ended to wait elsewhere for a timed node: when it opens, the items still to get, and how long before the opening the run sets off.</summary>
-    (DateTimeOffset Opens, IReadOnlyCollection<uint> Items, TimeSpan Lead)? WindowHandBack => null;
+    /// <summary>Set when the last batch ended to wait elsewhere for a timed node.</summary>
+    WindowHandBack? WindowHandBack => null;
 
     /// <summary>The recipe being crafted right now, or 0.</summary>
     uint CraftingRecipeId => 0;

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Run;
 
 namespace Provenance.Core.Logic.Gathering;
@@ -41,9 +42,10 @@ public static class NodeChoice
     /// </summary>
     /// <param name="yalms">From the character, or from the aetheryte with <paramref name="teleport"/>; 0 when unknown.</param>
     public static bool ClosesFirst(TimeSpan openFor, bool teleport, float yalms)
-        => openFor.TotalSeconds < (teleport ? SavedPlaces.TripTime.TeleportSeconds : 0) + yalms / FlyingYalmsPerSecond + OpeningSeconds;
+        => openFor.TotalSeconds < (teleport ? SavedPlaces.TripTime.TeleportSeconds : 0) + yalms / TripTimeModel.StartingFlySpeed + OpeningSeconds;
 
-    private const double FlyingYalmsPerSecond = 20, OpeningSeconds = 5;
+    /// <summary>Landing and opening the node.</summary>
+    public const double OpeningSeconds = 5;
 
     /// <summary>
     /// Timed nodes first (short windows), then a node in view (the nearer the better), then this zone, then the cheapest

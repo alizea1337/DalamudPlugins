@@ -9,6 +9,7 @@ using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Run;
 using Provenance.Modules.Logbook.Data;
 using Provenance.Modules.Logbook.Game;
 using Provenance.Modules.Logbook.Logic;
@@ -164,7 +165,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
     public IReadOnlyCollection<uint> FailedItems => failure == null ? core.RecipeProduction.FailedItems : [];
     public IReadOnlyCollection<uint> TryAgain => failure == null ? core.RecipeProduction.TryAgain : [];
     public IReadOnlyCollection<uint> ShortAfterCraft => failure == null ? core.RecipeProduction.ShortAfterCraft : [];
-    public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items, TimeSpan Lead)? WindowHandBack => failure == null ? core.RecipeProduction.WindowHandBack : null;
+    public WindowHandBack? WindowHandBack => failure == null ? core.RecipeProduction.WindowHandBack : null;
     public int Progress => core.RecipeProduction.ScripSteps;
     public uint Crafting => failure == null ? core.RecipeProduction.CraftingRecipeId : 0;
     public LogBatchLimits Limits() => new(Stock.FreeSlots(), core.Config.Security.MinFreeSlots, core.RecipeProduction.GilLeft);

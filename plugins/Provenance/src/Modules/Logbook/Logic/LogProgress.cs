@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Run;
 
 namespace Provenance.Modules.Logbook.Logic;
 
@@ -111,8 +112,8 @@ internal interface ILogBatchWorker : ILogWorker
     IReadOnlyCollection<uint> TryAgain => [];
     /// <summary>Skipped entries short of a material used by an earlier craft.</summary>
     IReadOnlyCollection<uint> ShortAfterCraft { get; }
-    /// <summary>The last batch handed back to wait for a timed node: when it opens, the items still to get, and how long before the opening its run sets off.</summary>
-    (DateTimeOffset Opens, IReadOnlyCollection<uint> Items, TimeSpan Lead)? WindowHandBack { get; }
+    /// <summary>Set when the last batch handed back to wait for a timed node.</summary>
+    WindowHandBack? WindowHandBack { get; }
     /// <summary>The id of the entry being crafted now, or 0.</summary>
     uint Crafting { get; }
     /// <summary>

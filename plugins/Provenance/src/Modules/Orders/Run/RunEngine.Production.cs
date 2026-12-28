@@ -96,7 +96,7 @@ internal sealed partial class RunEngine
         public IReadOnlyCollection<uint> FailedItems => failedFor.Count > 0 ? run.FailedItems : [];
         public IReadOnlyCollection<uint> TryAgain => FailedItems.Intersect(run.Gather.TryAgain).ToArray();
         public IReadOnlyCollection<uint> ShortAfterCraft { get; private set; } = [];
-        public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items, TimeSpan Lead)? WindowHandBack => run.WindowHandBack;
+        public WindowHandBack? WindowHandBack => run.WindowHandBack;
         public long? GilLeft => spending.Remaining(core.Config.Security.MaxGilPerRun);
         public int ScripSteps => run.ScripSteps;
         public uint CraftingRecipeId => !Finished && run.Active && run.Crafting ? run.Crafter.Current?.Recipe.RecipeId ?? 0 : 0;

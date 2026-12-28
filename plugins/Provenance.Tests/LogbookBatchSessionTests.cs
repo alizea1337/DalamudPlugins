@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Crafting;
+using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Modules.Logbook.Logic;
 using Provenance.Modules.Orders.Logic;
@@ -80,8 +81,8 @@ public partial class LogbookBatchSessionTests
         }
         public IReadOnlyDictionary<uint, string> LeftOut => Left;
         public TimeSpan Lead = TimeSpan.FromMinutes(2);
-        public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items, TimeSpan Lead)? WindowHandBack
-            => HandBack is var (opens, items) ? (opens, items, Lead) : null;
+        public WindowHandBack? WindowHandBack
+            => HandBack is var (opens, items) ? new(opens, items, Lead) : null;
         public uint Crafting => CraftingNow;
         public LogBatchLimits Limits() => Room;
         public void Tick() { }

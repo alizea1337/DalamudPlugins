@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Timing;
 
 namespace Provenance.Modules.Logbook.Logic;
@@ -15,9 +16,6 @@ internal readonly record struct GatheringWindow(GatheringSite Site, DateTimeOffs
 
 internal static class GatheringRoute
 {
-    /// <summary>Landing and opening the node: a window with less than this left on arrival is missed.</summary>
-    private const double OpeningSeconds = 5;
-
     /// <summary>
     /// Shortest trip among open nodes, otherwise the first opening and the shortest trip to it. With only timed nodes open,
     /// <see cref="GatheringWindow.ClosesAt"/> says when the last of them closes.
@@ -46,7 +44,7 @@ internal static class GatheringRoute
         var mask = site.Mask & Eorzea.AllHours;
         if (!site.Timed || mask == Eorzea.AllHours) return (TimeSpan.Zero, DateTimeOffset.MaxValue);
         if (mask == 0) return null;
-        var arrival = now.AddSeconds(site.TravelSeconds + OpeningSeconds);
+        var arrival = now.AddSeconds(site.TravelSeconds + NodeChoice.OpeningSeconds); // less than that left on arrival: missed
         var hour = (long)Math.Floor(arrival.ToUnixTimeSeconds() / Eorzea.RealSecondsPerHour);
         bool IsOpen(long etHour) => (mask & (1u << (int)((etHour % 24 + 24) % 24))) != 0;
         // Find the opening of the interval containing arrival, or the next opening if arrival is during a gap.
@@ -58,9 +56,7 @@ internal static class GatheringRoute
         {
             while (!IsOpen(hour)) hour++;
         }
-        var end = hour;
-        while (IsOpen(end)) end++;
         var opens = DateTimeOffset.UnixEpoch.AddSeconds(hour * Eorzea.RealSecondsPerHour);
-        return (opens > now ? opens - now : TimeSpan.Zero, DateTimeOffset.UnixEpoch.AddSeconds(end * Eorzea.RealSecondsPerHour));
+        return (opens > now ? opens - now : TimeSpan.Zero, opens + Eorzea.UpFor(mask, opens));
     }
 }

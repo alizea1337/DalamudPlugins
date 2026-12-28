@@ -15,23 +15,27 @@ internal sealed class LogNodeRest
     public static readonly TimeSpan Rest = TimeSpan.FromMinutes(5);
     public const int EmptyRounds = 3;
 
-    private readonly Dictionary<uint, (DateTimeOffset Until, int Recorded, int Empty)> items = [];
-    /// <summary>Counts the entries recorded: a rest ends with the next one, the time it took is what a node needs to come back.</summary>
-    private int recorded;
+    private readonly Dictionary<uint, (DateTimeOffset Until, int Empty)> items = [];
 
-    /// <summary>The game recorded an entry. A batch that failed at once took no time and ends no rest.</summary>
-    public void Recorded() => recorded++;
+    /// <summary>
+    /// The game recorded an entry: every rest ends, the time that took is what a node needs to come back. A batch that failed at once took
+    /// no time and ends none.
+    /// </summary>
+    public void Recorded()
+    {
+        foreach (var (item, rest) in items.ToList()) items[item] = rest with { Until = default };
+    }
 
     /// <summary>The batch under way used the item's node up. False when that was once too often: the item is given up.</summary>
     /// <param name="madeSome">At least one entry of the batch that needs the item was recorded.</param>
     public bool Begin(uint item, bool madeSome, DateTimeOffset now)
     {
         var empty = madeSome ? 0 : items.GetValueOrDefault(item).Empty + 1;
-        items[item] = (now + Rest, recorded, empty);
+        items[item] = (now + Rest, empty);
         return empty < EmptyRounds;
     }
 
-    public bool Resting(uint item, DateTimeOffset now) => items.TryGetValue(item, out var rest) && rest.Recorded == recorded && now < rest.Until;
+    public bool Resting(uint item, DateTimeOffset now) => items.TryGetValue(item, out var rest) && now < rest.Until;
 
     /// <summary>The items not to go for now.</summary>
     public IEnumerable<uint> Now(DateTimeOffset now) => items.Keys.Where(item => Resting(item, now));
@@ -42,7 +46,7 @@ internal sealed class LogNodeRest
 
     /// <summary>For the bug report.</summary>
     public IEnumerable<string> Describe()
-        => items.Select(i => $"node used up: item {i.Key}, {(i.Value.Recorded == recorded ? $"rests until {i.Value.Until.LocalDateTime:HH:mm:ss}" : "may go again")}, {i.Value.Empty} batches in a row without it");
+        => items.Select(i => $"node used up: item {i.Key}, {(i.Value.Until != default ? $"rests until {i.Value.Until.LocalDateTime:HH:mm:ss}" : "may go again")}, {i.Value.Empty} batches in a row without it");
 
     public void Clear() => items.Clear();
 }

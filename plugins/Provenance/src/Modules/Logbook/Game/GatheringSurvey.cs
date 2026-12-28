@@ -28,11 +28,11 @@ internal sealed class GatheringSurvey
     private readonly Dictionary<uint, bool> tomes = new();
     private readonly Dictionary<uint, bool> quests = new();
     private readonly Dictionary<uint, (Vector3[] Landings, Trip Before)?> zones = new();
-    private readonly Func<uint, IReadOnlySet<uint>?>? failed;
+    private readonly IReadOnlyDictionary<uint, HashSet<uint>> failed;
     private readonly Dictionary<uint, GatheringSite?> sites = new();
 
     /// <param name="failed">The node groups that failed for an entry (its id): tried again only when there is no other.</param>
-    public GatheringSurvey(CoreContext core, GameCatalog catalog, Func<uint, IReadOnlySet<uint>?>? failed = null)
+    public GatheringSurvey(CoreContext core, GameCatalog catalog, IReadOnlyDictionary<uint, HashSet<uint>> failed)
     {
         this.core = core;
         this.catalog = catalog;
@@ -84,7 +84,7 @@ internal sealed class GatheringSurvey
             anyUnlocked = true;
             if (Site(point) is { } site) options.Add(site);
         }
-        if (GatheringRoute.Pick(options, now, failed?.Invoke(entry)) is { } pick)
+        if (GatheringRoute.Pick(options, now, failed.GetValueOrDefault(entry)) is { } pick)
             return (new LogOpportunity(pick.Site.TravelSeconds, pick.OpensAt, DepartsAt: pick.DepartsAt,
                 ArrivesAt: now.AddSeconds(pick.Site.TravelSeconds), ClosesAt: pick.ClosesAt), pick.Site);
         if (level != int.MaxValue && job.Level < level) return Block(L($"Requires {ClassJobs.Abbreviation(jobId)} level {level}."));
@@ -136,10 +136,8 @@ internal sealed class GatheringSurvey
             return zones[zone] = (Teleporter.Position(route.Shard) is { } pos ? [pos] : [], new Trip(Teleport: true, Aethernet: true));
         // No aetheryte of its own (the Dravanian Hinterlands): across a zone line, as the gatherer goes.
         if (Teleporter.WayInto(zone, fromHere: true, unlocked: destinations).Border is not { } border) return zones[zone] = null;
-        var before = border.Start == here ? new Trip(WalkYalms: border.YalmsFrom(player))
-            : Origin(border.Start) is { } start
-                ? start.Before with { WalkYalms = start.Before.WalkYalms + (start.Landings.Length == 0 ? border.YalmsFrom(null) : start.Landings.Min(p => border.YalmsFrom(p))) }
-                : new Trip(Teleport: true, WalkYalms: border.YalmsFrom(null));
-        return zones[zone] = ([border.Lines[^1].Arrival], before);
+        var (landings, before) = Origin(border.Start) ?? ([], new Trip(Teleport: true));
+        var walk = landings.Length == 0 ? border.YalmsFrom(null) : landings.Min(p => border.YalmsFrom(p));
+        return zones[zone] = ([border.Lines[^1].Arrival], before with { WalkYalms = before.WalkYalms + walk });
     }
 }

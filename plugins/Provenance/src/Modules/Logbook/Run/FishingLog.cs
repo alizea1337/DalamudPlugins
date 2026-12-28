@@ -38,10 +38,8 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     private BookBuyer? exchange;
     private LogEntry? target;
     private bool stopping;
-    /// <summary>A stop waits for a purchase under way to settle, until this time.</summary>
+    /// <summary>A stop waits for a purchase under way to settle, until this time; null without one.</summary>
     private DateTime? settleBy;
-    /// <summary>It had one to settle.</summary>
-    private bool settling;
     private bool betweenWindows;
     public bool TryLater { get; private set; }
     private string? failure;
@@ -177,8 +175,6 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     {
         if (target == null || stopping) return;
         stopping = true;
-        settling = false;
-        settleBy = DateTime.UtcNow + StopShoppingRule.Within;
         SettlePurchase();
     }
 
@@ -190,7 +186,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     {
         var shopper = fisher?.ActiveShopper is { MustLeaveFirst: true } visit ? visit : null;
         var open = shopper != null || exchange?.MustSettleFirst == true;
-        settling |= open;
+        if (open) settleBy ??= DateTime.UtcNow + StopShoppingRule.Within;
         if (open && DateTime.UtcNow < settleBy)
         {
             if (Scene.Busy) return;
@@ -200,9 +196,9 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
             exchange?.Tick();
             return;
         }
-        settleBy = null;
         exchange?.Cancel();
-        var problem = exchange is { NeedsReview: true } ? exchange.Failure : open ? StopShoppingRule.Unsettled : settling ? core.Recovery.Blocker : null;
+        var problem = exchange is { NeedsReview: true } ? exchange.Failure : open ? StopShoppingRule.Unsettled : settleBy != null ? core.Recovery.Blocker : null;
+        settleBy = null;
         exchange = null;
         if (problem != null) (NeedsReview, failure) = (true, problem);
         fisher?.Stop(); // Subsequent ticks finish reeling in or leaving the spearfishing node.

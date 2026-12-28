@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using Provenance.Core.Logic.Run;
 using static Provenance.Core.Logic.Text.Loc;
 using Rank = (int Section, int Turn, double Cost, int Level, uint Job, uint Id);
 
@@ -536,10 +537,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (beforeEntry?.Invoke() is { } gear) { Hold(gear); return; }
         if ((smallerBatch ?? choice.LimitReason) is { } reason) notes.Add(reason);
         var forWindow = entries.Where(due.Contains).ToList();
-        DateTimeOffset? opensAt = forWindow.Count > 0 ? forWindow.Min(e => parked[e].Opens) : null;
-        if (opensAt is { } opening)
+        if (forWindow.Count > 0)
         {
-            var when = opening.LocalDateTime.ToString("g", Provenance.Core.Logic.Text.Loc.Culture);
+            var when = forWindow.Min(e => parked[e].Opens).LocalDateTime.ToString("g", Provenance.Core.Logic.Text.Loc.Culture);
             notes.Add(L($"Heading back for {Names(forWindow)}: the node opens at {when} local time."));
         }
         // Every due entry has had its turn now: the ones the batch couldn't take (bags, gil, batch limit) are ordinary
@@ -600,7 +600,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// The batch handed back for a closed timed node: the entries that need one of its items wait until shortly before the
     /// node opens; the others go back into the queue.
     /// </summary>
-    private void Park(IReadOnlyList<LogEntry> open, (DateTimeOffset Opens, IReadOnlyCollection<uint> Items, TimeSpan Lead) back)
+    private void Park(IReadOnlyList<LogEntry> open, WindowHandBack back)
     {
         var opens = back.Opens;
         var due = opens - back.Lead - DueAllowance;

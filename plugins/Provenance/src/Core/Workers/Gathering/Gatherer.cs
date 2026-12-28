@@ -640,13 +640,13 @@ internal sealed unsafe class Gatherer
         Go(Step.Gear);
     }
 
-    /// <summary>The straight line to the nearest of the spots: from here in this zone, else from the zone's nearest aetheryte; 0 when neither is known.</summary>
+    /// <summary>The straight line, height left out, to the nearest of the spots: from here in this zone, else from the zone's nearest aetheryte; 0 when neither is known.</summary>
     private static float TripYalms(uint zone, List<GatheringSpot> spots, List<Teleporter.Destination> unlocked)
     {
         var from = zone == Services.ClientState.TerritoryType
             ? Services.Objects.LocalPlayer is { } me ? [me.Position] : Array.Empty<Vector3>()
-            : unlocked.Where(d => d.TerritoryId == zone).Select(d => Teleporter.Position(d.AetheryteId)).OfType<Vector3>().ToArray();
-        return from.Length == 0 ? 0 : spots.Min(s => from.Min(p => Vector3.Distance(p, s.At)));
+            : unlocked.Where(d => d.TerritoryId == zone && d.Estate == null).Select(d => Teleporter.Position(d.AetheryteId)).OfType<Vector3>().ToArray();
+        return from.Length == 0 ? 0 : spots.Min(s => from.Min(p => Across(p, s.At)));
     }
 
     /// <summary>The group's points in this zone that don't give the item.</summary>
@@ -670,8 +670,7 @@ internal sealed unsafe class Gatherer
     private List<GatheringSpot> BasePositions(uint itemId, GatherPoint site)
     {
         if (area is { } a && a.PointBase == site.BaseId && a.Territory == site.TerritoryId) return AreaSpots(a);
-        return Catalog.GatherPoints(itemId).Where(site.SameSite)
-            .SelectMany(p => Catalog.Gather.Positions(p.PointId).Select(pos => new GatheringSpot(p.PointId, pos))).ToList();
+        return SpotsOf(Catalog.GatherPoints(itemId).Where(site.SameSite).Select(p => p.PointId));
     }
 
     /// <summary>A wider area than this is looked over from points around its centre too.</summary>
@@ -1255,17 +1254,12 @@ internal sealed unsafe class Gatherer
         MarkVisitedAt(live.Position);
         // An unopened quest spawn can be known even when it is still outside the object table.
         skipNodes[live.GameObjectId] = DateTime.UtcNow + GiveUpFor;
-        if (LiveNode() is { } other && Vector3.Distance(other.Position, live.Position) < InView
-            || area != null && BasePositions(current!.Value.ItemId, node!).Any(s => s.Point != 0 && !spotSearch.Visited(s)))
+        var another = LiveNode() is { } other && Vector3.Distance(other.Position, live.Position) < InView
+            || area != null && BasePositions(current!.Value.ItemId, node!).Any(s => s.Point != 0 && !spotSearch.Visited(s));
+        if (another) log(L($"{why} Trying another {Catalog.ItemName(current!.Value.ItemId)} node."), false);
+        // On the detour it is one node less; the item's own isn't to blame.
+        if (another || reviving)
         {
-            log(L($"{why} Trying another {Catalog.ItemName(current!.Value.ItemId)} node."), false);
-            mustLand = false;
-            NextSpot();
-            return;
-        }
-        if (reviving)
-        {
-            // One node of the detour less; the item's own isn't to blame.
             mustLand = false;
             NextSpot();
             return;
@@ -1588,19 +1582,20 @@ internal sealed unsafe class Gatherer
     /// </summary>
     private (bool UseSkills, GatherSlot? Slot) PickSlot(List<GatherSlot> slots)
     {
-        bool Wanted(GatherSlot s) => targets.Any(t => t.ItemId == s.ItemId && left(t) > 0) && GameState.BagCount(s.ItemId) < 9999 - Math.Max(1, s.Yield);
+        bool Fits(GatherSlot s) => GameState.BagCount(s.ItemId) < 9999 - Math.Max(1, s.Yield);
+        bool Wanted(GatherSlot s) => targets.Any(t => t.ItemId == s.ItemId && left(t) > 0) && Fits(s);
         if (rareOpenedAt.HasValue && visit == null)
         {
             var wanted = from s in slots
                          join t in targets on s.ItemId equals t.ItemId
-                         where GameState.BagCount(s.ItemId) < 9999 - Math.Max(1, s.Yield)
+                         where Fits(s)
                          select (s.ItemId, left(t), s.Yield);
             var item = TimedNodeWindows.PickItem(wanted, rareSlotsTried, current?.ItemId ?? 0);
             if (item != 0) return (true, slots.First(s => s.ItemId == item));
         }
         if (current is { } cur && slots.FirstOrDefault(s => s.ItemId == cur.ItemId && Wanted(s)) is { } mine) return (true, mine);
         if (slots.FirstOrDefault(Wanted) is { } other) return (true, other);
-        if (!reviving && current is { } c2 && slots.FirstOrDefault(s => s.ItemId == c2.ItemId && GameState.BagCount(s.ItemId) < 9999 - Math.Max(1, s.Yield)) is { } same)
+        if (!reviving && current is { } c2 && slots.FirstOrDefault(s => s.ItemId == c2.ItemId && Fits(s)) is { } same)
             return (false, same);
         var take = NodeRevival.Filler(slots.Where(s => !s.Collectable).Select(s => s.ItemId).ToList(), Items.IsCrystal, GameState.BagCount,
             roomForNew: Stock.FreeSlots() > core.Config.Security.MinFreeSlots + 1);
