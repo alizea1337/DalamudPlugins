@@ -4,10 +4,11 @@ using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using Provenance.Core.Logic.Character;
+using Provenance.Core.Logic.Crafting;
 
 namespace Provenance.Core.Game;
 
-/// <summary>Saving a new tool into a gearset without touching the rest of it. Framework thread only.</summary>
+/// <summary>Whether a gearset is on, and saving a new tool into one without touching the rest of it. Framework thread only.</summary>
 internal static unsafe class Gearsets
 {
     public static bool CanSave => RaptureGearsetModule.MemberFunctionPointers.UpdateGearset != null;
@@ -85,6 +86,27 @@ internal static unsafe class Gearsets
             || WindowOpen() || Scene.Busy) return false;
         sets->UpdateGearset(index);
         return true;
+    }
+
+    /// <summary>The gearset now chosen is on, or was given long enough to be (<see cref="GearChange.Settled"/>).</summary>
+    public static bool Settled(TimeSpan sinceClassChange)
+    {
+        var sets = RaptureGearsetModule.Instance();
+        var inventory = InventoryManager.Instance();
+        var gear = inventory == null ? null : inventory->GetInventoryContainer(InventoryType.EquippedItems);
+        var index = GameState.CurrentGearset;
+        if (sets == null || index < 0 || gear == null || !gear->IsLoaded || gear->Items == null || gear->Size < 14)
+            return GearChange.Settled([], [], sinceClassChange);
+        var items = sets->Entries[index].Items;
+        Span<uint> saved = stackalloc uint[14];
+        Span<uint> worn = stackalloc uint[14];
+        for (var i = 0; i < worn.Length; i++)
+        {
+            saved[i] = items[i].ItemId;
+            var slot = gear->GetInventorySlot(i);
+            worn[i] = slot == null ? 0 : slot->GetBaseItemId() + (slot->IsHighQuality() ? 1_000_000u : 0);
+        }
+        return GearChange.Settled(saved, worn, sinceClassChange);
     }
 
     /// <summary>The main hand saved in the set (an HQ item as its id plus 1,000,000), or 0.</summary>

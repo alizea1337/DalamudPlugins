@@ -179,6 +179,8 @@ internal sealed unsafe class Crafter
     private bool retryingSetup;
     private MissionRecipeSetup? missionSetup;
     private DateTime lastEquip;
+    /// <summary>When the class changed to was first seen; its gear may still be on its way.</summary>
+    private DateTime? classSeen;
 
     /// <summary>A <see cref="CraftJob.LiveRecipe"/> job: the game's numbers for the recipe when they differ from the sheet's (null: the sheet's).</summary>
     private LiveRecipe? live;
@@ -727,8 +729,15 @@ internal sealed unsafe class Crafter
         var equipped = GameState.CurrentJob;
         if (equipped == job)
         {
-            if (deadline != default) Wait(0.8);
-            Go(!Current.Cosmic && materia.Equipped(equipped) ? Step.Materia : Step.Repair, keepWait: deadline != default);
+            // After a change of ours, the materia check and the repair read the new class's gear.
+            if (deadline != default)
+            {
+                classSeen ??= DateTime.UtcNow;
+                var since = DateTime.UtcNow - classSeen.Value;
+                if (!Gearsets.Settled(since)) { Wait(0.1); return; }
+                DebugLog.Write("crafter", string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the new class's gear: went on {since.TotalSeconds:0.0} s after the class changed"));
+            }
+            Go(!Current.Cosmic && materia.Equipped(equipped) ? Step.Materia : Step.Repair);
             return;
         }
         if (equipped != 0 && (InStanceOrLog || Visible("Synthesis")))
@@ -2699,6 +2708,7 @@ internal sealed unsafe class Crafter
         retryingSetup = false;
         if (next is not (Step.OpenRecipe or Step.Ingredients)) missionSetup = null;
         deadline = default;
+        classSeen = null;
         if (next is not Step.Ingredients) { attempts = 0; swaps = default; }
         if (recipeGear != null && next is not (Step.Ingredients or Step.Synthesize))
         {
