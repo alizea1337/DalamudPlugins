@@ -141,6 +141,37 @@ public sealed class ExactRecipePlanTests
     }
 
     [Fact]
+    public void Parts_of_one_job_are_made_together_so_the_gearset_changes_as_rarely_as_it_can()
+    {
+        // Two armours that each need a part of another job: smith, armourer, smith, armourer without this.
+        var catalog = new FakeCatalog();
+        const uint partA = 700, partB = 701, armourA = 710, armourB = 711;
+        catalog.AddRecipe(partA, Job.Blacksmith, 5, 1, (Ore, 1));
+        catalog.AddRecipe(partB, Job.Blacksmith, 5, 1, (Ore, 2));
+        var a = catalog.AddRecipe(armourA, Job.Armorer, 5, 1, (partA, 1));
+        var b = catalog.AddRecipe(armourB, Job.Armorer, 5, 1, (partB, 1));
+
+        var plan = Planner.CraftEachOnce(new[] { a, b }, catalog, new Dictionary<uint, int>(), new PlannerOptions());
+
+        Assert.Equal(new[] { partA, partB, armourA, armourB }, plan.CraftSteps.Select(s => s.ItemId));
+    }
+
+    [Fact]
+    public void A_part_is_still_made_before_what_needs_it_when_that_costs_another_change_of_job()
+    {
+        var catalog = new FakeCatalog();
+        const uint nails = 700, plate = 701, handle = 702, axe = 703;
+        catalog.AddRecipe(nails, Job.Blacksmith, 5, 1, (Ore, 1));
+        catalog.AddRecipe(plate, Job.Armorer, 5, 1, (nails, 1));
+        catalog.AddRecipe(handle, Job.Blacksmith, 5, 1, (plate, 1));
+        var recipe = catalog.AddRecipe(axe, Job.Armorer, 5, 1, (handle, 1));
+
+        var plan = Planner.CraftEachOnce(new[] { recipe }, catalog, new Dictionary<uint, int>(), new PlannerOptions());
+
+        Assert.Equal(new[] { nails, plate, handle, axe }, plan.CraftSteps.Select(s => s.ItemId));
+    }
+
+    [Fact]
     public void A_log_recipe_another_log_recipe_needs_is_crafted_once_and_used_for_both()
     {
         var catalog = new FakeCatalog();

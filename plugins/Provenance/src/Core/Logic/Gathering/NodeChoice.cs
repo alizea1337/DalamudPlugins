@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Catalog;
@@ -35,15 +36,26 @@ public static class NodeChoice
     }
 
     /// <summary>
+    /// Whether an open timed node closes before the character can stand at it, taken at the quickest (flying all the way), so that a
+    /// node there is still time for is never passed over.
+    /// </summary>
+    /// <param name="yalms">From the character, or from the aetheryte with <paramref name="teleport"/>; 0 when unknown.</param>
+    public static bool ClosesFirst(TimeSpan openFor, bool teleport, float yalms)
+        => openFor.TotalSeconds < (teleport ? SavedPlaces.TripTime.TeleportSeconds : 0) + yalms / FlyingYalmsPerSecond + OpeningSeconds;
+
+    private const double FlyingYalmsPerSecond = 20, OpeningSeconds = 5;
+
+    /// <summary>
     /// Timed nodes first (short windows), then a node in view (the nearer the better), then this zone, then the cheapest
     /// teleport. On a tie the node of the job the character already is wins: changing gearset takes a moment for nothing.
     /// </summary>
     /// <param name="teleportCost">Gil to teleport there (0 in this zone).</param>
     /// <param name="inView">Yalms to the node when it is in view in this zone, else null.</param>
     /// <param name="sameJob">The node is gathered by the job the character is now.</param>
-    public static long Score(bool timed, int teleportCost, float? inView, bool sameJob)
+    /// <param name="closesFirst">A timed node that closes before the trip ends (<see cref="ClosesFirst"/>): only when there is nothing else.</param>
+    public static long Score(bool timed, int teleportCost, float? inView, bool sameJob, bool closesFirst = false)
     {
-        long score = (timed ? 0 : 1_000_000) + teleportCost;
+        long score = (closesFirst ? 2_000_000 : timed ? 0 : 1_000_000) + teleportCost;
         if (inView is { } yalms) score -= 100_000 - (int)yalms; // timed nodes still come first
         // Doubled so the job only ever breaks a tie: one gil of teleport cost still counts for more.
         return score * 2 + (sameJob ? 0 : 1);

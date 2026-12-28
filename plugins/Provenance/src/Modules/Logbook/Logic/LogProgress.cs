@@ -13,6 +13,8 @@ internal sealed record LogProgress(int Total, int Completed, int Unread, IReadOn
 {
     public int MissingElsewhere { get; } = Missing.Count(e => e.Expedition != null);
     public bool CanStart => Missing.Count > MissingElsewhere;
+    /// <summary>The entries the game gave no record for (<see cref="Unread"/> of them): neither done nor missing.</summary>
+    public IReadOnlyList<LogEntry> UnreadEntries { get; init; } = [];
 }
 
 /// <summary>Which log entries a scan covers.</summary>
@@ -26,8 +28,8 @@ internal static class LogFilter
 /// <summary>Publishes a whole scan together, and preserves the distinction between unread and missing credit.</summary>
 internal sealed class LogScan(IReadOnlyList<LogEntry> entries)
 {
-    private readonly List<LogEntry> missing = new();
-    private int index, completed, unread;
+    private readonly List<LogEntry> missing = [], unread = [];
+    private int index, completed;
 
     public LogProgress? Advance(int budget, Func<LogEntry, bool?> recorded)
     {
@@ -38,10 +40,10 @@ internal sealed class LogScan(IReadOnlyList<LogEntry> entries)
             {
                 case true: completed++; break;
                 case false: missing.Add(entry); break;
-                default: unread++; break;
+                default: unread.Add(entry); break;
             }
         }
-        return index == entries.Count ? new(entries.Count, completed, unread, missing) : null;
+        return index == entries.Count ? new(entries.Count, completed, unread.Count, missing) { UnreadEntries = unread } : null;
     }
 }
 
@@ -72,6 +74,8 @@ internal interface ILogWorker
     bool WindowClosed => false;
     /// <summary>The worker's <see cref="Failure"/> is about its node or fishing spot right now: the entry is worth another try later.</summary>
     bool TryLater => false;
+    /// <summary>What the worker is doing, line by line, for the bug report.</summary>
+    IEnumerable<string> Describe() => [];
     void RequestStop();
     void Cancel();
 }

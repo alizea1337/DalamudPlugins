@@ -96,6 +96,18 @@ public sealed record BorderStart(uint Territory, Vector3? At, float Extra);
 public sealed record BorderRoute(IReadOnlyList<ZoneBorder> Lines)
 {
     public uint Start => Lines[0].Territory;
+
+    /// <summary>About how far it is from a spot in <see cref="Start"/> (null: unknown) to where the last line comes out, zone changes included.</summary>
+    public float YalmsFrom(Vector3? at)
+    {
+        var yalms = 0f;
+        foreach (var line in Lines)
+        {
+            yalms += BorderRoutes.Walk(at, line.At) + BorderRoutes.CrossingExtra;
+            at = line.Arrival;
+        }
+        return yalms;
+    }
 }
 
 /// <summary>
@@ -160,7 +172,7 @@ public static class BorderRoutes
         }
     }
 
-    private static float Walk(Vector3? from, Vector3? to)
+    internal static float Walk(Vector3? from, Vector3? to)
         => from is { } a && to is { } b ? Vector2.Distance(new Vector2(a.X, a.Z), new Vector2(b.X, b.Z)) : UnknownWalk;
 }
 

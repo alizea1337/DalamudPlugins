@@ -212,7 +212,9 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         yield return $"{Kind}, {(Paused ? "paused" : Active ? "running" : "ended")}, started {started.LocalDateTime:yyyy-MM-dd HH:mm:ss}";
         var (bags, armoury) = outputs.OwnedStacks;
         yield return $"the run's stacks: {bags} in the bags, {armoury} in the Armoury Chest; new gear goes to the {(outputs.GearGoesToArmoury ? "Armoury Chest" : "bags, or not seen yet")}; sale: {sales?.Status ?? "none"}";
+        yield return $"free bag slots {Stock.FreeSlots()}, kept free {core.Config.Security.MinFreeSlots}";
         foreach (var line in run.Describe()) yield return line;
+        foreach (var line in disciplines[Kind].Describe()) yield return "  " + line;
     }
 
     private void DropSales()

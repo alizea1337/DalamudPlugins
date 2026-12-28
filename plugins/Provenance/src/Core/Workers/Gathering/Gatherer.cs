@@ -557,7 +557,8 @@ internal sealed unsafe class Gatherer
                 if (visit is { } v && (p.BaseId != v.BaseId || p.TerritoryId != v.Territory)) continue;
                 if (PlanService.JobLevel(p.ClassJobId) < p.Level) continue;
                 if (p.Tome != 0 && !ItemUnlocks.IsLearned(p.Tome)) continue;
-                if (BasePositions(t.ItemId, p).Count == 0 || !CanReach(p.TerritoryId)) continue;
+                var spots = BasePositions(t.ItemId, p);
+                if (spots.Count == 0 || !CanReach(p.TerritoryId)) continue;
                 if (!OnGatheringWorld(p)) { homeOnly = true; continue; }
                 if (abandoned.Contains(p.BaseId) || drops.Blocks(t.ItemId, p.BaseId, p.TerritoryId == here && inView.ContainsKey(p.PointId))) { dropped = true; continue; }
                 any = true;
@@ -570,7 +571,8 @@ internal sealed unsafe class Gatherer
                 // Timed nodes first (short windows), then this zone, then the cheapest teleport; the job already on breaks a tie.
                 var cost = p.TerritoryId == here ? 0 : unlocked.Where(d => d.TerritoryId == p.TerritoryId).Select(d => (int)d.GilCost).DefaultIfEmpty(5000).Min();
                 var near = p.TerritoryId == here && inView.TryGetValue(p.PointId, out var seen) && seen < InView ? seen : (float?)null;
-                var score = NodeChoice.Score(p.Timed, cost, near, p.ClassJobId == job);
+                var late = p.Timed && near == null && NodeChoice.ClosesFirst(Eorzea.UpFor(p.Mask, now), p.TerritoryId != here, TripYalms(p.TerritoryId, spots, unlocked));
+                var score = NodeChoice.Score(p.Timed, cost, near, p.ClassJobId == job, late);
                 candidates.Add((t, p, score));
             }
             homeWorldNeeded |= !any && homeOnly;
@@ -621,6 +623,15 @@ internal sealed unsafe class Gatherer
             && !(pick.Point.TerritoryId == here && nodePoints.Any(inView.ContainsKey));
         if (reviving) nodePoints = OtherPoints(pick.Point, nodePoints).Where(p => !revival.WasOpened(p)).ToHashSet();
         Go(Step.Gear);
+    }
+
+    /// <summary>The straight line to the nearest of the spots: from here in this zone, else from the zone's nearest aetheryte; 0 when neither is known.</summary>
+    private static float TripYalms(uint zone, List<GatheringSpot> spots, List<Teleporter.Destination> unlocked)
+    {
+        var from = zone == Services.ClientState.TerritoryType
+            ? Services.Objects.LocalPlayer is { } me ? [me.Position] : Array.Empty<Vector3>()
+            : unlocked.Where(d => d.TerritoryId == zone).Select(d => Teleporter.Position(d.AetheryteId)).OfType<Vector3>().ToArray();
+        return from.Length == 0 ? 0 : spots.Min(s => from.Min(p => Vector3.Distance(p, s.At)));
     }
 
     /// <summary>The group's points in this zone that don't give the item.</summary>

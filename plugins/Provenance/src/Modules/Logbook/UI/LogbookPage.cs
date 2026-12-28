@@ -424,15 +424,15 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
             ImGui.SetCursorScreenPos(at);
             if (Ui.ToggleChip("##logjob" + t.JobId, ClassJobs.Abbreviation(t.JobId), color, on, t.JobId)) toggled = t.JobId;
             Ui.Tooltip(on ? L($"Picked: Start works through the {CrafterName(t.JobId)} log.") : L($"Pick to work through the {CrafterName(t.JobId)} log."));
-            var count = t.Total == 0 ? L("no entries") : t.Missing == 0 ? L("complete") : L($"{t.Missing:N0} missing");
+            var count = t.Total == 0 ? L("no entries") : t.Complete ? L("complete") : t.Missing == 0 ? L("not read") : L($"{t.Missing:N0} missing");
             float cw;
             using (Ui.F.Small.Push()) cw = ImGui.CalcTextSize(count).X;
             var barX = at.X + chipW + 10 * s;
             var barW = MathF.Max(30 * s, colW - chipW - 10 * s - cw - 10 * s);
             ImGui.SetCursorScreenPos(new Vector2(barX, at.Y + 12 * s));
-            Ui.Bar("##logjobbar" + t.JobId, t.Total == 0 ? 0 : (float)t.Completed / t.Total, t.Missing == 0 && t.Total > 0 ? Palette.Accent : color, barW);
+            Ui.Bar("##logjobbar" + t.JobId, t.Total == 0 ? 0 : (float)t.Completed / t.Total, t.Complete ? Palette.Accent : color, barW);
             using (Ui.F.Small.Push())
-                dl.AddText(new Vector2(at.X + colW - cw, at.Y + 15 * s - ImGui.GetTextLineHeight() / 2), Palette.U32(t.Missing == 0 ? Palette.Accent : Palette.TextMuted), count);
+                dl.AddText(new Vector2(at.X + colW - cw, at.Y + 15 * s - ImGui.GetTextLineHeight() / 2), Palette.U32(t.Complete || t.Total == 0 ? Palette.Accent : Palette.TextMuted), count);
         }
         ImGui.EndDisabled();
         ImGui.SetCursorScreenPos(origin + new Vector2(0, (tally.Count + 1) / 2 * rowH));

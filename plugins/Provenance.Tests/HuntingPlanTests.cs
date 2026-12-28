@@ -56,6 +56,13 @@ public class HuntingPlanTests
     }
 
     [Fact]
+    public void Targets_in_the_zone_at_hand_go_before_a_trip_elsewhere()
+    {
+        Assert.True(HuntingPlan.TripCost(Field, here: 140) < HuntingPlan.TripCost(Second, here: 140));
+        Assert.Equal(HuntingPlan.TripCost(Second, here: 140), HuntingPlan.TripCost(Third, here: 140)); // then the log's order
+    }
+
+    [Fact]
     public void Without_a_combat_job_or_a_read_rank_nothing_is_huntable()
     {
         var open = new[] { new HuntingMark(Target(1, Field), 0) };

@@ -149,8 +149,6 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
             // The log may have moved to the next rank: read the book as it is now.
             picked = Views.FirstOrDefault(v => v.Book.Slot == picked.Book.Slot) ?? picked;
             var list = new List<LogEntry>();
-            var reach = new Dictionary<uint, bool>();
-            bool CanReach(uint zone) => reach.TryGetValue(zone, out var can) ? can : reach[zone] = Teleporter.CanReach(zone);
             foreach (var (mark, place) in HuntingPlan.Huntable(picked.Open, picked.Rank, picked.Job, picked.Level, CanReach, Services.ClientState.TerritoryType))
             {
                 var id = HuntingPlan.EntryId(mark.Target);
@@ -170,7 +168,32 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
     }
 
     public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now)
-        => new(Blocked: Choose(entry) ? Blocker(out _) : L("Check the Hunting Log before setting out."));
+    {
+        if (!Choose(entry)) return new(Blocked: L("Check the Hunting Log before setting out."));
+        var here = Services.ClientState.TerritoryType;
+        // The run has moved on since the list was made: hunt the target where the character is now, when it lives there too.
+        if (whole && picked?.Rank is { } rank && HuntingPlan.Area(target!, rank, picked.Level, CanReach, here) is { } nearer)
+        {
+            area = nearer;
+            wholeTargets[entry.Id] = (target!, nearer);
+        }
+        return new(whole && area != null ? HuntingPlan.TripCost(area, here) : 0, Blocked: Blocker(out _));
+    }
+
+    private readonly Dictionary<uint, bool> reach = [];
+    private DateTime reachUntil;
+
+    /// <summary>Kept for a moment: a survey asks for every target's areas.</summary>
+    private bool CanReach(uint zone)
+    {
+        if (DateTime.UtcNow >= reachUntil)
+        {
+            reach.Clear();
+            reachUntil = DateTime.UtcNow.AddSeconds(5);
+        }
+        return reach.TryGetValue(zone, out var can) ? can : reach[zone] = Teleporter.CanReach(zone);
+    }
+
     public bool OwnsOutput(LogOutputAction action, uint itemId) => false;
     public void StartSession(int startingGil) { } // Keep the player's selection through session start and pause.
 

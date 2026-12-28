@@ -144,6 +144,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     {
         const int Shown = 40;
         yield return $"phase {phase}, \"{Status}\", recorded {Added}, section {begun} begun, {reported} reported, {ready.Count} queued, {retryAlone.Count} to try alone, leftovers {leftovers}";
+        if (Current is { } on) yield return $"working on {on.Id} {on.Name}, until {deadline.LocalDateTime:HH:mm:ss} at the latest{(workerStopping ? ", stopping" : "")}{(stoppingForWindow ? " for a node that opens" : stoppingForBags ? " for the bags" : "")}";
+        if (NextWindow is { } opens) yield return $"next opening {opens.LocalDateTime:HH:mm:ss}{(windowEntry is { } waiting ? $" for {waiting.Id} {waiting.Name}" : "")}, leaves {nextDeparture.LocalDateTime:HH:mm:ss}, checks again {checkWindowsAt.LocalDateTime:HH:mm:ss}";
+        if (firstBlock is { } block) yield return $"first entry in the way: {block}";
         if (batch.Count > 0) yield return $"batch: {string.Join(", ", batch.Select(e => recordedInBatch.Contains(e) ? $"{e.Id} recorded" : $"{e.Id}"))}";
         foreach (var (entry, wait) in parked.Take(Shown))
             yield return $"waiting: {entry.Id} {entry.Name} for items {string.Join(", ", wait.Items)}, opens {wait.Opens.LocalDateTime:HH:mm:ss}, back at {wait.Due.LocalDateTime:HH:mm:ss}";

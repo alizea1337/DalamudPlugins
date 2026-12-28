@@ -157,7 +157,7 @@ internal sealed class LogbookModule : IModule, IFrameObserver
         var progress = Preview(LogKind.Crafting);
         if (progress == null || core.Plans.Catalog is not { } catalog) return [];
         if (!ReferenceEquals(craftTally.For, progress))
-            craftTally = (progress, LogJobs.Tally(disciplines[LogKind.Crafting].Entries(catalog), progress.Missing, LogJobs.Crafters));
+            craftTally = (progress, LogJobs.Tally(disciplines[LogKind.Crafting].Entries(catalog), progress.Missing, LogJobs.Crafters, progress.UnreadEntries));
         return craftTally.Tally;
     }
 

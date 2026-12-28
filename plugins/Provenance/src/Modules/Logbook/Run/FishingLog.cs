@@ -46,6 +46,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     private Fisher Worker => fisher ??= new Fisher(core, Log, GilLeft, core.Angler, allowBaitSubstitution: false, spending: spending)
         { Forecast = FishingRecords.Forecast, SingleCatch = true, ProtectManualGear = true };
     public bool Finished => target == null;
+    public IEnumerable<string> Describe() => Finished || fisher == null ? [] : fisher.Describe();
     public string? Failure => Finished || NeedsReview ? failure : null;
     public bool NeedsReview { get; private set; }
     public string? TakeRepairProblem() => fisher?.TakeRepairProblem();

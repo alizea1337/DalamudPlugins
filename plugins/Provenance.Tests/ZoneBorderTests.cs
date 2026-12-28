@@ -37,6 +37,15 @@ public class ZoneBorderTests
     }
 
     [Fact]
+    public void The_walk_across_a_line_is_known_up_to_where_it_comes_out()
+    {
+        var route = new BorderRoute([NaldToThalNorth, ThalToCentral]);
+        // Aetheryte to the first line (251.8), its arrival to the second (164.2), and two zone changes.
+        Assert.Equal(251.8f + 164.2f + 2 * BorderRoutes.CrossingExtra, route.YalmsFrom(NaldAetheryte), 0.5f);
+        Assert.Equal(BorderRoutes.UnknownWalk + 164.2f + 2 * BorderRoutes.CrossingExtra, route.YalmsFrom(null), 0.5f);
+    }
+
+    [Fact]
     public void Of_several_lines_into_the_goal_zone_the_one_that_leaves_the_shortest_way_on_is_taken()
     {
         // The leve counter by the western gate: the western line is nearer though the northern one is nearer the aetheryte.

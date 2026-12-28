@@ -3731,6 +3731,7 @@
  "class {0}": "Klasse {0}",
  "coming later": "kommt später",
  "complete": "vollständig",
+ "not read": "nicht gelesen",
  "cosmic tools up to {0}": "Kosmo-Werkzeuge bis {0}",
  "costs {0:N0} {1}; turn on \"Earn scrips when short\" in Settings to have the run earn them": "kostet {0:N0} {1}; schalte „Scheine verdienen, wenn knapp“ in den Einstellungen ein, damit der Lauf sie verdient",
  "costs {0:N0} {1}; earning them with collectables needs {2} first": "kostet {0:N0} {1}; um sie mit Sammlerstücken zu verdienen, ist erst {2} nötig",

@@ -54,6 +54,15 @@ public sealed class SharedDropsTests
     }
 
     [Fact]
+    public void Drops_from_one_zone_are_hunted_in_one_visit_in_the_order_the_zones_first_come_up()
+    {
+        // 0.60.0 log: four materials from zones 397, 398, 397 and 401, visited in exactly that order.
+        DropRoute<Area> In(uint item, uint zone) => Need(item, new Area(item, zone, 50));
+        var routes = SharedDrops.Prefer<Area>([In(1, 397), In(2, 398), In(3, 397), In(4, 401)], s => s.Zone, s => s.Level);
+        Assert.Equal(new uint[] { 1, 3, 2, 4 }, routes.Select(r => r.Item));
+    }
+
+    [Fact]
     public void Prefer_more_distinct_drops_then_the_existing_first_choices()
     {
         var a = Need(1, Dodo, Other, Fat);

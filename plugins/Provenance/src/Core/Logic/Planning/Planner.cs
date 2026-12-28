@@ -52,6 +52,23 @@ public static class Planner
         return Build(order, catalog, owned, options, exact);
     }
 
+    /// <summary>The crafts with those of one job together as far as their parts allow: ingredients still come before what needs them.</summary>
+    private static List<PlanLine> ByJob(List<PlanLine> steps)
+    {
+        var open = steps.ToList();
+        var result = new List<PlanLine>(steps.Count);
+        while (open.Count > 0)
+        {
+            var items = open.Select(s => s.ItemId).ToHashSet();
+            var ready = open.Where(s => !s.Recipe!.Ingredients.Any(i => i.ItemId != s.ItemId && items.Contains(i.ItemId))).ToList();
+            var job = result.Count > 0 ? result[^1].Recipe!.Job : (Job?)null;
+            var next = ready.FirstOrDefault(s => s.Recipe!.Job == job) ?? ready.FirstOrDefault() ?? open[0];
+            result.Add(next);
+            open.Remove(next);
+        }
+        return result;
+    }
+
     private static Plan Build(Order order, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options,
         IReadOnlyDictionary<uint, RecipeInfo>? exact, bool includeTree = true)
     {
@@ -127,6 +144,8 @@ public static class Planner
         if (fallback != 0 && lines.TryGetValue(fallback, out var standIn)) Settle(standIn);
 
         var craftSteps = postOrder.Select(id => lines[id]).Where(l => l.Supply == Supply.Craft && l.Crafts > 0).ToList();
+        // An order keeps the player's order; for log entries only the changes of job count.
+        if (exact != null) craftSteps = ByJob(craftSteps);
         var tree = new List<PlanTreeNode>();
         if (includeTree)
         {

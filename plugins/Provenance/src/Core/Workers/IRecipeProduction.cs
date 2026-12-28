@@ -52,6 +52,9 @@ internal interface IRecipeProduction
 
     private static readonly IReadOnlyDictionary<uint, string> EmptyLeftOut = new Dictionary<uint, string>();
 
+    /// <summary>What the run and its workers are doing, line by line, for the bug report.</summary>
+    IEnumerable<string> Describe() => [];
+
     void Tick();
     bool PausedAfterHunt { get; }
     void ResumeHuntCheck();

@@ -207,6 +207,9 @@ internal static class HuntingPlan
         return list;
     }
 
+    /// <summary>How a target ranks for its trip: the zone the character is in is worked through before a teleport elsewhere.</summary>
+    public static double TripCost(HuntingArea area, uint here) => area.Territory == here ? 0 : 1;
+
     /// <summary>How far around the log's pin its marks are looked for.</summary>
     public const float PinRadius = 24;
 

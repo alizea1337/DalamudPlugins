@@ -3,10 +3,11 @@ using System.Linq;
 
 namespace Provenance.Modules.Logbook.Logic;
 
-/// <summary>One job's share of a log: how many entries it has and how many are still missing.</summary>
-internal readonly record struct JobTally(uint JobId, int Total, int Missing)
+/// <summary>One job's share of a log: how many entries it has, how many are still missing and how many the game gave no record for.</summary>
+internal readonly record struct JobTally(uint JobId, int Total, int Missing, int Unread = 0)
 {
-    public int Completed => Total - Missing;
+    public int Completed => Total - Missing - Unread;
+    public bool Complete => Total > 0 && Completed == Total;
 }
 
 /// <summary>The crafting log by job: which jobs' logs a run works through, and how far along each one is.</summary>
@@ -28,13 +29,14 @@ internal static class LogJobs
     /// (<paramref name="entries"/>) and its missing part. Entries whose state couldn't be read count as neither; an
     /// entry shared by two jobs counts for each.
     /// </summary>
-    public static IReadOnlyList<JobTally> Tally(IReadOnlyList<LogEntry> entries, IReadOnlyList<LogEntry> missing, IEnumerable<uint> jobs)
+    public static IReadOnlyList<JobTally> Tally(IReadOnlyList<LogEntry> entries, IReadOnlyList<LogEntry> missing, IEnumerable<uint> jobs,
+        IReadOnlyList<LogEntry>? unread = null)
     {
         // An entry shared by two jobs counts for both, as it does when picking (Pick).
         static IEnumerable<uint> Jobs(LogEntry e) => e.OtherJobId != 0 && e.OtherJobId != e.JobId ? [e.JobId, e.OtherJobId] : [e.JobId];
-        var totals = entries.SelectMany(Jobs).GroupBy(j => j).ToDictionary(g => g.Key, g => g.Count());
-        var open = missing.SelectMany(Jobs).GroupBy(j => j).ToDictionary(g => g.Key, g => g.Count());
-        return jobs.Select(j => new JobTally(j, totals.GetValueOrDefault(j), open.GetValueOrDefault(j))).ToArray();
+        static Dictionary<uint, int> Count(IReadOnlyList<LogEntry> of) => of.SelectMany(Jobs).GroupBy(j => j).ToDictionary(g => g.Key, g => g.Count());
+        var (totals, open, unknown) = (Count(entries), Count(missing), Count(unread ?? []));
+        return jobs.Select(j => new JobTally(j, totals.GetValueOrDefault(j), open.GetValueOrDefault(j), unknown.GetValueOrDefault(j))).ToArray();
     }
 
     /// <summary>

@@ -112,6 +112,9 @@ internal sealed partial class RunEngine
             }
         }
 
+        public IEnumerable<string> Describe()
+            => Finished ? [] : [.. run.Describe(), .. run.Gather.Describe().Select(l => "gatherer: " + l), .. run.Fish.Describe().Select(l => "fisher: " + l)];
+
         public void StartSession()
         {
             Cancel();

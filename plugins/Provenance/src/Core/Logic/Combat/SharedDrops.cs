@@ -1,13 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Planning;
 
 namespace Provenance.Core.Logic.Combat;
 
 internal sealed record DropRoute<T>(uint Item, HuntGoal Goal, IReadOnlyList<T> Spots);
 
 /// <summary>
-/// Shared spawns go first in the queue, ahead of any ungrouped plan lines.
+/// Shared spawns go first in the queue, ahead of any ungrouped plan lines, and drops hunted in one zone follow each other.
 /// Keep each bag target separate and never raise the highest starting level in a group.
 /// </summary>
 internal static class SharedDrops
@@ -43,6 +44,6 @@ internal static class SharedDrops
             }
         }
         result.AddRange(remaining);
-        return result;
+        return StopOrder.ByZone(result, route => zone(route.Spots[0]));
     }
 }

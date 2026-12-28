@@ -58,6 +58,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
     }
 
     public void StartSession(int startingGil) => core.RecipeProduction.StartSession();
+    public IEnumerable<string> Describe() => core.RecipeProduction.Describe();
 
     public void Begin(LogEntry entry, int startingGil)
     {

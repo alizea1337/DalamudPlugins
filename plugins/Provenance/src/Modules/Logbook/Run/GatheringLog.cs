@@ -33,6 +33,8 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     private DateTimeOffset nextCheck;
     private GatheringDeparture? departure;
     private string? pendingFailure;
+    /// <summary>The node groups that failed this run, by entry: another try goes to another place when there is one.</summary>
+    private readonly Dictionary<uint, HashSet<uint>> failedGroups = [];
 
     public static CatalogPart GameData => CatalogPart.Of(GatheringBookReader.Read);
 
@@ -63,7 +65,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         if (!LogbookCharacter.Ready || core.Plans.Catalog is not { } catalog) return new LogOpportunity(Blocked: L("Waiting for your character."));
         if (survey == null || now >= surveyUntil || surveyCharacter != Services.PlayerState.ContentId || surveyZone != Services.ClientState.TerritoryType)
         {
-            survey = new GatheringSurvey(core, catalog);
+            survey = new GatheringSurvey(core, catalog, FailedGroups);
             surveyUntil = now.AddSeconds(1);
             surveyCharacter = Services.PlayerState.ContentId;
             surveyZone = Services.ClientState.TerritoryType;
@@ -88,7 +90,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         if (Recorded(entry) is not false || core.Plans.Catalog is not { } catalog) return;
         if (gatherer.NodeWindowOpen) { NeedsReview = true; pendingFailure = L("Close the gathering window before starting Logbook."); return; }
         var now = GameState.ScheduleNow;
-        var (opportunity, chosen) = new GatheringSurvey(core, catalog).Inspect(entry, now);
+        var (opportunity, chosen) = new GatheringSurvey(core, catalog, FailedGroups).Inspect(entry, now);
         if (chosen == null) { pendingFailure = opportunity.Blocked; return; }
         if (opportunity.DepartsAt > now) { WindowClosed = true; return; }
         site = chosen.Value;
@@ -135,10 +137,21 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
             pendingFailure = gatherer.Failure;
             current = null;
         }
-        else if (gatherer.Failure is { } why) { pendingFailure = why; TryLater = gatherer.TryAgain.Count > 0; RequestStop(); }
+        else if (gatherer.Failure is { } why) { pendingFailure = why; TryLater = gatherer.TryAgain.Count > 0; Failed(current.Id, site.BaseId); RequestStop(); }
         else if (gatherer.Waiting && site.Timed && !Eorzea.IsUp(site.Mask, GameState.ScheduleNow))
         { WindowClosed = true; RequestStop(); }
     }
+
+    private IReadOnlySet<uint>? FailedGroups(uint entry) => failedGroups.GetValueOrDefault(entry);
+
+    private void Failed(uint entry, uint group)
+    {
+        if (!failedGroups.TryGetValue(entry, out var groups)) failedGroups[entry] = groups = [];
+        groups.Add(group);
+        survey = null;
+    }
+
+    public IEnumerable<string> Describe() => Finished ? [] : gatherer.Describe();
 
     public void RequestStop()
     {
@@ -172,5 +185,6 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     {
         Cancel();
         survey = null;
+        failedGroups.Clear();
     }
 }

@@ -66,6 +66,22 @@ public class NodeChoiceTests
     }
 
     [Fact]
+    public void A_timed_node_that_closes_before_the_trip_ends_comes_after_everything_else()
+    {
+        var second = System.TimeSpan.FromSeconds(1);
+        // Sixteen seconds left and a teleport away: closed on arrival. Two minutes left: worth it.
+        Assert.True(NodeChoice.ClosesFirst(16 * second, teleport: true, yalms: 200));
+        Assert.False(NodeChoice.ClosesFirst(120 * second, teleport: true, yalms: 200));
+        // In this zone, a short flight away.
+        Assert.False(NodeChoice.ClosesFirst(16 * second, teleport: false, yalms: 100));
+        Assert.True(NodeChoice.ClosesFirst(16 * second, teleport: false, yalms: 600));
+
+        var closing = NodeChoice.Score(timed: true, 0, null, sameJob: true, closesFirst: true);
+        Assert.True(NodeChoice.Score(timed: false, 5000, null, sameJob: false) < closing);
+        Assert.True(NodeChoice.Score(timed: true, 5000, null, sameJob: false) < closing);
+    }
+
+    [Fact]
     public void Timed_nodes_and_nodes_in_view_still_come_first()
     {
         Assert.True(NodeChoice.Score(timed: true, 5000, null, sameJob: false) < NodeChoice.Score(false, 0, null, sameJob: true));

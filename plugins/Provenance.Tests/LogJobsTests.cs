@@ -45,6 +45,20 @@ public class LogJobsTests
     }
 
     [Fact]
+    public void Entries_the_game_gave_no_record_for_are_not_shown_as_done()
+    {
+        var scan = new LogScan(Log);
+        var progress = scan.Advance(10, e => e.Id switch { 1 => null, 2 => false, _ => true })!;
+        Assert.Equal(1, progress.Unread);
+        var tally = LogJobs.Tally(Log, progress.Missing, new[] { Carpenter, Weaver }, progress.UnreadEntries);
+        Assert.Equal(new JobTally(Carpenter, 2, 1, Unread: 1), tally[0]);
+        Assert.Equal(0, tally[0].Completed);
+        Assert.False(tally[0].Complete);
+        Assert.True(tally[1].Complete);
+        Assert.False(new JobTally(15, 0, 0).Complete);
+    }
+
+    [Fact]
     public void An_entry_shared_by_two_jobs_counts_for_both_in_the_tally()
     {
         var shared = new[] { Entry(9, Blacksmith, other: Carpenter) };

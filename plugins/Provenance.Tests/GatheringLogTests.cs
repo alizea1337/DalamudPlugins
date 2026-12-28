@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Provenance.Modules.Logbook.Logic;
 using Xunit;
@@ -46,6 +47,25 @@ public sealed class GatheringLogTests
         var now = DateTimeOffset.UnixEpoch.AddSeconds(170);
         var site = new GatheringSite(1, 10, Vector3.Zero, 15, true, 1);
         Assert.Equal(DateTimeOffset.UnixEpoch.AddMinutes(70), GatheringRoute.Pick([site], now)?.OpensAt);
+    }
+
+    [Fact]
+    public void Arriving_with_no_time_left_to_open_the_node_waits_for_its_next_window()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddSeconds(150); // the window closes at 175 s
+        var site = new GatheringSite(1, 10, Vector3.Zero, 23, true, 1);
+        Assert.Equal(DateTimeOffset.UnixEpoch.AddMinutes(70), GatheringRoute.Pick([site], now)?.OpensAt);
+        Assert.Null(GatheringRoute.Pick([site with { TravelSeconds = 15 }], now)?.OpensAt);
+    }
+
+    [Fact]
+    public void A_place_that_failed_for_the_entry_is_tried_again_only_when_there_is_no_other()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var failed = new GatheringSite(1, 10, Vector3.Zero, 5, false, 0);
+        var other = new GatheringSite(2, 20, Vector3.Zero, 45, false, 0);
+        Assert.Equal(other, GatheringRoute.Pick([failed, other], now, avoid: new HashSet<uint> { 1 })?.Site);
+        Assert.Equal(failed, GatheringRoute.Pick([failed], now, avoid: new HashSet<uint> { 1 })?.Site);
     }
 
     [Fact]

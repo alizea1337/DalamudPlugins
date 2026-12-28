@@ -27,13 +27,16 @@ internal sealed class GatheringSurvey
     private readonly Dictionary<uint, (int Level, bool Ready, int? Perception)> jobs = new();
     private readonly Dictionary<uint, bool> tomes = new();
     private readonly Dictionary<uint, bool> quests = new();
-    private readonly Dictionary<uint, (Vector3[] Landings, bool Aethernet)?> zones = new();
+    private readonly Dictionary<uint, (Vector3[] Landings, Trip Before)?> zones = new();
+    private readonly Func<uint, IReadOnlySet<uint>?>? failed;
     private readonly Dictionary<uint, GatheringSite?> sites = new();
 
-    public GatheringSurvey(CoreContext core, GameCatalog catalog)
+    /// <param name="failed">The node groups that failed for an entry (its id): tried again only when there is no other.</param>
+    public GatheringSurvey(CoreContext core, GameCatalog catalog, Func<uint, IReadOnlySet<uint>?>? failed = null)
     {
         this.core = core;
         this.catalog = catalog;
+        this.failed = failed;
     }
 
     public (LogOpportunity Opportunity, GatheringSite? Site) Inspect(LogEntry entry, DateTimeOffset now)
@@ -49,9 +52,9 @@ internal sealed class GatheringSurvey
         if (Items.IsCrystal(entry.ItemId) && GameState.BagCount(entry.ItemId, false) >= 9999)
             return Block(L("Make room in your crystal inventory."));
 
-        var first = InspectJob(discovery, entry.JobId, now);
+        var first = InspectJob(entry.Id, discovery, entry.JobId, now);
         if (entry.OtherJobId == 0) return first;
-        var other = InspectJob(discovery, entry.OtherJobId, now);
+        var other = InspectJob(entry.Id, discovery, entry.OtherJobId, now);
         if (first.Site == null) return other.Site == null && first.Opportunity.Blocked != other.Opportunity.Blocked
             ? Block($"{first.Opportunity.Blocked} {other.Opportunity.Blocked}") : other;
         if (other.Site == null) return first;
@@ -60,7 +63,7 @@ internal sealed class GatheringSurvey
         return a.CompareTo(b) <= 0 ? first : other;
     }
 
-    private (LogOpportunity Opportunity, GatheringSite? Site) InspectJob(GatheringDiscovery discovery, uint jobId, DateTimeOffset now)
+    private (LogOpportunity Opportunity, GatheringSite? Site) InspectJob(uint entry, GatheringDiscovery discovery, uint jobId, DateTimeOffset now)
     {
         var job = Job(jobId);
         if (job.Level < discovery.Level) return Block(L($"Requires {ClassJobs.Abbreviation(jobId)} level {discovery.Level}."));
@@ -81,7 +84,7 @@ internal sealed class GatheringSurvey
             anyUnlocked = true;
             if (Site(point) is { } site) options.Add(site);
         }
-        if (GatheringRoute.Pick(options, now) is { } pick)
+        if (GatheringRoute.Pick(options, now, failed?.Invoke(entry)) is { } pick)
             return (new LogOpportunity(pick.Site.TravelSeconds, pick.OpensAt, DepartsAt: pick.DepartsAt,
                 ArrivesAt: now.AddSeconds(pick.Site.TravelSeconds)), pick.Site);
         if (level != int.MaxValue && job.Level < level) return Block(L($"Requires {ClassJobs.Abbreviation(jobId)} level {level}."));
@@ -111,11 +114,10 @@ internal sealed class GatheringSurvey
         GatheringSite? best = null;
         if (Origin(point.TerritoryId) is { } origin)
         {
-            var remote = point.TerritoryId != here;
             foreach (var position in catalog.Gather.Positions(point.PointId))
             {
                 var walk = origin.Landings.Length == 0 ? 35f : origin.Landings.Min(p => Vector3.Distance(p, position));
-                var seconds = TripTime.Seconds(new Trip(Teleport: remote, Aethernet: origin.Aethernet, WalkYalms: walk));
+                var seconds = TripTime.Seconds(origin.Before with { WalkYalms = origin.Before.WalkYalms + walk });
                 if (best == null || seconds < best.Value.TravelSeconds)
                     best = new GatheringSite(point.BaseId, point.TerritoryId, position, seconds, point.Timed, point.Mask, point.ClassJobId);
             }
@@ -123,14 +125,21 @@ internal sealed class GatheringSurvey
         return sites[point.PointId] = best;
     }
 
-    private (Vector3[] Landings, bool Aethernet)? Origin(uint zone)
+    /// <summary>Where a trip into the zone comes out, and what it takes until then; null when nothing leads there (<see cref="Teleporter.WayInto"/>).</summary>
+    private (Vector3[] Landings, Trip Before)? Origin(uint zone)
     {
         if (zones.TryGetValue(zone, out var known)) return known;
-        if (zone == here) return zones[zone] = ([player], false);
+        if (zone == here) return zones[zone] = ([player], default);
         var direct = destinations.Where(d => d.TerritoryId == zone && d.Estate == null).ToList();
-        if (direct.Count > 0) return zones[zone] = (direct.Select(d => Teleporter.Position(d.AetheryteId)).OfType<Vector3>().ToArray(), false);
+        if (direct.Count > 0) return zones[zone] = (direct.Select(d => Teleporter.Position(d.AetheryteId)).OfType<Vector3>().ToArray(), new Trip(Teleport: true));
         if (Teleporter.AethernetRoute(zone) is { } route)
-            return zones[zone] = (Teleporter.Position(route.Shard) is { } pos ? [pos] : [], true);
-        return zones[zone] = null;
+            return zones[zone] = (Teleporter.Position(route.Shard) is { } pos ? [pos] : [], new Trip(Teleport: true, Aethernet: true));
+        // No aetheryte of its own (the Dravanian Hinterlands): across a zone line, as the gatherer goes.
+        if (Teleporter.WayInto(zone, fromHere: true, unlocked: destinations).Border is not { } border) return zones[zone] = null;
+        var before = border.Start == here ? new Trip(WalkYalms: border.YalmsFrom(player))
+            : Origin(border.Start) is { } start
+                ? start.Before with { WalkYalms = start.Before.WalkYalms + (start.Landings.Length == 0 ? border.YalmsFrom(null) : start.Landings.Min(p => border.YalmsFrom(p))) }
+                : new Trip(Teleport: true, WalkYalms: border.YalmsFrom(null));
+        return zones[zone] = ([border.Lines[^1].Arrival], before);
     }
 }
