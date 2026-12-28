@@ -295,7 +295,7 @@ public class NavTakeOffTests
     /// <summary>
     /// The mounted character taking off: on the ground it rides at 12 yalms a second along the heading it is told; a jump starts the
     /// take-off as the game's mode has it (Auto: flying 0.6 s after the jump; Manual: a hop, flying 0.15 s after a second jump in the
-    /// air); flying, it moves at 20 yalms a second along heading and pitch, climbing no steeper than its cap unless told straight up.
+    /// air); flying, it moves as <see cref="MountModel"/> has it, climbing no steeper than its cap unless told straight up.
     /// </summary>
     private sealed class Pilot(Vector3 at, float facing, bool manual, double frame = Frame, float flightHeight = 1.5f)
     {
@@ -313,6 +313,7 @@ public class NavTakeOffTests
         /// <summary>The game refuses this many airborne follow-up jumps (Manual: the hop lands again on the ground).</summary>
         public int RefuseFollowUps;
         private double? flyAt, hopFrom;
+        private readonly MountModel mount = new();
 
         public TripSense Sense() => new(T, At, Facing, Mounted: true, Flying, Diving: false, Busy: false, MoveState: Flying ? (byte)0 : MoveState,
             Jumping: MoveState is 1 or 2, ManualTakeOff: manual);
@@ -352,22 +353,12 @@ public class NavTakeOffTests
                 MoveState = 0;
                 At.Y = MathF.Max(At.Y, flightHeight);
             }
-            // As in game, the mount turns only while it is given movement input (told a heading while standing, it stays as it is),
-            // towards that heading at the steering's own fastest rate, never at once, and moves the way it faces at its speed times how
-            // far the input is pushed: told a heading far off its facing at full input, it swings out sideways while it comes round.
-            if (o.Move)
-            {
-                var most = (Flying ? SteerLimits.Flying : SteerLimits.OnFoot).MaxTurn * (float)frame;
-                Facing = Heading.Wrap(Facing + Math.Clamp(Heading.Wrap(o.Heading - Facing), -most, most));
-                var dir = Heading.Direction(Facing);
-                var push = o.Creep ? Trip.CreepInput : 1f;
-                if (Flying)
-                {
-                    var pitch = ClimbCapDegrees is { } cap && o.Pitch < 85 * Deg ? MathF.Min(o.Pitch, cap * Deg) : o.Pitch;
-                    At += new Vector3(dir.X * MathF.Cos(pitch), MathF.Sin(pitch), dir.Z * MathF.Cos(pitch)) * (20f * push * (float)frame);
-                }
-                else At += dir * (12f * push * (float)frame);
-            }
+            // As the take-off traces show it, on the ground too: the mount goes along the heading it is told at once, while its model comes
+            // round behind the order, and only while it is given movement input (told a heading while standing, it stays as it is).
+            var pitch = ClimbCapDegrees is { } cap && o.Pitch < 85 * Deg ? MathF.Min(o.Pitch, cap * Deg) : o.Pitch;
+            if (Flying) At += mount.Fly(o, pitch, 20f, frame);
+            else if (o.Move) At += Heading.Direction(o.Heading) * (12f * (o.Creep ? Trip.CreepInput : 1f) * (float)frame);
+            if (o.Move) Facing = MountModel.Turn(Facing, o.Heading, frame);
             T += frame;
         }
     }

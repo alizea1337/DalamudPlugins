@@ -168,7 +168,7 @@ public class NavMoveTripTests
         public bool? Manual;
         /// <summary>The mount climbs no steeper than this in flight, whatever it is told.</summary>
         public float? ClimbCapDegrees;
-        /// <summary>From standing, full speed is reached only after this long (0: at once).</summary>
+        /// <summary>From standing, full speed on the ground is reached only after this long (0: at once).</summary>
         public double SpeedUpSeconds;
         /// <summary>While the heading changes, the character goes at this share of its speed.</summary>
         public float TurnShare = 1f;
@@ -180,6 +180,7 @@ public class NavMoveTripTests
         /// <summary>A lift is carried this far across a second (a cliff face it brushes pushes it off).</summary>
         public Vector3 LiftDrift;
         private double movingFor;
+        private readonly MountModel mount = new();
         private float lastHeading = float.NaN;
 
         public TripSense Sense() => new(T, At, Facing, Mounted, Flying, Diving: Diving, Busy: PendingMount != null, InCombat: InCombat, ManualTakeOff: Manual, Sprinting: Sprinting, Swimming: Swimming, Jogging: Jogging);
@@ -206,6 +207,9 @@ public class NavMoveTripTests
                 At += LandDrift;
                 At.Y = GroundAt(At);
             }
+            // In flight the mount moves as the take-off traces show it. Its model comes round behind the order everywhere.
+            var pitch = ClimbCapDegrees is { } cap ? MathF.Min(o.Pitch, cap * MathF.PI / 180) : o.Pitch;
+            var flown = Flying ? mount.Fly(o, pitch, Speed, Frame) : Vector3.Zero;
             if (o.Move)
             {
                 var dir = Heading.Direction(o.Heading);
@@ -214,15 +218,15 @@ public class NavMoveTripTests
                 if (!float.IsNaN(lastHeading) && MathF.Abs(Heading.Wrap(o.Heading - lastHeading)) > 0.5f * MathF.PI / 180) speed *= TurnShare;
                 lastHeading = o.Heading;
                 var step = dir * (speed * (float)Frame);
-                var pitch = ClimbCapDegrees is { } cap ? MathF.Min(o.Pitch, cap * MathF.PI / 180) : o.Pitch;
-                if (Flying || Diving) step = new Vector3(dir.X * MathF.Cos(pitch), MathF.Sin(pitch), dir.Z * MathF.Cos(pitch)) * (speed * (float)Frame);
+                if (Flying) step = flown;
+                else if (Diving) step = new Vector3(dir.X * MathF.Cos(pitch), MathF.Sin(pitch), dir.Z * MathF.Cos(pitch)) * (speed * (float)Frame);
                 if (Flying && ClimbCarries && !o.Lift && MathF.Abs(pitch) > 80 * MathF.PI / 180) step += dir * (0.8f * speed * (float)Frame);
                 if (o.Lift) step += LiftDrift * (float)Frame;
                 if (Obstacle != null) step = Obstacle(At, step);
                 var next = At + step;
                 if (WallAtZ is { } wall && next.Z > wall) next.Z = wall;
                 At = next;
-                Facing = o.Heading;
+                Facing = MountModel.Turn(Facing, o.Heading, Frame);
             }
             else (movingFor, lastHeading) = (0, float.NaN);
             HorizontalTravel += Vector2.Distance(new(before.X, before.Z), new(At.X, At.Z));
@@ -642,7 +646,8 @@ public class NavMoveTripTests
         // The trip sees each change on the frame after it happens, and presses a frame after it starts a step.
         Assert.InRange(trip.Real[TripTimeKind.Mount], 1.0, 1.0 + 5 * Frame);
         Assert.InRange(trip.Real[TripTimeKind.TakeOff], 0.5, 0.5 + 5 * Frame);
-        Assert.InRange(trip.Real[TripTimeKind.Land], 1.0, 1.0 + 5 * Frame);
+        // Before that press the mount gets right over its spot, setting off from standing.
+        Assert.InRange(trip.Real[TripTimeKind.Land], 1.0, 1.0 + 12 * Frame);
         Assert.True(trip.Real[TripTimeKind.Fly] > 10);
         Assert.Equal(0.0, trip.Real[TripTimeKind.Walk]);
         // Every frame is counted once, under one kind.
@@ -897,7 +902,9 @@ public class NavMoveTripTests
         sim.Run(trip, 60);
         Assert.Equal(TripPhase.Done, trip.Phase);
         Assert.True(trip.SpeedSamples.Count >= 2, $"{trip.SpeedSamples.Count} samples");
-        Assert.All(trip.SpeedSamples, s => Assert.Equal((SpeedKind.Fly, 15f), (s.Kind, MathF.Round(s.Speed, 1))));
+        // The last of a run-up from standing is within what counts as steady, and takes a hair off the first stretch.
+        Assert.All(trip.SpeedSamples, s => Assert.Equal(SpeedKind.Fly, s.Kind));
+        Assert.All(trip.SpeedSamples, s => Assert.InRange(s.Speed, 14.9f, 15.05f));
 
         // 3 s of riding, a 5 s talk, 3 s more: two stretches, never one across the talk.
         var rider = new Sim();
