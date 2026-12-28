@@ -675,6 +675,59 @@ public class NavMoveTripTests
         Assert.Equal(0.0, walk.Real[TripTimeKind.Ride]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // held by a talk in between: two stands, and the talk itself is none
+    public void TheTimesLineSaysHowLongTheMountStoodInTheAirWhateverItWasTold(bool talk)
+    {
+        // The mount hangs twice on its way although the trip keeps ordering it on: 0.5 s, then 0.3 s.
+        var sim = new Sim { At = new(0, 20, 0), Mounted = true, Flying = true, Speed = 20f };
+        double hangs = 0, hung = 0;
+        sim.Obstacle = (at, step) =>
+        {
+            var due = at.Z > 60 ? 0.8 : at.Z > 30 ? 0.5 : 0;
+            if (hung + Frame / 2 > due) return step;
+            hung += Frame;
+            hangs++;
+            return Vector3.Zero;
+        };
+        var goal = new Vector3(0, 20, 120);
+        var trip = Started(sim, Request(goal, mayFly: true, mounted: true) with { From = sim.At, Flying = true },
+            new TripPlan([new TripLeg(LegKind.Fly, [sim.At, goal])], false, "", null));
+        sim.Run(trip, 20, _ => talk && hangs == 5);
+        if (talk)
+        {
+            for (var end = sim.T + 2; sim.T < end; sim.T += Frame) trip.Wait(sim.Sense(), talking: true);
+            sim.Run(trip, 20);
+        }
+
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Equal(24, hangs);
+        // Ordered on all the while.
+        Assert.All(sim.Orders.Skip(1).SkipLast(1), o => Assert.True(o.Move));
+        // The first frames of the run-up from standing are as slow as standing: they may add a tenth of a second.
+        Assert.Matches($@"; stood in flight 0\.[89] s, longest 0\.{(talk ? 3 : 5)} s; arrived$", trip.TimesLine);
+    }
+
+    [Fact]
+    public void ATripThatNeverStandsInTheAirSaysNothingOfIt()
+    {
+        var sim = new Sim { At = new(0, 20, 0), Mounted = true, Flying = true, Speed = 20f };
+        var goal = new Vector3(0, 20, 120);
+        var trip = Started(sim, Request(goal, mayFly: true, mounted: true) with { From = sim.At, Flying = true },
+            new TripPlan([new TripLeg(LegKind.Fly, [sim.At, goal])], false, "", null));
+        sim.Run(trip, 20);
+        Assert.DoesNotContain("stood", trip.TimesLine);
+
+        // On the ground a stop is no stand in the air, and neither is the landing.
+        var flight = new Sim();
+        var landed = Started(flight, Request(new Vector3(0, 0, 200), mayFly: true),
+            new TripPlan([new TripLeg(LegKind.Fly, [Vector3.Zero, new(0, 2, 0), new(0, 10, 60), new(0, 1, 200)], AirMode.Fly, Land: true)], true, "", null));
+        flight.Run(landed, 60);
+        Assert.Equal(TripPhase.Done, landed.Phase);
+        Assert.DoesNotContain("stood", landed.TimesLine);
+    }
+
     [Fact]
     public void TheTimesLineSetsEachKindsEstimateBesideItsRealTime()
     {

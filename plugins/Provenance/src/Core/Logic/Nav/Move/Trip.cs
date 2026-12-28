@@ -686,7 +686,8 @@ public sealed partial class Trip
     public int Ways { get; private set; }
 
     /// <summary>The estimate beside the real time, per kind and in total, and how the trip ended, for the debug log at its end.</summary>
-    public string TimesLine => TripSeconds.Line(Estimate, real, Ways, Ended);
+    public string TimesLine => TripSeconds.Line(Estimate, real, Ways, Ended, airStands.Text);
+    private readonly AirStands airStands = new();
 
     /// <summary>How the trip ended (null while it hasn't): arrived, failed by itself, stopped from outside or replaced by a new trip.</summary>
     public TripEnd? Ended => Phase == TripPhase.Done ? TripEnd.Arrived : Phase == TripPhase.Failed ? stoppedAs ?? TripEnd.Failed : null;
@@ -1017,6 +1018,7 @@ public sealed partial class Trip
     {
         if (Over) return TripOrder.Still();
         WatchFrameGap(s.Time);
+        airStands.Held();
         if (Phase == TripPhase.TakeOff)
         {
             if (s.MoveState == 0) hop = Hop.None;
@@ -1122,6 +1124,7 @@ public sealed partial class Trip
         previous = s.Position;
         hasPrevious = true;
         var stride = Flat(s.Position - before);
+        airStands.Frame(s.Time, s.Position, (s.Flying || s.Diving) && Phase != TripPhase.Land);
         WatchPace(s, stride);
         if (Phase == TripPhase.Planning)
         {

@@ -77,10 +77,10 @@ public sealed class TripSeconds
     /// <summary>
     /// One line for the debug log: each kind's estimate beside its real time (kinds with next to nothing on both sides
     /// left out, "-" for a kind the plan doesn't estimate), the totals (the real one without the first planning and the
-    /// held frames, which no estimate has), the planning, how many ways the trip was given and how it ended. The values of
-    /// the time model are checked against these.
+    /// held frames, which no estimate has), the planning, how many ways the trip was given, how long it stood in flight
+    /// (<see cref="AirStands.Text"/>) and how it ended. The values of the time model are checked against these.
     /// </summary>
-    public static string Line(TripSeconds? estimated, TripSeconds real, int ways, TripEnd? ended = null)
+    public static string Line(TripSeconds? estimated, TripSeconds real, int ways, TripEnd? ended = null, string stood = "")
     {
         var how = ended switch
         {
@@ -101,7 +101,7 @@ public sealed class TripSeconds
             parts.Add($"{Name(kind)} {(unestimated ? "-" : S(guess))}/{S(real[kind])}");
         }
         parts.Add($"total {(estimated == null ? "-" : S(estimated.Total))}/{S(real.Total - real[TripTimeKind.Planning] - real[TripTimeKind.Held])}");
-        return $"times, estimated/real seconds: {string.Join(", ", parts)}; planning {S(real[TripTimeKind.Planning])}; {ways} {(ways == 1 ? "way" : "ways")}{how}";
+        return $"times, estimated/real seconds: {string.Join(", ", parts)}; planning {S(real[TripTimeKind.Planning])}; {ways} {(ways == 1 ? "way" : "ways")}{stood}{how}";
     }
 
     private static string S(double seconds) => seconds.ToString("0.0", CultureInfo.InvariantCulture);
