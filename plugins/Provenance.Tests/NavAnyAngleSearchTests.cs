@@ -1,0 +1,122 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Threading;
+using DotRecast.Core.Numerics;
+using DotRecast.Detour;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Ground.Search;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>What the any-angle search offers beyond the ground map's question from one point to one: how it ended, several goals, its kept views.</summary>
+public class NavAnyAngleSearchTests
+{
+    /// <summary>A mesh of its own with the search over it, as the ground map has it.</summary>
+    private sealed class Bench
+    {
+        private readonly DtNavMesh mesh = new();
+        private readonly DtNavMeshQuery query;
+        private readonly HashSet<TileCoord> there = new();
+        private readonly NavFilter filter;
+        public readonly TileViews Views;
+        public readonly AnyAngleSearch Search;
+
+        public Bench(ZoneScene scene, GroundSettings settings, Func<TileCoord, bool>? which = null, params GroundLink[] links)
+        {
+            mesh.Init(new DtNavMeshParams { orig = RcVec3f.Zero, tileWidth = settings.TileSize, tileHeight = settings.TileSize, maxTiles = 1 << 14, maxPolys = 1 << DtDetour.DT_POLY_BITS },
+                settings.VertsPerPoly);
+            var builder = new GroundTileBuilder(settings);
+            foreach (var coord in GroundTileBuilder.TilesToBuild(scene, settings))
+                if (which?.Invoke(coord) != false && builder.Build(scene, coord, links).Data is { } data)
+                {
+                    GroundTile.MakeRoomForLinks(data);
+                    mesh.AddTile(data, 0, 0, out _);
+                    there.Add(coord);
+                }
+            query = new DtNavMeshQuery(mesh);
+            filter = new NavFilter(settings);
+            Views = new TileViews(mesh);
+            Search = new AnyAngleSearch(mesh, Views, there.Contains);
+        }
+
+        public Goal On(Vector3 at)
+        {
+            query.FindNearestPoly(new RcVec3f(at.X, at.Y, at.Z), new RcVec3f(0.5f, 1, 0.5f), new NavFilter(NavPolyanyaTests.Small, walkOnly: true), out var reference, out _, out _);
+            Assert.NotEqual(0, reference);
+            return new Goal(reference, at);
+        }
+
+        public SearchEnd Ask(Vector3 from, Vector3[] to, int limit = AnyAngleSearch.MostNodes, CancellationToken stop = default)
+            => Search.Find(On(from).Polygon, from, to.Select(On).ToArray(), filter, limit: limit, stop: stop);
+    }
+
+    [Fact]
+    public void ItTellsNoWayFromTilesMissingAndFromGivingUp()
+    {
+        var scene = new ZoneScene.Builder().Floor(0, 0, 30, 14, 0).Floor(0, 34, 30, 46, 0).Build();
+        var whole = new Bench(scene, NavPolyanyaTests.Small);
+        var partly = new Bench(scene, NavPolyanyaTests.Small, tile => tile != new TileCoord(1, 0));
+        Vector3 from = new(3, 0, 5), to = new(26, 0, 9), away = new(3, 0, 40);
+
+        Assert.Equal(SearchEnd.Found, whole.Ask(from, [to]));
+        Assert.Equal(SearchEnd.NoWay, whole.Ask(from, [away]));
+        Assert.Equal(SearchEnd.NeedsTiles, partly.Ask(from, [away]));
+        Assert.Equal(SearchEnd.GaveUp, whole.Ask(from, [away], limit: 0));
+        Assert.Equal(SearchEnd.GaveUp, whole.Ask(from, [away], stop: new CancellationToken(true)));
+        // And it is as good as new for the next question.
+        Assert.Equal(SearchEnd.Found, whole.Ask(from, [to]));
+    }
+
+    [Fact]
+    public void OfSeveralGoalsTheNearestIsReachedAlsoWhereTwoLieOnOnePolygon()
+    {
+        var bench = new Bench(new ZoneScene.Builder().Floor(0, 0, 45, 14, 0).Build(), NavPolyanyaTests.Small);
+        Vector3 from = new(3, 0, 5);
+
+        foreach (var (goals, nearest) in new (Vector3[] Goals, int Nearest)[]
+        {
+            ([new(12, 0, 5), new(8, 0, 5)], 1),
+            ([new(44, 0, 5), new(36, 0, 12), new(36, 0, 5)], 2),
+            ([new(40, 0, 5), new(20, 0, 5), new(5, 0, 5)], 2),
+        })
+        {
+            Assert.Equal(SearchEnd.Found, bench.Ask(from, goals));
+            Assert.Equal(nearest, bench.Search.GoalReached);
+            Assert.Equal(Vector3.Distance(from, goals[nearest]), bench.Search.Cost, 1e-3);
+        }
+    }
+
+    [Fact]
+    public void AGoalOnTheStartsOwnPolygonIsNotTakenBeforeANearerOneElsewhere()
+    {
+        var bench = new Bench(new ZoneScene.Builder().Floor(0, 0, 45, 14, 0).Build(), NavPolyanyaTests.Small);
+        Vector3 from = new(15, 0, 7), here = new(2, 0, 7), next = new(18, 0, 7);
+        Assert.Equal(bench.On(from).Polygon, bench.On(here).Polygon);
+        Assert.NotEqual(bench.On(from).Polygon, bench.On(next).Polygon);
+
+        Assert.Equal(SearchEnd.Found, bench.Ask(from, [here, next]));
+
+        Assert.Equal(1, bench.Search.GoalReached);
+    }
+
+    [Fact]
+    public void NoMoreViewsAreKeptThanTheLimitAndTheAnswersStayTheSame()
+    {
+        // 1,600 tiles of four yalms, and a deck nothing leads to: looking for a way there takes the search through every one of them.
+        var scene = new ZoneScene.Builder().Floor(0, 0, 160, 160, 0).Floor(70, 70, 90, 90, 8).Build();
+        var bench = new Bench(scene, NavPolyanyaTests.Small with { TileCells = 20 });
+        Vector3 from = new(1, 0, 1), to = new(158, 0, 120);
+        Assert.Equal(SearchEnd.Found, bench.Ask(from, [to]));
+        var cost = bench.Search.Cost;
+
+        Assert.Equal(SearchEnd.NoWay, bench.Ask(from, [new(80, 8, 80)]));
+
+        Assert.InRange(bench.Views.Kept, TileViews.Most / 2, TileViews.Most);
+        Assert.Equal(SearchEnd.Found, bench.Ask(from, [to]));
+        Assert.Equal(cost, bench.Search.Cost);
+    }
+}
