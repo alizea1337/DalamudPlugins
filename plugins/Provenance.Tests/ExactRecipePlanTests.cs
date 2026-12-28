@@ -316,9 +316,51 @@ public sealed class ExactRecipePlanTests
         var together = Planner.CraftEachOnce([gorget, other], catalog, stock.Available, new PlannerOptions());
 
         Assert.Equal(new[] { Ore, Gorget }.Order(), stock.NewStacks(alone).Order());
-        Assert.Equal([Ore], stock.NewStacks(alone, toArmoury: id => id == Gorget));
+        Assert.Equal([Ore], stock.NewStacks(alone, armoury: id => id == Gorget ? (1, 1) : null));
         // A piece another recipe uses up can't be taken from there, so it is kept in the count.
-        Assert.Equal(new[] { Ore, Gorget }.Order(), stock.NewStacks(together, toArmoury: _ => true).Order());
+        Assert.Equal(new[] { Ore, Gorget }.Order(), stock.NewStacks(together, armoury: _ => (1, 50)).Order());
+    }
+
+    [Fact]
+    public void Gear_beyond_the_room_left_in_its_part_of_the_armoury_chest_needs_a_bag_slot()
+    {
+        var catalog = new FakeCatalog();
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ore, 1));
+        var lumber = catalog.RecipesFor(Lumber)[0];
+        var stock = new RecipeStock(new Dictionary<uint, int>(), true, null);
+        var plan = Planner.CraftEachOnce([gorget, lumber], catalog, stock.Available, new PlannerOptions());
+        var materials = stock.NewStacks(plan, armoury: _ => (1, 2));
+        Assert.DoesNotContain(Gorget, materials);
+        Assert.DoesNotContain(Lumber, materials);
+        Assert.Single(stock.NewStacks(plan, armoury: _ => (1, 1)).Except(materials)); // one part, one place left
+        Assert.Equal(materials, stock.NewStacks(plan, armoury: id => (id == Gorget ? 1 : 2, 1))); // a place left in each part
+        Assert.Equal(2, stock.NewStacks(plan, armoury: _ => (1, 0)).Except(materials).Count());
+    }
+
+    /// <summary>Inventory counting off: five ore are the player's own, two came in for an entry that then waits for its next node.</summary>
+    [Fact]
+    public void What_an_earlier_batch_brought_in_counts_for_the_next_one_and_the_players_own_never_does()
+    {
+        var starting = new StartingBags();
+        var first = new Dictionary<uint, int> { [Ore] = 5 };
+        Assert.Equal(0, new RecipeStock(first, false, null, starting: starting.In(first)).OnHand(Ore));
+        var later = new Dictionary<uint, int> { [Ore] = 7, [Log] = 1 };
+        var stock = new RecipeStock(later, false, null, starting: starting.In(later));
+        Assert.Equal(2, stock.Available[Ore]);
+        Assert.Equal(1, stock.Available[Log]);
+        Assert.Equal(7, new RecipeStock(later, countInventory: true, null, starting: starting.In(later)).Available[Ore]);
+    }
+
+    [Fact]
+    public void Starting_bags_shrink_with_what_the_player_takes_out_and_begin_anew_after_a_pause()
+    {
+        var starting = new StartingBags();
+        starting.In(new Dictionary<uint, int> { [Ore] = 5 });
+        // The player took four out: whatever comes in from here on is the run's.
+        Assert.Equal(1, starting.In(new Dictionary<uint, int> { [Ore] = 1 })[Ore]);
+        Assert.Equal(1, starting.In(new Dictionary<uint, int> { [Ore] = 3 })[Ore]);
+        starting.Forget();
+        Assert.Equal(3, starting.In(new Dictionary<uint, int> { [Ore] = 3 })[Ore]);
     }
 
     [Fact]

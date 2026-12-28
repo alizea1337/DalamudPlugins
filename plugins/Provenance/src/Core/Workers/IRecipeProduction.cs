@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Planning;
 
 namespace Provenance.Core.Workers;
 
@@ -9,6 +10,8 @@ namespace Provenance.Core.Workers;
 internal interface IRecipeProduction
 {
     void StartSession();
+    /// <summary>What the bags held when the expedition began: its batches never plan with it while inventory counting is off.</summary>
+    StartingBags? StartingBags => null;
     void Begin(RecipeInfo recipe, int minimumQuality = 0, bool strictPlace = false);
 
     /// <summary>

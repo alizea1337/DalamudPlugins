@@ -633,7 +633,7 @@ cause of a batch failure is unclear. A failed retry leaves the other recipes in 
 Some ingredients can't be gathered, bought or crafted by a run, such as drops from a duty. The Crafting tab lists
 them before you start, with how many you're short and how many missing entries need them. Put them in your
 bags first, or Logbook leaves those entries out. Your bags only count while *Inventory and crystals* is on under
-Settings, General. Materials and folklore tomes sold for scrips are listed when no exchange you can use sells them,
+Settings, General; with it off, a run still uses what it got itself since you started or resumed it. Materials and folklore tomes sold for scrips are listed when no exchange you can use sells them,
 or when you're short of scrips and the run can't earn them. Scrips the order on Plan is about to spend are kept
 for it. Recipes above your level, without a gearset or whose master book you haven't read are not looked at.
 
@@ -647,7 +647,7 @@ again when their turn comes. So are the materials of a recipe Logbook had to lea
 It doesn't sell bait or gear it bought, items bought with scrips or items fetched from retainers.
 
 The Gathering Log and the Fish Guide go ten levels at a time too: first what they can get now from levels 1 to 10, then
-11 to 20 and so on. They sell what they gathered or caught after every ten levels and with fewer than 10 bag slots free.
+11 to 20 and so on. Within those levels, an item or fish whose time is over in ten minutes goes before the others. They sell what they gathered or caught after every ten levels and with fewer than 10 bag slots free.
 They keep what your current order needs, but nothing for the Crafting Log, which gathers its materials itself. Items and
 fish waiting for their time or weather don't hold the next levels up. When Logbook goes back for one from levels it has
 already sold after, there is no trip to the shop just for that: it goes with the next sale, at the latest once there is

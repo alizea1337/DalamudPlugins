@@ -117,9 +117,12 @@ internal sealed partial class RunEngine
         public IEnumerable<string> Describe()
             => Finished ? [] : [.. run.Describe(), .. run.Gather.Describe().Select(l => "gatherer: " + l), .. run.Fish.Describe().Select(l => "fisher: " + l)];
 
+        public StartingBags StartingBags { get; } = new();
+
         public void StartSession()
         {
             Cancel();
+            StartingBags.Forget();
             run.logCraftPlace = null;
             spending.Reset(core.Config.Security.MaxGilPerRun);
             run.Shopper.ForgetTurnedAway();
@@ -143,7 +146,7 @@ internal sealed partial class RunEngine
 
         private void StartBatch(IReadOnlyList<RecipeInfo> recipes)
         {
-            if (Stock.ForRecipes(core.Config) is not { } stock)
+            if (Stock.ForRecipes(core.Config, StartingBags) is not { } stock)
             {
                 Failure = L("Wait for your bags to finish loading.");
                 NeedsReview = true;

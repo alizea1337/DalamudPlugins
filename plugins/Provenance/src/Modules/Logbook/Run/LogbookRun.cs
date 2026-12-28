@@ -194,6 +194,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         if (LogSession.InventoryBlocker(free, core.Config.Security.MinFreeSlots) is { } inventory &&
             !(core.Config.LogbookSellWhenLow && free < LogSession.SellBelowFreeSlots && (outputs.HasOutputs || outputs.HasPendingOutputs)))
         { Services.Chat.PrintError("[Provenance] " + inventory); return; }
+        disciplines[Kind].Resumed();
         session!.Resume(DateTimeOffset.UtcNow);
     }
 

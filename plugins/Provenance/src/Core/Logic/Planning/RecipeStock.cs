@@ -23,12 +23,13 @@ internal sealed class RecipeStock
     public IReadOnlyDictionary<uint, int> Available { get; private set; }
 
     /// <param name="held">Items reserved for another activity, both qualities together.</param>
+    /// <param name="starting">With inventory counting off: the player's own items (<see cref="StartingBags"/>); null: all that is in the bags now.</param>
     public RecipeStock(IReadOnlyDictionary<uint, int> bags, bool countInventory, IReadOnlyDictionary<uint, int>? retainers,
-        IReadOnlyDictionary<uint, int>? held = null)
+        IReadOnlyDictionary<uint, int>? held = null, IReadOnlyDictionary<uint, int>? starting = null)
     {
         Bags = bags;
         this.held = held is { Count: > 0 } ? held : null;
-        excluded = countInventory ? null : new Dictionary<uint, int>(bags);
+        excluded = countInventory ? null : new Dictionary<uint, int>(starting ?? bags);
         withdrawals = retainers;
         Available = Count();
     }
@@ -92,13 +93,24 @@ internal sealed class RecipeStock
         => ToWithdraw(line) > 0 && line.FromStock > OnHand(line.ItemId, bags);
 
     /// <summary>Retainer stacks arrive in empty slots even when some of the item is already in the bags.</summary>
-    /// <param name="toArmoury">Finished gear that lands in the Armoury Chest and so takes no bag slot; a piece another recipe of the plan uses up counts all the same.</param>
-    public HashSet<uint> NewStacks(Plan plan, System.Func<uint, bool>? toArmoury = null)
-        => plan.Lines.Where(l => l.Needed > 0 && !Items.IsCrystal(l.ItemId)
-                && (Bags.GetValueOrDefault(l.ItemId) == 0 || ToWithdraw(l) > 0)
-                && !(l.IsTarget && toArmoury?.Invoke(l.ItemId) == true
-                    && !plan.Lines.Any(other => other.Recipe?.Ingredients.Any(i => i.ItemId == l.ItemId) == true)))
+    /// <param name="armoury">
+    /// The part of the Armoury Chest finished gear lands in and the places free there: it takes no bag slot while there is one. Null for
+    /// anything else. A piece another recipe of the plan uses up takes a bag slot all the same.
+    /// </param>
+    public HashSet<uint> NewStacks(Plan plan, System.Func<uint, (int Part, int Free)?>? armoury = null)
+    {
+        var taken = new Dictionary<int, int>();
+        return plan.Lines.Where(l => l.Needed > 0 && !Items.IsCrystal(l.ItemId)
+                && (Bags.GetValueOrDefault(l.ItemId) == 0 || ToWithdraw(l) > 0) && !ToArmoury(l))
             .Select(l => l.ItemId).ToHashSet();
+
+        bool ToArmoury(PlanLine l)
+        {
+            if (!l.IsTarget || armoury?.Invoke(l.ItemId) is not var (part, free)
+                || plan.Lines.Any(other => other.Recipe?.Ingredients.Any(i => i.ItemId == l.ItemId) == true)) return false;
+            return (taken[part] = taken.GetValueOrDefault(part) + 1) <= free;
+        }
+    }
 
     /// <summary>Late ingredient shortages only. A skip before a craft, or a job already made once, cannot qualify.</summary>
     public static IReadOnlyCollection<uint> ShortAfterCraft(IEnumerable<(RecipeInfo Recipe, int Done, bool Skipped)> history,

@@ -58,6 +58,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
     }
 
     public void StartSession(int startingGil) => core.RecipeProduction.StartSession();
+    public void Resumed() => core.RecipeProduction.StartingBags?.Forget();
     public IEnumerable<string> Describe() => core.RecipeProduction.Describe();
 
     public void Begin(LogEntry entry, int startingGil)
@@ -90,7 +91,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
     {
         zonesOf.Clear();
         if (core.Plans.Catalog is not { } catalog) return L("The selected recipe is unavailable.");
-        stock = Stock.ForRecipes(core.Config);
+        stock = Stock.ForRecipes(core.Config, core.RecipeProduction.StartingBags);
         if (stock == null) return L("Wait for your bags to finish loading.");
         probeOptions = core.Plans.OptionsForOwnRun(catalog);
         return null;
@@ -134,8 +135,8 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
                 }
             if (line.Supply == Supply.GatherTimed || line.Supply == Supply.Fish && catalog.TimedFish(line.ItemId)) timed.Add(line.ItemId);
         }
-        // Finished gear needs no bag slot while its part of the Armoury Chest has room for a whole batch.
-        var newStacks = stock.NewStacks(plan, id => GearGoesToArmoury?.Invoke() == true && Stock.ArmouryRoom(id) >= LogBatch.MaxEntries);
+        // Finished gear needs no bag slot while its part of the Armoury Chest has room.
+        var newStacks = stock.NewStacks(plan, id => GearGoesToArmoury?.Invoke() == true ? Stock.ArmouryRoom(id) : null);
         if (entries.Count == 1) zonesOf[entries[0].Id] = zones;
         return new LogBatchFacts(null, obtain, timed, newStacks, plan.VendorGil) { Nodes = nodes, Scrips = plan.Lines.Any(l => l.WillBuy) };
     }
