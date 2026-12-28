@@ -196,6 +196,28 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
         Assert.True(gone > 40);
     }
 
+    [Fact]
+    public void RoundASpotOneGotStuckAtOverAndOverItTakesDetoursWayWhereThatIsShorter()
+    {
+        // Here Detour comes round the spot in 13 yalms; the ways the any-angle search knows round it take 17.
+        using var map = NavPolyanyaTests.Map(NavPolyanyaTests.Scattered(60, 58, 60), NavPolyanyaTests.Small);
+        Vector3 from = new(12.154333f, 0.1f, 35.321774f), to = new(18.257404f, 0.1f, 43.5561f);
+        var first = map.FindPath(from, to, 0.5f, 2f);
+        var (a, b) = (first.Corners[0], first.Corners[1]);
+        var store = new LearnedStuck();
+        for (var n = 1; n <= 3; n++) store.Fail(132, Vector3.Lerp(a, b, 0.5f), MathF.Atan2(b.X - a.X, b.Z - a.Z), StuckCause.BlockedWhereOpen, n);
+        var rules = new NavRules { Learned = new StuckRouteCosts(store.For(132, 4), 4) };
+        var prices = new Prices(map, rules);
+
+        map.WaySearch = WaySearch.Detour;
+        var before = map.FindPath(from, to, 0.5f, 2f, rules);
+        map.WaySearch = WaySearch.Polyanya;
+        var now = map.FindPath(from, to, 0.5f, 2f, rules);
+
+        Assert.False(now.CrossesRepeatedSpot);
+        Assert.InRange(prices.Of(now), 10, prices.Of(before) + 0.02);
+    }
+
     /// <summary>Rough ground: three yalms more for every one in a square.</summary>
     private sealed class Rough(Vector2 low, Vector2 high) : IStepCosts
     {
@@ -221,8 +243,26 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
         Assert.True(Compare(map, (_, _) => rules, seed).Ways > 40);
     }
 
+    [Fact]
+    public void DetourIsAskedOverAllTheGround()
+    {
+        // Detour goes by the middles of edges: held to the ground a cheaper way can run over it takes another way here, six yalms dearer.
+        using var map = NavPolyanyaTests.Map(NavPolyanyaTests.Scattered(82, 58, 60), NavPolyanyaTests.Small);
+        var rules = new NavRules { StepCosts = new Rough(new(18, 14), new(38, 44)) };
+        var prices = new Prices(map, rules);
+        Vector3 from = new(30.766144f, 0.1f, 7.5315695f), to = new(36.783485f, 0.1f, 45.07849f);
+
+        map.WaySearch = WaySearch.Detour;
+        var before = map.FindPath(from, to, 0.5f, 2f, rules);
+        map.WaySearch = WaySearch.Polyanya;
+        var now = map.FindPath(from, to, 0.5f, 2f, rules);
+
+        Assert.InRange(prices.Of(now), 38, prices.Of(before) + 0.02);
+    }
+
+    // The last two: a way right along an edge of the ground the line lies on is off it, on whichever side the corridor goes.
     [Theory]
-    [InlineData(1), InlineData(2), InlineData(3)]
+    [InlineData(1), InlineData(2), InlineData(3), InlineData(112), InlineData(218)]
     public void WithALineToKeepAwayFromItIsNeverDearerThanDetours(int seed)
     {
         using var map = NavPolyanyaTests.Map(NavPolyanyaTests.Scattered(seed, 58, 60), NavPolyanyaTests.Small);

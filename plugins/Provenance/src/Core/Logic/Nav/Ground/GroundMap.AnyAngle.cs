@@ -39,8 +39,8 @@ public sealed partial class GroundMap
     private const int MostTries = 3;
 
     /// <summary>
-    /// What is asked after the shortest way (one that keeps off dear ground, how far a cheaper one can lead) makes at most this many nodes and
-    /// this many times those of the shortest way: past that it takes longer than what it may save. Then that much is not known.
+    /// A search asked after the shortest way, for one that keeps off dear ground, makes at most this many nodes and this many times those of
+    /// the shortest way: past that it takes longer than what it may save. Then that much is not known.
     /// </summary>
     private const int LeastFurther = 5000, FurtherShare = 3;
 
@@ -75,7 +75,7 @@ public sealed partial class GroundMap
     /// <list type="bullet">
     /// <item>Slopes: a way they make dearer by up to a fiftieth of its length is taken as well (<see cref="WorthClimbing"/>).</item>
     /// <item>Steeper ones, water, shipped and learned costs: the search is asked again to keep off the polygons that made its way dear, then
-    /// Detour, on the ground a cheaper way can run over, and the cheapest by today's price is taken (<see cref="Weigh"/>).</item>
+    /// Detour, and the cheapest by today's price is taken (<see cref="Weigh"/>).</item>
     /// <item>A line to keep away from: Detour's way, and the shortest over no other dear ground than that one crosses.</item>
     /// </list>
     /// So but for the slopes no way is dearer than Detour's, though it need not be the cheapest there is.
@@ -84,7 +84,7 @@ public sealed partial class GroundMap
     {
         if (Volatile.Read(ref islands) is { } pieces && !pieces.Joined(startRef, goalRef, filter)) return null;
         var further = SearchLimit;
-        HashSet<long>? open = null, near = null, beside = null;
+        HashSet<long>? open = null, beside = null;
         IReadOnlySet<long>? shut = null;
         s.Dear.Clear();
         var (dry, price) = (false, double.PositiveInfinity);
@@ -106,21 +106,12 @@ public sealed partial class GroundMap
                 Hold(other, Weigh(s, other, start, filter, rules, ref dry));
                 if (before == (dry, s.Dear.Count)) break;
             }
-            // Every way that costs less than the best one runs over near ground alone, Detour's too: elsewhere it needn't look.
-            if (price < StuckAgain)
-            {
-                s.Near.Clear();
-                near = s.AnyAngle.Reached(price, s.Near, further) ? s.Near : null;
-            }
         }
         // The shortest way is the very line to keep away from: the search is only asked to straighten what Detour finds.
         else shut = filter.AvoidPolygons;
 
-        var there = near == null ? filter : new NavFilter(Settings, false, rules) { Only = near };
-        var status = s.Query.FindPath(startRef, goalRef, Rc(start), Rc(goal), there, s.Path, out var count, MaxPathPolygons);
-        if (!status.Failed() && count > 0 && s.Path[count - 1] == goalRef
-            && RoundStuck(s, Pulled(s, PathEnd.Complete, null, count, start, goalRef, goal, there, rules), startRef, start, rules, near) is var detours
-            && Hold(detours, Weigh(s, detours, start, filter, rules, ref dry)))
+        var status = s.Query.FindPath(startRef, goalRef, Rc(start), Rc(goal), filter, s.Path, out var count, MaxPathPolygons);
+        if (!status.Failed() && count > 0 && s.Path[count - 1] == goalRef && Detours(Pulled(s, PathEnd.Complete, null, count, start, goalRef, goal, filter, rules)) is { } detours)
         {
             open = new HashSet<long>(corridor);
             // Only one that is shorter as well, and near Detour's, where looking takes little.
@@ -129,6 +120,14 @@ public sealed partial class GroundMap
         }
         corridor.CopyTo(s.Path, 0);
         return best;
+
+        // Detour's way where it is the cheapest so far. Over a spot one got stuck at over and over: with a bend round it, or by another corridor, whichever costs less.
+        Way? Detours(Way way)
+        {
+            var bent = Hold(way, Weigh(s, way, start, filter, rules, ref dry));
+            var round = RoundStuck(s, way, startRef, start, rules);
+            return round.Path != way.Path && Hold(round, Weigh(s, round, start, filter, rules, ref dry)) ? round : bent ? best : null;
+        }
 
         bool InVain() => !LazyInitializer.EnsureInitialized(ref islands, () => new Islands(mesh)).Joined(startRef, goalRef, filter);
 
@@ -145,9 +144,7 @@ public sealed partial class GroundMap
         Way? Ask(double most = double.PositiveInfinity)
         {
             var known = LazyInitializer.EnsureInitialized(ref views, () => new TileViews(mesh));
-            // The first one's nodes are asked once more, for the near ground.
-            ref var search = ref best == null ? ref s.AnyAngle : ref s.Aside;
-            search ??= new AnyAngleSearch(mesh, known, tiles.ContainsKey);
+            var search = s.AnyAngle ??= new AnyAngleSearch(mesh, known, tiles.ContainsKey);
             var end = search.Find(startRef, start, [new Goal(goalRef, goal)], filter, dry, shut?.Count > 0 ? shut : null, open, beside, Math.Min(most, price - WorthTaking), best == null ? SearchLimit : further,
                 patience: tiles.Count * PatienceForTile, inVain: Volatile.Read(ref islands) == null ? InVain : null);
             s.GaveUp |= best == null && end == SearchEnd.GaveUp;
@@ -263,30 +260,35 @@ public sealed partial class GroundMap
             var length = Vector3.Distance(a, b);
             if (length < 1e-4f || polygon == 0) continue;
             mesh.GetTileAndPolyByRefUnsafe(polygon, out var tile, out var poly);
-            if (poly.GetArea() == GroundTileBuilder.DetourWater && !AlongShore(tile, poly, a, b))
+            if (poly.GetArea() == GroundTileBuilder.DetourWater && !Along(tile, poly, a, b, Dry))
             {
                 extra += (Settings.SwimCost - 1) * length;
                 swims = true;
             }
-            var avoided = filter.AvoidPolygons?.Contains(polygon) == true;
+            var avoided = filter.AvoidPolygons?.Contains(polygon) == true && !Along(tile, poly, a, b, Kept);
             if (avoided) extra += AvoidLine.Factor * length;
             if (avoided || rules?.Extra(a, b) > 0) s.Dear.Add(polygon);
         }
         return extra;
+
+        bool Dry(long beyond) => mesh.GetPolyArea(beyond, out var area).Succeeded() && area == GroundTileBuilder.DetourGround;
+        bool Kept(long beyond) => Dry(beyond) && !filter.AvoidPolygons!.Contains(beyond);
     }
 
-    /// <summary>Whether a piece of a walk through a water polygon runs along an edge of it with dry ground beyond: that is walked, not swum.</summary>
-    private bool AlongShore(DtMeshTile tile, DtPoly water, Vector3 a, Vector3 b)
+    /// <summary>
+    /// Whether a piece of a walk through a dear polygon runs along an edge of it with cheap ground beyond: along a shore one walks, and beside
+    /// the line to keep away from one is off it, whichever of the two polygons the corridor goes through.
+    /// </summary>
+    private bool Along(DtMeshTile tile, DtPoly dear, Vector3 a, Vector3 b, Func<long, bool> cheap)
     {
         const float on = 0.001f;
-        for (var link = water.firstLink; link != DtDetour.DT_NULL_LINK; link = tile.links[link].next)
+        for (var link = dear.firstLink; link != DtDetour.DT_NULL_LINK; link = tile.links[link].next)
         {
             var edge = tile.links[link].edge;
-            if (edge >= water.vertCount) continue;
-            Vector3 p = Corner(tile.data, water.verts[edge]), q = Corner(tile.data, water.verts[(edge + 1) % water.vertCount]);
+            if (edge >= dear.vertCount) continue;
+            Vector3 p = Corner(tile.data, dear.verts[edge]), q = Corner(tile.data, dear.verts[(edge + 1) % dear.vertCount]);
             if (Off(a) > on || Off(b) > on) continue;
-            mesh.GetTileAndPolyByRefUnsafe(tile.links[link].refs, out _, out var beyond);
-            if (beyond.GetArea() == GroundTileBuilder.DetourGround) return true;
+            if (cheap(tile.links[link].refs)) return true;
 
             float Off(Vector3 v) => MathF.Abs((q.X - p.X) * (v.Z - p.Z) - (q.Z - p.Z) * (v.X - p.X)) / MathF.Max(1e-6f, Vector2.Distance(new(p.X, p.Z), new(q.X, q.Z)));
         }

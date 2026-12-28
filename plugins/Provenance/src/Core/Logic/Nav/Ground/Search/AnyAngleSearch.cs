@@ -172,33 +172,6 @@ internal sealed class AnyAngleSearch
         finally { views.Trim(); }
     }
 
-    /// <summary>
-    /// After a way was found: goes on to every polygon some way of at most this cost runs over, and puts them and the links into the set.
-    /// Dead ends are left out, and ground that was kept off. False when that takes more nodes than the limit.
-    /// </summary>
-    public bool Reached(double most, HashSet<long> into, int limit)
-    {
-        while (queue.TryDequeue(out var at, out var least) && least <= most)
-        {
-            if (count > limit) return false;
-            if (nodes[at].Step == Step.End) continue;
-            for (var on = 0; at >= 0 && on < MostStraightOn; on++) at = Take(at);
-            if (at >= 0) Queue(at);
-        }
-        foreach (var t in touched)
-        {
-            var first = mesh.GetPolyRefBase(mesh.GetTile(t.Index));
-            for (var p = 0; p < t.View.Polygons; p++)
-                if (here[t.Polygons + p] >= 0)
-                {
-                    into.Add(first | (uint)p);
-                    foreach (var exit in t.View.ExitsOf(p)) into.Add(exit.Link);
-                }
-        }
-        views.Trim();
-        return true;
-    }
-
     private void Begin(ReadOnlySpan<Goal> to, IDtQueryFilter filter)
     {
         foreach (var t in touched) place[t.Index] = 0;

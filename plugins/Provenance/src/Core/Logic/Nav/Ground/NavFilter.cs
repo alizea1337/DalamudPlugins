@@ -101,9 +101,6 @@ public sealed class NavFilter : IDtQueryFilter
         this.retryDirections = retryDirections;
     }
 
-    /// <summary>All the ground there is for this filter; null: no limit. For a search that only matters where it stays on it.</summary>
-    internal IReadOnlySet<long>? Only { get; init; }
-
     /// <summary>The polygons <see cref="NavRules.Avoid"/>'s line runs through, as given.</summary>
     internal IReadOnlySet<long>? AvoidPolygons => avoidPolygons;
 
@@ -138,7 +135,6 @@ public sealed class NavFilter : IDtQueryFilter
     public bool PassFilter(long refs, DtMeshTile tile, DtPoly poly)
     {
         if ((poly.flags & include) == 0 || (poly.flags & exclude) != 0) return false;
-        if (Only is { } only && !only.Contains(refs)) return false;
         if (poly.GetPolyType() != DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION) return true;
         var kind = GroundTileBuilder.KindOfArea(poly.GetArea());
         if (rules.Links == GroundLinkUse.WalkOver && kind != LinkKind.WalkOver) return false;
