@@ -207,6 +207,9 @@ internal sealed unsafe class Crafter
     /// <summary>An expedition may reserve ingredients of either quality for hand-in.</summary>
     public Func<uint, bool, int>? AvailableIngredient { get; init; }
 
+    /// <summary>With inventory counting off: how many of an item in this quality are the player's own, and never crafted with.</summary>
+    public Func<uint, bool, int>? PlayersOwn { get; init; }
+
     private IReadOnlyDictionary<uint, int>? reservedHq;
 
     /// <summary>
@@ -218,11 +221,15 @@ internal sealed unsafe class Crafter
     /// <summary>Items reserved for other activities (<see cref="Reservations"/>): never crafted with, eaten or drunk.</summary>
     private ItemReservations Holds => Reservations.For(core.Config);
 
+    // The player's own can be the ones reserved for another activity too: left out once, as the plan counts them.
+    private int LeftAlone(uint id, bool hq) => Math.Max(Holds.Held(id, hq, ReservationOwner), PlayersOwn?.Invoke(id, hq) ?? 0);
+    private bool AnyLeftAlone(uint id) => LeftAlone(id, false) > 0 || LeftAlone(id, true) > 0;
+
     private int IngredientCount(uint id, bool hq)
     {
         var limit = AvailableIngredient?.Invoke(id, hq);
         var reserved = hq ? reservedHq?.GetValueOrDefault(id) ?? 0 : 0;
-        var held = Holds.Held(id, hq, ReservationOwner);
+        var held = LeftAlone(id, hq);
         if (recipeGear?.ItemId == id) return ItemReservations.Free(recipeGear.Stock.Available(hq, reserved, limit), held);
         return IngredientStock.Usable(GameState.BagCount(id, hq), reserved, limit, held);
     }
@@ -1541,7 +1548,8 @@ internal sealed unsafe class Crafter
                 if (notebook->IsVisible && button != null && button->AtkResNode != null && button->IsEnabled && button->AtkResNode->IsVisible())
                 {
                     if (recipeGear != null && !ChoosePiece(job, recipeGear)) return;
-                    if (CraftStartCheck.CheckSelection(job.RequireHq, AvailableIngredient != null, job.Recipe.Ingredients, reservedHq, Holds.HeldItems(ReservationOwner))
+                    if (CraftStartCheck.CheckSelection(job.RequireHq, AvailableIngredient != null || job.Recipe.Ingredients.Any(i => AnyLeftAlone(i.ItemId)),
+                            job.Recipe.Ingredients, reservedHq)
                         && !SelectedIngredientsFit(job))
                     {
                         CheckIngredientPlan(recipeGear == null ? null : HqIngredients(job), selectionChanged: true);
@@ -2723,7 +2731,7 @@ internal sealed unsafe class Crafter
         foreach (var ing in recipe.Ingredients)
         {
             var byQuality = recipeGear?.ItemId == ing.ItemId || AvailableIngredient != null || reservedHq?.GetValueOrDefault(ing.ItemId) > 0
-                || Holds.HeldAnyQuality(ing.ItemId, ReservationOwner) > 0;
+                || AnyLeftAlone(ing.ItemId);
             var available = byQuality ? IngredientCount(ing.ItemId, false) + IngredientCount(ing.ItemId, true) : GameState.BagCount(ing.ItemId);
             if (available < ing.Amount) return ing;
         }

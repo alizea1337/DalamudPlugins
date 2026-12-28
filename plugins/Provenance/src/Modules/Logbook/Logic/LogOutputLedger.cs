@@ -83,6 +83,16 @@ internal sealed class LogOutputLedger
         }
     }
 
+    /// <summary>How many of an item in the bags are the run's, in stacks shared with the player's own too.</summary>
+    public int InBags(uint item, bool hq)
+    {
+        if (missedObservation) return 0;
+        var units = 0;
+        foreach (var (slot, amount) in owned)
+            if (slot < MainSlots && last[slot].ItemId == item && last[slot].HighQuality == hq) units += amount;
+        return units;
+    }
+
     public bool HasPendingOutputs
     {
         get
@@ -346,11 +356,11 @@ internal sealed class LogOutputLedger
         if (i >= 0 && At(i, last[i]) == sale) owned.Remove(i);
     }
 
-    /// <summary>A sale the game never confirmed: the stack is the player's from now on, wherever it was moved since. Any exactly like it go too.</summary>
+    /// <summary>A sale the game never confirmed: the stack is the player's from now on, wherever it was moved and however much of it was used since. Any of its kind go too.</summary>
     public void GiveUp(LogSaleSlot sale)
     {
         foreach (var (slot, _) in owned)
-            if (last[slot] == new LogBagItem(sale.ItemId, sale.HighQuality, sale.Quantity, sale.Crafter)) owned.Remove(slot);
+            if (last[slot] == new LogBagItem(sale.ItemId, sale.HighQuality, last[slot].Quantity, sale.Crafter)) owned.Remove(slot);
     }
 
     public void MissedObservation()

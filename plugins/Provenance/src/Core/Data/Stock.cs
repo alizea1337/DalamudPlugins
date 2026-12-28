@@ -160,8 +160,10 @@ internal static unsafe class Stock
     {
         var hq = new Dictionary<uint, int>();
         // Each quality is held only from the copies of that quality in the bags.
-        return InBags(hq) is { } bags ? new RecipeStock(bags, config.Stock.Inventory,
-            config.Stock.Retainers ? RetainerCache.Totals(config) : null, Game.Reservations.For(config).HeldCounts(bags, hq), starting?.In(bags)) : null;
+        if (InBags(hq) is not { } bags) return null;
+        var own = starting?.In(bags, hq);
+        return new RecipeStock(bags, config.Stock.Inventory, config.Stock.Retainers ? RetainerCache.Totals(config) : null,
+            Game.Reservations.For(config).HeldCounts(bags, hq), own, own == null ? hq : starting!.Hq);
     }
 
     /// <summary>Bags and saddlebag counted by the order's stock settings, without the bags' reserved items (as the planner counts them).</summary>

@@ -106,6 +106,29 @@ public sealed class LogbookOutputTests
     }
 
     [Fact]
+    public void AStackWhoseSaleWasNeverConfirmedStaysThePlayersAfterSomeOfItWasUsed()
+    {
+        var (book, bags) = TwoOfTheRunsOwn(7);
+        var unconfirmed = book.Next(_ => 0)!.Value;
+        bags[0] = new(7, false, 1);
+        book.Observe(bags, Now.AddSeconds(4));
+        book.Observe(bags, Now.AddSeconds(8));
+        Assert.Equal(1, book.OwnedStacks.Bags);
+        book.GiveUp(unconfirmed);
+        Assert.Null(book.Next(_ => 0));
+    }
+
+    [Fact]
+    public void TheRunsShareOfAnItemIsKnownWhereverItLies()
+    {
+        var (book, bags) = TwoOfTheRunsOwn(7, (1, new(7, false, 5)), (2, new(7, true, 3)));
+        Assert.Equal((2, 0), (book.InBags(7, false), book.InBags(7, true)));
+        bags[0] = new(7, false, 1);
+        book.Observe(bags, Now.AddSeconds(4));
+        Assert.Equal(1, book.InBags(7, false));
+    }
+
+    [Fact]
     public void WhereTheLastCraftedGearLandedIsKnown()
     {
         var book = new LogOutputLedger();

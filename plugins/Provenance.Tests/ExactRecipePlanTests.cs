@@ -363,6 +363,37 @@ public sealed class ExactRecipePlanTests
         Assert.Equal(3, starting.In(new Dictionary<uint, int> { [Ore] = 3 })[Ore]);
     }
 
+    /// <summary>Inventory counting off: what the planner leaves out, the crafter may not spend either, in the quality the player has it.</summary>
+    [Fact]
+    public void The_players_own_materials_are_known_by_quality()
+    {
+        var starting = new StartingBags();
+        var bags = new Dictionary<uint, int> { [Ore] = 5, [Log] = 1 };
+        var own = starting.In(bags, new Dictionary<uint, int> { [Ore] = 2 });
+        var stock = new RecipeStock(bags, false, null, starting: own, startingHq: starting.Hq);
+        Assert.Equal((3, 2), (stock.PlayersOwn(Ore, false), stock.PlayersOwn(Ore, true)));
+        Assert.Equal((1, 0), (stock.PlayersOwn(Log, false), stock.PlayersOwn(Log, true)));
+
+        // A high-quality one the player took out makes no room among the normal ones.
+        own = starting.In(new Dictionary<uint, int> { [Ore] = 5 }, new Dictionary<uint, int> { [Ore] = 1 });
+        Assert.Equal((4, 1), (own[Ore], starting.Hq.GetValueOrDefault(Ore)));
+
+        Assert.Equal(0, new RecipeStock(bags, countInventory: true, null, starting: own, startingHq: starting.Hq).PlayersOwn(Ore, false));
+    }
+
+    [Fact]
+    public void Gear_already_in_the_bags_doesnt_make_room_for_the_next_piece()
+    {
+        var catalog = new FakeCatalog();
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ore, 1));
+        var lumber = catalog.RecipesFor(Lumber)[0];
+        var stock = new RecipeStock(new Dictionary<uint, int> { [Gorget] = 1 }, true, null);
+        var plan = Planner.CraftEachOnce([gorget, lumber], catalog, stock.Available, new PlannerOptions());
+        var materials = stock.NewStacks(plan, armoury: _ => (1, 2));
+        Assert.Single(stock.NewStacks(plan, armoury: _ => (1, 1)).Except(materials)); // both are made, one place is left
+        Assert.Equal(2, stock.NewStacks(plan, armoury: _ => (1, 0)).Except(materials).Count());
+    }
+
     [Fact]
     public void Ignoring_inventory_still_counts_materials_actually_brought_to_the_bags()
     {

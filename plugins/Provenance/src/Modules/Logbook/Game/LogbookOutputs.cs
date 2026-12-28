@@ -38,6 +38,8 @@ internal sealed unsafe class LogbookOutputs
     public bool GearGoesToArmoury => ledger.GearGoesToArmoury;
     /// <inheritdoc cref="LogOutputLedger.OwnedStacks"/>
     public (int Bags, int Armoury) OwnedStacks => ledger.OwnedStacks;
+    /// <inheritdoc cref="LogOutputLedger.InBags"/>
+    public int InBags(uint item, bool hq) => ledger.InBags(item, hq);
     public bool HasOutputs => ledger.HasOutputs;
     public bool HasPendingOutputs => ledger.HasPendingOutputs;
     public bool InventoryReady => Ready && territory == Services.ClientState.TerritoryType && ledger.InventoryReady;

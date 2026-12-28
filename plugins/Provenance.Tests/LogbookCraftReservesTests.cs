@@ -49,6 +49,33 @@ public sealed class LogbookCraftReservesTests
         Assert.Equal(0, after.Needed(Ore));
     }
 
+    /// <summary>Inventory counting off: a run never crafts with the player's own ingot, so the ore it gathered for one stays.</summary>
+    [Fact]
+    public void ThePlayersOwnItemsNeitherReplaceMaterialsNorCoverTheRuns()
+    {
+        var catalog = new FakeCatalog();
+        var bangle = catalog.AddRecipe(Mystery, Job.Armorer, 5, 1, (Ingot, 1));
+        var pages = new LogRecipeNeeds([Page(bangle)]);
+        pages.Scan(catalog.Recipe, _ => false, 1);
+        var ore = catalog.RecipesFor(Ingot).Single().Ingredients.Single(i => i.ItemId == Ore).Amount;
+
+        var bags = new Dictionary<uint, int> { [Ingot] = 1, [Ore] = 9 };
+        var hq = new Dictionary<uint, int> { [Ingot] = 1 };
+        var own = CraftMaterialBudget.LeaveOutPlayersOwn(bags, hq, (id, high) => id == Ore && !high ? 9 : 0);
+        var budget = CraftMaterialBudget.Build(catalog, pages, new Order(), bags, hq, new())!;
+        Assert.Equal(ore, budget.Needed(Ore));
+        Assert.Equal((1, 1), (own.All[Ingot], own.Hq[Ingot]));
+        Assert.False(own.All.ContainsKey(Ore));
+
+        // The player's high-quality ingot and the run's normal one: one of the two is needed, and only the run's can be used.
+        bags = new() { [Ingot] = 2 };
+        hq = new() { [Ingot] = 1 };
+        own = CraftMaterialBudget.LeaveOutPlayersOwn(bags, hq, (id, high) => id == Ingot && !high ? 1 : 0);
+        budget = CraftMaterialBudget.Build(catalog, pages, new Order(), bags, hq, new())!;
+        Assert.Equal(1, budget.Needed(Ingot));
+        Assert.Equal(1, own.All[Ingot]);
+    }
+
     [Fact]
     public void NotebookAndOrderShareExistingIntermediatesAndWholeRecipeYields()
     {

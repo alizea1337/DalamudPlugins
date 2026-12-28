@@ -28,7 +28,7 @@ internal sealed class LogbookSales : ILogSaleVisit
         this.core = core;
         this.outputs = outputs;
         this.gearBlocker = gearBlocker;
-        materials = new(core, recorded);
+        materials = new(core, recorded, outputs.InBags);
         seller = new(core, NextSpareStack, outputs.Forget, outputs.GiveUp);
     }
 

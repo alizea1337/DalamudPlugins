@@ -71,6 +71,29 @@ internal sealed class CraftMaterialBudget
         }
     }
 
+    /// <summary>
+    /// With inventory counting off a run never crafts with what the player had, so that replaces no material and covers no need:
+    /// taken out of the counts, and returned (it stays in the bags on top of what the budget keeps).
+    /// </summary>
+    /// <param name="runs">How many of an item in this quality the run itself brought in.</param>
+    public static (Dictionary<uint, int> All, Dictionary<uint, int> Hq) LeaveOutPlayersOwn(Dictionary<uint, int> bags, Dictionary<uint, int> hq,
+        Func<uint, bool, int> runs)
+    {
+        var (own, ownHq) = (new Dictionary<uint, int>(), new Dictionary<uint, int>());
+        foreach (var (id, count) in bags.ToList())
+        {
+            var high = Math.Max(0, hq.GetValueOrDefault(id) - runs(id, true));
+            var all = high + Math.Max(0, count - hq.GetValueOrDefault(id) - runs(id, false));
+            if (all == 0) continue;
+            own[id] = all;
+            bags[id] = count - all;
+            if (high == 0) continue;
+            ownHq[id] = high;
+            hq[id] -= high;
+        }
+        return (own, ownHq);
+    }
+
     public static CraftMaterialBudget? Build(IGameCatalog catalog, LogRecipeNeeds book, Order order, Dictionary<uint, int> bags,
         Dictionary<uint, int> hq, PlannerOptions options, Func<uint, RecipeInfo?>? exactRecipe = null, Dictionary<uint, OrderUse>? planned = null)
     {

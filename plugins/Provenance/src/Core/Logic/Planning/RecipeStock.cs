@@ -8,7 +8,7 @@ namespace Provenance.Core.Logic.Planning;
 /// reach a synthesis. After the retainer visit only items actually in the bags count.</summary>
 internal sealed class RecipeStock
 {
-    private readonly IReadOnlyDictionary<uint, int>? excluded;
+    private readonly IReadOnlyDictionary<uint, int>? excluded, excludedHq;
     /// <summary>Items reserved for another activity (a levequest's hand-in): never planned with.</summary>
     private readonly IReadOnlyDictionary<uint, int>? held;
     private readonly HashSet<uint> completed = [];
@@ -24,14 +24,23 @@ internal sealed class RecipeStock
 
     /// <param name="held">Items reserved for another activity, both qualities together.</param>
     /// <param name="starting">With inventory counting off: the player's own items (<see cref="StartingBags"/>); null: all that is in the bags now.</param>
+    /// <param name="startingHq">The high-quality part of <paramref name="starting"/>.</param>
     public RecipeStock(IReadOnlyDictionary<uint, int> bags, bool countInventory, IReadOnlyDictionary<uint, int>? retainers,
-        IReadOnlyDictionary<uint, int>? held = null, IReadOnlyDictionary<uint, int>? starting = null)
+        IReadOnlyDictionary<uint, int>? held = null, IReadOnlyDictionary<uint, int>? starting = null, IReadOnlyDictionary<uint, int>? startingHq = null)
     {
+        excludedHq = startingHq;
         Bags = bags;
         this.held = held is { Count: > 0 } ? held : null;
         excluded = countInventory ? null : new Dictionary<uint, int>(starting ?? bags);
         withdrawals = retainers;
         Available = Count();
+    }
+
+    /// <summary>With inventory counting off: how many of an item in this quality are the player's own and stay in the bags.</summary>
+    public int PlayersOwn(uint item, bool hq)
+    {
+        var high = excludedHq?.GetValueOrDefault(item) ?? 0;
+        return excluded == null ? 0 : hq ? high : System.Math.Max(0, excluded.GetValueOrDefault(item) - high);
     }
 
     /// <summary>One non-scrip synthesis earns the log entry. With inventory counting off,
@@ -100,15 +109,15 @@ internal sealed class RecipeStock
     public HashSet<uint> NewStacks(Plan plan, System.Func<uint, (int Part, int Free)?>? armoury = null)
     {
         var taken = new Dictionary<int, int>();
-        return plan.Lines.Where(l => l.Needed > 0 && !Items.IsCrystal(l.ItemId)
-                && (Bags.GetValueOrDefault(l.ItemId) == 0 || ToWithdraw(l) > 0) && !ToArmoury(l))
+        return plan.Lines.Where(l => l.Needed > 0 && !Items.IsCrystal(l.ItemId) && (NewGear(l) ?? Bags.GetValueOrDefault(l.ItemId) == 0 || ToWithdraw(l) > 0))
             .Select(l => l.ItemId).ToHashSet();
 
-        bool ToArmoury(PlanLine l)
+        // Gear doesn't stack: the piece to be made needs a place of its own whatever is in the bags already. Null for anything else.
+        bool? NewGear(PlanLine l)
         {
-            if (!l.IsTarget || armoury?.Invoke(l.ItemId) is not var (part, free)
-                || plan.Lines.Any(other => other.Recipe?.Ingredients.Any(i => i.ItemId == l.ItemId) == true)) return false;
-            return (taken[part] = taken.GetValueOrDefault(part) + 1) <= free;
+            if (!l.IsTarget || armoury?.Invoke(l.ItemId) is not var (part, free)) return null;
+            return plan.Lines.Any(other => other.Recipe?.Ingredients.Any(i => i.ItemId == l.ItemId) == true)
+                || (taken[part] = taken.GetValueOrDefault(part) + 1) > free;
         }
     }
 
