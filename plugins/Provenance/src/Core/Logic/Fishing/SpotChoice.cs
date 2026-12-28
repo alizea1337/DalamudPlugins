@@ -238,6 +238,10 @@ public static class SpotChoice
             .ThenByDescending(t => t.Spot.Here).ThenBy(t => t.Spot.TeleportCost).ThenBy(t => t.Spot.SpotId).First();
     }
 
+    /// <summary>How long until the first spot left alone for a while can be tried again, when that comes before the next trip elsewhere; else null.</summary>
+    public static TimeSpan? RestEndsFirst(TimeSpan? nextTrip, IEnumerable<TimeSpan> rests)
+        => rests.Select(r => (TimeSpan?)r).Min() is { } rest && !(nextTrip <= rest) ? rest : null;
+
     /// <summary>
     /// The order to work on fish in, from each fish's best spot: fish with a window first, the one closing
     /// soonest first (it needs the time now); then fish without a window, the spot being fished first (no

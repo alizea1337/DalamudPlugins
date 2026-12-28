@@ -138,6 +138,18 @@ public class LogbookFishingTests
         Assert.True(FishingRecords.WaitElsewhere(TimeSpan.FromDays(2), lead));
     }
 
+    [Fact]
+    public void A_fishing_hole_left_alone_for_a_while_is_looked_at_again_before_a_later_window_elsewhere()
+    {
+        TimeSpan[] rests = [TimeSpan.FromMinutes(9), TimeSpan.FromMinutes(4)];
+        Assert.Equal(TimeSpan.FromMinutes(4), SpotChoice.RestEndsFirst(null, rests));
+        Assert.Equal(TimeSpan.FromMinutes(4), SpotChoice.RestEndsFirst(TimeSpan.FromDays(2), rests));
+        // Another hole can be fished before that, or nothing rests.
+        Assert.Null(SpotChoice.RestEndsFirst(TimeSpan.Zero, rests));
+        Assert.Null(SpotChoice.RestEndsFirst(TimeSpan.FromDays(2), []));
+        Assert.Null(SpotChoice.RestEndsFirst(null, []));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

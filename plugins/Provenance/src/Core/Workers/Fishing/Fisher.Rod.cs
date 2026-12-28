@@ -471,7 +471,13 @@ internal sealed unsafe partial class Fisher
     /// <summary>Every frame while the angler fishes; once its session ends (the rod is in), acts on why it ended.</summary>
     private void FishTick(IGameObject me)
     {
-        if (angler.Failure is { } failure) { Fail(failure, angler.FishOnly); return; }
+        if (angler.Failure is { } failure)
+        {
+            if (angler.UnknownQuestion) Fail(failure, question: true);
+            // The rod doesn't work at all: what is caught with a gig still can be.
+            else GiveUp(angler.FishOnly ? [current!.Value.ItemId] : targets.Select(t => t.ItemId).Where(id => Data.Fish(id) is not { Spear: true }), failure);
+            return;
+        }
         if (angler.Active)
         {
             if (angler.Status.Length > 0) Status = angler.Status;
@@ -512,14 +518,14 @@ internal sealed unsafe partial class Fisher
                 // The bait that ran out can be a predator's (caught first for Fisher's Intuition), not the target's.
                 var missing = angler.MissingBait != 0 ? angler.MissingBait : bait;
                 // The game says there's no bait while the bags hold it (it can't be selected): retrying won't help.
+                var target = current!.Value.ItemId;
                 if (GameState.BagCount(missing) > 0)
                 {
-                    var target = current?.ItemId ?? 0;
                     noBaitStreak = (target, missing, noBaitStreak.Fish == target && noBaitStreak.Bait == missing ? noBaitStreak.Times + 1 : 1);
                 }
                 if (noBaitStreak.Times >= 3)
                 {
-                    Fail(L($"The game keeps saying there's no bait, though {Name(missing)} is in your bags. Select it once by hand, then start again."), fishOnly: true);
+                    GiveUp([target], L($"The game keeps saying there's no bait, though {Name(missing)} is in your bags. Select it once by hand, then start again."));
                     return;
                 }
                 // Reel in, then buy more (or fall back to Versatile Lure), then come back.

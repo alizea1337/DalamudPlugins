@@ -453,7 +453,7 @@ internal sealed unsafe partial class Fisher
     /// </summary>
     private void SpearTick()
     {
-        if (spear.PromptFailed) { Fail(L("A yes/no Provenance doesn't know is up after a catch; answer it, then start again.")); return; }
+        if (spear.PromptFailed) { Fail(L("A yes/no Provenance doesn't know is up after a catch; answer it, then start again."), question: true); return; }
         var now = DateTime.UtcNow;
         if (spear.Gigs != nodeGigs)
         {

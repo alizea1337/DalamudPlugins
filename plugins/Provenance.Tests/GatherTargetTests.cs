@@ -115,19 +115,19 @@ public class GatherTargetTests
         Assert.Equal(new uint[] { 1, 3 }, new[] { fish, ore, fromFish, fromBoth }.Where(t => GatherTargets.NeedsFisher(t, work, reduceFor)).Select(t => t.ItemId));
     }
 
-    /// <summary>The game refused one fish's bait: the fish caught with another bait, or with a gig, can still be had.</summary>
+    /// <summary>The node of one collectable couldn't be reached: what it is reduced to is only lost when no other collectable can bring it.</summary>
     [Fact]
-    public void A_failure_of_one_fish_is_not_the_other_fishes()
+    public void A_reduction_with_another_collectable_to_get_is_not_lost()
     {
         GatherTarget Of(uint item, Supply supply) => new(item, supply, 1, 1);
-        GatherTarget refused = Of(1, Supply.Fish), other = Of(2, Supply.Fish), fromRefused = Of(3, Supply.Reduce), fromOther = Of(4, Supply.Reduce);
-        GatherTarget[] work = [refused, other, Of(31, Supply.Fish), Of(41, Supply.Fish)];
-        var reduceFor = new Dictionary<uint, GatherTarget> { [31] = fromRefused, [41] = fromOther };
-        uint[] FailedWith(uint fish) => new[] { refused, other, fromRefused, fromOther }
-            .Where(t => GatherTargets.NeedsFisher(t, work, reduceFor, only: fish)).Select(t => t.ItemId).ToArray();
+        GatherTarget sand = Of(3, Supply.Reduce), clay = Of(4, Supply.Reduce);
+        GatherTarget[] work = [Of(2, Supply.Gather), Of(31, Supply.Gather), Of(32, Supply.Fish), Of(41, Supply.Gather)];
+        var reduceFor = new Dictionary<uint, GatherTarget> { [31] = sand, [32] = sand, [41] = clay };
 
-        Assert.Equal(new uint[] { 1 }, FailedWith(1));
-        Assert.Equal(new uint[] { 3 }, FailedWith(31));
+        Assert.Equal(new uint[] { 2, 4 }, GatherTargets.Lost([2, 31, 41], work, reduceFor, _ => true));
+        // The fish can't be caught either.
+        Assert.Equal(new uint[] { 2, 3, 4 }, GatherTargets.Lost([2, 31, 41], work, reduceFor, w => w.ItemId != 32));
+        Assert.Empty(GatherTargets.Lost([31], work, reduceFor, _ => true));
     }
 
     /// <summary>The recipes know what a collectable is reduced to, not the collectable: its node's failure belongs to the former.</summary>

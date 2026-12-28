@@ -358,6 +358,12 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private bool WaitForWindow(LogEntry entry, LogOpportunity opportunity, DateTimeOffset now, DateTimeOffset? runUntil)
     {
+        if (opportunity.RetryAt is { } again)
+        {
+            if (again <= now) return false;
+            TrackWindow(entry, again, again, rest: true);
+            return true;
+        }
         if (opportunity.ArrivesAt >= runUntil && !(opportunity.OpensAt >= runUntil))
         {
             var detail = opportunity.OpensAt is { } opening && opening > now

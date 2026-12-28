@@ -59,6 +59,8 @@ internal sealed partial class Fisher
     private readonly Dictionary<uint, string> reported = new();
     /// <summary>Spots left alone for a while: until when, and why.</summary>
     private readonly Dictionary<uint, (DateTime Until, string Why)> resting = new();
+    /// <summary>Fish that can't be had in this run whatever the spot, and why (see <see cref="GiveUp"/>).</summary>
+    private readonly Dictionary<uint, string> givenUpFish = new();
     /// <summary>Per spot, how often it was left alone because nothing worked there.</summary>
     private readonly Dictionary<uint, int> brokenCounts = new();
     private Dictionary<uint, int> teleportCosts = new();
@@ -71,7 +73,9 @@ internal sealed partial class Fisher
         places.Clear();
         unreachable.Clear();
         reported.Clear();
-        resting.Clear();
+        givenUpFish.Clear();
+        // The Fish Guide takes one catch after another: a spot left alone for one of them rests for the next as well.
+        if (!SingleCatch) resting.Clear();
         brokenCounts.Clear();
         costsAt = default;
         ranked = null;
@@ -278,6 +282,7 @@ internal sealed partial class Fisher
     /// <summary>Why a target can't be fished at all (level, reach, actions, bait, no window within the forecast), or null.</summary>
     private string? Problem(uint itemId, int catches, Func<uint, bool>? canRestock = null, bool checkFunds = false)
     {
+        if (givenUpFish.TryGetValue(itemId, out var gaveUp)) return gaveUp;
         // Caught for reduction, it came in as normal fish (see ObservePlainCatches): fishing on would bring nothing reducible.
         if (plainCatches.GaveUp(itemId)) return minimumCollectability?.Invoke(itemId) > 0 ? UnpaidFish() : L("it came in as normal fish, not as collectables, and only collectables can be reduced");
         var p = Places(itemId);
@@ -301,19 +306,25 @@ internal sealed partial class Fisher
             ? L($"bring {string.Join(L(" and "), bait.Buy.Select(b => Name(b.ItemId)))} or allow enough gil to buy the bait") : null;
     }
 
-    /// <summary>The first trip for one catch, using the same spot, weather, preparation and bait checks as the worker.</summary>
-    public (double TravelCost, TimeSpan DepartsIn, TimeSpan? OpensIn, TimeSpan? ArrivesIn, TimeSpan? ClosesIn, string? Problem) InspectCatch(
+    /// <summary>
+    /// The first trip for one catch, using the same spot, weather, preparation and bait checks as the worker. RetryIn: a spot left alone
+    /// for a while can be tried again before anything else could be done for it.
+    /// </summary>
+    public (double TravelCost, TimeSpan DepartsIn, TimeSpan? OpensIn, TimeSpan? ArrivesIn, TimeSpan? ClosesIn, string? Problem, TimeSpan? RetryIn) InspectCatch(
         uint itemId, DateTimeOffset now, Func<uint, bool> canRestock)
     {
-        if (Problem(itemId, 1, canRestock, checkFunds: true) is { } why) return (0, default, null, null, null, why);
+        if (Problem(itemId, 1, canRestock, checkFunds: true) is { } why) return (0, default, null, null, null, why, null);
         var f = Data.Fish(itemId)!;
         var here = Services.ClientState.TerritoryType;
         var spots = Places(itemId).Spots.Select(p => Candidate(itemId, f, p, now, here)).ToList();
-        return SpotChoice.NextTrip(spots, Lead(f), Following) is { } trip
+        var next = SpotChoice.NextTrip(spots, Lead(f), Following);
+        var rests = spots.Where(s => s.Resting && s.Wait != null && !IsBroken(s.SpotId)).Select(s => resting[s.SpotId].Until - DateTime.UtcNow);
+        if (SpotChoice.RestEndsFirst(next?.In, rests) is { } again) return (0, default, null, null, null, null, again);
+        return next is { } trip
             ? (trip.Spot.Here ? trip.Spot.TravelTime.GetValueOrDefault().TotalSeconds : 10_000d + trip.Spot.TeleportCost,
                 trip.In, trip.Spot.Timed ? trip.Spot.Wait : null, trip.In + trip.Spot.TravelTime,
-                trip.Spot is { Timed: true, Wait.Ticks: 0 } ? trip.Spot.Closes : null, null)
-            : (0, default, null, null, null, L("no fishing window at a reachable spot within the forecast"));
+                trip.Spot is { Timed: true, Wait.Ticks: 0 } ? trip.Spot.Closes : null, null, null)
+            : (0, default, null, null, null, L("no fishing window at a reachable spot within the forecast"), null);
 
         SpotCandidate? Following(SpotCandidate closing) => Data.Spot(closing.SpotId) is { } spot
             ? Candidate(itemId, f, PlaceOf(f, spot, now + closing.Closes), now, here) : null;
@@ -401,7 +412,7 @@ internal sealed partial class Fisher
         var picks = Ranked(fresh: true);
         if (needed.All(t => unreachable.ContainsKey(t.ItemId)))
         {
-            var why = string.Join("; ", needed.Select(t => $"{Name(t.ItemId)} ({unreachable[t.ItemId]})"));
+            var why = string.Join("; ", needed.GroupBy(t => unreachable[t.ItemId], t => Name(t.ItemId)).Select(g => $"{string.Join(", ", g)} ({g.Key})"));
             Fail(needed.Count == 1 ? L($"Can't fish {why}. Get it yourself.") : L($"Can't fish {why}. Get them yourself."));
             return;
         }
@@ -439,6 +450,14 @@ internal sealed partial class Fisher
             }
         }
         return best is { } b ? L($"Waiting for {b.Text}") : L("No fish left bites within the forecast");
+    }
+
+    /// <summary>These fish can't be had in this run whatever the spot: what's out comes in, and the others go on.</summary>
+    private void GiveUp(IEnumerable<uint> fishes, string why)
+    {
+        foreach (var id in fishes) givenUpFish.TryAdd(id, why.TrimEnd('.'));
+        ranked = null;
+        Settle(Step.Choose);
     }
 
     private void SetTarget(Pick pick)

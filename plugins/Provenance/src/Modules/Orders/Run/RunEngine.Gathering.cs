@@ -120,9 +120,15 @@ internal sealed partial class RunEngine
         {
             // Nothing still needed can be reached: a batch leaves out only the entries that need it. Other failures
             // (no gearset, a ticket, a trip) belong to the run, so FailedItems stays empty for them.
-            FailedItems = GatherTargets.Results(Gather.FailedItems, reduceFor);
-            Stop(failure, true, now: true);
-            return;
+            var failed = Gather.FailedItems;
+            var lost = GatherTargets.Lost(failed, workTargets, reduceFor, Reachable);
+            // A fish reduced to the same may still bring what the gatherer couldn't: with nothing else to gather, the fisher goes on for it.
+            if (failed.Count == 0 || lost.Count > 0 || workTargets.Any(t => t.Supply != Supply.Fish && WorkLeft(t) > 0 && !failed.Contains(t.ItemId)))
+            {
+                FailedItems = lost.Count > 0 ? lost : GatherTargets.Results(failed, reduceFor);
+                Stop(failure, true, now: true);
+                return;
+            }
         }
         // Let the land worker observe the result of its accepted click before handing its targets to another worker.
         if (hosted && worker == Worker.Land && Gather.OpeningNode) { Detail = Gather.Status; return; }
@@ -139,8 +145,19 @@ internal sealed partial class RunEngine
         }
         if (Fish.Failure is { } fishFailure)
         {
-            // The rest can still be had: a batch leaves out only the entries that need the fish, or any fish when none can be caught.
-            FailedItems = Targets.Where(t => Left(t) > 0 && (!Reachable(t) || GatherTargets.NeedsFisher(t, workTargets, reduceFor, only: Fish.FailedFish))).Select(t => t.ItemId).ToArray();
+            if (hosted)
+            {
+                // The rod and the spearfishing window are put away first, which the fisher has a time limit for: nothing else starts beside them.
+                if (!Fish.Idle)
+                {
+                    Headline = L("Reeling in");
+                    Detail = fishFailure;
+                    return;
+                }
+                windDownNeedsReview |= Fish.GearOut;
+            }
+            // The rest can still be had: a batch leaves out only the entries that need the fisher.
+            FailedItems = Targets.Where(t => Left(t) > 0 && (!Reachable(t) || GatherTargets.NeedsFisher(t, workTargets, reduceFor))).Select(t => t.ItemId).ToArray();
             Stop(fishFailure, true, now: true);
             return;
         }
@@ -436,7 +453,7 @@ internal sealed partial class RunEngine
             Supply.Fish => !Fish.Unreachable.Contains(t.ItemId),
             // An item from reduction: any of its collectables that a worker can still get.
             Supply.Reduce => workTargets.Any(w => reduceFor.TryGetValue(w.ItemId, out var r) && r.ItemId == t.ItemId && Reachable(w)),
-            _ => !Gather.Unreachable.Contains(t.ItemId),
+            _ => Gather.Failure == null && !Gather.Unreachable.Contains(t.ItemId),
         };
 
     /// <summary>

@@ -49,8 +49,10 @@ internal sealed class LogScan(IReadOnlyList<LogEntry> entries)
 }
 
 /// <param name="ClosesAt">When the window open now closes; null without one (or before it opens).</param>
+/// <param name="RetryAt">Every place that could do has to rest: when the first can be tried again.</param>
 internal readonly record struct LogOpportunity(double TravelCost = 0, DateTimeOffset? OpensAt = null,
-    string? Blocked = null, DateTimeOffset? DepartsAt = null, DateTimeOffset? ArrivesAt = null, DateTimeOffset? ClosesAt = null);
+    string? Blocked = null, DateTimeOffset? DepartsAt = null, DateTimeOffset? ArrivesAt = null, DateTimeOffset? ClosesAt = null,
+    DateTimeOffset? RetryAt = null);
 
 /// <summary>A worker can finish its physical action before the game publishes completion of the log entry.</summary>
 internal interface ILogWorker

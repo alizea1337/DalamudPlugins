@@ -45,7 +45,7 @@ internal sealed partial class RunEngine
         if (LandHasWork()) return (Worker.Land, true);
         if (fishNow) return (Worker.Fish, true);
 
-        var landLeft = workTargets.Any(t => t.Supply != Supply.Fish && WorkLeft(t) > 0 && !Gather.Unreachable.Contains(t.ItemId));
+        var landLeft = workTargets.Any(t => t.Supply != Supply.Fish && WorkLeft(t) > 0 && Reachable(t));
         var fishLeft = fishWaits.Keys.Any(id => !Fish.Unreachable.Contains(id));
         if (landLeft != fishLeft) return (landLeft ? Worker.Land : Worker.Fish, false);
         if (!landLeft) return (null, false);
@@ -103,7 +103,7 @@ internal sealed partial class RunEngine
         var lead = GatheringLead;
         foreach (var t in workTargets)
         {
-            if (t.Supply == Supply.Fish || WorkLeft(t) <= 0 || Gather.Unreachable.Contains(t.ItemId)) continue;
+            if (t.Supply == Supply.Fish || WorkLeft(t) <= 0 || !Reachable(t)) continue;
             if (!Timed(t))
             {
                 if (Gather.Resting(t.ItemId)) continue;

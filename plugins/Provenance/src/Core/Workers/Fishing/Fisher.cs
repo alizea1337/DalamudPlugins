@@ -181,10 +181,9 @@ internal sealed unsafe partial class Fisher : IDisposable
     public int Caught(uint itemId) => caught.GetValueOrDefault(itemId);
     /// <summary>Why the fisher gave up (no gearset, no bait anywhere, nothing reachable); the run stops on it.</summary>
     public string? Failure { get; private set; }
-    /// <summary>The one fish the <see cref="Failure"/> belongs to; 0 when no fish can be caught.</summary>
-    public uint FailedFish { get; private set; }
-    /// <summary>The <see cref="Failure"/> is a trip for bait the player has to look at (<see cref="Shopper.NeedsReview"/>).</summary>
-    public bool PurchaseNeedsReview => Failure != null && shopper.NeedsReview;
+    /// <summary>The <see cref="Failure"/> is one the player has to look at: a trip for bait (<see cref="Shopper.NeedsReview"/>), or a question after a catch.</summary>
+    public bool NeedsReview => Failure != null && (unknownQuestion || shopper.NeedsReview);
+    private bool unknownQuestion;
     /// <summary>Has fish to work on and isn't paused (nor stopped and only reeling in).</summary>
     public bool Running => step is not (Step.Idle or Step.Paused or Step.Ending) && targets.Any(t => left(t) > 0);
     /// <summary>Paused, with the rod reeled in and the spearfishing window closed.</summary>
@@ -337,7 +336,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     private void ResetRun()
     {
         Failure = null;
-        FailedFish = 0;
+        unknownQuestion = false;
         Status = "";
         Waiting = false;
         pausing = false;
@@ -590,6 +589,8 @@ internal sealed unsafe partial class Fisher : IDisposable
         Waiting = false;
         current = null;
         if (ProtectManualGear) { targets.Clear(); RestockBait = 0; }
+        // Whether the fish can be caught another time is looked at afresh.
+        if (SingleCatch) givenUpFish.Clear();
         Status = "";
         if (reelIn && !manual && OurGearPending)
         {
@@ -776,7 +777,7 @@ internal sealed unsafe partial class Fisher : IDisposable
 
     /// <summary>
     /// Collector's Glove on for a fish caught to be reduced, off for anything else (an order counts normal fish).
-    /// True while switching it (wait), or when the fisher gave up because it wouldn't come on.
+    /// True while switching it (wait), or when those fish were given up because it wouldn't come on.
     /// </summary>
     private bool SetCollect(uint itemId)
     {
@@ -786,7 +787,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         {
             collectTries = 0;
             if (!on) return false; // left on: the angler keeps whatever the collectable prompt asks about
-            Fail(L("Couldn't turn Collector's Glove on, which fish caught for aetherial reduction need."));
+            GiveUp(targets.Select(t => t.ItemId).Where(id => collect(id)), L("Couldn't turn Collector's Glove on, which fish caught for aetherial reduction need."));
             return true;
         }
         if (!GatherActions.Use(FishAccess.Collect)) { Wait(0.5); return true; }
@@ -1033,9 +1034,10 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// Gives up: the run stops on <see cref="Failure"/> (the first reason is kept). What the fisher has out is put
     /// away on the ticks the run keeps giving (<see cref="Step.Ending"/>, <see cref="Busy"/> meanwhile), then Idle.
     /// </summary>
-    private void Fail(string message, bool fishOnly = false)
+    /// <param name="question">A question nobody but the player can answer is up.</param>
+    private void Fail(string message, bool question = false)
     {
-        if (Failure == null) FailedFish = fishOnly ? current?.ItemId ?? 0 : 0;
+        unknownQuestion |= question;
         Failure ??= message;
         Stop();
         Status = Failure;

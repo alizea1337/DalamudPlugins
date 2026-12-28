@@ -242,7 +242,7 @@ internal sealed partial class RunEngine
         if (hosted)
         {
             if (Stage == RunStage.Vendors && Shopper.NeedsReview) errandReview = Shopper.Failure;
-            if (Stage == RunStage.Gather && Fish.PurchaseNeedsReview) errandReview = Fish.Failure;
+            if (Stage == RunStage.Gather && Fish.NeedsReview) errandReview = Fish.Failure;
             if (Stage == RunStage.Learn && buyingBooks && (Books.NeedsReview || Books.Unsettled)) errandReview = Books.Failure;
             if (Stage == RunStage.TurnIn && (TurnIn.NeedsReview || TurnIn.Unsettled)) errandReview = TurnIn.Failure;
             if (Stage == RunStage.Retainers && plans.LogStock != null && Retainers.NeedsReview)

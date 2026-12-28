@@ -227,6 +227,8 @@ internal sealed unsafe class Angler : IDisposable
     public string? Failure { get; private set; }
     /// <summary>The <see cref="Failure"/> is this fish's alone (its bait, its level, its predators): another can still be tried.</summary>
     public bool FishOnly { get; private set; }
+    /// <summary>The <see cref="Failure"/> is a question after a catch that isn't one of the game's known ones: the player answers it.</summary>
+    public bool UnknownQuestion { get; private set; }
     /// <summary>Why the last session ended; <see cref="AnglerSignal.None"/> while one runs.</summary>
     public AnglerSignal Signal { get; private set; }
     /// <summary>A session runs (including reeling in at its end).</summary>
@@ -267,6 +269,7 @@ internal sealed unsafe class Angler : IDisposable
         Signal = AnglerSignal.None;
         Failure = null;
         FishOnly = false;
+        UnknownQuestion = false;
         Active = false;
         Casts = 0;
         MissingBait = 0;
@@ -489,6 +492,7 @@ internal sealed unsafe class Angler : IDisposable
             if (wait.Expired)
             {
                 promptWait.Reset();
+                UnknownQuestion = true;
                 Fail(L("A yes/no Provenance doesn't know is up after a catch; answer it, then start again."));
             }
             return;

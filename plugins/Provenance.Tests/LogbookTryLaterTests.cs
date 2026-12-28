@@ -45,6 +45,24 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
+    public void An_entry_whose_only_place_has_to_rest_is_tried_again_without_a_resume()
+    {
+        var worker = new Worker();
+        worker.Routes[Near.Id] = new(RetryAt: Now.AddMinutes(6));
+        var run = Make(worker, Near, Far);
+        Frames(run, Now);
+        Assert.Equal([Far.Id], worker.Starts.Select(s => s.Id));
+
+        worker.Credit[Far.Id] = worker.Finished = true;
+        Frames(run, Now.AddMinutes(2));
+        Assert.False(run.Paused);
+        Assert.StartsWith("Couldn't get Copper Ore for now. Trying again at ", run.Status);
+
+        Frames(run, Now.AddMinutes(6));
+        Assert.Equal([Far.Id, Near.Id], worker.Starts.Select(s => s.Id));
+    }
+
+    [Fact]
     public void An_entry_recorded_while_others_were_worked_on_is_not_waited_for()
     {
         var worker = new Worker();

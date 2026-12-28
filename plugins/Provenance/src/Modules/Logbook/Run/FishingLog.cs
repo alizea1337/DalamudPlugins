@@ -86,6 +86,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
             return new(Blocked: L($"Learn {catalog.ItemName(tome)} first."));
         var trip = Worker.InspectCatch(entry.ItemId, GameState.ScheduleNow, CanExchange);
         if (trip.Problem is { } why) return new(Blocked: why);
+        if (trip.RetryIn is { } rest) return new(RetryAt: now + rest);
         return new(trip.TravelCost, now + trip.OpensIn, DepartsAt: now + trip.DepartsIn, ArrivesAt: now + trip.ArrivesIn, ClosesAt: now + trip.ClosesIn);
     }
 
@@ -141,7 +142,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
         {
             // The fisher has already begun reeling in on failure.
             failure ??= why;
-            NeedsReview |= fisher.PurchaseNeedsReview;
+            NeedsReview |= fisher.NeedsReview;
             stopping = true;
         }
         if (stopping && fisher.Idle)
