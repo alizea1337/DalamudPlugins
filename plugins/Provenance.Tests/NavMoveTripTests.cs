@@ -1417,14 +1417,18 @@ public class NavMoveTripTests
         Assert.InRange(Vector2.Distance(new(sim.At.X, sim.At.Z), new(0.3f, 0.2f)), 0f, 0.6f);
     }
 
-    [Fact]
-    public void AStraightClimbInFlightFliesOnWithoutHoveringForItsPitch()
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(90f)] // the way on leads off to the side, or back: the mount climbed as it stood and hovered to come round
+    [InlineData(180f)]
+    [InlineData(-135f)]
+    public void AStraightClimbInFlightFliesOnWithoutHovering(float offDegrees)
     {
         // Heritage Found, a climb up a cliff face on the way from a node (from a tester's log, 15:35): the corner lies almost
         // straight above, the way on from it is nearly level. The steering's pitch, set to the straight climb, came back from it
         // once the corner was passed, and the mount hovered half a second for it.
         var points = new Vector3[] { new(-220.1f, 40f, -577.3f), new(-220.4f, 49.1f, -577.8f), new(-227.7f, 49.4f, -578.8f), new(-260f, 52f, -598f) };
-        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 20f, Facing = Heading.Of(points[2] - points[1]) };
+        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 20f, Facing = Heading.Wrap(Heading.Of(points[2] - points[1]) + offDegrees * MathF.PI / 180) };
         var plan = new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null);
         var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = sim.At, Flying = true }, plan);
 
@@ -1434,6 +1438,41 @@ public class NavMoveTripTests
         Assert.True(lastLift >= 0, "Did not climb straight.");
         var held = sim.Orders.Skip(lastLift + 1).Count(o => !o.Move);
         Assert.True(held == 0, $"Hovered {held} frames after the climb.");
+        // The climb itself keeps facing as it did; from its top the mount flies straight for the next corner.
+        Assert.All(sim.Orders.Where(o => o.Lift), o => Assert.Equal(sim.Orders[lastLift].Heading, o.Heading, 3));
+        Assert.InRange(MathF.Abs(Heading.Wrap(sim.Orders[lastLift + 1].Heading - Heading.Of(points[2] - points[1]))), 0, 10 * MathF.PI / 180);
+    }
+
+    [Fact]
+    public void ALiftDownIntoWaterStillComesRoundBeforeItSwimsOn()
+    {
+        var points = new Vector3[] { new(0, 6, 0), new(0, -8f, 0), new(0, -9f, 60) };
+        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 20f, Facing = MathF.PI };
+        var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = sim.At, Flying = true },
+            new TripPlan([new TripLeg(LegKind.Fly, points, AirMode.Either)], false, "", null));
+        // Under water in the frame after the lift, at the corner already.
+        sim.Run(trip, 8, _ => sim.At.Y < -3f);
+        Assert.True(sim.Orders[^1].Lift);
+        (sim.Flying, sim.Diving, sim.At) = (false, true, new Vector3(0, -8f, 0));
+        var before = sim.Orders.Count;
+        sim.Run(trip, 0.1);
+        Assert.All(sim.Orders.Skip(before), o => Assert.False(o.Move));
+    }
+
+    [Fact]
+    public void ALiftLetGoShortOfItsCornerFliesOnForTheCornerWithoutHovering()
+    {
+        // The wind (or a cliff it brushes) carries the lift off across until the climb is let go: on to the corner from there.
+        var points = new Vector3[] { new(0, 0, 0), new(0, 30f, 0), new(0, 32f, 60) };
+        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 20f, LiftDrift = new Vector3(0, 0, 1.2f) };
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null);
+        var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = sim.At, Flying = true }, plan);
+
+        sim.Run(trip, 8, _ => sim.At.Z > 30f);
+        Assert.True(sim.At.Z > 30f, $"Did not fly on, stopped at {sim.At}.");
+        var firstLift = sim.Orders.FindIndex(o => o.Lift);
+        Assert.True(firstLift >= 0, "Did not climb straight.");
+        Assert.All(sim.Orders.Skip(firstLift), o => Assert.True(o.Move));
     }
 
     [Fact]

@@ -566,6 +566,27 @@ public class NavTakeOffTests
         Assert.Contains(free.Samples, s => s.What == MoveMeasure.TakeOffMovingAutoYalms);
     }
 
+    [Theory]
+    [InlineData(true)] // a flat climber comes in under the ramp's end and climbs straight up to it
+    [InlineData(false)] // one that climbs as told flies through it
+    public void AWayThatTurnsBackAtTheRampsEndIsFlownOnWithoutAHoverAfterTheClimb(bool flatClimber)
+    {
+        var r = FromTheGround();
+        var plan = Plan(new Field(), r, TripVariation.ExactMode);
+        var end = plan.Legs[0].Points[plan.Legs[0].Ramp!.End];
+        var on = end + new Vector3(60, 3, -20);
+        plan = plan with { Legs = [plan.Legs[0] with { Points = [.. plan.Legs[0].Points.Take(plan.Legs[0].Ramp!.End + 1), on] }] };
+        var trip = new Trip(r with { To = on }, 3, openAhead: null, exact: true);
+        trip.Planned(plan, 0);
+        var pilot = new Pilot(Start, 0, manual: false) { ClimbCapDegrees = flatClimber ? 18 : null };
+        for (var i = 0; i < 12 * 30 && !trip.Over && pilot.At.X < 30; i++) pilot.Step(trip);
+
+        Assert.True(pilot.At.X >= 30, $"did not fly on, last at {pilot.At}");
+        var lifted = pilot.Frames.FindLastIndex(f => f.Order.Lift);
+        Assert.Equal(flatClimber, lifted >= 0);
+        if (flatClimber) Assert.All(pilot.Frames.Skip(lifted), f => Assert.True(f.Order.Move, $"hovered at {f.At}"));
+    }
+
     [Fact]
     public void WithAGroundRunTheCharacterRidesItThenTakesOffMoving()
     {
