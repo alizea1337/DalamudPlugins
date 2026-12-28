@@ -243,6 +243,22 @@ public class PlannerTests
     }
 
     [Fact]
+    public void An_order_is_crafted_line_by_line_even_when_that_changes_job_more_often()
+    {
+        // Two armours that each need a smith's part. Log entries group the parts (ExactRecipePlanTests); an order keeps the player's order.
+        var catalog = new FakeCatalog();
+        const uint partA = 700, partB = 701, armourA = 710, armourB = 711;
+        catalog.AddRecipe(partA, Job.Blacksmith, 5, 1, (Ore, 1));
+        catalog.AddRecipe(partB, Job.Blacksmith, 5, 1, (Ore, 2));
+        catalog.AddRecipe(armourA, Job.Armorer, 5, 1, (partA, 1));
+        catalog.AddRecipe(armourB, Job.Armorer, 5, 1, (partB, 1));
+
+        var plan = Planner.Build(OrderOf((armourA, 1), (armourB, 1)), catalog, new Dictionary<uint, int>(), new PlannerOptions());
+
+        Assert.Equal(new[] { partA, armourA, partB, armourB }, plan.CraftSteps.Select(s => s.ItemId));
+    }
+
+    [Fact]
     public void Owned_intermediates_cut_the_tree_below_them()
     {
         var plan = Build(OrderOf((Bow, 1)), new Dictionary<uint, int> { [Lumber] = 2, [Rivets] = 5 });
