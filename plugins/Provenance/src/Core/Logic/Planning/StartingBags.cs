@@ -11,6 +11,7 @@ namespace Provenance.Core.Logic.Planning;
 internal sealed class StartingBags
 {
     private IReadOnlyDictionary<uint, int>? counts;
+    private IReadOnlyDictionary<uint, int> collectables = new Dictionary<uint, int>();
 
     /// <summary>How many of them are high quality.</summary>
     public IReadOnlyDictionary<uint, int> Hq { get; private set; } = new Dictionary<uint, int>();
@@ -21,15 +22,30 @@ internal sealed class StartingBags
     /// </summary>
     /// <param name="bags">Both qualities together.</param>
     /// <param name="hq">The high-quality part of them.</param>
-    public IReadOnlyDictionary<uint, int> In(IReadOnlyDictionary<uint, int> bags, IReadOnlyDictionary<uint, int>? hq = null)
+    /// <param name="collectables">The collectables in the bags, which <paramref name="bags"/> leaves out.</param>
+    public IReadOnlyDictionary<uint, int> In(IReadOnlyDictionary<uint, int> bags, IReadOnlyDictionary<uint, int>? hq = null,
+        IReadOnlyDictionary<uint, int>? collectables = null)
+    {
+        collectables ??= new Dictionary<uint, int>();
+        this.collectables = counts == null ? collectables
+            : this.collectables.ToDictionary(c => c.Key, c => Math.Min(c.Value, collectables.GetValueOrDefault(c.Key)));
+        (var all, Hq) = Of(bags, hq);
+        return counts = all;
+    }
+
+    /// <summary>How many collectables of an item in the bags are the player's own.</summary>
+    public int Collectable(uint item) => collectables.GetValueOrDefault(item);
+
+    /// <summary>The player's own among these bags, without the bags counting as a batch's start.</summary>
+    public (IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq) Of(IReadOnlyDictionary<uint, int> bags, IReadOnlyDictionary<uint, int>? hq = null)
     {
         hq ??= new Dictionary<uint, int>();
         var (before, beforeHq) = (counts ?? bags, counts == null ? hq : Hq);
-        Hq = before.Keys.Select(id => (id, Amount: Math.Min(beforeHq.GetValueOrDefault(id), hq.GetValueOrDefault(id))))
+        var high = before.Keys.Select(id => (id, Amount: Math.Min(beforeHq.GetValueOrDefault(id), hq.GetValueOrDefault(id))))
             .Where(c => c.Amount > 0).ToDictionary(c => c.id, c => c.Amount);
-        return counts = before.Select(c => (c.Key, Amount: Hq.GetValueOrDefault(c.Key) + Math.Min(
+        return (before.Select(c => (c.Key, Amount: high.GetValueOrDefault(c.Key) + Math.Min(
                 c.Value - beforeHq.GetValueOrDefault(c.Key), bags.GetValueOrDefault(c.Key) - hq.GetValueOrDefault(c.Key))))
-            .Where(c => c.Amount > 0).ToDictionary(c => c.Key, c => c.Amount);
+            .Where(c => c.Amount > 0).ToDictionary(c => c.Key, c => c.Amount), high);
     }
 
     /// <summary>A new expedition, or the player had the character to themselves: what the bags hold next is theirs.</summary>

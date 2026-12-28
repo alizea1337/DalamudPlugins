@@ -118,6 +118,7 @@ internal sealed class LogOutputLedger
         }
         if (bags.SequenceEqual(last)) { Settle(now); return; }
         var moved = Moved(bags);
+        Dictionary<(uint Id, bool Hq), int>? theirs = null;
         // A move, a split or a sort can look like an acquisition at its destination. Discard simultaneous
         // increases of the same kind whenever units left a slot. Debits use the run's units first.
         for (var i = 0; i < Slots; i++)
@@ -130,6 +131,11 @@ internal sealed class LogOutputLedger
             var key = (old.ItemId, old.HighQuality);
             pending[key] = new(now + ResultWindow) { Debited = true };
             var remaining = owned.GetValueOrDefault(i) - left;
+            if (remaining < 0)
+            {
+                theirs ??= [];
+                theirs[key] = theirs.GetValueOrDefault(key) - Math.Max(remaining, -left);
+            }
             // Used up in place, the rest is still the run's. When the same item grew elsewhere in this look, stacks were moved,
             // split or swapped, and what lies here now can be the player's.
             if (remaining > 0 && !Grew(bags, key)) owned[i] = remaining;
@@ -144,8 +150,34 @@ internal sealed class LogOutputLedger
             RecordGain((next.ItemId, next.HighQuality), i, gain, now, workingOn?.Invoke(next.ItemId), physical: true);
         }
         foreach (var (slot, amount) in moved) owned[slot] = amount;
+        if (theirs != null)
+            foreach (var (key, taken) in theirs) MakeUp(key, Math.Min(taken, Units(last, key) - Units(bags, key)), bags);
         bags.CopyTo(last);
         Settle(now);
+    }
+
+    /// <summary>
+    /// The game chooses the stack a craft takes from. What it took from the player's is made up from the run's, or selling the run's stack
+    /// would leave the player with less than they had.
+    /// </summary>
+    private void MakeUp((uint Id, bool Hq) key, int amount, ReadOnlySpan<LogBagItem> bags)
+    {
+        foreach (var (slot, units) in owned)
+        {
+            if (amount <= 0) return;
+            if (bags[slot].ItemId != key.Id || bags[slot].HighQuality != key.Hq) continue;
+            if (units > amount) owned[slot] = units - amount;
+            else owned.Remove(slot);
+            amount -= units;
+        }
+    }
+
+    private static int Units(ReadOnlySpan<LogBagItem> bags, (uint Id, bool Hq) key)
+    {
+        var units = 0;
+        foreach (var item in bags)
+            if (item.ItemId == key.Id && item.HighQuality == key.Hq) units += item.Quantity;
+        return units;
     }
 
     private bool Grew(ReadOnlySpan<LogBagItem> bags, (uint Id, bool Hq) key)
@@ -168,6 +200,8 @@ internal sealed class LogOutputLedger
         var moved = new List<(int, int)>();
         foreach (var (stack, count) in left)
         {
+            // Some were used up as well: which of them can't be told.
+            if (Units(last, (stack.ItemId, stack.HighQuality)) > Units(bags, (stack.ItemId, stack.HighQuality))) continue;
             var gone = 0;
             var places = new List<int>();
             for (var i = 0; i < Slots; i++)

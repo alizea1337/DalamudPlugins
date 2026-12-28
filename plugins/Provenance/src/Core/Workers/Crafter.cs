@@ -339,6 +339,8 @@ internal sealed unsafe class Crafter
     public bool MidCraft => step is Step.Synthesize or Step.Acting or Step.WaitResult || quick != null;
     /// <summary>The synthesis button was pressed and its result is still outstanding.</summary>
     public bool SynthesisUnderWay => MidCraft && (result != null || quick is { Started: true });
+    /// <summary>A synthesis, or Quick Synthesis' count dialog, that a stop sees out first.</summary>
+    public bool MustSettleFirst => SynthesisUnderWay || quick is { Opening: true };
 
     private CraftHandoff Handoff => CraftRepair.Handoff(doneThisJob, Current?.Crafts, pauseRequested);
     /// <summary>A final result is counted but its repair and handover still need ticks.</summary>
@@ -1419,7 +1421,7 @@ internal sealed unsafe class Crafter
         var previousNotice = gear.Notice;
         var available = (IngredientCount(id, false), IngredientCount(id, true));
         var action = notebookReady
-            ? gear.Tick(Addon("RecipeNote"), SelectedEntry(), available, job.RequireHq, runHq.Unused(id))
+            ? gear.Tick(Addon("RecipeNote"), SelectedEntry(), available, job.RequireHq, runHq.Unused(id), PlayersOwn?.Invoke(id, false) > 0)
             : gear.Tick(null, null, available, job.RequireHq, runHq.Unused(id));
         if (action == GearAction.Ready) return true;
         var name = core.Plans.Catalog!.ItemName(id);
@@ -1585,7 +1587,7 @@ internal sealed unsafe class Crafter
     private void StartQuick()
     {
         var job = Current!;
-        quick = new QuickSynthesizer(job.Recipe, quickBatch);
+        quick = new QuickSynthesizer(job.Recipe, quickBatch, id => IngredientCount(id, false));
         quickBatch = 0;
         quickCredited = 0;
         CurrentAction = L("Quick Synthesis");

@@ -78,6 +78,14 @@ internal sealed partial class RunEngine
             Stop(L($"Can't get {ItemName(orphan.ItemId)}: the collectables it's reduced from are on the order as themselves. Get it yourself."), true, now: true);
             return;
         }
+        // Reduction takes every collectable it lists: nothing is gathered for one that would take the player's own too.
+        var blocked = reduceFor.Where(kv => Left(kv.Value) > 0 && playersCollectables?.Invoke(kv.Key) > 0).ToList();
+        if (blocked.Count > 0)
+        {
+            FailedItems = blocked.Select(kv => kv.Value.ItemId).Distinct().ToArray();
+            Stop(L($"Can't reduce the collectables for {string.Join(", ", FailedItems.Select(ItemName))}: the bags also hold {ItemName(blocked[0].Key)} from before this run. Put it away, or turn on \"Reduce spare collectables\"."), true, now: true);
+            return;
+        }
         var fishMinimums = plans.ScripTasks.Where(t => scripPhase && t.Option.ClassJobId == Core.Data.FishAccess.Fisher)
             .GroupBy(t => t.Option.ItemId).ToDictionary(g => g.Key, g => g.Max(t => t.Option.LowCollectability));
         Fish.Begin(workTargets.Where(t => t.Supply == Supply.Fish), GathererLeft, NeededCollectables, OnUsedAsBait, ReduceNow,

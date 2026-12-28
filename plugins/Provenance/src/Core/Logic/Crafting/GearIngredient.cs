@@ -40,15 +40,16 @@ internal readonly record struct GearFrame(GearSlot Slot, GearCopy[] Copies)
     /// <summary>The frame RecipeGear builds from one reading of the row and the stock in the bags.</summary>
     /// <param name="runHqUnused">HQ copies of this item the run crafted and hasn't used yet (<see cref="RunCraftedHq"/>).</param>
     /// <param name="runCrafter">The crafting character's content id: a run-crafted piece carries it as its maker (0: unknown).</param>
+    /// <param name="playersAmong">One of the NQ copies is the player's own and has to stay: only copies by one maker are alike then.</param>
     public static GearFrame From(GearSlot slot, GearCopy[] copies, GearReading reading, (int Nq, int Hq) available,
-        bool requireHq, bool otherStorageClear, int runHqUnused = 0, ulong runCrafter = 0) => new(slot, copies)
+        bool requireHq, bool otherStorageClear, int runHqUnused = 0, ulong runCrafter = 0, bool playersAmong = false) => new(slot, copies)
     {
         RunHq = available is { Nq: 0, Hq: > 0 } && copies.Length > 0 && copies.Length <= runHqUnused && runCrafter != 0
                 && Array.TrueForAll(copies, copy => copy.Piece.SafeHq && copy.Maker == runCrafter),
         Unselected = reading.RowEmpty,
         SelectionFits = CraftStartCheck.IngredientsFit(1, (reading.Nq, reading.Hq), available,
             CraftStartCheck.PlannedHq(1, available.Hq, requireHq)),
-        NqAllowed = available.Hq == 0 && available.Nq > 0,
+        NqAllowed = available.Hq == 0 && available.Nq > 0 && (!playersAmong || Array.TrueForAll(copies, copy => copy.Maker == copies[0].Maker)),
         HighQuality = reading.Hq == 1,
         OtherStorageClear = otherStorageClear,
         PickerId = reading.Picker,

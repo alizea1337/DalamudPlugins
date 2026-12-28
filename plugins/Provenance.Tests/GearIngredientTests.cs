@@ -1005,6 +1005,19 @@ public class GearIngredientTests
         return GearFrame.From(Buckler, copies, r, (0, copies.Length), false, true, runHqUnused, Crafter);
     }
 
+    /// <summary>Inventory counting off: one of the pieces is the player's, and the picker's first row can be that one.</summary>
+    [Theory]
+    [InlineData(Crafter, true, true)] // both by the player's own hand: one is like the other
+    [InlineData(5ul, true, false)]
+    [InlineData(5ul, false, true)] // nothing of the player's among them
+    public void A_piece_by_another_maker_is_not_picked_blindly_when_one_of_them_is_the_players(ulong maker, bool playersAmong, bool plain)
+    {
+        var piece = OneBuckler[0];
+        GearCopy[] copies = [piece with { Maker = Crafter }, piece with { Slot = 9, Maker = maker }];
+        var frame = GearFrame.From(Buckler, copies, Leftover, (1, 0), false, true, playersAmong: playersAmong);
+        Assert.Equal(plain, frame.Plain);
+    }
+
     [Fact]
     public void An_HQ_piece_the_run_crafted_is_picked_and_confirmed_although_the_picker_stays_bound()
     {

@@ -42,6 +42,7 @@ internal sealed unsafe class QuickSynthesizer
     /// <summary>Each material's NQ and HQ copies when the batch began (in the bags and the crystal pouch).</summary>
     private readonly (uint Id, int Nq, int Hq)[] materials;
     private bool quitClicked;
+    private readonly Func<uint, int> usableNq;
 
     public int Count { get; }
     /// <summary>Items the window says are made (-1 before it shows them).</summary>
@@ -51,9 +52,14 @@ internal sealed unsafe class QuickSynthesizer
     /// <summary>Materials may already be in: a stop must go through the window's Quit button.</summary>
     public bool Started => batch.Started;
 
-    public QuickSynthesizer(RecipeInfo recipe, int count)
+    /// <summary>The count dialog is open or on its way: a stop cancels it first (<see cref="Tick"/>).</summary>
+    public bool Opening => batch.Clicked && !Started;
+
+    /// <param name="usableNq">How many NQ copies of a material this craft may use now.</param>
+    public QuickSynthesizer(RecipeInfo recipe, int count, Func<uint, int> usableNq)
     {
         this.recipe = recipe;
+        this.usableNq = usableNq;
         Count = count;
         hqBefore = Stock(recipe.ItemId, true);
         materials = Array.ConvertAll(recipe.Ingredients.ToArray(), i => (i.ItemId, Stock(i.ItemId, false), Stock(i.ItemId, true)));
@@ -76,7 +82,8 @@ internal sealed unsafe class QuickSynthesizer
         if (made >= 0) Made = made;
         var (used, hqUsed) = MaterialsUsed();
         var view = new QuickView(DateTime.UtcNow, note != null && SelectedRecipe() == recipe.RecipeId, Interact.ButtonReady(button),
-            dialog != null, window != null && window->IsVisible, made, size, Scene.Busy, Bag(), stop, used, hqUsed);
+            dialog != null, window != null && window->IsVisible, made, size, Scene.Busy, Bag(), stop, used, hqUsed,
+            MaterialsFit: Started || recipe.Ingredients.All(i => usableNq(i.ItemId) >= i.Amount * Count));
         var step = batch.Next(view);
         switch (step.Action)
         {
@@ -117,7 +124,7 @@ internal sealed unsafe class QuickSynthesizer
         if (!Started)
         {
             // The count dialog of a batch that hadn't begun: Cancel, so the crafting log isn't left behind it.
-            if (Interact.Ready(Dialog) is var dialog && dialog != null && !Scene.Busy) new AddonMaster.SynthesisSimpleDialog(dialog).Cancel();
+            if (batch.Clicked && Interact.Ready(Dialog) is var dialog && dialog != null && !Scene.Busy) new AddonMaster.SynthesisSimpleDialog(dialog).Cancel();
             return false;
         }
         if (open) ClickQuit(window);

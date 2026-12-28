@@ -72,6 +72,7 @@ internal sealed partial class RunEngine
             // Bait stays in the bags: the next fish may take the same.
             run.Shopper.Received = (item, amount) => { if (plans.Plan.BuysAsMaterial(item)) purchase = (item, amount); };
             plans.KeepScripTasks = () => run.EarningScrips;
+            run.playersCollectables = id => core.Config.Stock.Inventory || core.Config.Run.ReduceCollectables ? 0 : StartingBags.Collectable(id);
             plans.RunActive = () => run.Active;
             plans.RunCrafting = () => run.Active && run.Crafting;
         }
@@ -310,7 +311,7 @@ internal sealed partial class RunEngine
                 if (action != LeaveGathering.Done) return;
                 departure = null;
             }
-            var synthesis = run.Active && run.Crafting && run.Crafter.SynthesisUnderWay;
+            var synthesis = run.Active && run.Crafting && run.Crafter.MustSettleFirst;
             var fishing = FishingUnderWay;
             var postDrop = run.Active && run.Stage == RunStage.Hunt && run.Hunt.ObserveDrops();
             var scene = Scene.Busy;
@@ -519,8 +520,8 @@ internal sealed partial class RunEngine
                 foreach (var (job, _, skipped) in run.Crafter.History)
                     if (skipped != null) leftOut.TryAdd(job.Recipe.RecipeId, skipped);
                 if (kept.Count > 1 && run.Crafter.History.Any(h => h.Skipped != null) && Stock.InBags() is { } bags)
-                    ShortAfterCraft = RecipeStock.ShortAfterCraft(
-                        run.Crafter.History.Select(h => (h.Job.Recipe, h.Done, h.Skipped != null)), bags);
+                    ShortAfterCraft = RecipeStock.ShortAfterCraft(run.Crafter.History.Select(h => (h.Job.Recipe, h.Done, h.Skipped != null)),
+                        plans.LogStock?.Refresh(bags, afterRetainers: true) ?? bags);
             }
         }
 
@@ -555,7 +556,7 @@ internal sealed partial class RunEngine
             }
             if (guard.CraftHandoffRequested && !run.Crafter.Finished)
                 run.Crafter.RequestYield();
-            else if (run.Active && run.Crafting && (run.Crafter.SynthesisUnderWay || run.Crafter.FinalRepairPending))
+            else if (run.Active && run.Crafting && (run.Crafter.MustSettleFirst || run.Crafter.FinalRepairPending))
                 run.Crafter.RequestPause(stopping: true);
             stoppingWithRod = FishingUnderWay;
             // A spearfishing node that is only just opening is left again: asked for a pause, the fisher would gig it to its end.

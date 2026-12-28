@@ -84,6 +84,38 @@ public sealed class LogbookOutputTests
     }
 
     [Fact]
+    public void WhatACraftTakesFromThePlayersStackIsMadeUpFromTheRuns()
+    {
+        // The game took the two a craft needed from the player's 999: selling the run's two would leave the player with 997.
+        var (book, bags) = TwoOfTheRunsOwn(7, (1, new(7, false, 999)));
+        bags[1] = new(7, false, 997);
+        book.Observe(bags, Now.AddSeconds(4));
+        Assert.Null(book.Next(_ => 0));
+        Assert.Equal(0, book.InBags(7, false));
+    }
+
+    [Fact]
+    public void AStackThePlayerSplitTakesNothingFromTheRuns()
+    {
+        var (book, bags) = TwoOfTheRunsOwn(7, (1, new(7, false, 5)));
+        bags[1] = new(7, false, 3);
+        bags[2] = new(7, false, 2);
+        book.Observe(bags, Now.AddSeconds(4));
+        Assert.Equal(2, book.InBags(7, false));
+    }
+
+    [Fact]
+    public void AStackThatGrewWhileTheRunsWasUsedUpIsNotTheRuns()
+    {
+        // The run's two were used up while the player put one of theirs on another: two lie there now, and all of it is theirs.
+        var (book, bags) = TwoOfTheRunsOwn(7, (1, new(7, false, 1)), (2, new(7, false, 1)));
+        bags[0] = bags[2] = default;
+        bags[1] = new(7, false, 2);
+        book.Observe(bags, Now.AddSeconds(4));
+        Assert.Null(book.Next(_ => 0));
+    }
+
+    [Fact]
     public void ANormalQualityStackHeldForAnotherActivityIsntCoveredByAHighQualityOne()
     {
         var (book, _) = TwoOfTheRunsOwn(7, (1, new(7, true, 5)));

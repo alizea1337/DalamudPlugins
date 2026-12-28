@@ -101,7 +101,9 @@ internal sealed unsafe class RecipeGear
     }
 
     /// <param name="runHqUnused">HQ copies of the piece this run crafted and hasn't used (<see cref="RunCraftedHq"/>).</param>
-    public GearAction Tick(AtkUnitBase* notebook, RecipeNote.RecipeEntry* entry, (int Nq, int Hq) available, bool requireHq, int runHqUnused = 0)
+    /// <param name="playersAmong">One of the NQ copies is the player's own and has to stay.</param>
+    public GearAction Tick(AtkUnitBase* notebook, RecipeNote.RecipeEntry* entry, (int Nq, int Hq) available, bool requireHq, int runHqUnused = 0,
+        bool playersAmong = false)
     {
         var reading = Read(notebook, entry, Scene.Busy, out var picker);
         Trace(reading);
@@ -113,7 +115,7 @@ internal sealed unsafe class RecipeGear
         if (reading.Problem != GearNotice.None) return Invalid(reading.Problem);
         var slot = new GearSlot(recipeId, Index, reading.Item, notebook->Id);
         var frame = GearFrame.From(slot, copies.ToArray(), reading, available, requireHq, GameState.EquipmentOnlyInBags(ItemId), runHqUnused,
-            Services.PlayerState.ContentId);
+            Services.PlayerState.ContentId, playersAmong);
         var fits = frame.SelectionFits;
         var action = choice.Next(frame, DateTime.UtcNow);
         if (action != lastAction && action != GearAction.Wait)

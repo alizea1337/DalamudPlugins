@@ -161,7 +161,7 @@ internal static unsafe class Stock
         var hq = new Dictionary<uint, int>();
         // Each quality is held only from the copies of that quality in the bags.
         if (InBags(hq) is not { } bags) return null;
-        var own = starting?.In(bags, hq);
+        var own = starting?.In(bags, hq, Collectables());
         return new RecipeStock(bags, config.Stock.Inventory, config.Stock.Retainers ? RetainerCache.Totals(config) : null,
             Game.Reservations.For(config).HeldCounts(bags, hq), own, own == null ? hq : starting!.Hq);
     }
@@ -177,6 +177,23 @@ internal static unsafe class Stock
         Add(manager, Bags, counts, hq, collectable: collectable);
         Game.Reservations.For(config).Subtract(counts, hq);
         if (config.Stock.Saddlebag) Add(manager, Saddlebags, counts, collectable: collectable);
+        return counts;
+    }
+
+    /// <summary>The collectables in the bags, by item.</summary>
+    private static Dictionary<uint, int> Collectables()
+    {
+        var counts = new Dictionary<uint, int>();
+        var manager = InventoryManager.Instance();
+        if (manager == null) return counts;
+        foreach (var type in new[] { InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4 })
+        {
+            var bag = manager->GetInventoryContainer(type);
+            if (bag == null || bag->Items == null) continue;
+            for (var i = 0; i < bag->Size; i++)
+                if (bag->GetInventorySlot(i) is var slot && slot != null && slot->ItemId != 0 && slot->IsCollectable())
+                    counts[slot->GetBaseItemId()] = counts.GetValueOrDefault(slot->GetBaseItemId()) + 1;
+        }
         return counts;
     }
 

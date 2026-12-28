@@ -76,20 +76,24 @@ internal sealed class CraftMaterialBudget
     /// taken out of the counts, and returned (it stays in the bags on top of what the budget keeps).
     /// </summary>
     /// <param name="runs">How many of an item in this quality the run itself brought in.</param>
+    /// <param name="planned">
+    /// How many of an item in this quality the next batch plans with; null for all the run brought in. What an earlier expedition made is
+    /// known as the run's, and may be sold, but the batches of this one leave it alone.
+    /// </param>
     public static (Dictionary<uint, int> All, Dictionary<uint, int> Hq) LeaveOutPlayersOwn(Dictionary<uint, int> bags, Dictionary<uint, int> hq,
-        Func<uint, bool, int> runs)
+        Func<uint, bool, int> runs, Func<uint, bool, int>? planned = null)
     {
         var (own, ownHq) = (new Dictionary<uint, int>(), new Dictionary<uint, int>());
         foreach (var (id, count) in bags.ToList())
         {
-            var high = Math.Max(0, hq.GetValueOrDefault(id) - runs(id, true));
-            var all = high + Math.Max(0, count - hq.GetValueOrDefault(id) - runs(id, false));
-            if (all == 0) continue;
-            own[id] = all;
-            bags[id] = count - all;
-            if (high == 0) continue;
-            ownHq[id] = high;
-            hq[id] -= high;
+            var (highs, normals) = (hq.GetValueOrDefault(id), count - hq.GetValueOrDefault(id));
+            var high = Math.Max(0, highs - runs(id, true));
+            var normal = Math.Max(0, normals - runs(id, false));
+            if (high + normal > 0) own[id] = high + normal;
+            if (high > 0) ownHq[id] = high;
+            var usableHq = Math.Min(highs, planned?.Invoke(id, true) ?? highs - high);
+            bags[id] = usableHq + Math.Min(normals, planned?.Invoke(id, false) ?? normals - normal);
+            if (highs > 0) hq[id] = usableHq;
         }
         return (own, ownHq);
     }

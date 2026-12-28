@@ -49,6 +49,27 @@ public sealed class QuickSynthesisBatchTests
     }
 
     [Fact]
+    public void A_count_dialog_that_was_open_already_is_left_to_the_player()
+    {
+        var batch = new QuickSynthesisBatch(5, 1, 10, T0);
+        Assert.Equal(QuickAction.Doubt, batch.Next(Log(0) with { DialogOpen = true }).Action);
+        Assert.False(batch.Clicked);
+    }
+
+    [Fact]
+    public void Materials_that_no_longer_cover_the_whole_batch_send_no_count()
+    {
+        var before = new QuickSynthesisBatch(5, 1, 10, T0);
+        Assert.Equal(QuickAction.NotStarted, before.Next(Log(0) with { MaterialsFit = false }).Action);
+
+        var between = new QuickSynthesisBatch(5, 1, 10, T0);
+        between.Next(Log(0));
+        Assert.True(between.Clicked);
+        Assert.Equal(QuickAction.CancelDialog, between.Next(Log(0.5) with { DialogOpen = true, MaterialsFit = false }).Action);
+        Assert.Equal(QuickAction.NotStarted, between.Next(Log(1) with { MaterialsFit = false }).Action);
+    }
+
+    [Fact]
     public void A_count_dialog_that_never_opens_crafts_normally()
     {
         var batch = new QuickSynthesisBatch(5, 1, 10, T0);

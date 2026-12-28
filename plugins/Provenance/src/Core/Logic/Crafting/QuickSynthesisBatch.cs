@@ -14,8 +14,9 @@ namespace Provenance.Core.Logic.Crafting;
 /// <param name="Stop">A pause, stop or hand-over was asked for.</param>
 /// <param name="MaterialsUsed">Any of the recipe's materials went down since the batch began.</param>
 /// <param name="HqMaterialsUsed">HQ copies of the recipe's materials went down since the batch began (they must stay).</param>
+/// <param name="MaterialsFit">The materials that may be used still cover the whole batch (only asked before it starts).</param>
 public readonly record struct QuickView(DateTime Now, bool NoteReady, bool ButtonEnabled, bool DialogOpen, bool WindowOpen,
-    int Made, int Size, bool Busy, int Bag, bool Stop, bool MaterialsUsed, bool HqMaterialsUsed);
+    int Made, int Size, bool Busy, int Bag, bool Stop, bool MaterialsUsed, bool HqMaterialsUsed, bool MaterialsFit = true);
 
 public enum QuickAction
 {
@@ -74,6 +75,8 @@ public sealed class QuickSynthesisBatch
     private static readonly TimeSpan SettleMin = TimeSpan.FromSeconds(1);
     public static readonly TimeSpan SettleLimit = TimeSpan.FromSeconds(6);
 
+    private const string NoLongerFits = "the materials no longer cover the whole batch";
+
     private enum Phase { Opening, Confirming, Running, Quitting, Closing, Settling, Ended }
 
     private readonly int count, yield, bagBefore;
@@ -94,6 +97,9 @@ public sealed class QuickSynthesisBatch
 
     /// <summary>The batch is past the point where materials go in: stopping it now must go through Quit.</summary>
     public bool Started => phase >= Phase.Running || sent;
+
+    /// <summary>The Quick Synthesis button was clicked: its count dialog is this batch's.</summary>
+    public bool Clicked => clicked;
 
     /// <summary>The Quit click went in (the button was there and enabled); until then <see cref="QuickAction.Quit"/> is asked again.</summary>
     public void QuitLanded() => quitLanded = true;
@@ -123,6 +129,7 @@ public sealed class QuickSynthesisBatch
     {
         // Not ours, and the crafting log can't work behind it: the player has a look.
         if (v.WindowOpen && !clicked) return End(QuickAction.Doubt, 0, "a Quick Synthesis window is already open");
+        if (v.DialogOpen && !clicked) return End(QuickAction.Doubt, 0, "a Quick Synthesis count dialog is already open");
         if (v.DialogOpen)
         {
             phase = Phase.Confirming;
@@ -133,6 +140,7 @@ public sealed class QuickSynthesisBatch
             return v.Now - clickedAt > DialogLimit ? End(QuickAction.NotStarted, 0, v.Stop ? "stopped before Quick Synthesis started" : "the count dialog didn't open")
                 : new(QuickAction.Wait);
         if (v.Stop) return End(QuickAction.NotStarted, 0, "stopped before Quick Synthesis started");
+        if (!v.MaterialsFit) return End(QuickAction.NotStarted, 0, NoLongerFits);
         if (v.Busy)
             return v.Now - created > BusyLimit ? End(QuickAction.NotStarted, 0, "the scene stayed busy") : new(QuickAction.Wait);
         // The log can need a moment after a batch or a recipe change before its button is enabled.
@@ -155,6 +163,7 @@ public sealed class QuickSynthesisBatch
         {
             if (v.WindowOpen) return End(QuickAction.Doubt, 0, "a Quick Synthesis window opened before the count went in");
             if (cancelling || v.Stop) return Cancel(v, "stopped before Quick Synthesis started");
+            if (!v.MaterialsFit) return Cancel(v, NoLongerFits);
             if (!v.DialogOpen) return End(QuickAction.NotStarted, 0, "the count dialog closed");
             if (v.Busy)
                 return v.Now - clickedAt > BusyLimit ? Cancel(v, "the scene stayed busy") : new(QuickAction.Wait);

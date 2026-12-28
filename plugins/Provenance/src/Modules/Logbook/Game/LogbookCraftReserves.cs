@@ -48,6 +48,16 @@ internal sealed class LogbookCraftReserves(CoreContext core, Func<LogEntry, bool
             checkAgain = DateTimeOffset.UtcNow.AddSeconds(book.Ready ? 20 : 1);
     }
 
+    /// <summary>How many of an item in this quality the next batch plans with (<see cref="StartingBags"/>); null when there is none to ask.</summary>
+    private Func<uint, bool, int>? Planned()
+    {
+        var hq = new Dictionary<uint, int>();
+        if (core.RecipeProduction.StartingBags is not { } starting || Stock.InBags(hq) is not { } bags) return null;
+        var (own, ownHq) = starting.Of(bags, hq);
+        return (id, high) => high ? hq.GetValueOrDefault(id) - ownHq.GetValueOrDefault(id)
+            : bags.GetValueOrDefault(id) - hq.GetValueOrDefault(id) - (own.GetValueOrDefault(id) - ownHq.GetValueOrDefault(id));
+    }
+
     public bool Refresh()
     {
         current = null;
@@ -56,7 +66,7 @@ internal sealed class LogbookCraftReserves(CoreContext core, Func<LogEntry, bool
         var hq = new Dictionary<uint, int>();
         // What another activity holds makes nothing here: the raw materials for it are still needed.
         if (Stock.InBagsLessReserved(core.Config, hq) is not { } bags) return false;
-        own = core.Config.Stock.Inventory ? (new(), new()) : CraftMaterialBudget.LeaveOutPlayersOwn(bags, hq, runs);
+        own = core.Config.Stock.Inventory ? (new(), new()) : CraftMaterialBudget.LeaveOutPlayersOwn(bags, hq, runs, Planned());
         var order = core.Config.Order;
         // An order may also need to craft collectables to earn its scrips.
         if (!order.IsEmpty && core.Plans.ScripTasks.Count > 0)

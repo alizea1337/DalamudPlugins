@@ -665,6 +665,8 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     /// collectable the order needs as itself is never gathered for reduction, and two targets don't share one.
     /// </summary>
     private readonly Dictionary<uint, GatherTarget> reduceFor = new();
+    /// <summary>For another activity: how many collectables of an item in the bags are the player's own and aren't to be reduced; null for an order.</summary>
+    private Func<uint, int>? playersCollectables;
 
     // A run notes it in the stock it shares with its checkpoint; between runs an interrupted order's checkpoint notes it itself.
     private void ObserveRetainer(ulong retainer, IReadOnlyDictionary<uint, int> items)

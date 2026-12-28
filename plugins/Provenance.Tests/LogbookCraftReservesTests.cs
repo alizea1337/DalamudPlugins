@@ -74,6 +74,14 @@ public sealed class LogbookCraftReservesTests
         budget = CraftMaterialBudget.Build(catalog, pages, new Order(), bags, hq, new())!;
         Assert.Equal(1, budget.Needed(Ingot));
         Assert.Equal(1, own.All[Ingot]);
+
+        // An earlier expedition made this ingot: it may be sold, but this one doesn't plan with it either.
+        bags = new() { [Ingot] = 1, [Ore] = 9 };
+        hq = new();
+        own = CraftMaterialBudget.LeaveOutPlayersOwn(bags, hq, (id, high) => high ? 0 : id == Ingot ? 1 : 9, (id, high) => id == Ore && !high ? 9 : 0);
+        budget = CraftMaterialBudget.Build(catalog, pages, new Order(), bags, hq, new())!;
+        Assert.Equal((0, ore), (budget.Needed(Ingot), budget.Needed(Ore)));
+        Assert.Empty(own.All);
     }
 
     [Fact]

@@ -380,6 +380,21 @@ public sealed class ExactRecipePlanTests
         Assert.Equal(3, starting.In(new Dictionary<uint, int> { [Ore] = 3 })[Ore]);
     }
 
+    /// <summary>Inventory counting off: a reduction takes whatever it lists, so the collectables the player had before are known too.</summary>
+    [Fact]
+    public void Collectables_from_before_the_run_are_the_players_own()
+    {
+        var starting = new StartingBags();
+        var bags = new Dictionary<uint, int>();
+        Dictionary<uint, int> Some(int count) => new() { [Ore] = count };
+        starting.In(bags, collectables: Some(1));
+        starting.In(bags, collectables: Some(3));
+        Assert.Equal(1, starting.Collectable(Ore));
+        starting.In(bags, collectables: bags);
+        starting.In(bags, collectables: Some(2)); // put away meanwhile: these are the run's
+        Assert.Equal(0, starting.Collectable(Ore));
+    }
+
     /// <summary>Inventory counting off: what the planner leaves out, the crafter may not spend either, in the quality the player has it.</summary>
     [Fact]
     public void The_players_own_materials_are_known_by_quality()
