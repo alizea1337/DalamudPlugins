@@ -380,6 +380,26 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
+    public void A_window_about_to_close_goes_before_a_nearer_entry()
+    {
+        var worker = new Worker();
+        worker.Routes[Near.Id] = new(5);
+        worker.Routes[Timed.Id] = new(60, ClosesAt: Now.AddMinutes(5));
+        Frames(Make(worker, Near, Timed), Now);
+        Assert.Equal(Timed.Id, Assert.Single(worker.Starts).Id);
+    }
+
+    [Fact]
+    public void A_window_open_for_long_leaves_the_nearer_entry_first()
+    {
+        var worker = new Worker();
+        worker.Routes[Near.Id] = new(5);
+        worker.Routes[Timed.Id] = new(60, ClosesAt: Now.AddHours(1));
+        Frames(Make(worker, Near, Timed), Now);
+        Assert.Equal(Near.Id, Assert.Single(worker.Starts).Id);
+    }
+
+    [Fact]
     public void Starts_nearest_available_then_verifies_credit_and_reuses_the_original_gil_baseline()
     {
         var worker = new Worker();

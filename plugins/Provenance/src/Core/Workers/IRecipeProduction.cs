@@ -41,8 +41,8 @@ internal interface IRecipeProduction
     /// <summary>Skipped recipes missing an ingredient a confirmed craft used earlier in this batch.</summary>
     IReadOnlyCollection<uint> ShortAfterCraft => [];
 
-    /// <summary>The last batch ended to wait elsewhere for a timed node: when it opens, and the items still to get.</summary>
-    (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack => null;
+    /// <summary>The last batch ended to wait elsewhere for a timed node: when it opens, the items still to get, and how long before the opening the run sets off.</summary>
+    (DateTimeOffset Opens, IReadOnlyCollection<uint> Items, TimeSpan Lead)? WindowHandBack => null;
 
     /// <summary>The recipe being crafted right now, or 0.</summary>
     uint CraftingRecipeId => 0;

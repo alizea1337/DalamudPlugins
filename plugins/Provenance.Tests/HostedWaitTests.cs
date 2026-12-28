@@ -58,6 +58,20 @@ public sealed class HostedWaitTests
         Assert.False(HostedWait.ShouldHandBack(Decide(TimeSpan.FromMinutes(minutes)), workNow: false, Lead));
     }
 
+    /// <summary>A fish that needs others caught first is set off for long before it bites, a node two minutes before it opens.</summary>
+    [Fact]
+    public void The_lead_is_the_time_between_the_first_departure_and_the_next_opening()
+    {
+        static TimeSpan Min(int minutes) => TimeSpan.FromMinutes(minutes);
+        Assert.Equal(Lead, HostedWait.LeadBefore(Min(30), Lead, []));
+        // The fish bites after 40 minutes and is left for 25 before: in 15, when the node still needs 15.
+        Assert.Equal(Min(15), HostedWait.LeadBefore(Min(30), Lead, [(Min(40), Min(25))]));
+        // It bites long after the node opens.
+        Assert.Equal(Lead, HostedWait.LeadBefore(Min(30), Lead, [(Min(90), Min(25))]));
+        // Due already: the run never hands back.
+        Assert.False(HostedWait.ShouldHandBack(Decide(Min(30)), workNow: false, HostedWait.LeadBefore(Min(30), Lead, [(Min(30), Min(34))])));
+    }
+
     [Fact]
     public void It_crafts_first_when_something_can_be_crafted_meanwhile()
     {

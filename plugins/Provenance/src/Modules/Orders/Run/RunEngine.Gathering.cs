@@ -129,7 +129,15 @@ internal sealed partial class RunEngine
             }
             return;
         }
-        if (Fish.Failure is { } fishFailure) { Stop(fishFailure, true, now: true); return; }
+        if (Fish.Failure is { } fishFailure)
+        {
+            // As above: the items' failure only when no fish still needed can be had.
+            var fishLeft = workTargets.Where(t => t.Supply == Supply.Fish && Left(t) > 0).ToList();
+            if (fishLeft.Count > 0 && !fishLeft.Any(Reachable))
+                FailedItems = Targets.Where(t => Left(t) > 0 && !Reachable(t)).Select(t => t.ItemId).ToArray();
+            Stop(fishFailure, true, now: true);
+            return;
+        }
         if (workerError is { } error) { workerError = null; Stop(error, true, now: true); return; }
         if (fisherStuck)
         {
@@ -321,7 +329,11 @@ internal sealed partial class RunEngine
     /// </summary>
     private bool WindowHandBackDue(GatherDecision decision, bool workNow, bool standing = false)
         => hosted && HandBackForWindows && tripSpot == null && Phase == RunPhase.Running
-           && HostedWait.ShouldHandBack(decision, workNow, WindowLead, standing);
+           && HostedWait.ShouldHandBack(decision, workNow, HandBackLead(decision.NextWindow.GetValueOrDefault()), standing);
+
+    private TimeSpan HandBackLead(TimeSpan next)
+        => HostedWait.LeadBefore(next, WindowLead, fishWaits.Where(f => f.Value is { } w && w != TimeSpan.MaxValue && !Fish.Unreachable.Contains(f.Key))
+            .Select(f => (f.Value!.Value, FishLead(f.Key))));
 
     /// <summary>
     /// A scrip round with only closed timed nodes left, the next one opening well beyond the lead, and enough gathered to
@@ -350,7 +362,7 @@ internal sealed partial class RunEngine
     {
         // The opening as a time, not a wait: the expedition may only look at it a while later.
         var opensAt = DateTimeOffset.UtcNow + wait;
-        WindowHandBack = (opensAt, Targets.Where(t => Left(t) > 0).Select(t => t.ItemId).Distinct().ToList());
+        WindowHandBack = (opensAt, Targets.Where(t => Left(t) > 0).Select(t => t.ItemId).Distinct().ToList(), HandBackLead(wait));
         var opens = opensAt.LocalDateTime.ToString("g", Provenance.Core.Logic.Text.Loc.Culture);
         StopRun(L($"Only closed timed nodes left; the next opens at {opens} local time. Handing back to the expedition meanwhile."), problem: false, now: false, handBack: true);
     }

@@ -295,17 +295,18 @@ internal sealed partial class Fisher
     }
 
     /// <summary>The first trip for one catch, using the same spot, weather, preparation and bait checks as the worker.</summary>
-    public (double TravelCost, TimeSpan DepartsIn, TimeSpan? OpensIn, TimeSpan? ArrivesIn, string? Problem) InspectCatch(
+    public (double TravelCost, TimeSpan DepartsIn, TimeSpan? OpensIn, TimeSpan? ArrivesIn, TimeSpan? ClosesIn, string? Problem) InspectCatch(
         uint itemId, DateTimeOffset now, Func<uint, bool> canRestock)
     {
-        if (Problem(itemId, 1, canRestock, checkFunds: true) is { } why) return (0, default, null, null, why);
+        if (Problem(itemId, 1, canRestock, checkFunds: true) is { } why) return (0, default, null, null, null, why);
         var f = Data.Fish(itemId)!;
         var here = Services.ClientState.TerritoryType;
         var spots = Places(itemId).Spots.Select(p => Candidate(itemId, f, p, now, here)).ToList();
         return SpotChoice.NextTrip(spots, Lead(f), Following) is { } trip
             ? (trip.Spot.Here ? trip.Spot.TravelTime.GetValueOrDefault().TotalSeconds : 10_000d + trip.Spot.TeleportCost,
-                trip.In, trip.Spot.Timed ? trip.Spot.Wait : null, trip.In + trip.Spot.TravelTime, null)
-            : (0, default, null, null, L("no fishing window at a reachable spot within the forecast"));
+                trip.In, trip.Spot.Timed ? trip.Spot.Wait : null, trip.In + trip.Spot.TravelTime,
+                trip.Spot is { Timed: true, Wait.Ticks: 0 } ? trip.Spot.Closes : null, null)
+            : (0, default, null, null, null, L("no fishing window at a reachable spot within the forecast"));
 
         SpotCandidate? Following(SpotCandidate closing) => Data.Spot(closing.SpotId) is { } spot
             ? Candidate(itemId, f, PlaceOf(f, spot, now + closing.Closes), now, here) : null;

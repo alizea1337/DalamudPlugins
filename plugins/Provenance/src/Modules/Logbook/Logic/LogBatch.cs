@@ -63,7 +63,7 @@ internal static class LogBatch
     /// </remarks>
     /// <param name="ranked">Candidates, best first.</param>
     /// <param name="due">Entries waiting for a timed node that is about to open: when any is a candidate, the batch is that
-    /// group, the candidates that need its node and the entries ready to craft, nothing else.</param>
+    /// group, the candidates its trip brings everything for and the entries ready to craft, nothing else.</param>
     /// <param name="dueItems">The items the due group waits for.</param>
     /// <param name="parkedItems">Items on nodes that other entries wait for and that aren't due yet: candidates that need
     /// one join that group later instead.</param>
@@ -94,8 +94,11 @@ internal static class LogBatch
             var dueNodes = open.Where(c => due.Contains(c.Entry)).SelectMany(c => c.Facts.Nodes)
                 .Where(n => waitedFor.Contains(n.Item)).Select(n => n.Point).ToHashSet();
             foreach (var c in open.Where(c => due.Contains(c.Entry))) TryAdd(c);
-            foreach (var c in open.Where(c => !due.Contains(c.Entry) && c.Facts.Obtain.Overlaps(waitedFor))) TryAdd(c);
-            foreach (var c in open.Where(c => !due.Contains(c.Entry) && c.Facts.Nodes.Any(n => dueNodes.Contains(n.Point)))) TryAdd(c);
+            // Nothing that has to be fetched elsewhere as well: the window might be missed for it.
+            var fetched = waitedFor.Union(batch.SelectMany(c => c.Facts.Obtain)).ToHashSet();
+            var along = open.Where(c => !due.Contains(c.Entry) && !c.Facts.ReadyNow && c.Facts.Obtain.All(i =>
+                fetched.Contains(i) || c.Facts.Nodes.Any(n => n.Item == i && dueNodes.Contains(n.Point)))).ToList();
+            foreach (var c in along.OrderByDescending(c => c.Facts.Obtain.Overlaps(waitedFor))) TryAdd(c);
             foreach (var c in open.Where(c => c.Facts.ReadyNow)) TryAdd(c);
             return Result();
         }

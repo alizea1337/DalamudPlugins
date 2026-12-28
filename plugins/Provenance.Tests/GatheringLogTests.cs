@@ -50,6 +50,18 @@ public sealed class GatheringLogTests
     }
 
     [Fact]
+    public void Says_when_the_last_open_node_closes_unless_one_is_always_open()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var site = new GatheringSite(1, 10, Vector3.Zero, 15, true, 0b111); // open for three Eorzean hours
+        var shorter = new GatheringSite(2, 10, Vector3.Zero, 5, true, 0b1);
+        Assert.Equal(now.AddSeconds(525), GatheringRoute.Pick([site], now)?.ClosesAt);
+        Assert.Equal(now.AddSeconds(525), GatheringRoute.Pick([site, shorter], now)?.ClosesAt);
+        Assert.Null(GatheringRoute.Pick([site, shorter with { Timed = false }], now)?.ClosesAt);
+        Assert.Null(GatheringRoute.Pick([site with { Mask = 0b10 }], now)?.ClosesAt);
+    }
+
+    [Fact]
     public void Arriving_with_no_time_left_to_open_the_node_waits_for_its_next_window()
     {
         var now = DateTimeOffset.UnixEpoch.AddSeconds(150); // the window closes at 175 s

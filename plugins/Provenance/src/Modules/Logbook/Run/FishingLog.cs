@@ -86,7 +86,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
             return new(Blocked: L($"Learn {catalog.ItemName(tome)} first."));
         var trip = Worker.InspectCatch(entry.ItemId, GameState.ScheduleNow, CanExchange);
         if (trip.Problem is { } why) return new(Blocked: why);
-        return new(trip.TravelCost, now + trip.OpensIn, DepartsAt: now + trip.DepartsIn, ArrivesAt: now + trip.ArrivesIn);
+        return new(trip.TravelCost, now + trip.OpensIn, DepartsAt: now + trip.DepartsIn, ArrivesAt: now + trip.ArrivesIn, ClosesAt: now + trip.ClosesIn);
     }
 
     public void Begin(LogEntry entry, int startingGil)

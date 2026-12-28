@@ -80,6 +80,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
             OpensAt = ScheduleClock.Translate(trip.OpensAt, at, now),
             DepartsAt = ScheduleClock.Translate(trip.DepartsAt, at, now),
             ArrivesAt = ScheduleClock.Translate(trip.ArrivesAt, at, now),
+            ClosesAt = ScheduleClock.Translate(trip.ClosesAt, at, now),
         };
     }
 

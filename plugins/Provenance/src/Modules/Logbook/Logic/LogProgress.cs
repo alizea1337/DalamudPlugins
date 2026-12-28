@@ -47,8 +47,9 @@ internal sealed class LogScan(IReadOnlyList<LogEntry> entries)
     }
 }
 
+/// <param name="ClosesAt">When the window open now closes; null without one (or before it opens).</param>
 internal readonly record struct LogOpportunity(double TravelCost = 0, DateTimeOffset? OpensAt = null,
-    string? Blocked = null, DateTimeOffset? DepartsAt = null, DateTimeOffset? ArrivesAt = null);
+    string? Blocked = null, DateTimeOffset? DepartsAt = null, DateTimeOffset? ArrivesAt = null, DateTimeOffset? ClosesAt = null);
 
 /// <summary>A worker can finish its physical action before the game publishes completion of the log entry.</summary>
 internal interface ILogWorker
@@ -110,8 +111,8 @@ internal interface ILogBatchWorker : ILogWorker
     IReadOnlyCollection<uint> TryAgain => [];
     /// <summary>Skipped entries short of a material used by an earlier craft.</summary>
     IReadOnlyCollection<uint> ShortAfterCraft { get; }
-    /// <summary>The last batch handed back to wait for a timed node: when it opens and the items still to get.</summary>
-    (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack { get; }
+    /// <summary>The last batch handed back to wait for a timed node: when it opens, the items still to get, and how long before the opening its run sets off.</summary>
+    (DateTimeOffset Opens, IReadOnlyCollection<uint> Items, TimeSpan Lead)? WindowHandBack { get; }
     /// <summary>The id of the entry being crafted now, or 0.</summary>
     uint Crafting { get; }
     /// <summary>
@@ -119,8 +120,6 @@ internal interface ILogBatchWorker : ILogWorker
     /// </summary>
     int Progress => 0;
     LogBatchLimits Limits();
-    /// <summary>How early a run sets off for a timed node.</summary>
-    TimeSpan TimedLead { get; }
     /// <summary>The zones an entry's materials come from, to keep a batch's trips together; null when unknown.</summary>
     Func<LogEntry, IReadOnlyCollection<uint>>? Zones => null;
 }

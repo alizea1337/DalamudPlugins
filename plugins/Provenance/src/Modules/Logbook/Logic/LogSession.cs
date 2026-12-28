@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using static Provenance.Core.Logic.Text.Loc;
-using Rank = (int Section, bool OpensLater, double Cost, int Level, uint Job, uint Id);
+using Rank = (int Section, int Turn, double Cost, int Level, uint Job, uint Id);
 
 namespace Provenance.Modules.Logbook.Logic;
 
@@ -35,6 +35,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// <summary>How many of the best-ranked entries a batch is chosen from.</summary>
     internal const int BatchCandidates = 24;
     private static readonly TimeSpan ActionTime = TimeSpan.FromHours(2);
+    /// <summary>An entry whose window closes within this goes before the others: the rest can still be had afterwards.</summary>
+    private static readonly TimeSpan ClosingSoon = TimeSpan.FromMinutes(10);
     /// <summary>
     /// How long before a parked group's run would set off the session goes back for it (stops the batch, plans the group).
     /// Kept under the run's hand-back margin (5 minutes beyond the lead), so the group's run never hands back on its way to the node.
@@ -234,7 +236,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             if (phase == Phase.Confirm) return;
             // What the section still needs is only known once the survey is through.
             if (batcher != null && phase == Phase.Survey) return;
-            if (securityStop != null || now >= checkSalesAt)
+            // Only a little more room: that can wait until a group's node, about to open, was seen to.
+            if (securityStop != null || now >= checkSalesAt && !parked.Values.Any(p => now >= p.Due - DueAllowance))
             {
                 checkSalesAt = now.AddSeconds(1);
                 if (TrySell()) return;
@@ -309,12 +312,16 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     }
 
     private Rank RankOf(LogEntry entry, LogOpportunity opportunity, DateTimeOffset now)
-        => (worker.InSections ? LogSection.Of(entry.Level) : 0, opportunity.OpensAt > now, stillDue.Contains(entry) ? -1 : opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+        => (worker.InSections ? LogSection.Of(entry.Level) : 0, TurnOf(opportunity, now), stillDue.Contains(entry) ? -1 : opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+
+    /// <summary>0: open now and closing soon, however far it is; 1: can be had now; 2: opens later.</summary>
+    private static int TurnOf(LogOpportunity opportunity, DateTimeOffset now)
+        => opportunity.OpensAt > now ? 2 : opportunity.ClosesAt <= now + ClosingSoon ? 0 : 1;
 
     /// <summary>Where an entry of the last batch goes back into the queue.</summary>
     private Rank RankAgain(LogEntry entry) => batchFacts.TryGetValue(entry, out var f) ? f.Rank : FirstOf(entry);
 
-    private static Rank FirstOf(LogEntry entry) => (LogSection.Of(entry.Level), false, 0, entry.Level, entry.JobId, entry.Id);
+    private static Rank FirstOf(LogEntry entry) => (LogSection.Of(entry.Level), 1, 0, entry.Level, entry.JobId, entry.Id);
 
     /// <summary>A parked entry whose node is about to open: it leads the next batch, or leaves its group when it can't be made now.</summary>
     private void TakeDue(LogEntry entry, LogOpportunity opportunity, DateTimeOffset now)
@@ -593,10 +600,10 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// The batch handed back for a closed timed node: the entries that need one of its items wait until shortly before the
     /// node opens; the others go back into the queue.
     /// </summary>
-    private void Park(IReadOnlyList<LogEntry> open, (DateTimeOffset Opens, IReadOnlyCollection<uint> Items) back, TimeSpan lead)
+    private void Park(IReadOnlyList<LogEntry> open, (DateTimeOffset Opens, IReadOnlyCollection<uint> Items, TimeSpan Lead) back)
     {
         var opens = back.Opens;
-        var due = opens - lead - DueAllowance;
+        var due = opens - back.Lead - DueAllowance;
         var entries = open.Where(e => !batchFacts.TryGetValue(e, out var f) || f.Facts.Obtain.Overlaps(back.Items)).ToList();
         if (entries.Count == 0) entries = open.ToList(); // nothing names the items: keep the whole group together
         foreach (var entry in open.Except(entries))
@@ -740,7 +747,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (failure == null) { soloReason = null; soloFailures = 0; }
         if (handedBack is { } back && failure == null && open.Count > 0)
         {
-            Park(open, back, batcher.TimedLead);
+            Park(open, back);
             AfterBatch();
             return;
         }

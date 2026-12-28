@@ -86,7 +86,7 @@ internal sealed class GatheringSurvey
         }
         if (GatheringRoute.Pick(options, now, failed?.Invoke(entry)) is { } pick)
             return (new LogOpportunity(pick.Site.TravelSeconds, pick.OpensAt, DepartsAt: pick.DepartsAt,
-                ArrivesAt: now.AddSeconds(pick.Site.TravelSeconds)), pick.Site);
+                ArrivesAt: now.AddSeconds(pick.Site.TravelSeconds), ClosesAt: pick.ClosesAt), pick.Site);
         if (level != int.MaxValue && job.Level < level) return Block(L($"Requires {ClassJobs.Abbreviation(jobId)} level {level}."));
         if (!anyUnlocked && needsHomeWorld) return Block(L("Return to your Home World to gather at timed nodes."));
         if (!anyUnlocked && missingTome != 0) return Block(L($"Read {catalog.ItemName(missingTome)}."));

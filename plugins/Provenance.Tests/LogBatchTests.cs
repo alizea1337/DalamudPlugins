@@ -46,6 +46,19 @@ public sealed class LogBatchTests
         Assert.Equal(new uint[] { 1, 3 }, Ids(choice));
     }
 
+    /// <summary>What the run would still have to fetch elsewhere can make it miss the window it goes back for.</summary>
+    [Fact]
+    public void A_due_window_leaves_out_entries_that_need_something_from_elsewhere()
+    {
+        var due = At(Entry(1, [Ore], timed: [TimedLog]), (Ore, 40), (TimedLog, 50));
+        var sameNeeds = At(Entry(2, [Ore], timed: [TimedLog]), (Ore, 40), (TimedLog, 50));
+        var sameNode = At(Entry(3, [Log], timed: [TimedLog]), (Log, 50), (TimedLog, 50));
+        var alsoElsewhere = At(Entry(4, [Sand], timed: [TimedLog]), (Sand, 41), (TimedLog, 50));
+        var choice = LogBatch.Choose([due, sameNeeds, sameNode, alsoElsewhere], Roomy,
+            due: new HashSet<LogEntry> { due.Entry }, dueItems: new HashSet<uint> { TimedLog });
+        Assert.Equal(new uint[] { 1, 2, 3 }, Ids(choice));
+    }
+
     [Fact]
     public void Entries_that_need_scrips_go_after_the_others_in_a_batch_of_their_own()
     {
@@ -156,7 +169,7 @@ public sealed class LogBatchTests
     {
         var parked = Entry(1, timed: [TimedLog]);
         var ready = Entry(2);
-        var sameNode = Entry(3, [Silk], timed: [TimedLog]);
+        var sameNode = Entry(3, timed: [TimedLog]);
         var unrelated = Entry(4, [Ore]);
 
         var choice = LogBatch.Choose(new[] { unrelated, ready, parked, sameNode }, Roomy,

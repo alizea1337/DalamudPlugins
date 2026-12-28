@@ -79,10 +79,11 @@ public partial class LogbookBatchSessionTests
             return Facts.GetValueOrDefault(entry.Id) ?? Needs([Ore]);
         }
         public IReadOnlyDictionary<uint, string> LeftOut => Left;
-        public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items)? WindowHandBack => HandBack;
+        public TimeSpan Lead = TimeSpan.FromMinutes(2);
+        public (DateTimeOffset Opens, IReadOnlyCollection<uint> Items, TimeSpan Lead)? WindowHandBack
+            => HandBack is var (opens, items) ? (opens, items, Lead) : null;
         public uint Crafting => CraftingNow;
         public LogBatchLimits Limits() => Room;
-        public TimeSpan TimedLead => TimeSpan.FromMinutes(2);
         public void Tick() { }
         public void RequestStop() => Stopping = true;
         public void RequestHandoff()
@@ -927,9 +928,9 @@ public partial class LogbookBatchSessionTests
     }
 
     // The cane needs a timed node; the bags hold room for one new stack, so each entry goes alone.
-    private static (Worker Worker, LogSession Run) HandedBackForTheCane(DateTimeOffset? runUntil = null)
+    private static (Worker Worker, LogSession Run) HandedBackForTheCane(DateTimeOffset? runUntil = null, TimeSpan? lead = null)
     {
-        var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null) };
+        var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null), Lead = lead ?? TimeSpan.FromMinutes(2) };
         worker.Facts[Cane.Id] = Needs([], [TimedLog], stack: 900);
         worker.Facts[File.Id] = Needs([Ore], stack: 901);
         var run = Make(worker, Cane, File);
@@ -1208,6 +1209,42 @@ public partial class LogbookBatchSessionTests
         Frames(run, Now.AddMinutes(57));
 
         Assert.Equal(Ids(Cane), worker.Batches[3].Ids);
+    }
+
+    [Fact]
+    public void A_sale_for_a_little_more_room_waits_while_a_node_is_about_to_open()
+    {
+        var seller = new SaleVisit();
+        var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null) };
+        worker.Facts[Cane.Id] = Needs([], [TimedLog], stack: 900);
+        worker.Facts[File.Id] = Needs([Ore], stack: 901);
+        var run = new LogSession(worker, [Cane, File], 5000, sales: seller);
+        Frames(run, Now);
+        worker.HandBack = (Now.AddMinutes(61), new[] { TimedLog });
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+        Frames(run, Now.AddMinutes(56), sell: true, free: 8);
+        Assert.True(worker.Stopping);
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(57), sell: true, free: 8);
+
+        Assert.Equal(0, seller.Visits);
+        Assert.Equal(Ids(Cane), worker.Batches[2].Ids);
+
+        // The group has gone: the next chance to sell is taken.
+        worker.Credit[Cane.Id] = worker.Finished = true;
+        Frames(run, Now.AddMinutes(62), sell: true, free: 8);
+        Assert.Equal(1, seller.Visits);
+    }
+
+    [Fact]
+    public void A_group_whose_run_sets_off_long_before_the_opening_is_gone_back_for_in_time()
+    {
+        var (worker, run) = HandedBackForTheCane(lead: TimeSpan.FromMinutes(20)); // opens at 1:01
+        Frames(run, Now.AddMinutes(37));
+        Assert.False(worker.Stopping);
+        Frames(run, Now.AddMinutes(38));
+        Assert.True(worker.Stopping);
     }
 
     private sealed class SaleVisit : ILogSaleVisit
