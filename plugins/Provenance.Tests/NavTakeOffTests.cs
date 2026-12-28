@@ -400,6 +400,29 @@ public class NavTakeOffTests
         Assert.Equal(TripPhase.Done, trip.Phase);
     }
 
+    [Theory]
+    [InlineData(true, 180f)]
+    [InlineData(false, 180f)]
+    [InlineData(true, 90f)]
+    [InlineData(true, -137f)]
+    public void AFlightFromStandingMovesTowardsItsWayOnTheFirstFrameInTheAir(bool manual, float offDegrees)
+    {
+        // The hop ends level with the first corner: the way on leads off beside or behind the mount.
+        Vector3[] points = [Start, new(0, 1.5f, 0), new(0, 6f, 40), new(0, 6f, 120)];
+        var trip = new Trip(FromTheGround() with { To = points[^1] }, 3, openAhead: null, exact: true);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null), 0);
+        var pilot = new Pilot(Start, offDegrees * Deg, manual);
+        for (var i = 0; i < 4 * 30 && !trip.Over; i++) pilot.Step(trip);
+
+        var flown = pilot.Frames.SkipWhile(f => f.Phase != TripPhase.Cruise).ToList();
+        Assert.True(flown.Count > 60, $"only {flown.Count} frames flown");
+        Assert.True(flown[0].Order.Move, "stood on the first frame in the air");
+        Assert.InRange(MathF.Abs(Heading.Wrap(flown[0].Order.Heading - Heading.Of(points[2] - points[1]))), 0, 5 * Deg);
+        Assert.All(flown, f => Assert.True(f.Order.Move, $"stood at {f.At}"));
+        // Never carried off beside the way or back along it.
+        Assert.All(flown, f => Assert.True(MathF.Abs(f.At.X) <= 0.6f && f.At.Z >= -0.1f, $"off the way at {f.At}"));
+    }
+
     /// <summary>Runs a trip from its plan until the mount is past the ramp's end (or <paramref name="seconds"/>).</summary>
     private static (Trip Trip, Pilot Pilot) TakeOff(TripPlan plan, TripRequest r, bool manual, float facing = 0f, Action<Pilot>? set = null, int seed = 3,
         double seconds = 12, bool exact = true)

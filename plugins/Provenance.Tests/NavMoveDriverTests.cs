@@ -689,6 +689,34 @@ public class NavMoveDriverTests
         Assert.True(driver.Failure?.ByPlayer);
     }
 
+    [Theory]
+    [InlineData(0)] // on the very first frame in the air
+    [InlineData(1)] // while the mount is setting off
+    public void APlayerCanTakeOverAsAFlightSetsOffFromItsJump(int framesFlown)
+    {
+        var driver = new TripDriver(seed: 1);
+        var goal = new Vector3(0, 0, -20);
+        driver.Go(Request(Vector3.Zero, goal) with { MayFly = true, Mounted = true }, Zone, 0);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Fly, [Vector3.Zero, goal])], false, "", null), 0);
+        // Facing the other way: the jump, then the mount is in the air.
+        var character = new TripSense(0, Vector3.Zero, 0, Mounted: true, Flying: false, Diving: false, Busy: false);
+        Assert.Equal(TripPress.Jump, driver.Tick(new NavWorld(character, Zone)).Press);
+        character = character with { Flying = true, Time = 0.6 };
+        for (var i = 0; i < framesFlown; i++)
+        {
+            var setsOff = driver.Tick(new NavWorld(character with { Time = character.Time + i * Frame }, Zone));
+            Assert.True(setsOff.Move);
+            Assert.True(setsOff.Hooks);
+            Assert.InRange(MathF.Abs(Heading.Wrap(setsOff.Heading - MathF.PI)), 0, 5 * MathF.PI / 180);
+        }
+
+        var stop = driver.Tick(new NavWorld(character with { Time = character.Time + framesFlown * Frame }, Zone, Input: InputSeen.Player));
+        Assert.False(stop.Move);
+        Assert.False(stop.Hooks);
+        Assert.False(driver.Busy);
+        Assert.True(driver.Failure?.ByPlayer);
+    }
+
     private static TripDriver Walking(World w, Vector3 to, LearnedStuck? store = null)
     {
         var d = new TripDriver(seed: 1, learning: store == null ? null : new TripLearning(store, () => 100));

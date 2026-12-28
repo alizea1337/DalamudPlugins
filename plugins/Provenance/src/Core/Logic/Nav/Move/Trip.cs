@@ -1291,6 +1291,7 @@ public sealed partial class Trip
         var ramp = legs[leg].Ramp;
         if (s.Flying || s.Diving)
         {
+            if (tries > 0 && ramp == null && !s.Diving && !mapChangedDuringTransfer) return SetOff(s);
             TookOff(s);
             if (mapChangedDuringTransfer)
             {
@@ -1366,6 +1367,22 @@ public sealed partial class Trip
         if (ramp == null) return TripOrder.Still(press.Value);
         // Forward from the jump on, while it is under way (a refused jump stands until the next one: no riding on along the ground).
         return OnTheRamp(s, ramp, press.Value, moving: press == TripPress.Jump || hop != Hop.None || s.MoveState != 0);
+    }
+
+    /// <summary>
+    /// The first frame in the air after a jump from standing: straight towards the first corner. The mount goes along the heading it is
+    /// told at once and its model comes round behind, but only while it is told to move: held until the heading had come round, it
+    /// hovered half a second over where it took off.
+    /// </summary>
+    private TripOrder SetOff(TripSense s)
+    {
+        TookOff(s);
+        BeginFollow(s, TripPhase.Cruise);
+        // Corners the hop has already passed are left behind first.
+        follower!.Advance(s.Position, s.Position);
+        var to = follower.Target - s.Position;
+        Steer(s, true).Reset(Heading.Of(to), Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch));
+        return Following(s, s.Position);
     }
 
     /// <summary>A forward take-off's ground run ends this near (along it) the take-off spot.</summary>
