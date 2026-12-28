@@ -23,6 +23,9 @@ public sealed partial class GroundMap
     /// <summary>How often the search is asked again to keep off what made its ways dear, before Detour's way is held against them.</summary>
     private const int MostTries = 3;
 
+    /// <summary>Added to the price of a way over a spot one got stuck at over and over: any way round it is better, as in today's answers.</summary>
+    private const double StuckAgain = 1e6;
+
     /// <summary>The tiles as that search reads them; made with its first question.</summary>
     private TileViews? views;
 
@@ -47,33 +50,43 @@ public sealed partial class GroundMap
     {
         HashSet<long>? open = null;
         s.Dear.Clear();
-        if (Ask(false) is not { } best) return null;
-        var dry = false;
-        var price = Weigh(s, best, start, filter, rules, ref dry);
-        if (price - Least(best, start, goal, s.AnyAngle!.Cost) <= WorthTaking) return best;
+        if (Ask(false) is not { } shortest) return null;
+        var (dry, price) = (false, double.PositiveInfinity);
+        var best = shortest;
+        long[] corridor = [];
+        var least = Least(shortest, start, goal, s.AnyAngle!.Cost);
+        if (Weigh(s, shortest, start, filter, rules, ref dry) - least <= WorthTaking) return shortest;
 
-        var corridor = s.Path.AsSpan(0, best.Count).ToArray();
+        Hold(shortest);
         for (var tries = 0; tries < MostTries; tries++)
         {
             var before = (dry, s.Dear.Count);
             // Nothing costs less than its length, so once the shortest way that is left is dearer than the best one, so are all the others.
             if (Ask(dry) is not { } other || s.AnyAngle.Cost >= price) break;
-            var weighed = Weigh(s, other, start, filter, rules, ref dry);
-            if (weighed < price - WorthTaking) (best, price, corridor) = (other, weighed, s.Path.AsSpan(0, other.Count).ToArray());
+            Hold(other);
             if (before == (dry, s.Dear.Count)) break;
         }
 
         var status = s.Query.FindPath(startRef, goalRef, Rc(start), Rc(goal), filter, s.Path, out var count, MaxPathPolygons);
         if (!status.Failed() && count > 0 && s.Path[count - 1] == goalRef
-            && Pulled(s, PathEnd.Complete, null, count, start, goalRef, goal, filter, rules) is var detours && detours.Path.Corners.Count > 0
-            && Weigh(s, detours, start, filter, rules, ref dry) is var its && its < price - WorthTaking)
+            && Pulled(s, PathEnd.Complete, null, count, start, goalRef, goal, filter, rules) is var detours && detours.Path.Corners.Count > 0 && Hold(detours))
         {
-            (best, price, corridor) = (detours, its, s.Path.AsSpan(0, detours.Count).ToArray());
             open = new HashSet<long>(corridor);
             if (Ask(dry) is { } straighter && Weigh(s, straighter, start, filter, rules, ref dry) <= price + WorthTaking) return straighter;
         }
         corridor.CopyTo(s.Path, 0);
         return best;
+
+        // Whether the way, or the one that goes round where it got stuck over and over, is the cheapest so far.
+        bool Hold(Way way)
+        {
+            var its = Weigh(s, way, start, filter, rules, ref dry);
+            if (its >= StuckAgain && RoundStuck(s, way, startRef, start, rules) is var round && !ReferenceEquals(round.Path, way.Path))
+                (way, its) = (round, Weigh(s, round, start, filter, rules, ref dry));
+            if (its >= price - WorthTaking) return false;
+            (best, price, corridor) = (way, its, s.Path.AsSpan(0, way.Count).ToArray());
+            return true;
+        }
 
         Way? Ask(bool dry)
         {
@@ -126,6 +139,7 @@ public sealed partial class GroundMap
     private double Weigh(Searcher s, in Way way, Vector3 start, NavFilter filter, NavRules? rules, ref bool swims)
     {
         double price = rules == null ? way.Path.RoutingCost : way.Path.CostUnder(rules);
+        if (rules?.Learned?.Crossings(way.Path).Count > 0) price += StuckAgain;
         if (rules?.Avoid is { } line)
             for (var i = 1; i < way.Path.Corners.Count; i++) price += line.Extra(way.Path.Corners[i - 1], way.Path.Corners[i]);
         if (rules is { Avoid: not null } or { StepCosts: not null } or { Learned: not null } || Swims(s, way.Count))

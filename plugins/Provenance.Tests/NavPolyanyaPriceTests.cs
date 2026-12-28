@@ -104,7 +104,8 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
             Assert.Equal(before.Corners[^1], now.Corners[^1]);
             var prices = new Prices(map, rules);
             var (old, price) = (prices.Of(before), prices.Of(now));
-            Assert.True(price <= old + 0.02, $"seed {seed}: {from} to {to}: {price:0.000} where Detour's costs {old:0.000}");
+            Assert.True(before.CrossesRepeatedSpot || !now.CrossesRepeatedSpot, $"seed {seed}: {from} to {to}: across a spot Detour's way goes round");
+            if (before.CrossesRepeatedSpot == now.CrossesRepeatedSpot) Assert.True(price <= old + 0.02, $"seed {seed}: {from} to {to}: {price:0.000} where Detour's costs {old:0.000}");
             if (counts?.Invoke(now) == false) continue;
             ways++;
             if (price < old - 1) cheaper++;
@@ -173,6 +174,26 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
         var rules = new NavRules { Learned = new StuckRouteCosts(store.For(132, 20), 20) };
 
         Assert.True(Compare(map, (_, _) => rules, seed).Ways > 40);
+    }
+
+    [Theory]
+    [InlineData(1), InlineData(2), InlineData(3)]
+    public void SpotsOneGotStuckAtOverAndOverAreGoneRoundAsCheaplyAsDetourDoes(int seed)
+    {
+        // Open ground with little on it, so that its polygons are large: shutting the whole of one would be a long way round.
+        using var map = NavPolyanyaTests.Map(NavPolyanyaTests.Scattered(seed, 58, 14), NavPolyanyaTests.Small);
+        var gone = 0;
+
+        Compare(map, (from, to) =>
+        {
+            if (map.FindPath(from, to, 0.5f, 2f) is not { IsComplete: true } first) return null;
+            var store = new LearnedStuck();
+            var (a, b) = (first.Corners[0], first.Corners[1]);
+            for (var n = 1; n <= 3; n++) store.Fail(132, Vector3.Lerp(a, b, 0.5f), MathF.Atan2(b.X - a.X, b.Z - a.Z), StuckCause.BlockedWhereOpen, n);
+            gone++;
+            return new NavRules { Learned = new StuckRouteCosts(store.For(132, 4), 4) };
+        }, seed);
+        Assert.True(gone > 40);
     }
 
     /// <summary>Rough ground: three yalms more for every one in a square.</summary>

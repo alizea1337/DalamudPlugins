@@ -819,21 +819,32 @@ public sealed partial class GroundMap : IDisposable
 
         var anyAngle = waySearch == WaySearch.Polyanya;
         s.GaveUp = false;
-        var (soft, count, endRef, end) = (anyAngle ? AnyAngle(s, startRef, start, goalRef, goal, filter, rules) : null)
-            ?? ByDetour(s, to, reachXz, reachY, startRef, start, goalRef, goal, filter, rules, anyAngle);
-        soft.SearchGaveUp = s.GaveUp;
-        if (rules?.Learned is not { } learned || learned.Crossings(soft) is not { Count: > 0 } crossings) return soft;
-        var retry = RetryFilter(s, rules, count, crossings);
-        var attempt = s.Query.FindPath(startRef, endRef, Rc(start), Rc(end), retry, s.Path, out var retryCount, MaxPathPolygons);
-        if (attempt.Succeeded() && retryCount > 0 && s.Path[retryCount - 1] == endRef)
+        var way = (anyAngle ? AnyAngle(s, startRef, start, goalRef, goal, filter, rules) : null)
+            ?? RoundStuck(s, ByDetour(s, to, reachXz, reachY, startRef, start, goalRef, goal, filter, rules, anyAngle), startRef, start, rules);
+        way.Path.SearchGaveUp = s.GaveUp;
+        if (rules?.Learned?.Crossings(way.Path) is { Count: > 0 } crossings) failedAt = crossings[0];
+        return way.Path;
+    }
+
+    /// <summary>
+    /// A way that crosses spots one got stuck at over and over goes round them: along another corridor, else with a bend. The way itself where
+    /// it crosses none, or where neither is found.
+    /// </summary>
+    private Way RoundStuck(Searcher s, in Way way, long startRef, Vector3 start, NavRules? rules)
+    {
+        if (rules?.Learned is not { } learned || learned.Crossings(way.Path) is not { Count: > 0 } crossings) return way;
+        var soft = way.Path;
+        var retry = RetryFilter(s, rules, way.Count, crossings);
+        var corridor = s.Path.AsSpan(0, way.Count).ToArray();
+        var attempt = s.Query.FindPath(startRef, way.EndRef, Rc(start), Rc(way.End), retry, s.Path, out var retryCount, MaxPathPolygons);
+        if (attempt.Succeeded() && retryCount > 0 && s.Path[retryCount - 1] == way.EndRef)
         {
-            var alternate = new GroundPath(soft.End, Corners(s, start, end, retryCount, out var retryLinks), soft.Needed, retryCount, soft.Searched, retryLinks);
+            var alternate = new GroundPath(soft.End, Corners(s, start, way.End, retryCount, out var retryLinks), soft.Needed, retryCount, soft.Searched, retryLinks);
             if (alternate.Corners.Count >= 2 && Vector3.DistanceSquared(alternate.Corners[^1], soft.Corners[^1]) < 0.01f
-                && learned.Crossings(alternate).Count == 0) return alternate;
+                && learned.Crossings(alternate).Count == 0) return way with { Path = alternate, Count = retryCount };
         }
-        if (BendAround(s, soft, crossings, rules) is { } bent) return bent;
-        failedAt = crossings[0];
-        return soft;
+        corridor.CopyTo(s.Path, 0);
+        return BendAround(s, soft, crossings, rules) is { } bent ? way with { Path = bent } : way;
     }
 
     /// <summary>A way found: its corridor lies in the searcher's path, <paramref name="Count"/> polygons long, and ends on <paramref name="EndRef"/> at <paramref name="End"/>.</summary>
