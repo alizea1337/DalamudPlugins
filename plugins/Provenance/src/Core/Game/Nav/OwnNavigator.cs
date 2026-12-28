@@ -345,6 +345,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
                 this.announce = announce;
                 lastNote = "";
                 lastPhase = TripPhase.Planning;
+                forbiddenNoted = null;
                 Note($"trip to {NavText.Where(to)} from {NavText.Where(me.Position)} ({Vector3.Distance(me.Position, to):0} yalms, within {range:0.#}"
                      + $"{(request.MayFly ? ", may fly" : "")}{(request.MayMount ? ", may mount" : "")}{(state.Mounted ? ", mounted" : "")}{(request.InAir ? ", in the air" : "")})");
                 break;
@@ -541,7 +542,11 @@ internal sealed unsafe class OwnNavigator : IDisposable
         else if (!TickDrive()) Release();
         if (!Press(order.Press) && driver.Trip is { } refusedTrip)
         {
-            if (order.Press == TripPress.Mount) refusedTrip.MountRefused();
+            if (order.Press == TripPress.Mount)
+            {
+                NoteForbidden("Mount", flight: false);
+                refusedTrip.MountRefused();
+            }
             if (order.Press == TripPress.Jump && refusedTrip.Phase == TripPhase.TakeOff) refusedTrip.TakeOffJumpRefused();
             if (order.Press == TripPress.Jump && refusedTrip.Phase == TripPhase.Crossing)
             {
@@ -556,6 +561,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             routeGround = null;
             CancelPlanning();
             lastOutcome = end.Text;
+            if (end.Failure is { TakeOffRefused: true }) NoteForbidden("the take-off", flight: true);
             Note(end.Arrived ? lastOutcome : $"[!] {lastOutcome}{(end.Failure!.Retryable ? " (passing)" : "")}");
             if (announce)
             {
@@ -918,6 +924,19 @@ internal sealed unsafe class OwnNavigator : IDisposable
         if (reaim != null) StartPlanning(reaim, retry: live.HasOwnSnag);
         else if (!plan.WalkToLaunch && plan.Failure == null && driver.Trip is { WayEnd: { } end } t && Vector3.Distance(end, t.Request.To) is var off and > 1f)
             Note($"the way ends {off:0.0} yalms from the goal itself, as near as the map's ground reaches");
+    }
+
+    /// <summary>The map range a refusal was written down for last, so that pressing on in it doesn't repeat the line.</summary>
+    private Vector3? forbiddenNoted;
+
+    /// <summary>Writes down when the game refused Mount or a take-off inside a map range that forbids it: the map knows nothing of those.</summary>
+    private void NoteForbidden(string what, bool flight)
+    {
+        if (Services.Objects.LocalPlayer is not { } me || RangeReader.Forbidding(me.Position, flight) is not var (space, noMounts, noFlight)
+            || forbiddenNoted == space.Middle) return;
+        forbiddenNoted = space.Middle;
+        Note($"{what} was refused at {Spot(me.Position)}, inside a map range that forbids {(noMounts ? noFlight ? "mounts and flight" : "mounts" : "flight")}: "
+             + $"{space.Shape} round {Spot(space.Middle)}, {Spot(space.Size)} yalms long");
     }
 
     /// <summary>The zone, and its loading screen, whose exits were counted in the log.</summary>
