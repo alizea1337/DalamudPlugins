@@ -91,6 +91,29 @@ public class NavAnyAngleSearchTests
     }
 
     [Fact]
+    public void ToldTheOnlyGroundThereIsItLeavesItForNoShorterWay()
+    {
+        // A block to go round: on one side it is short, on the other long.
+        var bench = new Bench(new ZoneScene.Builder().Floor(0, 0, 45, 30, 0).Block(new(20, 0, 6), new(24, 3, 26)).Build(), NavPolyanyaTests.Small);
+        Vector3 from = new(3, 0, 8), to = new(42, 0, 8);
+        var (start, goals, filter, path) = (bench.On(from), new[] { bench.On(to) }, new NavFilter(NavPolyanyaTests.Small), new long[256]);
+        HashSet<long> Way() => path.Take(bench.Search.Corridor(path)).ToHashSet();
+        Assert.Equal(SearchEnd.Found, bench.Search.Find(start.Polygon, from, goals, filter));
+        var (least, near) = (bench.Search.Cost, Way());
+        var past = new HashSet<long> { bench.On(new(22, 0, 3)).Polygon };
+        Assert.True(near.Overlaps(past));
+        Assert.Equal(SearchEnd.Found, bench.Search.Find(start.Polygon, from, goals, filter, shut: past));
+        var far = Way();
+        Assert.False(far.Overlaps(past));
+
+        Assert.Equal(SearchEnd.Found, bench.Search.Find(start.Polygon, from, goals, filter, only: far));
+
+        Assert.True(Way().IsSubsetOf(far) && bench.Search.Cost > least + 5, $"{bench.Search.Cost} against {least}");
+        far.ExceptWith([bench.On(new(22, 0, 28)).Polygon]);
+        Assert.Equal(SearchEnd.NoWay, bench.Search.Find(start.Polygon, from, goals, filter, only: far));
+    }
+
+    [Fact]
     public void OfSeveralGoalsTheNearestIsReachedAlsoWhereTwoLieOnOnePolygon()
     {
         var bench = new Bench(new ZoneScene.Builder().Floor(0, 0, 45, 14, 0).Build(), NavPolyanyaTests.Small);
