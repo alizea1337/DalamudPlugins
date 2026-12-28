@@ -126,6 +126,24 @@ public partial class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void A_first_visit_that_brings_some_is_not_an_empty_one()
+    {
+        var worker = new Worker { Facts = { [File.Id] = Needs([Hardsilver]) } };
+        var run = Make(worker, File);
+        var time = Now;
+        Frames(run, time);
+        for (var round = 1; round <= LogNodeRest.EmptyRounds; round++)
+        {
+            worker.Bags[Hardsilver] = 1; // the first visit's; the next two bring nothing
+            NodeUsedUp(worker, File);
+            Frames(run, time = time.AddMinutes(1));
+            Frames(run, time += LogNodeRest.Rest);
+        }
+
+        Assert.Equal(4, worker.Batches.Count);
+    }
+
+    [Fact]
     public void An_entry_planned_again_without_being_done_is_no_progress()
     {
         // The saw's share of the ore was in the bags, but it wasn't crafted either: the third empty try gives the file up.

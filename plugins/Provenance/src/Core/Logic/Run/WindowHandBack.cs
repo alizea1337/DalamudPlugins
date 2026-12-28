@@ -11,4 +11,7 @@ internal readonly record struct WindowHandBack(DateTimeOffset Opens, IReadOnlyCo
 {
     /// <summary>The wait beyond the lead that makes going elsewhere worth it.</summary>
     public static readonly TimeSpan Margin = TimeSpan.FromMinutes(5);
+
+    /// <summary>Items still to get as well, whose node was used up or given up for now: they wait for that node, not for the timed one.</summary>
+    public IReadOnlyCollection<uint> UsedUp { get; init; } = [];
 }

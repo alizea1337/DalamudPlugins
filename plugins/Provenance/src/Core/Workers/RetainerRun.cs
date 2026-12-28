@@ -78,6 +78,10 @@ internal sealed unsafe class RetainerRun
     /// <summary>A retainer of this visit couldn't be called: another one may hold what was asked of it.</summary>
     public bool Skipped { get; private set; }
     public bool IsPaused { get; private set; }
+    /// <summary>The bell or a retainer's window is up: a stop lets the retainer at work finish first (<see cref="RequestPause"/>).</summary>
+    public bool MustSettleFirst => !Finished && NeedsReviewOnStop;
+    private bool NeedsReviewOnStop => Logic.Run.RetainerWithdrawal.NeedsReviewOnStop(step, tries > 0 && Failure == null,
+        step is Step.Talk or Step.PickRetainer && Interact.IsOpen("RetainerList"), held: IsPaused);
 
     public void Begin(IEnumerable<(ulong Retainer, string Name, List<(uint Item, int Amount)> Items)> retainers)
     {
@@ -122,8 +126,7 @@ internal sealed unsafe class RetainerRun
 
     public void Cancel()
     {
-        NeedsReview |= Logic.Run.RetainerWithdrawal.NeedsReviewOnStop(step, tries > 0 && Failure == null,
-            step is Step.Talk or Step.PickRetainer && Interact.IsOpen("RetainerList"));
+        NeedsReview |= NeedsReviewOnStop;
         if (step == Step.Withdraw && current is { } open) Data.RetainerCache.Capture(core.Config, open.Retainer);
         if (step == Step.Home) home.Cancel();
         if (step == Step.Talk) Interact.StopApproach();

@@ -111,7 +111,7 @@ internal sealed partial class RunEngine
                 if (departure != null) return L("Leaving the gathering point");
                 if (guard.Stopping && run.Active && run.Stage == RunStage.Hunt) return run.Hunt.Status;
                 if (guard.CraftHandoffRequested && !Finished) return run.Crafter.Status;
-                if (guard.Stopping && !Finished) return stoppingWithRod ? L("Reeling in") : settlingPurchase ? L("Finishing at the shop") : L("Finishing the current craft");
+                if (guard.Stopping && !Finished) return stoppingWithRod ? L("Reeling in") : run.Stage == RunStage.Retainers ? run.Retainers.Status : settlingPurchase ? L("Finishing at the shop") : L("Finishing the current craft");
                 if (pendingStart) return L("Waiting to start the recipe");
                 return run.Detail.Length > 0 ? run.Detail : run.Headline;
             }
@@ -411,6 +411,12 @@ internal sealed partial class RunEngine
                         if (shopper.Unsettled) unsettled = shopper.Status;
                         return;
                     }
+                    if (run.Stage == RunStage.Retainers)
+                    {
+                        run.Retainers.RequestPause();
+                        run.Retainers.Tick();
+                        return;
+                    }
                     if (run.Stage == RunStage.TurnIn)
                     {
                         run.TurnIn.SettleOnly();
@@ -458,9 +464,9 @@ internal sealed partial class RunEngine
         private Shopper? VendorVisit => (run.Stage == RunStage.Vendors ? run.Shopper : run.fishBegun ? run.Fish.ActiveShopper : null) is { MustLeaveFirst: true } shopper
             ? shopper : null;
 
-        /// <summary>A purchase, an exchange or a hand-in for scrips that a stop has to see settled first.</summary>
+        /// <summary>A purchase, an exchange, a hand-in for scrips or a retainer's visit that a stop has to see settled first.</summary>
         private bool PurchaseUnderWay => VendorVisit != null || run.Stage == RunStage.Learn && run.buyingBooks && run.Books.MustSettleFirst
-            || run.Stage == RunStage.TurnIn && run.TurnIn.MustSettleFirst;
+            || run.Stage == RunStage.TurnIn && run.TurnIn.MustSettleFirst || run.Stage == RunStage.Retainers && run.Retainers.MustSettleFirst;
 
         private void HoldHuntFailure()
         {

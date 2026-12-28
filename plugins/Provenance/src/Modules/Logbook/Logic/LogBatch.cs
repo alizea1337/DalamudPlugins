@@ -26,7 +26,7 @@ internal sealed record LogBatchFacts(string? Blocked, IReadOnlySet<uint> Obtain,
     public static LogBatchFacts BlockedBy(string reason) => new(reason, new HashSet<uint>(), new HashSet<uint>(), new HashSet<uint>(), 0);
 
     /// <summary>Everything it needs is in the bags: it can be crafted straight away.</summary>
-    public bool ReadyNow => Blocked == null && Obtain.Count == 0;
+    public bool ReadyNow => Blocked == null && Obtain.Count == 0 && !FromRetainers;
 }
 
 internal sealed record LogBatchCandidate(LogEntry Entry, LogBatchFacts Facts);
@@ -75,18 +75,22 @@ internal static class LogBatch
     /// Those of <paramref name="parkedItems"/> whose node opens in time to go back for: when no candidate can go, the ones held back for
     /// these alone go for the rest of what they need. The group that goes back takes along only what needs nothing from elsewhere.
     /// </param>
+    /// <param name="restLimits">
+    /// The limits of a batch that only gets the rest: what it brings stays in the bags until the node opens, so its first entry has to fit too.
+    /// </param>
     /// <param name="zones">The zones an entry's materials come from; entries in the same zones go together first.</param>
     public static LogBatchChoice Choose(IReadOnlyList<LogBatchCandidate> ranked, LogBatchLimits limits,
         IReadOnlySet<LogEntry>? due = null, IReadOnlySet<uint>? dueItems = null, IReadOnlySet<uint>? parkedItems = null,
-        Func<LogEntry, IReadOnlyCollection<uint>>? zones = null, IReadOnlySet<uint>? restFor = null)
+        Func<LogEntry, IReadOnlyCollection<uint>>? zones = null, IReadOnlySet<uint>? restFor = null, LogBatchLimits? restLimits = null)
     {
         var blocked = ranked.Where(c => c.Facts.Blocked != null).Select(c => (c.Entry, c.Facts.Blocked!)).ToList();
         // A due entry is never held back for another group's node: its own group's turn is now.
         var open = ranked.Where(c => c.Facts.Blocked == null
             && (due?.Contains(c.Entry) == true || !(parkedItems != null && c.Facts.Obtain.Overlaps(parkedItems)))).ToList();
         var restOnly = open.Count == 0 && restFor != null;
+        if (restOnly) limits = restLimits ?? limits;
         if (restOnly)
-            open = ranked.Where(c => c.Facts.Blocked == null && !c.Facts.Obtain.IsSubsetOf(restFor!)
+            open = ranked.Where(c => c.Facts.Blocked == null && (c.Facts.FromRetainers || !c.Facts.Obtain.IsSubsetOf(restFor!))
                 && c.Facts.Obtain.All(i => restFor!.Contains(i) || parkedItems?.Contains(i) != true)).ToList();
 
         var batch = new List<LogBatchCandidate>();
@@ -140,9 +144,9 @@ internal static class LogBatch
         void TryAdd(LogBatchCandidate c)
         {
             if (batch.Count >= MaxEntries || items.Contains(c.Entry.ItemId)) return;
-            if (batch.Count > 0)
+            if (batch.Count > 0 && c.Facts.Scrips != batch[0].Facts.Scrips) return;
+            if (batch.Count > 0 || restOnly)
             {
-                if (c.Facts.Scrips != batch[0].Facts.Scrips) return;
                 // One entry alone always goes (as before batching); a bigger batch must fit the bags and the gil.
                 if (limits.LimitReason(stacks.Union(c.Facts.NewStackItems).Count(), gil + c.Facts.Gil) is { } why)
                 {

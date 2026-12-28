@@ -45,6 +45,37 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
+    public void An_entry_recorded_while_others_were_worked_on_is_not_waited_for()
+    {
+        var worker = new Worker();
+        var run = Make(worker, Near, Far);
+        Frames(run, Now);
+        NoUseNow(worker);
+        Frames(run, Now.AddMinutes(1));
+        worker.Credit[Near.Id] = worker.Credit[Far.Id] = true;
+        worker.TryLater = false;
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(3));
+
+        Assert.False(run.Active);
+        Assert.DoesNotContain(run.Describe(), l => l.StartsWith("tried "));
+    }
+
+    [Theory]
+    [InlineData(300, true)]
+    [InlineData(50, false)]
+    public void A_departure_that_comes_up_during_the_survey_goes_before_ordinary_work(int chosenAfter, bool timedFirst)
+    {
+        var worker = new Worker();
+        worker.Routes[Timed.Id] = new(5, Now.AddMinutes(1), DepartsAt: Now.AddMilliseconds(100));
+        var run = Make(worker, Near, Timed);
+        run.Tick(Now, 134);
+        Frames(run, Now.AddMilliseconds(chosenAfter));
+
+        Assert.Equal(timedFirst ? Timed.Id : Near.Id, worker.Starts[0].Id);
+    }
+
+    [Fact]
     public void It_is_left_out_after_three_tries()
     {
         var worker = new Worker();

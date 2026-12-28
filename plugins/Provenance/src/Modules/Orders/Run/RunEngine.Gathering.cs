@@ -360,7 +360,9 @@ internal sealed partial class RunEngine
     {
         // The opening as a time, not a wait: the expedition may only look at it a while later.
         var opensAt = DateTimeOffset.UtcNow + wait;
-        WindowHandBack = new(opensAt, Targets.Where(t => Left(t) > 0).Select(t => t.ItemId).Distinct().ToList(), HandBackLead(wait));
+        var dropped = GatherTargets.Results(Gather.Dropped, reduceFor);
+        var open = Targets.Where(t => Left(t) > 0).DistinctBy(t => t.ItemId).ToLookup(t => !Reachable(t) && dropped.Contains(t.ItemId), t => t.ItemId);
+        WindowHandBack = new(opensAt, open[false].ToList(), HandBackLead(wait)) { UsedUp = open[true].ToList() };
         var opens = opensAt.LocalDateTime.ToString("g", Provenance.Core.Logic.Text.Loc.Culture);
         StopRun(L($"Only closed timed nodes left; the next opens at {opens} local time. Handing back to the expedition meanwhile."), problem: false, now: false, handBack: true);
     }

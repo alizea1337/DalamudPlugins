@@ -35,6 +35,18 @@ public sealed class LogBatchTests
         Assert.Equal(new uint[] { 1, 3 }, Ids(choice));
     }
 
+    [Theory]
+    [InlineData(8, true)]
+    [InlineData(7, false)]
+    public void A_batch_for_the_rest_alone_has_to_fit_the_bags_too(int freeSlots, bool goes)
+    {
+        var held = Entry(1, [Ore], timed: [TimedLog], newStacks: 2);
+        var timed = new HashSet<uint> { TimedLog };
+        var choice = LogBatch.Choose([held], Roomy, parkedItems: timed, restFor: timed, restLimits: new LogBatchLimits(freeSlots, 5, null));
+        Assert.True(choice.RestOnly);
+        Assert.Equal(goes ? new uint[] { 1 } : [], Ids(choice));
+    }
+
     [Fact]
     public void A_due_window_includes_other_items_on_its_node_only()
     {

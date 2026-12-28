@@ -85,8 +85,9 @@ public partial class LogbookBatchSessionTests
         }
         public IReadOnlyDictionary<uint, string> LeftOut => Left;
         public TimeSpan Lead = TimeSpan.FromMinutes(2);
+        public uint[] UsedUp = [];
         public WindowHandBack? WindowHandBack
-            => HandBack is var (opens, items) ? new(opens, items, Lead) : null;
+            => HandBack is var (opens, items) ? new(opens, items, Lead) { UsedUp = UsedUp } : null;
         public uint Crafting => CraftingNow;
         public LogBatchLimits Limits() => Room;
         public void Tick() { }
@@ -1228,6 +1229,7 @@ public partial class LogbookBatchSessionTests
         var saplings = new LogEntry(6, 304, 9, 31, "Elder Saplings");
         var (worker, run) = HandedBackForTheCane(others: saplings);
         worker.Facts[saplings.Id] = Needs([Log], [TimedLog], stack: 902);
+        worker.Room = new LogBatchLimits(FreeSlots: 8, Reserve: 5, GilLeft: null); // one slot stays free for the cane
         worker.Finished = true;
         worker.Credit[File.Id] = true;
         Frames(run, Now.AddMinutes(10));
@@ -1252,6 +1254,7 @@ public partial class LogbookBatchSessionTests
         var saplings = new LogEntry(6, 304, 9, 31, "Elder Saplings");
         var (worker, run) = HandedBackForTheCane(others: saplings);
         worker.Facts[saplings.Id] = Needs([Log], [TimedLog], stack: 902);
+        worker.Room = new LogBatchLimits(FreeSlots: 8, Reserve: 5, GilLeft: null);
         worker.Credit[File.Id] = worker.Finished = true;
         Frames(run, Now.AddMinutes(54)); // back for the node at 0:56
         Assert.Equal(2, worker.Batches.Count);
@@ -1259,6 +1262,7 @@ public partial class LogbookBatchSessionTests
         var limit = Now.AddMinutes(50);
         (worker, run) = HandedBackForTheCane(limit, others: saplings);
         worker.Facts[saplings.Id] = Needs([Log], [TimedLog], stack: 902);
+        worker.Room = new LogBatchLimits(FreeSlots: 8, Reserve: 5, GilLeft: null);
         worker.Credit[File.Id] = worker.Finished = true;
         Frames(run, Now.AddMinutes(10), limit);
         Assert.Equal(2, worker.Batches.Count);

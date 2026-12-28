@@ -72,6 +72,8 @@ public sealed class HuntEngagementTests
         Assert.False(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Talk, false, false));
         Assert.False(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Travel, false, false));
         Assert.False(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Done, false, false));
+        // The visit ended at a pause, with every window closed.
+        Assert.False(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.RetainerMenu, false, false, held: true));
     }
 
     [Fact]

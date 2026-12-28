@@ -634,6 +634,8 @@ internal sealed unsafe class DeliveryRun : IActivity
             Log(L($"Gathering: {why}"), true);
             gatherer.Pause();
             gatherer.Stop();
+            // The gathering window is still open: no trip can start.
+            if (gatherer.NeedsReview) { Finish(why, true); return; }
             StartTour();
             return;
         }
