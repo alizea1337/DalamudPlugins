@@ -417,6 +417,18 @@ internal sealed unsafe partial class Travel
     /// </summary>
     public bool KeepMount { get; set; }
 
+    /// <summary>How often Provenance has pressed Dismount, for <see cref="NoteQuestMountDismount"/>.</summary>
+    internal static int DismountsPressed;
+    private int dismountsSeen;
+
+    /// <summary>A quest mount gets lost by a press on Dismount: whether that ever happens, and at what, is only known from this line.</summary>
+    private void NoteQuestMountDismount()
+    {
+        if (dismountsSeen == DismountsPressed) return;
+        dismountsSeen = DismountsPressed;
+        if (KeepMount) Note($"[!] {what}: Dismount pressed on a trip that keeps its quest mount ({Current})");
+    }
+
     /// <summary>
     /// Stuck a second time, the trip fails instead of trying harder or starting over from the zone's aetheryte: for a
     /// trip to an enemy (the Tribes run's fights), which isn't worth a teleport and is better left for another. Off
@@ -608,6 +620,7 @@ internal sealed unsafe partial class Travel
         inZoneTeleports = 0;
         choiceMayLand = false;
         arrival.NewTrip(fromArrival);
+        dismountsSeen = DismountsPressed;
         teleportAsk?.Cancel();
         teleportAsk = null;
         heldTeleport = null;
@@ -876,6 +889,7 @@ internal sealed unsafe partial class Travel
     public void Tick()
     {
         if (Done || Current == State.Idle) return;
+        NoteQuestMountDismount();
         // Before the loading screen's return: the clock needs to see the loading screen come.
         // Runs don't tick their trip while it is up: one that came and went since the teleport was asked for counts as seen.
         var loadCame = GameState.AreaLoads.Loading || Current == State.Arriving && GameState.AreaLoads.Sequence != arrivalLoad;
@@ -1522,7 +1536,7 @@ internal sealed unsafe partial class Travel
                     Note($"{what}: still {rise:0} yalms above or below; dismounting");
                     Navigator.Stop();
                     var am = ActionManager.Instance();
-                    if (am != null) am->UseAction(ActionType.GeneralAction, Dismount);
+                    if (am != null && am->UseAction(ActionType.GeneralAction, Dismount)) DismountsPressed++;
                     return;
                 }
                 if (!indoorsOff && FloorAt(target) is { } floor)
@@ -1983,7 +1997,7 @@ internal sealed unsafe partial class Travel
             airArrivalPress = now;
             airArrivalPresses++;
             var am = ActionManager.Instance();
-            if (am != null && am->GetActionStatus(ActionType.GeneralAction, Dismount) == 0) am->UseAction(ActionType.GeneralAction, Dismount);
+            if (am != null && am->GetActionStatus(ActionType.GeneralAction, Dismount) == 0 && am->UseAction(ActionType.GeneralAction, Dismount)) DismountsPressed++;
         }
         Status = L($"Landing near {what}");
         return true;

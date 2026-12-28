@@ -1235,6 +1235,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         }
         if (press == TripPress.Mount) AnswerWatch.Mounting();
         var used = am->UseAction(ActionType.GeneralAction, id);
+        if (used && press == TripPress.Dismount) Travel.DismountsPressed++;
         Note(used ? $"{press} pressed" : $"{press}: the game declined the action");
         return used;
     }

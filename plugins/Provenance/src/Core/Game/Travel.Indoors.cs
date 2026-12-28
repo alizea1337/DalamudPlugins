@@ -493,6 +493,6 @@ internal sealed unsafe partial class Travel
     internal static void GetOff()
     {
         var am = ActionManager.Instance();
-        if (am != null && am->GetActionStatus(ActionType.GeneralAction, Dismount) == 0) am->UseAction(ActionType.GeneralAction, Dismount);
+        if (am != null && am->GetActionStatus(ActionType.GeneralAction, Dismount) == 0 && am->UseAction(ActionType.GeneralAction, Dismount)) DismountsPressed++;
     }
 }
