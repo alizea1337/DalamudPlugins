@@ -24,5 +24,8 @@ internal readonly record struct Flat(double X, double Z)
 
     public static double Distance(Flat a, Flat b) => (a - b).Length;
 
+    /// <summary>Written out by hand: a record would print <see cref="Unit"/> too, which has a unit of its own, and so on.</summary>
+    public override string ToString() => FormattableString.Invariant($"<{X}, {Z}>");
+
     public static Flat Lerp(Flat a, Flat b, double t) => new(a.X + (b.X - a.X) * t, a.Z + (b.Z - a.Z) * t);
 }

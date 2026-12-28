@@ -87,6 +87,77 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         => Assert.True(Compare(Scattered(seed, 58, 60), Small with { TileCells = cells }, seed, 40) > 30);
 
     /// <summary>
+    /// From and to the very walls: a point there is a hair off the wall's line once it is in single precision, on the wrong side of it as often
+    /// as not.
+    /// </summary>
+    [Theory]
+    [InlineData(41), InlineData(42), InlineData(43), InlineData(44)]
+    public void FromWallToWallTheWayIsAsShortAsDetoursAndTheSameBackwards(int seed)
+    {
+        using var map = Map(Scattered(seed, 58, 40), Small);
+        var random = new Random(seed);
+        var ways = 0;
+        while (ways < 200)
+        {
+            // Points inside things and off the floor come to lie on the nearest wall.
+            if (OnWall() is not { } from || OnWall() is not { } to) continue;
+            map.WaySearch = WaySearch.Detour;
+            var before = map.FindPath(from, to, 0.05f, 1f);
+            map.WaySearch = WaySearch.Polyanya;
+            var path = map.FindPath(from, to, 0.05f, 1f);
+            var back = map.FindPath(to, from, 0.05f, 1f);
+            Assert.Equal(before.End, path.End);
+            if (!path.IsComplete) continue;
+            ways++;
+            Assert.True(path.SearchCost < Across(before.Corners) + 0.01, $"{from} to {to}: {path.SearchCost} where Detour's is {Across(before.Corners)}");
+            Assert.Equal(path.SearchCost!.Value, back.SearchCost!.Value, 0.01);
+        }
+
+        Vector3? OnWall()
+        {
+            Vector3 at = new(58 * random.NextSingle(), 0, 58 * random.NextSingle());
+            return map.Nearest(at, 1.5f, 0.6f) is { } near && Vector2.Distance(new(at.X, at.Z), new(near.X, near.Z)) > 0.05f && near.Y < 1 ? near : null;
+        }
+    }
+
+    /// <summary>
+    /// A wall along the tile border from z 18 to 6.8, on its far side two polygons that meet halfway: turning at the wall's one end the way sees
+    /// its other end, and the edge beyond that, all in one line.
+    /// </summary>
+    [Fact]
+    public void AnEdgeInTheVeryLineOfSightIsSeen()
+    {
+        using var map = HandLaid.Map([(24, 20), (32, 18), (32, 26.4f), (25.4f, 25)], [(25.6f, 0), (32, 0), (32, 6.8f), (23.6f, 5.6f)],
+            [(32, 0), (37.4f, 0), (36.8f, 10.4f), (32, 10.2f)], [(32, 10.2f), (36.8f, 10.4f), (37.8f, 23), (32, 22.6f)]);
+        Vector3 from = new(28, 0, 21), to = new(28, 0, 3);
+
+        var path = map.FindPath(from, to);
+
+        var paper = Vector2.Distance(new(28, 21), new(32, 18)) + 11.2f + Vector2.Distance(new(32, 6.8f), new(28, 3));
+        Assert.Equal(paper, path.SearchCost!.Value, 0.001);
+        Assert.Equal(paper, path.Length, 0.01);
+        Assert.Equal(paper, map.FindPath(to, from).SearchCost!.Value, 0.001);
+    }
+
+    /// <summary>
+    /// The way comes down a wall on the tile border, turns at its end, z 8, and the next edge starts there too, while Detour has that end of the
+    /// border a 255th off: pulling the corridor tight by Detour's stretches misses the corner and goes round the next one.
+    /// </summary>
+    [Fact]
+    public void WhereDetoursRoundedStretchesPullTheWayRoundTheWrongCornerTheSearchsOwnLineIsTaken()
+    {
+        using var map = HandLaid.Map([(23.2f, 11.8f), (32, 12), (32, 20.4f), (23.2f, 18.8f)], [(22, 0), (32, 7), (32, 8)], [(22, 0), (32, 8), (21.2f, 7.6f)],
+            [(32, 7), (38.4f, 7.2f), (40.4f, 12.4f), (32, 13.4f)], [(32, 13.4f), (40.4f, 12.4f), (40, 21), (32, 20.4f)]);
+        Vector3 from = new(28, 0, 16), to = new(22, 0, 6);
+
+        var path = map.FindPath(from, to);
+
+        var paper = Vector2.Distance(new(28, 16), new(32, 12)) + 4 + Vector2.Distance(new(32, 8), new(22, 6));
+        Assert.Equal(paper, path.SearchCost!.Value, 0.001);
+        Assert.Equal(paper, path.Length, 0.01);
+    }
+
+    /// <summary>
     /// Walls whose room ends right on a tile's border, so that the neighbour's edge goes on past their corners: the way turns at the end of a
     /// partly shared edge. Detour keeps such an end to a 255th of the edge only, so the pulled line may lie a little off the search's own.
     /// </summary>

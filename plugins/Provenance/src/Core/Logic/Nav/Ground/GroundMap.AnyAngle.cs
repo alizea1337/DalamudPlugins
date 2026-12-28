@@ -15,6 +15,11 @@ public sealed partial class GroundMap
     /// to be held against it: under it lies the rounding between the search's lengths and the pulled line's.
     /// </summary>
     private const double WorthTaking = 0.01;
+    /// <summary>
+    /// The corridor pulled tight may be this much longer, in yalms, than the search says: Detour's rounding of a shared stretch (an eighth of a
+    /// yalm at most) moves a corner a little. More than that is another corner (<see cref="OwnLine"/>).
+    /// </summary>
+    private const double Astray = 0.1;
     /// <summary>How often the search is asked again to keep off what made its ways dear, before Detour's way is held against them.</summary>
     private const int MostTries = 3;
 
@@ -79,8 +84,30 @@ public sealed partial class GroundMap
             if (end != SearchEnd.Found || search.Corridor(s.Path) is not (> 0 and var count)) return null;
             var corners = Corners(s, start, goal, count, out var links);
             if (corners.Count == 0) return null;
+            if (links == null && Across(corners) > search.Cost + Astray && !Swims(s, count)) corners = OwnLine(s, start, goal, goalRef, search);
             return new Way(new GroundPath(PathEnd.Complete, corners, null, count, search.Nodes, links) { SearchCost = search.Cost }, count, goalRef, goal);
         }
+    }
+
+    /// <summary>
+    /// The way's corners as the search has them, set on the height of the ground: Detour keeps the stretch two tiles share in 255ths of the
+    /// edge only, and where a corner lies at its end, the corridor pulled tight can go round the next corner instead.
+    /// </summary>
+    private static List<Vector3> OwnLine(Searcher s, Vector3 start, Vector3 goal, long goalRef, AnyAngleSearch search)
+    {
+        var corners = new List<Vector3> { OnGround(s.Path[0], start) };
+        foreach (var (at, polygon) in search.Turns()) corners.Add(OnGround(polygon, new Vector3((float)at.X, start.Y, (float)at.Z)));
+        corners.Add(OnGround(goalRef, goal));
+        return corners;
+
+        Vector3 OnGround(long polygon, Vector3 at) => s.Query.GetPolyHeight(polygon, Rc(at), out var height).Succeeded() ? at with { Y = height } : at;
+    }
+
+    private static double Across(List<Vector3> corners)
+    {
+        var length = 0.0;
+        for (var i = 1; i < corners.Count; i++) length += Vector2.Distance(new(corners[i - 1].X, corners[i - 1].Z), new(corners[i].X, corners[i].Z));
+        return length;
     }
 
     /// <summary>

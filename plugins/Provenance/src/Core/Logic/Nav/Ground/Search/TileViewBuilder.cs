@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using DotRecast.Detour;
 
 namespace Provenance.Core.Logic.Nav.Ground.Search;
@@ -45,7 +46,7 @@ internal sealed class TileViewBuilder(DtNavMesh mesh, Func<TileCoord, bool> has)
             if (Usable(poly))
             {
                 kinds[p] = AddRing(tile, poly, own | (long)p, own);
-                AddExits(tile, poly, own | (long)p);
+                AddExits(tile, poly, own | (long)p, rings[p]);
                 if (poly.GetArea() == GroundTileBuilder.DetourWater) kinds[p] |= Kind.Water;
                 if (exits.Count == exitStarts[p] && (kinds[p] & Kind.Open) == 0 && WaysIn(rings[p]) <= 1) kinds[p] |= Kind.DeadEnd;
             }
@@ -168,8 +169,9 @@ internal sealed class TileViewBuilder(DtNavMesh mesh, Func<TileCoord, bool> has)
     }
 
     /// <summary>The links that can be taken from a polygon: Detour joins it to a link only where the link may be entered from there.</summary>
-    private void AddExits(DtMeshTile tile, DtPoly poly, long self)
+    private void AddExits(DtMeshTile tile, DtPoly poly, long self, int start)
     {
+        var ring = CollectionsMarshal.AsSpan(pieces)[start..];
         for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
         {
             var link = tile.links[k].refs;
@@ -185,7 +187,9 @@ internal sealed class TileViewBuilder(DtNavMesh mesh, Func<TileCoord, bool> has)
             if (entered is not (0 or 1) || landing == 0) continue;
             mesh.GetTileAndPolyByRefUnsafe(landing, out _, out var ground);
             if (!Usable(ground)) continue;
-            exits.Add(new Exit(link, entered, landing, At(carrier.data, over.verts[entered]), At(carrier.data, over.verts[1 - entered])));
+            exits.Add(new Exit(link, entered, landing, TileView.Onto(ring, CollectionsMarshal.AsSpan(points), Vertex(over.verts[entered])), Vertex(over.verts[1 - entered])));
+
+            Flat Vertex(int v) => new(carrier.data.verts[v * 3], carrier.data.verts[v * 3 + 2]);
         }
     }
 

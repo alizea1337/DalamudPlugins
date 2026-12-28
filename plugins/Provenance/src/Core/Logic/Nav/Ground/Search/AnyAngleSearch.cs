@@ -94,6 +94,7 @@ internal sealed class AnyAngleSearch
     private int[] here = new int[2048];
     private int polygons;
     private Goal[] goals = new Goal[1];
+    private Flat[] targets = new Flat[1];
     private int goalCount;
     private IDtQueryFilter filter = null!;
     private bool dry;
@@ -133,7 +134,8 @@ internal sealed class AnyAngleSearch
         if (stop.IsCancellationRequested) return SearchEnd.GaveUp;
         try
         {
-            var root = new Flat(start.X, start.Z);
+            var root = On(from, new Flat(start.X, start.Z));
+            for (var g = 0; g < goalCount; g++) targets[g] = On(goals[g].Polygon, new Flat(goals[g].At.X, goals[g].At.Z));
             Add(new Node { Root = root, Polygon = from, RootName = -1, LeftName = -1, RightName = -1, Parent = -1, Step = Step.Start });
             if (Leave(0) is >= 0 and var only) Queue(only);
             while (queue.TryDequeue(out var at, out _))
@@ -156,7 +158,7 @@ internal sealed class AnyAngleSearch
         count = names = polygons = 0;
         found = -1;
         this.filter = filter;
-        if (goals.Length < to.Length) goals = new Goal[to.Length];
+        if (goals.Length < to.Length) (goals, targets) = (new Goal[to.Length], new Flat[to.Length]);
         to.CopyTo(goals);
         goalCount = to.Length;
         tick = views.Tick();
@@ -197,27 +199,14 @@ internal sealed class AnyAngleSearch
         return length;
     }
 
-    /// <summary>
-    /// The way's own line: the start, every point it turns at, both ends of every link, the goal. <c>Link</c> is set on the point a link is
-    /// taken from.
-    /// </summary>
-    public List<(Flat At, long Link)> Line()
+    /// <summary>The points the way turns at, start to goal without the two, each with a polygon it lies on. For a way without links.</summary>
+    public List<(Flat At, long Polygon)> Turns()
     {
-        var line = new List<(Flat At, long Link)> { (nodes[found].Left, 0) };
-        for (var at = found; at >= 0; at = nodes[at].Parent)
-        {
-            Put(nodes[at].Root, 0);
-            if (nodes[at].Step != Step.Landing) continue;
-            line.Add((nodes[at].Left, nodes[at].Link));
-            if (nodes[at].Turned) Put(nodes[at].Right, 0);
-        }
-        line.Reverse();
-        return line;
-
-        void Put(Flat p, long link)
-        {
-            if (Flat.Distance(line[^1].At, p) > Near) line.Add((p, link));
-        }
+        var turns = new List<(Flat At, long Polygon)>();
+        for (var at = found; nodes[at].Parent is >= 0 and var before; at = before)
+            if (nodes[at].RootName >= 0 && nodes[at].RootName != nodes[before].RootName) turns.Add((nodes[at].Root, nodes[before].Polygon));
+        turns.Reverse();
+        return turns;
     }
 
     // ---- names ----
@@ -262,6 +251,8 @@ internal sealed class AnyAngleSearch
         DtDetour.DecodePolyId(reference, out _, out var index, out polygon);
         return TileAt(index);
     }
+
+    private Flat On(long reference, Flat point) => TileOf(reference, out var polygon).View.Onto(polygon, point);
 
     /// <summary>The corner at a point, by the one name it has whichever tile it was seen from; -1 where a way has nothing to turn round.</summary>
     private int CornerAt(int name)
@@ -327,7 +318,7 @@ internal sealed class AnyAngleSearch
         var ahead = double.PositiveInfinity;
         for (var g = 0; g < goalCount; g++)
         {
-            var goal = new Flat(goals[g].At.X, goals[g].At.Z);
+            var goal = targets[g];
             ahead = Math.Min(ahead, node.Step == Step.Walk ? Ahead(node.Root, node.Left, node.Right, goal) : Flat.Distance(node.Root, goal));
         }
         queue.Enqueue(at, node.Cost + ahead);
@@ -397,7 +388,7 @@ internal sealed class AnyAngleSearch
 
     private void Finish(int at, in Node node, int goal)
     {
-        var target = new Flat(goals[goal].At.X, goals[goal].At.Z);
+        var target = targets[goal];
         if (!See(node, target, out var root, out var name, out var cost)) return;
         Add(new Node { Root = root, Left = target, Cost = cost, RootName = name, LeftName = goal, RightName = -1, Parent = at, Step = Step.End });
     }
@@ -418,7 +409,7 @@ internal sealed class AnyAngleSearch
         var landing = tile.Points + tile.View.Points.Length + 2 * (over.index - carrier.data.header.offMeshBase) + exit.Entered;
         Offer(new Node
         {
-            Root = exit.To, Left = exit.From, Right = root, Cost = cost, Polygon = exit.Landing, Link = exit.Link,
+            Root = On(exit.Landing, exit.To), Left = exit.From, Right = root, Cost = cost, Polygon = exit.Landing, Link = exit.Link,
             RootName = landing, LeftName = -1, RightName = -1, Parent = at, Step = Step.Landing, Turned = name != node.RootName,
         });
     }
@@ -460,6 +451,7 @@ internal sealed class AnyAngleSearch
         bool bendsLeft, bendsRight;
         if (InLine(node))
         {
+            if (Math.Abs(Flat.Cross((node.Left - node.Right).Unit, point - node.Right)) < Near) return true;
             bendsLeft = left.Length < right.Length;
             bendsRight = !bendsLeft;
         }
@@ -525,8 +517,9 @@ internal sealed class AnyAngleSearch
             {
                 double ra = Flat.Cross(toRight, a - root), rb = Flat.Cross(toRight, b - root);
                 double la = Flat.Cross(toLeft, a - root), lb = Flat.Cross(toLeft, b - root);
-                fromRight = rb <= Near ? 1 : ra >= -Near ? 0 : ra / (ra - rb);
-                toLeftAt = la >= -Near ? 0 : lb <= Near ? 1 : la / (la - lb);
+                // A stretch that runs along the line of sight itself is seen, end on: the way may turn at its nearer end.
+                fromRight = rb < -Near || rb <= Near && Math.Abs(ra) > Near ? 1 : ra >= -Near ? 0 : ra / (ra - rb);
+                toLeftAt = la > Near || la >= -Near && Math.Abs(lb) > Near ? 0 : lb <= Near ? 1 : la / (la - lb);
             }
             var r = fromRight <= 0 ? a : fromRight >= 1 ? b : Flat.Lerp(a, b, fromRight);
             var l = toLeftAt <= 0 ? a : toLeftAt >= 1 ? b : Flat.Lerp(a, b, toLeftAt);

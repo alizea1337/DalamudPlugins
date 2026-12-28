@@ -1,0 +1,54 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using DotRecast.Core.Numerics;
+using DotRecast.Detour;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Ground;
+
+namespace Provenance.Tests;
+
+/// <summary>
+/// A flat ground map of polygons written down in a test: shapes the tile builder makes once in ten thousand edges, and ways one can work out on
+/// paper. Corners lie on whole cells (0.2 yalms), against the clock with X to the right and Z up; each polygon within one tile.
+/// </summary>
+internal static class HandLaid
+{
+    public static GroundMap Map(params (float X, float Z)[][] polygons)
+    {
+        var settings = GroundSettings.Game;
+        var map = new GroundMap(settings) { WaySearch = WaySearch.Polyanya };
+        foreach (var tile in polygons.GroupBy(p => settings.TileOf(p.Average(c => c.X), p.Average(c => c.Z)))) map.Add(Tile(settings, tile.Key, tile.ToList()));
+        return map;
+    }
+
+    private static GroundTile Tile(GroundSettings s, TileCoord at, List<(float X, float Z)[]> polygons)
+    {
+        const int most = 6, none = 0xffff, border = 0x8000;
+        var (left, low, _, _) = s.TileArea(at);
+        var corners = polygons.SelectMany(p => p).Distinct().ToList();
+        var cells = corners.Select(c => (X: (int)MathF.Round((c.X - left) / s.CellSize), Z: (int)MathF.Round((c.Z - low) / s.CellSize))).ToList();
+        // Recast goes with the clock seen so.
+        var rings = polygons.Select(p => p.Reverse().Select(c => corners.IndexOf(c)).ToArray()).ToList();
+        var table = Enumerable.Repeat(none, rings.Count * most * 2).ToArray();
+        for (var p = 0; p < rings.Count; p++)
+            for (var i = 0; i < rings[p].Length; i++)
+            {
+                var (a, b) = (rings[p][i], rings[p][(i + 1) % rings[p].Length]);
+                var next = rings.FindIndex(r => Enumerable.Range(0, r.Length).Any(k => r[k] == b && r[(k + 1) % r.Length] == a));
+                var side = cells[a].X == 0 && cells[b].X == 0 ? 0 : cells[a].Z == s.TileCells && cells[b].Z == s.TileCells ? 1
+                    : cells[a].X == s.TileCells && cells[b].X == s.TileCells ? 2 : cells[a].Z == 0 && cells[b].Z == 0 ? 3 : -1;
+                table[p * most * 2 + i] = a;
+                table[p * most * 2 + most + i] = next >= 0 ? next : side >= 0 ? border | side : none;
+            }
+        var data = DtNavMeshBuilder.CreateNavMeshData(new DtNavMeshCreateParams
+        {
+            verts = cells.SelectMany(c => new[] { c.X, 0, c.Z }).ToArray(), vertCount = cells.Count, polys = table, polyCount = rings.Count, nvp = most,
+            polyFlags = rings.Select(_ => (int)GroundFlags.Walk).ToArray(), polyAreas = rings.Select(_ => GroundTileBuilder.DetourGround).ToArray(),
+            tileX = at.X, tileZ = at.Z, bmin = new RcVec3f(left, 0, low), bmax = new RcVec3f(left + s.TileSize, 1, low + s.TileSize),
+            walkableHeight = s.AgentHeight, walkableRadius = s.AgentRadius, walkableClimb = s.AgentClimb, cs = s.CellSize, ch = s.CellHeight, buildBvTree = true,
+        });
+        return new GroundTile(at, 1, data, 0);
+    }
+}

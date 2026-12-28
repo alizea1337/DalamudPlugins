@@ -32,7 +32,7 @@ internal enum Kind : byte
     Open = 4,
 }
 
-/// <summary>A link one can take from a polygon: its Detour polygon, the end it is entered at (0 or 1) and the polygon it lands on.</summary>
+/// <summary>A link one can take from a polygon: its Detour polygon, the end it is entered at (0 or 1) and the polygon it lands on. <c>To</c> is not yet put on an edge of that one (<see cref="TileView.Onto(int, Flat)"/>).</summary>
 internal readonly record struct Exit(long Link, int Entered, long Landing, Flat From, Flat To);
 
 /// <summary>
@@ -77,6 +77,26 @@ internal sealed class TileView
 
     public ReadOnlySpan<Exit> ExitsOf(int polygon)
         => ExitStarts.Length == 0 ? default : Exits.AsSpan(ExitStarts[polygon], ExitStarts[polygon + 1] - ExitStarts[polygon]);
+
+    /// <summary>
+    /// A point given in single precision lies a hair off the very edge or corner it stands on, on the wrong side of it as often as not, and
+    /// from there the wall's next corner can't be seen: put on that edge or corner, where it is as near as that.
+    /// </summary>
+    public Flat Onto(int polygon, Flat p) => Onto(Ring(polygon), Points, p);
+
+    internal static Flat Onto(ReadOnlySpan<Piece> ring, ReadOnlySpan<Flat> points, Flat p)
+    {
+        const double hair = 1e-3;
+        foreach (var piece in ring)
+            if (Flat.Distance(points[piece.A], p) < hair) return points[piece.A];
+        foreach (var piece in ring)
+        {
+            var (a, along) = (points[piece.A], points[piece.B] - points[piece.A]);
+            var t = Flat.Dot(p - a, along) / Flat.Dot(along, along);
+            if (t is > 0 and < 1 && Flat.Distance(a + along * t, p) < hair) return a + along * t;
+        }
+        return p;
+    }
 
     /// <summary>Its size in memory, near enough.</summary>
     public int Bytes => 200 + Points.Length * 16 + Turnings.Length + Arriving.Length * 4 + Pieces.Length * 16 + Rings.Length * 4 + Kinds.Length
