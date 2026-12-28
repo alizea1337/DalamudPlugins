@@ -175,6 +175,24 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         Assert.True(map.GroundPathClear(there.Corners));
     }
 
+    /// <summary>The same ground with an upright wall on it: from its foot the search's own line begins where Detour's does, not up on the wall.</summary>
+    [Fact]
+    public void FromTheFootOfAWallTheSearchsOwnLineBeginsWhereDetoursDoes()
+    {
+        const float wall = 23.19f; // The same cell as 23.2: upright.
+        using var map = HandLaid.Map((x, _) => x == wall ? 5 : 0, [(23.2f, 11.8f), (23.2f, 18.8f), (wall, 16.4f)], [(23.2f, 11.8f), (32, 12), (32, 20.4f), (23.2f, 18.8f)],
+            [(22, 0), (32, 7), (32, 8)], [(22, 0), (32, 8), (21.2f, 7.6f)], [(32, 7), (38.4f, 7.2f), (40.4f, 12.4f), (32, 13.4f)], [(32, 13.4f), (40.4f, 12.4f), (40, 21), (32, 20.4f)]);
+        Vector3 from = new(23, 5, 16), to = new(22, 0, 6);
+
+        var path = map.FindPath(from, to, 1, 5);
+        map.WaySearch = WaySearch.Detour;
+        var before = map.FindPath(from, to, 1, 5);
+
+        Assert.NotNull(path.SearchCost);
+        Assert.Equal(path.SearchCost.Value, path.Length, 0.01);
+        Assert.Equal(before.Corners[0], path.Corners[0]);
+    }
+
     /// <summary>
     /// The ground round a corner goes a little more than all the way round: its last polygon lies partly over the first, as on a steep slope
     /// in Outer La Noscea, where such a corner was taken for none and the way led round the next one.

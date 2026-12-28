@@ -165,7 +165,7 @@ public sealed partial class GroundMap
             if (corners.Count == 0) return null;
             if (links == null && Math.Abs(Across(corners) - search.Cost) > Astray && !Swims(s, count))
             {
-                if (OwnLine(s, start, goal, goalRef, search) is not { } own) return null;
+                if (OwnLine(s, corners[0], corners[^1], search) is not { } own) return null;
                 corners = own;
             }
             return new Way(new GroundPath(PathEnd.Complete, corners, null, count, search.Nodes, links) { SearchCost = search.Cost }, count, goalRef, goal);
@@ -200,11 +200,14 @@ public sealed partial class GroundMap
     /// by both ends of the stretch, or straight past it, and the search's may turn where the two lie yalms apart. So null where the map's own check says
     /// that this line can't be walked: then Detour answers.
     /// </summary>
-    private List<Vector3>? OwnLine(Searcher s, Vector3 start, Vector3 goal, long goalRef, AnyAngleSearch search)
+    /// <param name="start">Where the pulled line begins, and this one too: on an upright wall the ground's height can be another by yalms, and this way and Detour's
+    /// would be priced from two places.</param>
+    /// <param name="end">Where the pulled line ends, and this one too.</param>
+    private List<Vector3>? OwnLine(Searcher s, Vector3 start, Vector3 end, AnyAngleSearch search)
     {
-        var corners = new List<Vector3> { OnGround(s.Path[0], start) };
+        var corners = new List<Vector3> { start };
         foreach (var (at, polygon) in search.Turns()) corners.Add(OnGround(polygon, new Vector3((float)at.X, start.Y, (float)at.Z)));
-        corners.Add(OnGround(goalRef, goal));
+        corners.Add(end);
         for (var i = 1; i < corners.Count; i++)
             if (!TurnClear(s, corners[i - 1], corners[i])) return null;
         return corners;
