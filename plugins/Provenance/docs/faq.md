@@ -677,7 +677,9 @@ bags.
 
 A regular gathering node comes back once other nodes near it have been used up. When the only place for a material runs
 out, the gatherer uses up to four others near it, then looks at the place again. The Crafting Log also comes back
-later for a recipe whose node stayed away, and leaves it out only after three batches in a row got nothing for it.
+later for a recipe whose node stayed away, and leaves it out only after three batches in a row made nothing with that
+material. In the Gathering Log and the Fish Guide, an entry whose place is no use right now also waits while Logbook
+does others, and is left out after three tries.
 
 ### What happens when only timed entries or voyage fish are left?
 
