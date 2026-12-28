@@ -75,7 +75,7 @@ internal sealed class TileViews(DtNavMesh mesh)
     }
 
     /// <summary>
-    /// The one name of the corner at a point on a tile's border (<see cref="TileView.Settled"/>), or -1 where the ground round it leaves nothing
+    /// The one name of the corner at a point on a tile's border (<see cref="TileView.Settled"/>), or -1 (or <see cref="Shore"/>) where the ground round it leaves nothing
     /// to turn round: goes back round the point from polygon to polygon, over the borders, to the wall that comes in at it, and from there on
     /// to the wall that leaves it. The name is the point's in the polygon that first wall belongs to, so every tile gives the corner the same
     /// one. Where the polygons don't fit together it is taken as a corner of its own: that costs time, never a way.
@@ -98,6 +98,8 @@ internal sealed class TileViews(DtNavMesh mesh)
     }
 
     private const int MostRound = 64;
+    /// <summary>For <see cref="Settle"/>: no corner, but water touches the point, and a way that keeps out of that may turn there.</summary>
+    internal const long Shore = -2;
 
     private long Named(int index, TileView view, int point, TileViewBuilder builder)
     {
@@ -105,18 +107,21 @@ internal sealed class TileViews(DtNavMesh mesh)
         var polygon = view.Arriving[point] >> 8;
         var start = new Place(index, view, polygon, view.Rings[polygon] + (view.Arriving[point] & 255));
         var arriving = start;
+        var water = false;
         for (var guard = 0; arriving.At.To != 0; guard++)
         {
+            water |= (arriving.View.Kinds[arriving.Polygon] & Kind.Water) != 0;
             if (guard > MostRound || Across(arriving, comesIn: false, builder) is not { } twin) return inDoubt;
             var before = twin with { Piece = twin.Before };
             if (before.At.B != twin.At.A) return inDoubt;
             arriving = before;
-            if (arriving.View == start.View && arriving.Piece == start.Piece) return -1;
+            if (arriving.View == start.View && arriving.Piece == start.Piece) return water ? Shore : -1;
         }
         var leaving = arriving with { Piece = arriving.Next };
         for (var guard = 0; ; guard++)
         {
             if (guard > MostRound) return inDoubt;
+            water |= (leaving.View.Kinds[leaving.Polygon] & Kind.Water) != 0;
             if (leaving.At.To == 0) break;
             if (Across(leaving, comesIn: true, builder) is not { } twin) return inDoubt;
             leaving = twin with { Piece = twin.Next };
@@ -124,7 +129,7 @@ internal sealed class TileViews(DtNavMesh mesh)
         }
         var corner = arriving.At.B;
         return TileViewBuilder.Reflex(arriving.View.Points[arriving.At.A], arriving.View.Points[corner], leaving.View.Points[leaving.At.B])
-            ? ((long)arriving.Index << 32) + corner + 1 : -1;
+            ? ((long)arriving.Index << 32) + corner + 1 : water ? Shore : -1;
     }
 
     /// <summary>

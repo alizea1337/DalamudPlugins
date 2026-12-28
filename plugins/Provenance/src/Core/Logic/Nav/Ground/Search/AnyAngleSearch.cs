@@ -46,6 +46,10 @@ internal sealed class AnyAngleSearch
 {
     /// <summary>A search stops after this many nodes (starting value: ten times what the longest way across a large zone took in the lab).</summary>
     internal const int MostNodes = 1_000_000;
+    /// <summary>Room for at most this many nodes (about 7 MB) is kept from one search to the next.</summary>
+    private const int MostKept = 1 << 16;
+    /// <summary>With this many nodes a search has got long: it took about as long as finding out for a whole zone what is joined to what.</summary>
+    private const int Long = 4096;
     /// <summary>Lengths and distances from a line under this are nothing, in yalms.</summary>
     private const double Near = 1e-7;
     /// <summary>A corner reached this much dearer than before is dropped: under it, rounding could drop the better of two equals.</summary>
@@ -99,6 +103,9 @@ internal sealed class AnyAngleSearch
     private IDtQueryFilter filter = null!;
     private bool dry;
     private IReadOnlySet<long>? shut, open;
+    private double most;
+    /// <summary>Where the corners of the polygons to keep off lie, in twentieths of a yalm.</summary>
+    private readonly HashSet<(int X, int Z)> round = new();
     private long tick;
 
     /// <summary>Whether some ground is kept off in this search.</summary>
@@ -126,11 +133,14 @@ internal sealed class AnyAngleSearch
     /// <param name="dry">Keep out of water (the start's and the goals' own polygons don't count).</param>
     /// <param name="shut">Polygons to keep off, the same way.</param>
     /// <param name="open">Polygons open all the same.</param>
+    /// <param name="most">A way that costs more than this counts as none.</param>
+    /// <param name="inVain">Asked once, when the search has got long: whether there can't be a way, so that it needn't go on.</param>
     public SearchEnd Find(long from, Vector3 start, ReadOnlySpan<Goal> to, IDtQueryFilter filter, bool dry = false, IReadOnlySet<long>? shut = null,
-        IReadOnlySet<long>? open = null, int limit = MostNodes, CancellationToken stop = default)
+        IReadOnlySet<long>? open = null, double most = double.PositiveInfinity, int limit = MostNodes, CancellationToken stop = default, Func<bool>? inVain = null)
     {
         Begin(to, filter);
-        (this.dry, this.shut, this.open) = (dry, shut, open);
+        (this.dry, this.shut, this.open, this.most) = (dry, shut, open, most);
+        RoundShut();
         if (stop.IsCancellationRequested) return SearchEnd.GaveUp;
         try
         {
@@ -140,6 +150,11 @@ internal sealed class AnyAngleSearch
             if (Leave(0) is >= 0 and var only) Queue(only);
             while (queue.TryDequeue(out var at, out _))
             {
+                if (inVain != null && count > Long)
+                {
+                    if (inVain()) return SearchEnd.NoWay;
+                    inVain = null;
+                }
                 if (nodes[at].Step == Step.End) return Arrived(at);
                 if (count > limit || (at & 1023) == 0 && stop.IsCancellationRequested) return SearchEnd.GaveUp;
                 for (var on = 0; at >= 0 && on < MostStraightOn; on++) at = Take(at);
@@ -150,11 +165,37 @@ internal sealed class AnyAngleSearch
         finally { views.Trim(); }
     }
 
+    /// <summary>
+    /// After a way was found: goes on to every polygon some way of at most this cost runs over, and puts them and the links into the set.
+    /// Dead ends are left out, and ground that was kept off.
+    /// </summary>
+    public void Reached(double most, HashSet<long> into)
+    {
+        while (queue.TryDequeue(out var at, out var least) && least <= most)
+        {
+            if (nodes[at].Step == Step.End) continue;
+            for (var on = 0; at >= 0 && on < MostStraightOn; on++) at = Take(at);
+            if (at >= 0) Queue(at);
+        }
+        foreach (var t in touched)
+        {
+            var first = mesh.GetPolyRefBase(mesh.GetTile(t.Index));
+            for (var p = 0; p < t.View.Polygons; p++)
+                if (here[t.Polygons + p] >= 0)
+                {
+                    into.Add(first | (uint)p);
+                    foreach (var exit in t.View.ExitsOf(p)) into.Add(exit.Link);
+                }
+        }
+        views.Trim();
+    }
+
     private void Begin(ReadOnlySpan<Goal> to, IDtQueryFilter filter)
     {
         foreach (var t in touched) place[t.Index] = 0;
         touched.Clear();
         queue.Clear();
+        if (nodes.Length > MostKept) nodes = new Node[1024];
         count = names = polygons = 0;
         found = -1;
         this.filter = filter;
@@ -231,20 +272,39 @@ internal sealed class AnyAngleSearch
         corner.AsSpan(names, n - names).Clear();
         here.AsSpan(polygons, p - polygons).Fill(-1);
         (names, polygons) = (n, p);
-        if (Restricted) RoundShut(tile);
+        if (dry) RoundWater(tile);
         return tile;
     }
 
     /// <summary>Ground kept off is an obstacle like any other: a way may turn at every point of it.</summary>
-    private void RoundShut(Touched tile)
+    private void RoundWater(Touched tile)
     {
-        var first = mesh.GetPolyRefBase(mesh.GetTile(tile.Index));
         for (var p = 0; p < tile.View.Polygons; p++)
+            if ((tile.View.Kinds[p] & Kind.Water) != 0)
+                foreach (var piece in tile.View.Ring(p)) corner[tile.Points + piece.A] = tile.Points + piece.A + 1;
+    }
+
+    /// <summary>
+    /// The same for the polygons named, by where their corners lie: so the points at the same places in the tiles beside are known too. A
+    /// point too many (one on another floor, say) costs only time.
+    /// </summary>
+    private void RoundShut()
+    {
+        round.Clear();
+        if (shut == null) return;
+        foreach (var reference in shut)
         {
-            if (!(dry && (tile.View.Kinds[p] & Kind.Water) != 0) && shut?.Contains(first | (uint)p) != true) continue;
-            foreach (var piece in tile.View.Ring(p)) corner[tile.Points + piece.A] = tile.Points + piece.A + 1;
+            mesh.GetTileAndPolyByRefUnsafe(reference, out var tile, out var poly);
+            for (var k = 0; k < poly.vertCount; k++)
+            {
+                double x = tile.data.verts[poly.verts[k] * 3] * 20.0, z = tile.data.verts[poly.verts[k] * 3 + 2] * 20.0;
+                for (var i = 0; i < 4; i++) round.Add(((int)Math.Floor(x + (i & 1) - 0.1), (int)Math.Floor(z + (i >> 1) - 0.1)));
+                round.Add(((int)Math.Round(x), (int)Math.Round(z)));
+            }
         }
     }
+
+    private bool TurnsRoundShut(Flat at) => round.Count > 0 && round.Contains(((int)Math.Round(at.X * 20), (int)Math.Round(at.Z * 20)));
 
     private Touched TileOf(long reference, out int polygon)
     {
@@ -278,10 +338,10 @@ internal sealed class AnyAngleSearch
         }
         var tile = touched[low];
         var point = name - tile.Points;
+        if (TurnsRoundShut(tile.View.Points[point])) return name;
         if (tile.View.Turnings[point] != Turning.Border) return tile.View.Turnings[point] == Turning.Corner ? name : -1;
         var settled = views.Settle(tile.Index, tile.View, point, builder);
-        // Beside ground kept off in the neighbour a way may turn as well. Which points those are isn't looked up: one too many costs only time.
-        if (settled < 0) return Restricted ? name : -1;
+        if (settled < 0) return dry && settled == TileViews.Shore ? name : -1;
         return TileAt((int)((settled - 1) >> 32)).Points + (int)((settled - 1) & uint.MaxValue);
     }
 
@@ -312,7 +372,7 @@ internal sealed class AnyAngleSearch
         ref var node = ref nodes[at];
         if (node.Step == Step.End)
         {
-            queue.Enqueue(at, node.Cost + Flat.Distance(node.Root, node.Left));
+            Enqueue(at, node.Cost + Flat.Distance(node.Root, node.Left));
             return;
         }
         var ahead = double.PositiveInfinity;
@@ -321,7 +381,12 @@ internal sealed class AnyAngleSearch
             var goal = targets[g];
             ahead = Math.Min(ahead, node.Step == Step.Walk ? Ahead(node.Root, node.Left, node.Right, goal) : Flat.Distance(node.Root, goal));
         }
-        queue.Enqueue(at, node.Cost + ahead);
+        Enqueue(at, node.Cost + ahead);
+    }
+
+    private void Enqueue(int at, double least)
+    {
+        if (least <= most) queue.Enqueue(at, least);
     }
 
     /// <summary>
@@ -354,7 +419,7 @@ internal sealed class AnyAngleSearch
 
     /// <summary>
     /// Whether the polygon was already looked at from the same corner of it. A real corner has an obstacle at it, which ends the way round it;
-    /// one that is only taken for a corner (<see cref="RoundShut"/>) may have none, and the search would circle it for ever.
+    /// one that is only taken for a corner (<see cref="RoundShut"/>, <see cref="RoundWater"/>) may have none, and the search would circle it for ever.
     /// </summary>
     private bool WentRound(in Node node)
     {
@@ -510,7 +575,7 @@ internal sealed class AnyAngleSearch
         var points = tile.View.Points;
         foreach (var piece in tile.View.Ring(polygon))
         {
-            if (piece.To == 0 || piece.To == node.Before || Pointless(piece.To, tile)) continue;
+            if (piece.To == 0 || piece.To == node.Before || Pointless(piece.To, tile) || Shut(piece.To)) continue;
             Flat a = points[piece.A], b = points[piece.B];
             double fromRight = 0, toLeftAt = 1;
             if (!all)

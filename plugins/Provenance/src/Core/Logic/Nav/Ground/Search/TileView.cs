@@ -63,7 +63,7 @@ internal sealed class TileView
     public required int Links { get; init; }
 
     /// <summary>
-    /// What <see cref="TileViews.Settle"/> found for each point on the border: 0 not looked at yet, -1 no corner, else the corner's one name
+    /// What <see cref="TileViews.Settle"/> found for each point on the border: 0 not looked at yet, below 0 no corner, else the corner's one name
     /// (its tile's place in Detour's list times 2^32, plus its point there, plus 1). Empty for a tile with none.
     /// </summary>
     public required long[] Settled { get; init; }

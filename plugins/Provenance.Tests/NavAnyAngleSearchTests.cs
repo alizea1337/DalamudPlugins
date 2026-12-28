@@ -43,6 +43,8 @@ public class NavAnyAngleSearchTests
             Search = new AnyAngleSearch(mesh, Views, there.Contains);
         }
 
+        public Islands Islands() => new(mesh);
+
         public Goal On(Vector3 at)
         {
             query.FindNearestPoly(new RcVec3f(at.X, at.Y, at.Z), new RcVec3f(0.5f, 1, 0.5f), new NavFilter(NavPolyanyaTests.Small, walkOnly: true), out var reference, out _, out _);
@@ -52,6 +54,23 @@ public class NavAnyAngleSearchTests
 
         public SearchEnd Ask(Vector3 from, Vector3[] to, int limit = AnyAngleSearch.MostNodes, CancellationToken stop = default)
             => Search.Find(On(from).Polygon, from, to.Select(On).ToArray(), filter, limit: limit, stop: stop);
+    }
+
+    [Fact]
+    public void WhatIsJoinedToWhatIsKnownWithoutASearch()
+    {
+        // Three floors in a row, a yalm apart: a drop from the first to the second, a door between the second and the third, and a fourth alone.
+        var scene = new ZoneScene.Builder().Floor(0, 0, 20, 20, 0).Floor(24, 0, 44, 20, 0).Floor(48, 0, 68, 20, 0).Floor(0, 24, 20, 44, 0).Build();
+        var bench = new Bench(scene, NavPolyanyaTests.Small, null,
+            new GroundLink(new(19, 0, 10), new(25, 0, 10), LinkKind.Drop, false, 1), new GroundLink(new(43, 0, 10), new(49, 0, 10), LinkKind.Door, true, 2));
+        Vector3 one = new(3, 0, 3), alsoOne = new(18, 0, 18), two = new(34, 0, 3), three = new(66, 0, 18), alone = new(3, 0, 40);
+        var islands = bench.Islands();
+        bool Joined(Vector3 from, Vector3 to, NavRules? rules = null) => islands.Joined(bench.On(from).Polygon, bench.On(to).Polygon, new NavFilter(NavPolyanyaTests.Small, rules: rules));
+
+        Assert.True(Joined(one, alsoOne) && Joined(one, two) && Joined(two, three) && Joined(three, two) && Joined(one, three));
+        Assert.False(Joined(two, one) || Joined(three, one) || Joined(one, alone) || Joined(alone, one));
+        Assert.False(Joined(one, two, new NavRules { BadLinks = System.Collections.Immutable.ImmutableHashSet.Create(1u) }));
+        Assert.False(Joined(one, two, new NavRules { Links = GroundLinkUse.WalkOver }));
     }
 
     [Fact]

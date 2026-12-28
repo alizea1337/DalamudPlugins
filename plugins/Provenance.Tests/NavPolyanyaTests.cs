@@ -227,6 +227,37 @@ public class NavPolyanyaTests(ITestOutputHelper output)
 
     /// <summary>The views of a tile and its neighbours go when it changes: each answer is a map's that was built that way from the start.</summary>
     [Fact]
+    public void WhatALongVainSearchFoundOutIsForgottenOnceATileChanges()
+    {
+        // Two fields full of posts and boxes with a gap of four yalms between them, then with a bridge over it.
+        ZoneScene Fields(bool bridge)
+        {
+            var random = new Random(5);
+            var builder = new ZoneScene.Builder().Floor(0, 0, 94, 96, 0).Floor(98, 0, 128, 96, 0);
+            if (bridge) builder.Floor(94, 40, 98, 44, 0);
+            for (var i = 0; i < 500; i++)
+            {
+                Vector3 at = new(90 * random.NextSingle(), 0, 94 * random.NextSingle());
+                builder.Block(at, at + new Vector3(0.3f + random.NextSingle(), 3, 0.3f + random.NextSingle()));
+            }
+            return builder.Build();
+        }
+        var (apart, joined) = (Fields(false), Fields(true));
+        using var map = Map(apart, Small);
+        Vector3 from = new(1, 0, 1), to = new(120, 0, 90);
+        void Put(ZoneScene scene) { for (var x = 5; x <= 6; x++) map.Add(new GroundTileBuilder(Small).Build(scene, new TileCoord(x, 2), [])); }
+
+        for (var round = 0; round < 2; round++)
+        {
+            Assert.Equal(PathEnd.Unreachable, map.FindPath(from, to).End);
+            Assert.Equal(PathEnd.Unreachable, map.FindPath(from, to).End);
+            Put(joined);
+            Assert.NotNull(map.FindPath(from, to).SearchCost);
+            Put(apart);
+        }
+    }
+
+    [Fact]
     public void AfterATileIsReplacedOrTakenOutTheWayIsThatOfTheMapAsItIsNow()
     {
         var plain = new ZoneScene.Builder().Floor(0, 0, 48, 48, 0).Build();

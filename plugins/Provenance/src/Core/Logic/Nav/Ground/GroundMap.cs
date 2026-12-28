@@ -250,14 +250,14 @@ public sealed partial class GroundMap : IDisposable
                     // DotRecast throws halfway through joining: the tile is in its mesh and the neighbours hold links to it.
                     TakeOutHalfAdded(tile.Data);
                     if (old.Tile != null) changes[tile.Coord] = Interlocked.Increment(ref revision);
-                    views?.Drop(tile.Coord);
+                    Forget(tile.Coord);
                     throw new InvalidOperationException($"Detour failed while adding tile {tile.Coord} ({e.GetType().Name}: {e.Message}); it is left out.", e);
                 }
                 if (status.Failed()) throw new InvalidOperationException($"Detour would not take tile {tile.Coord} (status {status.Value:X}).");
             }
             tiles[tile.Coord] = (tile, reference);
             tile.Owner = this;
-            views?.Drop(tile.Coord);
+            Forget(tile.Coord);
             return true;
         }
         finally { gate.ExitWriteLock(); }
@@ -300,7 +300,7 @@ public sealed partial class GroundMap : IDisposable
 
     private void RemoveLocked(TileCoord coord, (GroundTile Tile, long Ref) old)
     {
-        views?.Drop(coord); // While Detour still has the tile: its place in the list may go to another one.
+        Forget(coord); // While Detour still has the tile: its place in the list may go to another one.
         if (old.Ref != 0) mesh.RemoveTile(old.Ref);
         old.Tile.Owner = null;
         tiles.Remove(coord);
@@ -820,7 +820,7 @@ public sealed partial class GroundMap : IDisposable
         var anyAngle = waySearch == WaySearch.Polyanya;
         s.GaveUp = false;
         var way = (anyAngle ? AnyAngle(s, startRef, start, goalRef, goal, filter, rules) : null)
-            ?? RoundStuck(s, ByDetour(s, to, reachXz, reachY, startRef, start, goalRef, goal, filter, rules, anyAngle), startRef, start, rules);
+            ?? RoundStuck(s, ByDetour(s, to, reachXz, reachY, startRef, start, goalRef, goal, filter, rules, anyAngle), startRef, start, rules, null);
         way.Path.SearchGaveUp = s.GaveUp;
         if (rules?.Learned?.Crossings(way.Path) is { Count: > 0 } crossings) failedAt = crossings[0];
         return way.Path;
@@ -830,11 +830,11 @@ public sealed partial class GroundMap : IDisposable
     /// A way that crosses spots one got stuck at over and over goes round them: along another corridor, else with a bend. The way itself where
     /// it crosses none, or where neither is found.
     /// </summary>
-    private Way RoundStuck(Searcher s, in Way way, long startRef, Vector3 start, NavRules? rules)
+    private Way RoundStuck(Searcher s, in Way way, long startRef, Vector3 start, NavRules? rules, IReadOnlySet<long>? only)
     {
         if (rules?.Learned is not { } learned || learned.Crossings(way.Path) is not { Count: > 0 } crossings) return way;
         var soft = way.Path;
-        var retry = RetryFilter(s, rules, way.Count, crossings);
+        var retry = RetryFilter(s, rules, way.Count, crossings, only);
         var corridor = s.Path.AsSpan(0, way.Count).ToArray();
         var attempt = s.Query.FindPath(startRef, way.EndRef, Rc(start), Rc(way.End), retry, s.Path, out var retryCount, MaxPathPolygons);
         if (attempt.Succeeded() && retryCount > 0 && s.Path[retryCount - 1] == way.EndRef)
@@ -1153,7 +1153,7 @@ public sealed partial class GroundMap : IDisposable
     }
 
     /// <summary>Limit the second search's directional refusals to polygons used by the first, actually at the spot.</summary>
-    private NavFilter RetryFilter(Searcher s, NavRules rules, int count, List<StuckSpot> crossings)
+    private NavFilter RetryFilter(Searcher s, NavRules rules, int count, List<StuckSpot> crossings, IReadOnlySet<long>? only)
     {
         var corridor = new HashSet<long>();
         var links = new List<(long Ref, uint Id, bool Walked, Vector3 Start, Vector3 End)>();
@@ -1188,7 +1188,7 @@ public sealed partial class GroundMap : IDisposable
                     Add(reference, direction);
             }
         }
-        return new NavFilter(Settings, false, rules, directions);
+        return new NavFilter(Settings, false, rules, directions) { Only = only };
 
         void Add(long reference, Vector3 direction)
         {
@@ -1974,10 +1974,14 @@ public sealed partial class GroundMap : IDisposable
         public readonly DtNavMeshQuery Query = new(mesh);
         /// <summary>The any-angle search and its buffers, once the map was asked by it.</summary>
         public AnyAngleSearch? AnyAngle;
+        /// <summary>A second one, for ways that keep off some ground.</summary>
+        public AnyAngleSearch? Aside;
         /// <summary>That search stopped at its limit during the question being answered.</summary>
         public bool GaveUp;
         /// <summary>Polygons its next try is to keep off (<see cref="AnyAngle(Searcher, long, Vector3, long, Vector3, NavFilter, NavRules?)"/>).</summary>
         public readonly HashSet<long> Dear = new();
+        /// <summary>The polygons a way may run over without costing more than the best one known.</summary>
+        public readonly HashSet<long> Near = new();
         public long[] Path = new long[MaxPathPolygons];
         /// <summary>A second corridor, built while <see cref="Repaired"/> tries one; swapped with <see cref="Path"/> when tried.</summary>
         public long[] Kept = new long[MaxPathPolygons];

@@ -63,7 +63,7 @@ internal sealed class TileViewBuilder(DtNavMesh mesh, Func<TileCoord, bool> has)
         };
     }
 
-    private static bool Usable(DtPoly poly) => poly.GetPolyType() == DtPolyTypes.DT_POLYTYPE_GROUND && (poly.flags & GroundUse) != 0;
+    internal static bool Usable(DtPoly poly) => poly.GetPolyType() == DtPolyTypes.DT_POLYTYPE_GROUND && (poly.flags & GroundUse) != 0;
 
     private int WaysIn(int start)
     {

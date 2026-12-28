@@ -16,6 +16,11 @@ public sealed partial class GroundMap
     /// </summary>
     private const double WorthTaking = 0.01;
     /// <summary>
+    /// Where only its slopes make the shortest way dearer than it is seen from above, and by no more than this share, it is taken as it is: no
+    /// other way can save more, and asking Detour for one takes longer than the search did.
+    /// </summary>
+    private const double WorthClimbing = 0.01;
+    /// <summary>
     /// The corridor pulled tight may be this much longer, in yalms, than the search says: Detour's rounding of a shared stretch (an eighth of a
     /// yalm at most) moves a corner a little. More than that is another corner (<see cref="OwnLine"/>).
     /// </summary>
@@ -29,70 +34,103 @@ public sealed partial class GroundMap
     /// <summary>The tiles as that search reads them; made with its first question.</summary>
     private TileViews? views;
 
+    /// <summary>What is joined to what, once a search got long; until a tile changes.</summary>
+    private Islands? islands;
+
     /// <summary>How many tiles' views are kept, and their size in memory: for measuring.</summary>
     internal (int Count, long Bytes) Views => views is { } v ? (v.Kept, v.Bytes) : default;
 
     /// <summary>The nodes the search may make for one way before it gives up.</summary>
     internal int SearchLimit { get; set; } = AnyAngleSearch.MostNodes;
 
+    /// <summary>What the any-angle search knows of a tile and round it holds no longer: the tile is about to change, or just did. Under the map's exclusive lock.</summary>
+    private void Forget(TileCoord changed)
+    {
+        views?.Drop(changed);
+        islands = null;
+    }
+
     /// <summary>
     /// The way by the any-angle search, its corridor in the searcher's path as Detour's search would leave it, or null for anything but a way
     /// found: then Detour is asked, which also knows how near one can get and which tiles are missing.
     /// </summary>
     /// <remarks>
-    /// Exact on plain, level ground and over links: the shortest way costs nothing extra, so it is the cheapest and is taken as it is. What the
-    /// search doesn't know (water, shipped and learned costs, a line to keep away from, slopes) is not exact: where its way costs more than the
-    /// least there can be, it is asked again to keep off the polygons that made it dear, Detour's way joins the ways found (and, where that one
-    /// is cheaper, the shortest over no other dear ground than Detour crossed), and the cheapest by today's price is taken
-    /// (<see cref="Weigh"/>). So a way is never dearer than Detour's, but it need not be the cheapest there is.
+    /// Exact on plain, level ground and over links: the shortest way costs nothing extra, so it is the cheapest and is taken as it is. Not exact:
+    /// <list type="bullet">
+    /// <item>Slopes: a way they make dearer by up to a hundredth of its length is taken as well (<see cref="WorthClimbing"/>).</item>
+    /// <item>Steeper ones, water, shipped and learned costs: the search is asked again to keep off the polygons that made its way dear, then
+    /// Detour, on the ground a cheaper way can run over, and the cheapest by today's price is taken (<see cref="Weigh"/>).</item>
+    /// <item>A line to keep away from: Detour's way, and the shortest over no other dear ground than that one crosses.</item>
+    /// </list>
+    /// So but for the slopes no way is dearer than Detour's, though it need not be the cheapest there is.
     /// </remarks>
     private Way? AnyAngle(Searcher s, long startRef, Vector3 start, long goalRef, Vector3 goal, NavFilter filter, NavRules? rules)
     {
-        HashSet<long>? open = null;
+        if (Volatile.Read(ref islands) is { } pieces && !pieces.Joined(startRef, goalRef, filter)) return null;
+        HashSet<long>? open = null, near = null;
+        IReadOnlySet<long>? shut = null;
         s.Dear.Clear();
-        if (Ask(false) is not { } shortest) return null;
         var (dry, price) = (false, double.PositiveInfinity);
-        var best = shortest;
+        Way? best = null;
         long[] corridor = [];
-        var least = Least(shortest, start, goal, s.AnyAngle!.Cost);
-        if (Weigh(s, shortest, start, filter, rules, ref dry) - least <= WorthTaking) return shortest;
-
-        Hold(shortest);
-        for (var tries = 0; tries < MostTries; tries++)
+        if (filter.AvoidPolygons == null)
         {
-            var before = (dry, s.Dear.Count);
-            // Nothing costs less than its length, so once the shortest way that is left is dearer than the best one, so are all the others.
-            if (Ask(dry) is not { } other || s.AnyAngle.Cost >= price) break;
-            Hold(other);
-            if (before == (dry, s.Dear.Count)) break;
+            if (Ask() is not { } shortest) return null;
+            var its = Weigh(s, shortest, start, filter, rules, ref dry);
+            var spare = its - Least(shortest, start, goal, s.AnyAngle!.Cost);
+            if (spare <= WorthTaking || its - shortest.Path.RoutingCost < WorthTaking && spare <= WorthClimbing * its) return shortest;
+            Hold(shortest, its);
+            shut = s.Dear;
+            for (var tries = 0; tries < MostTries && (dry || s.Dear.Count > 0); tries++)
+            {
+                var before = (dry, s.Dear.Count);
+                if (Ask() is not { } other) break;
+                Hold(other, Weigh(s, other, start, filter, rules, ref dry));
+                if (before == (dry, s.Dear.Count)) break;
+            }
+            // Every way that costs less than the best one runs over near ground alone, Detour's too: elsewhere it needn't look.
+            if (price < StuckAgain)
+            {
+                s.Near.Clear();
+                s.AnyAngle.Reached(price, s.Near);
+                near = s.Near;
+            }
         }
+        // The shortest way is the very line to keep away from: the search is only asked to straighten what Detour finds.
+        else shut = filter.AvoidPolygons;
 
-        var status = s.Query.FindPath(startRef, goalRef, Rc(start), Rc(goal), filter, s.Path, out var count, MaxPathPolygons);
+        var there = near == null ? filter : new NavFilter(Settings, false, rules) { Only = near };
+        var status = s.Query.FindPath(startRef, goalRef, Rc(start), Rc(goal), there, s.Path, out var count, MaxPathPolygons);
         if (!status.Failed() && count > 0 && s.Path[count - 1] == goalRef
-            && Pulled(s, PathEnd.Complete, null, count, start, goalRef, goal, filter, rules) is var detours && detours.Path.Corners.Count > 0 && Hold(detours))
+            && RoundStuck(s, Pulled(s, PathEnd.Complete, null, count, start, goalRef, goal, there, rules), startRef, start, rules, near) is var detours
+            && Hold(detours, Weigh(s, detours, start, filter, rules, ref dry)))
         {
             open = new HashSet<long>(corridor);
-            if (Ask(dry) is { } straighter && Weigh(s, straighter, start, filter, rules, ref dry) <= price + WorthTaking) return straighter;
+            // Only one that is shorter as well: near Detour's then, where looking takes little.
+            if (Ask(detours.Path.RoutingCost) is { } straighter) Hold(straighter, Weigh(s, straighter, start, filter, rules, ref dry));
         }
         corridor.CopyTo(s.Path, 0);
         return best;
 
-        // Whether the way, or the one that goes round where it got stuck over and over, is the cheapest so far.
-        bool Hold(Way way)
+        bool InVain() => !LazyInitializer.EnsureInitialized(ref islands, () => new Islands(mesh)).Joined(startRef, goalRef, filter);
+
+        // Keeps the cheapest so far; whether this one is.
+        bool Hold(Way way, double its)
         {
-            var its = Weigh(s, way, start, filter, rules, ref dry);
-            if (its >= StuckAgain && RoundStuck(s, way, startRef, start, rules) is var round && !ReferenceEquals(round.Path, way.Path))
-                (way, its) = (round, Weigh(s, round, start, filter, rules, ref dry));
+            if (its >= StuckAgain && Bent(s, way, rules) is { } bent) (way, its) = (bent, Weigh(s, bent, start, filter, rules, ref dry));
             if (its >= price - WorthTaking) return false;
             (best, price, corridor) = (way, its, s.Path.AsSpan(0, way.Count).ToArray());
             return true;
         }
 
-        Way? Ask(bool dry)
+        // Nothing costs less than its length: only a way shorter than the best one is dear can be cheaper.
+        Way? Ask(double most = double.PositiveInfinity)
         {
             var known = LazyInitializer.EnsureInitialized(ref views, () => new TileViews(mesh));
-            var search = s.AnyAngle ??= new AnyAngleSearch(mesh, known, tiles.ContainsKey);
-            var end = search.Find(startRef, start, [new Goal(goalRef, goal)], filter, dry, s.Dear.Count > 0 ? s.Dear : null, open, SearchLimit);
+            // The first one's nodes are asked once more, for the near ground.
+            ref var search = ref best == null ? ref s.AnyAngle : ref s.Aside;
+            search ??= new AnyAngleSearch(mesh, known, tiles.ContainsKey);
+            var end = search.Find(startRef, start, [new Goal(goalRef, goal)], filter, dry, shut?.Count > 0 ? shut : null, open, Math.Min(most, price - WorthTaking), SearchLimit, inVain: Volatile.Read(ref islands) == null ? InVain : null);
             s.GaveUp |= end == SearchEnd.GaveUp;
             if (end != SearchEnd.Found || search.Corridor(s.Path) is not (> 0 and var count)) return null;
             var corners = Corners(s, start, goal, count, out var links);
@@ -101,6 +139,9 @@ public sealed partial class GroundMap
             return new Way(new GroundPath(PathEnd.Complete, corners, null, count, search.Nodes, links) { SearchCost = search.Cost }, count, goalRef, goal);
         }
     }
+
+    private Way? Bent(Searcher s, in Way way, NavRules? rules)
+        => rules?.Learned?.Crossings(way.Path) is { Count: > 0 } crossings && BendAround(s, way.Path, crossings, rules) is { } bent ? way with { Path = bent } : null;
 
     /// <summary>
     /// The way's corners as the search has them, set on the height of the ground: Detour keeps the stretch two tiles share in 255ths of the
