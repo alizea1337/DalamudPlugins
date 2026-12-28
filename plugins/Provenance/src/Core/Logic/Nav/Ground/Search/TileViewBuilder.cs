@@ -26,6 +26,8 @@ internal sealed class TileViewBuilder(DtNavMesh mesh, Func<TileCoord, bool> has)
     private readonly List<Exit> exits = new();
     private readonly List<(double From, double To, long Ref)> parts = new();
     private readonly List<double> cuts = new();
+    /// <summary>The corners of the polygons Recast left the wrong way round (<see cref="AddRing"/>).</summary>
+    private readonly List<Flat> folded = new();
     private bool border;
 
     public TileView Build(int index)
@@ -33,7 +35,7 @@ internal sealed class TileViewBuilder(DtNavMesh mesh, Func<TileCoord, bool> has)
         var tile = mesh.GetTile(index);
         var data = tile.data;
         var count = data.header.polyCount;
-        points.Clear(); turnings.Clear(); arriving.Clear(); pieces.Clear(); exits.Clear();
+        points.Clear(); turnings.Clear(); arriving.Clear(); pieces.Clear(); exits.Clear(); folded.Clear();
         border = false;
         for (var v = 0; v < data.header.vertCount; v++) AddPoint(At(data, v));
         var own = mesh.GetPolyRefBase(tile);
@@ -55,6 +57,8 @@ internal sealed class TileViewBuilder(DtNavMesh mesh, Func<TileCoord, bool> has)
         }
         for (var p = 0; p < count; p++)
             for (var k = rings[p]; k < rings[p + 1]; k++) Turn(rings, own, p, k);
+        foreach (var at in folded)
+            for (var k = 0; k < points.Count; k++) if (Flat.Distance(points[k], at) < Same) turnings[k] = Turning.Corner;
         return new TileView
         {
             Points = points.ToArray(), Turnings = turnings.ToArray(), Arriving = arriving.ToArray(), Pieces = pieces.ToArray(), Rings = rings, Kinds = kinds,
@@ -92,11 +96,17 @@ internal sealed class TileViewBuilder(DtNavMesh mesh, Func<TileCoord, bool> has)
         return Math.Abs(near - v) < 1e-3 ? near : v;
     }
 
+    /// <summary>
+    /// A polygon's ring with the polygon on its left. Recast lays them all the other way round but for a small triangle now and then that folds over
+    /// the polygon beside it: put right, its walls no longer follow on from the neighbours', and what lies round its corners can't be told by going
+    /// round them. So a way may turn at each: one too many costs time, one too few a way.
+    /// </summary>
     private Kind AddRing(DtMeshTile tile, DtPoly poly, long self, long own)
     {
         var n = poly.vertCount;
         double area = 0;
         for (var j = 0; j < n; j++) area += Flat.Cross(points[poly.verts[j]], points[poly.verts[(j + 1) % n]]);
+        if (area > 0) for (var j = 0; j < n; j++) folded.Add(points[poly.verts[j]]);
         var kind = Kind.None;
         for (var s = 0; s < n; s++)
         {
@@ -212,8 +222,9 @@ internal sealed class TileViewBuilder(DtNavMesh mesh, Func<TileCoord, bool> has)
             var next = After(rings, p, k);
             leaving = pieces[next];
             wide += Wide(points[pieces[k].A], points[point], points[leaving.B]);
-            pieces[k] = pieces[k] with { B = fresh };
-            pieces[next] = pieces[next] with { A = fresh };
+            // All of the ring's that meet here: two sheets beyond a border share one stretch of it.
+            for (var j = rings[p]; j < rings[p + 1]; j++)
+                pieces[j] = pieces[j] with { A = pieces[j].A == point ? fresh : pieces[j].A, B = pieces[j].B == point ? fresh : pieces[j].B };
             if (!Within(leaving.To, own) || guard > 64) break;
             var came = own | (long)p;
             p = (int)(leaving.To - own);

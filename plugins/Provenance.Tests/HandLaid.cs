@@ -10,20 +10,23 @@ using Provenance.Core.Logic.Nav.Ground;
 namespace Provenance.Tests;
 
 /// <summary>
-/// A flat ground map of polygons written down in a test: shapes the tile builder makes once in ten thousand edges, and ways one can work out on
+/// A ground map of polygons written down in a test, flat unless told how high it lies: shapes the tile builder makes once in ten thousand edges, and ways one can work out on
 /// paper. Corners lie on whole cells (0.2 yalms), against the clock with X to the right and Z up; each polygon within one tile.
 /// </summary>
 internal static class HandLaid
 {
-    public static GroundMap Map(params (float X, float Z)[][] polygons)
+    public static GroundMap Map(params (float X, float Z)[][] polygons) => Map((_, _) => 0, polygons);
+
+    /// <param name="high">How high the ground lies at a corner, from its X and Z.</param>
+    public static GroundMap Map(Func<float, float, float> high, params (float X, float Z)[][] polygons)
     {
         var settings = GroundSettings.Game;
         var map = new GroundMap(settings) { WaySearch = WaySearch.Polyanya };
-        foreach (var tile in polygons.GroupBy(p => settings.TileOf(p.Average(c => c.X), p.Average(c => c.Z)))) map.Add(Tile(settings, tile.Key, tile.ToList()));
+        foreach (var tile in polygons.GroupBy(p => settings.TileOf(p.Average(c => c.X), p.Average(c => c.Z)))) map.Add(Tile(settings, high, tile.Key, tile.ToList()));
         return map;
     }
 
-    private static GroundTile Tile(GroundSettings s, TileCoord at, List<(float X, float Z)[]> polygons)
+    private static GroundTile Tile(GroundSettings s, Func<float, float, float> high, TileCoord at, List<(float X, float Z)[]> polygons)
     {
         const int most = 6, none = 0xffff, border = 0x8000;
         var (left, low, _, _) = s.TileArea(at);
@@ -44,9 +47,9 @@ internal static class HandLaid
             }
         var data = DtNavMeshBuilder.CreateNavMeshData(new DtNavMeshCreateParams
         {
-            verts = cells.SelectMany(c => new[] { c.X, 0, c.Z }).ToArray(), vertCount = cells.Count, polys = table, polyCount = rings.Count, nvp = most,
+            verts = cells.SelectMany(c => new[] { c.X, (int)MathF.Round(high(left + c.X * s.CellSize, low + c.Z * s.CellSize) / s.CellHeight), c.Z }).ToArray(), vertCount = cells.Count, polys = table, polyCount = rings.Count, nvp = most,
             polyFlags = rings.Select(_ => (int)GroundFlags.Walk).ToArray(), polyAreas = rings.Select(_ => GroundTileBuilder.DetourGround).ToArray(),
-            tileX = at.X, tileZ = at.Z, bmin = new RcVec3f(left, 0, low), bmax = new RcVec3f(left + s.TileSize, 1, low + s.TileSize),
+            tileX = at.X, tileZ = at.Z, bmin = new RcVec3f(left, 0, low), bmax = new RcVec3f(left + s.TileSize, 60, low + s.TileSize),
             walkableHeight = s.AgentHeight, walkableRadius = s.AgentRadius, walkableClimb = s.AgentClimb, cs = s.CellSize, ch = s.CellHeight, buildBvTree = true,
         });
         return new GroundTile(at, 1, data, 0);

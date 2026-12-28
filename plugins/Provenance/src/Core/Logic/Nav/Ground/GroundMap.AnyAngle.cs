@@ -16,11 +16,6 @@ public sealed partial class GroundMap
     /// </summary>
     private const double WorthTaking = 0.01;
     /// <summary>
-    /// Where only its slopes make the shortest way dearer than it is seen from above, and by no more than this share, it is taken as it is: no
-    /// other way can save more, and asking Detour for one takes longer than the search did.
-    /// </summary>
-    private const double WorthClimbing = 0.02;
-    /// <summary>
     /// The corridor pulled tight may be this much longer, in yalms, than the search says: Detour's rounding of a shared stretch (an eighth of a
     /// yalm at most) moves a corner a little. More than that is another corner (<see cref="OwnLine"/>).
     /// </summary>
@@ -53,8 +48,8 @@ public sealed partial class GroundMap
     /// <summary>What is joined to what, once a search got long; until a tile changes.</summary>
     private Islands? islands;
 
-    /// <summary>How many tiles' views are kept, and their size in memory: for measuring.</summary>
-    internal (int Count, long Bytes) Views => views is { } v ? (v.Kept, v.Bytes) : default;
+    /// <summary>What the views of the tiles hold in memory, on top of the tiles themselves.</summary>
+    internal long ViewBytes => Volatile.Read(ref views)?.Bytes ?? 0;
 
     /// <summary>The nodes the search may make for one way before it gives up.</summary>
     internal int SearchLimit { get; set; } = AnyAngleSearch.MostNodes;
@@ -71,32 +66,34 @@ public sealed partial class GroundMap
     /// found: then Detour is asked, which also knows how near one can get and which tiles are missing.
     /// </summary>
     /// <remarks>
-    /// Exact on plain, level ground and over links: the shortest way costs nothing extra, so it is the cheapest and is taken as it is. Not exact:
+    /// Exact on plain, level ground and over links, and wherever the straight line is free: the shortest way costs nothing extra, so it is the
+    /// cheapest and is taken as it is. Not exact:
     /// <list type="bullet">
-    /// <item>Slopes: a way they make dearer by up to a fiftieth of its length is taken as well (<see cref="WorthClimbing"/>).</item>
-    /// <item>Steeper ones, water, shipped and learned costs: the search is asked again to keep off the polygons that made its way dear, then
-    /// Detour, and the cheapest by today's price is taken (<see cref="Weigh"/>).</item>
+    /// <item>Slopes: Detour is asked as well, and the cheaper by today's price is taken (<see cref="Weigh"/>). That price goes straight from corner to
+    /// corner, so up and down again between two of them costs nothing, for either way.</item>
+    /// <item>Water, shipped and learned costs: before that the search is asked again to keep off the polygons that made its way dear.</item>
     /// <item>A line to keep away from: Detour's way, and the shortest over no other dear ground than that one crosses.</item>
     /// </list>
-    /// So but for the slopes no way is dearer than Detour's, though it need not be the cheapest there is.
+    /// So no way is dearer than Detour's, though it need not be the cheapest there is.
     /// </remarks>
     private Way? AnyAngle(Searcher s, long startRef, Vector3 start, long goalRef, Vector3 goal, NavFilter filter, NavRules? rules)
     {
         if (Volatile.Read(ref islands) is { } pieces && !pieces.Joined(startRef, goalRef, filter)) return null;
         var further = SearchLimit;
-        HashSet<long>? open = null, beside = null;
+        HashSet<long>? open = null, beside = null; // These and the corridor kept so far are the searcher's own, for the next question again.
         IReadOnlySet<long>? shut = null;
         s.Dear.Clear();
         var (dry, price) = (false, double.PositiveInfinity);
         Way? best = null;
-        long[] corridor = [];
+        var corridor = s.Best;
+        corridor.Clear();
         if (filter.AvoidPolygons == null)
         {
             if (Ask() is not { } shortest) return null;
             further = Math.Min(SearchLimit, LeastFurther + s.AnyAngle!.Nodes * FurtherShare);
             var its = Weigh(s, shortest, start, filter, rules, ref dry);
-            var spare = its - Least(shortest, start, goal, s.AnyAngle!.Cost);
-            if (spare <= WorthTaking || its - shortest.Path.RoutingCost < WorthTaking && spare <= WorthClimbing * its) return shortest;
+            // No way costs less than that seen from above, nor, over links or not, than the straight line.
+            if (its - Math.Max(s.AnyAngle!.Cost, Vector3.Distance(start, goal)) <= WorthTaking) return shortest;
             Hold(shortest, its);
             shut = s.Dear;
             for (var tries = 0; tries < MostTries && (dry || s.Dear.Count > 0); tries++)
@@ -113,9 +110,11 @@ public sealed partial class GroundMap
         var status = s.Query.FindPath(startRef, goalRef, Rc(start), Rc(goal), filter, s.Path, out var count, MaxPathPolygons);
         if (!status.Failed() && count > 0 && s.Path[count - 1] == goalRef && Detours(Pulled(s, PathEnd.Complete, null, count, start, goalRef, goal, filter, rules)) is { } detours)
         {
-            open = new HashSet<long>(corridor);
+            open = s.Open;
+            open.Clear();
+            open.UnionWith(corridor);
             // Only one that is shorter as well, and near Detour's, where looking takes little.
-            beside = Beside(corridor, StepsAside);
+            beside = Beside(s, corridor, StepsAside);
             if (Ask(detours.Path.RoutingCost) is { } straighter) Hold(straighter, Weigh(s, straighter, start, filter, rules, ref dry));
         }
         corridor.CopyTo(s.Path, 0);
@@ -136,7 +135,9 @@ public sealed partial class GroundMap
         {
             if (its >= StuckAgain && Bent(s, way, rules) is { } bent) (way, its) = (bent, Weigh(s, bent, start, filter, rules, ref dry));
             if (its >= price - WorthTaking) return false;
-            (best, price, corridor) = (way, its, s.Path.AsSpan(0, way.Count).ToArray());
+            (best, price) = (way, its);
+            corridor.Clear();
+            corridor.AddRange(s.Path.AsSpan(0, way.Count));
             return true;
         }
 
@@ -157,21 +158,20 @@ public sealed partial class GroundMap
     }
 
     /// <summary>A corridor and the polygons round it, so many steps away from it.</summary>
-    private HashSet<long> Beside(long[] corridor, int steps)
+    private HashSet<long> Beside(Searcher s, List<long> corridor, int steps)
     {
-        var all = new HashSet<long>(corridor);
-        var edge = new List<long>(corridor);
-        for (; steps > 0; steps--)
-        {
-            var next = new List<long>();
-            foreach (var at in edge)
+        var (all, reached) = (s.Beside, s.Reached);
+        all.Clear();
+        all.UnionWith(corridor);
+        reached.Clear();
+        reached.AddRange(corridor);
+        for (var i = 0; steps > 0; steps--)
+            for (var last = reached.Count; i < last; i++)
             {
-                mesh.GetTileAndPolyByRefUnsafe(at, out var tile, out var poly);
+                mesh.GetTileAndPolyByRefUnsafe(reached[i], out var tile, out var poly);
                 for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
-                    if (tile.links[k].refs is not 0 and var beyond && all.Add(beyond)) next.Add(beyond);
+                    if (tile.links[k].refs is not 0 and var beyond && all.Add(beyond)) reached.Add(beyond);
             }
-            edge = next;
-        }
         return all;
     }
 
@@ -189,7 +189,8 @@ public sealed partial class GroundMap
         corners.Add(OnGround(goalRef, goal));
         return corners;
 
-        Vector3 OnGround(long polygon, Vector3 at) => s.Query.GetPolyHeight(polygon, Rc(at), out var height).Succeeded() ? at with { Y = height } : at;
+        // Right at a polygon's corner Detour as often as not says the point is outside it and gives no height: the nearest of the polygon does.
+        Vector3 OnGround(long polygon, Vector3 at) => s.Query.ClosestPointOnPoly(polygon, Rc(at), out var near, out _).Succeeded() ? at with { Y = near.Y } : at;
     }
 
     private static double Across(List<Vector3> corners)
@@ -198,14 +199,6 @@ public sealed partial class GroundMap
         for (var i = 1; i < corners.Count; i++) length += Vector2.Distance(new(corners[i - 1].X, corners[i - 1].Z), new(corners[i].X, corners[i].Z));
         return length;
     }
-
-    /// <summary>
-    /// The least any way between the two can cost, from what the shortest costs seen from above: on foot it also has to climb from the one's
-    /// height to the other's. (A link may climb for less than that, so with one on the shortest way only the length counts; one that is on
-    /// another way alone, and saves more by its climb than it costs, is overlooked.)
-    /// </summary>
-    private static double Least(in Way shortest, Vector3 start, Vector3 goal, double cost)
-        => shortest.Path.Links.Count > 0 ? cost : Math.Sqrt(cost * cost + (double)(goal.Y - start.Y) * (goal.Y - start.Y));
 
     /// <summary>
     /// What a way costs by today's price: its routing cost with the rules' costs on each step between two corners, and the filter's for water

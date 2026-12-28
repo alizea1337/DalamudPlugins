@@ -83,10 +83,10 @@ public sealed class SavedZoneMaps : IDisposable
         }
     }
 
-    /// <summary>What the loaded maps hold now, unpacked.</summary>
+    /// <summary>What the loaded maps hold now, unpacked, with what the search made of the tiles it came to.</summary>
     public long Bytes
     {
-        get { lock (gate) return bytes; }
+        get { lock (gate) return bytes + loaded.Sum(z => z.Ground.ViewBytes); }
     }
 
     /// <summary>The zones loaded now.</summary>
@@ -254,7 +254,7 @@ public sealed class SavedZoneMaps : IDisposable
             LoadedZone gone;
             lock (gate)
             {
-                if (loaded.Last == null || bytes + size <= budget) return;
+                if (loaded.Last == null || Bytes + size <= budget) return;
                 gone = loaded.Last.Value;
                 loaded.RemoveLast();
                 bytes -= gone.Bytes;

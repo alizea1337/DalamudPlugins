@@ -97,6 +97,23 @@ public class NavAnyAngleSearchTests
     }
 
     [Fact]
+    public void ToldToStopWhilstItSearchesItGivesUp()
+    {
+        var bench = new Bench(NavPolyanyaTests.Scattered(7, 140, 300, deck: 8), NavPolyanyaTests.Small);
+        Vector3 from = new(1, 0, 1);
+        var (start, goals, filter) = (bench.On(from), new[] { bench.On(new(70, 8, 70)) }, new NavFilter(NavPolyanyaTests.Small));
+        Assert.Equal(SearchEnd.NoWay, bench.Search.Find(start.Polygon, from, goals, filter));
+        var all = bench.Search.Nodes;
+        using var stop = new CancellationTokenSource();
+
+        // Asked once a hundred nodes are made whether there can be a way at all: that is when it is told.
+        var end = bench.Search.Find(start.Polygon, from, goals, filter, stop: stop.Token, patience: 100, inVain: () => { stop.Cancel(); return false; });
+
+        Assert.Equal(SearchEnd.GaveUp, end);
+        Assert.InRange(bench.Search.Nodes, 100, all / 4);
+    }
+
+    [Fact]
     public void ToldTheOnlyGroundThereIsItLeavesItForNoShorterWay()
     {
         // A block to go round: on one side it is short, on the other long.

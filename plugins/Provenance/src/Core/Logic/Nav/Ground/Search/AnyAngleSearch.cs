@@ -31,20 +31,20 @@ internal readonly record struct Goal(long Polygon, Vector3 At);
 /// </summary>
 /// <remarks>
 /// <para>
-/// Exact: walking, at its length seen from above, and links at the filter's price. Not known here: slopes (today's price measures a walk
-/// along the surface), water, learned and shipped extra costs and the line to keep away from. A way's <see cref="Cost"/> is thus the least
+/// Exact: walking, at its length seen from above, and links at the filter's price. Not known here: slopes (today's price has the climb from one
+/// corner to the next in it), water, learned and shipped extra costs and the line to keep away from. A way's <see cref="Cost"/> is thus the least
 /// anything can cost by the filter's prices; <see cref="GroundMap"/> weighs what this search leaves out.
 /// </para>
 /// <para>
 /// Differences from the library: corners have names of their own (tile and number), so floors over each other never cut each other off;
-/// links are nodes, with the point they are taken from; a landing already reached as cheaply is dropped, since on plain ground everything
-/// from there on is the same whichever way one came; a goal on the start's polygon waits in the queue, for a link may be cheaper.
+/// links are nodes, with the point they are taken from; a goal on the start's polygon waits in the queue, for a link may be cheaper; what is
+/// behind another way all along an edge is dropped (<see cref="Overtaken(in Node)"/>), and with it all that leads on from a landing one gets to as cheaply without it.
 /// </para>
 /// One search at a time; the buffers stay for the next.
 /// </remarks>
 internal sealed class AnyAngleSearch
 {
-    /// <summary>A search stops after this many nodes (starting value: ten times what the longest way across a large zone took in the lab).</summary>
+    /// <summary>A search stops after this many nodes: a little over twice what the longest one measured took (434,000, in zone 614).</summary>
     internal const int MostNodes = 1_000_000;
     /// <summary>
     /// Room for this many nodes (about 7 MB) is always kept from one search to the next; more only while the last search needed a good part of it.
@@ -163,7 +163,7 @@ internal sealed class AnyAngleSearch
                     inVain = null;
                 }
                 if (nodes[at].Step == Step.End) return Arrived(at);
-                if (count > limit || (at & 1023) == 0 && stop.IsCancellationRequested) return SearchEnd.GaveUp;
+                if (count > limit || stop.IsCancellationRequested) return SearchEnd.GaveUp;
                 for (var on = 0; at >= 0 && on < MostStraightOn; on++) at = Take(at);
                 if (at >= 0) Queue(at);
             }
@@ -396,7 +396,6 @@ internal sealed class AnyAngleSearch
     {
         var node = nodes[at];
         if (Dearer(node.RootName, node.Cost) || Shut(node.Polygon)) return -1;
-        if (node.Step == Step.Landing && Reached(node.Polygon, node.Root, node.Cost)) return -1;
         if (node.Step == Step.Walk && (Overtaken(node) || SeesAll(node) && WentRound(node))) return -1;
         return Leave(at);
     }
@@ -494,15 +493,6 @@ internal sealed class AnyAngleSearch
     private bool HasGoal(long reference)
     {
         for (var g = 0; g < goalCount; g++) if (goals[g].Polygon == reference) return true;
-        return false;
-    }
-
-    /// <summary>Whether a node taken before gets to a point of its polygon for no more than <paramref name="cost"/>.</summary>
-    private bool Reached(long reference, Flat point, double cost)
-    {
-        var tile = TileOf(reference, out var polygon);
-        for (var k = here[tile.Polygons + polygon]; k >= 0; k = nodes[k].NextHere)
-            if (See(nodes[k], point, out var root, out _, out var there) && there + Flat.Distance(root, point) <= cost + Tie) return true;
         return false;
     }
 

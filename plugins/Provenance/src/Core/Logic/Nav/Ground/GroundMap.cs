@@ -1978,6 +1978,9 @@ public sealed partial class GroundMap : IDisposable
         public bool GaveUp;
         /// <summary>Polygons its next try is to keep off (<see cref="AnyAngle(Searcher, long, Vector3, long, Vector3, NavFilter, NavRules?)"/>).</summary>
         public readonly HashSet<long> Dear = new();
+        /// <summary>The corridor of the cheapest way it has so far, the same as a set, and the ground beside it with the list that is built from.</summary>
+        public readonly List<long> Best = new(), Reached = new();
+        public readonly HashSet<long> Open = new(), Beside = new();
         public long[] Path = new long[MaxPathPolygons];
         /// <summary>A second corridor, built while <see cref="Repaired"/> tries one; swapped with <see cref="Path"/> when tried.</summary>
         public long[] Kept = new long[MaxPathPolygons];

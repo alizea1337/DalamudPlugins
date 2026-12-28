@@ -12,7 +12,7 @@ namespace Provenance.Tests;
 
 /// <summary>
 /// What the any-angle search itself doesn't know (water, learned spots, shipped costs, a line to keep away from, slopes): by today's price
-/// its way is never dearer than Detour's.
+/// its way is never dearer than Detour's, and where there is a cheaper one it often finds it.
 /// </summary>
 public class NavPolyanyaPriceTests(ITestOutputHelper output)
 {
@@ -187,13 +187,19 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
         Compare(map, (from, to) =>
         {
             if (map.FindPath(from, to, 0.5f, 2f) is not { IsComplete: true } first) return null;
-            var store = new LearnedStuck();
-            var (a, b) = (first.Corners[0], first.Corners[1]);
-            for (var n = 1; n <= 3; n++) store.Fail(132, Vector3.Lerp(a, b, 0.5f), MathF.Atan2(b.X - a.X, b.Z - a.Z), StuckCause.BlockedWhereOpen, n);
             gone++;
-            return new NavRules { Learned = new StuckRouteCosts(store.For(132, 4), 4) };
+            return StuckIn(first);
         }, seed);
         Assert.True(gone > 40);
+    }
+
+    /// <summary>Stuck three times in the middle of a way's first stretch, going its way.</summary>
+    private static NavRules StuckIn(GroundPath way)
+    {
+        var store = new LearnedStuck();
+        var (a, b) = (way.Corners[0], way.Corners[1]);
+        for (var n = 1; n <= 3; n++) store.Fail(132, Vector3.Lerp(a, b, 0.5f), MathF.Atan2(b.X - a.X, b.Z - a.Z), StuckCause.BlockedWhereOpen, n);
+        return new NavRules { Learned = new StuckRouteCosts(store.For(132, 4), 4) };
     }
 
     [Fact]
@@ -202,11 +208,7 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
         // Here Detour comes round the spot in 13 yalms; the ways the any-angle search knows round it take 17.
         using var map = NavPolyanyaTests.Map(NavPolyanyaTests.Scattered(60, 58, 60), NavPolyanyaTests.Small);
         Vector3 from = new(12.154333f, 0.1f, 35.321774f), to = new(18.257404f, 0.1f, 43.5561f);
-        var first = map.FindPath(from, to, 0.5f, 2f);
-        var (a, b) = (first.Corners[0], first.Corners[1]);
-        var store = new LearnedStuck();
-        for (var n = 1; n <= 3; n++) store.Fail(132, Vector3.Lerp(a, b, 0.5f), MathF.Atan2(b.X - a.X, b.Z - a.Z), StuckCause.BlockedWhereOpen, n);
-        var rules = new NavRules { Learned = new StuckRouteCosts(store.For(132, 4), 4) };
+        var rules = StuckIn(map.FindPath(from, to, 0.5f, 2f));
         var prices = new Prices(map, rules);
 
         map.WaySearch = WaySearch.Detour;
@@ -271,6 +273,38 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Where Detour's way is by far not the cheapest. Each of these is only found by one of the steps that look for a cheaper one: a bend round a spot
+    /// one got stuck at put on the shortest way as well, a third try to keep off rough ground, and a straighter way beside Detour's that may go over the
+    /// line's own ground where that one does.
+    /// </summary>
+    [Theory]
+    [InlineData("stuck", 1, new[] { 39.79551f, 25.196882f, 23.685629f, 35.118008f }, 15, false)]
+    [InlineData("rough", 7, new[] { 47.896786f, 34.767185f, 9.421386f, 32.789738f }, 15, true)]
+    [InlineData("line", 1, new[] { 44.79838f, 51.861343f, 27.05427f, 23.483671f }, 1, true)]
+    public void ACheaperWayThanDetoursIsFound(string what, int seed, float[] ends, float saves, bool searched)
+    {
+        using var map = NavPolyanyaTests.Map(NavPolyanyaTests.Scattered(seed, 58, 60), NavPolyanyaTests.Small);
+        Vector3 from = new(ends[0], 0.1f, ends[1]), to = new(ends[2], 0.1f, ends[3]);
+        var first = map.FindPath(from, to, 0.5f, 2f);
+        var rules = what switch
+        {
+            "stuck" => StuckIn(first),
+            "rough" => new NavRules { StepCosts = new Rough(new(18, 14), new(38, 44)) },
+            _ => new NavRules { Avoid = new AvoidLine(first.Corners) },
+        };
+        var prices = new Prices(map, rules);
+        map.WaySearch = WaySearch.Detour;
+        var before = map.FindPath(from, to, 0.5f, 2f, rules);
+        map.WaySearch = WaySearch.Polyanya;
+
+        var now = map.FindPath(from, to, 0.5f, 2f, rules);
+
+        Assert.False(now.CrossesRepeatedSpot);
+        Assert.Equal(searched, now.SearchCost != null);
+        Assert.InRange(prices.Of(now), Vector3.Distance(from, to), prices.Of(before) - saves);
+    }
+
+    /// <summary>
     /// Ways right along edges of the ground the line lies on: along a tile's border where the polygon beyond is a neighbour of the edge for
     /// part of it only, and past several polygons on both sides, where Detour names the far end before the crossings on the way there.
     /// </summary>
@@ -289,6 +323,27 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
         var now = map.FindPath(from, to, 0.1f, 1f, rules);
 
         Assert.InRange(prices.Of(now), 40, prices.Of(before) + 0.02);
+    }
+
+    /// <summary>
+    /// Up 40 yalms by two flights side by side, or by the lift from the foot to the top: seen from above the walk is the shorter, but the lift's price
+    /// has its climb in it and the walk's hasn't.
+    /// </summary>
+    [Theory]
+    [InlineData(30), InlineData(40)]
+    public void ALiftThatSavesTheClimbIsTakenWhereDetourTakesIt(float high)
+    {
+        const float run = 35;
+        var builder = new ZoneScene.Builder().Floor(-6, 0, 0, 4, 0).Floor(run, 0, run + 3, 9, high / 2).Floor(-6, 5, 0, 9, high);
+        void Flight(float low, float top, float z) => builder.Place(builder.Mesh([new(0, low, z), new(run, top, z), new(run, top, z + 4), new(0, low, z + 4)], [0, 2, 1, 0, 3, 2]), Matrix4x4.Identity);
+        Flight(0, high / 2, 0);
+        Flight(high, high / 2, 5);
+        using var map = NavPolyanyaTests.Map(builder.Build(), NavPolyanyaTests.Small, new GroundLink(new(-3, 0, 2), new(-3, high, 7), LinkKind.Lift, true, 1));
+
+        var path = map.FindPath(new(-1, 0, 2), new(-1, high, 7));
+
+        Assert.Equal(LinkKind.Lift, Assert.Single(path.Links).Kind);
+        Assert.InRange(path.RoutingCost, 72, 76.02f);
     }
 
     /// <summary>Hills of up to 10 yalms, some of them too steep to walk, with a few boxes.</summary>
@@ -318,8 +373,9 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
         return builder.Build();
     }
 
+    // Over the last three the shortest way seen from above is up to 0.6 yalms dearer than Detour's.
     [Theory]
-    [InlineData(1), InlineData(2), InlineData(3), InlineData(4)]
+    [InlineData(1), InlineData(2), InlineData(3), InlineData(4), InlineData(6), InlineData(10), InlineData(69)]
     public void OverHillsItIsNeverDearerThanDetours(int seed)
     {
         using var map = NavPolyanyaTests.Map(Hills(seed), NavPolyanyaTests.Small);

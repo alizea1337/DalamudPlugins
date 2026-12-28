@@ -158,6 +158,23 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         Assert.Equal(paper, path.Length, 0.01);
     }
 
+    /// <summary>The same ground on a slope: the corners of the search's own line lie on it, where Detour finds no height right at a polygon's corner too.</summary>
+    [Theory]
+    [InlineData(0.6f, 0), InlineData(0, 0.6f)]
+    public void TheCornersOfTheSearchsOwnLineLieOnTheGround(float alongX, float alongZ)
+    {
+        float High(float x, float z) => x * alongX + z * alongZ;
+        using var map = HandLaid.Map(High, [(23.2f, 11.8f), (32, 12), (32, 20.4f), (23.2f, 18.8f)], [(22, 0), (32, 7), (32, 8)], [(22, 0), (32, 8), (21.2f, 7.6f)],
+            [(32, 7), (38.4f, 7.2f), (40.4f, 12.4f), (32, 13.4f)], [(32, 13.4f), (40.4f, 12.4f), (40, 21), (32, 20.4f)]);
+        Vector3 from = new(28, High(28, 16), 16), to = new(22, High(22, 6), 6);
+
+        var (there, back) = (map.FindPath(from, to), map.FindPath(to, from));
+
+        Assert.Equal(4, there.Corners.Count);
+        Assert.All(there.Corners.Concat(back.Corners), c => Assert.Equal(High(c.X, c.Z), c.Y, 0.3f));
+        Assert.True(map.GroundPathClear(there.Corners));
+    }
+
     /// <summary>
     /// The ground round a corner goes a little more than all the way round: its last polygon lies partly over the first, as on a steep slope
     /// in Outer La Noscea, where such a corner was taken for none and the way led round the next one.
@@ -187,6 +204,42 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         Assert.NotNull(path.SearchCost);
         Assert.InRange(path.Searched, 1, 200);
         Assert.Equal(Vector2.Distance(new(25, 3), new(32, 10)) + 2 + Vector2.Distance(new(32, 12), new(26, 17)), path.Length, 0.01);
+    }
+
+    /// <summary>
+    /// The same in the Azim Steppe: over the very same stretch of the border (x 32, z 8 to 12) one polygon leads onto two sheets, and only the upper
+    /// one, which begins there, has a wall at the stretch's end. By the lower one the ground goes all round it.
+    /// </summary>
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public void AWayTurnsWhereOnlyOneOfTwoSheetsBeyondABorderHasAWall(bool upperFirst)
+    {
+        (float, float)[] lower = [(26, 8), (32, 8), (32, 12), (26, 12)], upper = [(20, 8), (32, 8), (32, 12), (20, 12)];
+        using var map = HandLaid.Map(upperFirst ? upper : lower, upperFirst ? lower : upper, [(26, 0), (32, 0), (32, 8), (26, 8)], [(26, 12), (32, 12), (32, 20), (26, 20)],
+            [(32, 0), (40, 0), (40, 20), (32, 20)]);
+        Vector3 from = new(36, 0, 3), to = new(22, 0, 8.5f);
+        var paper = Vector2.Distance(new(36, 3), new(32, 8)) + Vector2.Distance(new(32, 8), new(22, 8.5f));
+
+        Assert.Equal(paper, map.FindPath(from, to, 0.1f, 1f).SearchCost!.Value, 0.001);
+        Assert.Equal(paper, map.FindPath(to, from, 0.1f, 1f).SearchCost!.Value, 0.001);
+    }
+
+    /// <summary>
+    /// Recast can leave a small triangle the wrong way round, folded over the polygon beside it (one in each of zones 153, 180, 398 and 401): at one of its
+    /// corners, (120.2, 4.6), two walls then leave and none comes in.
+    /// </summary>
+    [Fact]
+    public void AWayTurnsAtTheCornerOfAPolygonFoldedOverItsNeighbour()
+    {
+        using var map = HandLaid.Map([(127.4f, 0.6f), (127.4f, 11.2f), (120.2f, 4.6f), (120.4f, 4), (121, 0.6f)], [(120.2f, 4.6f), (127.4f, 11.2f), (119, 4.4f)],
+            [(119, 4.4f), (127.4f, 11.2f), (115.8f, 11.8f)], [(110, 4.4f), (119, 4.4f), (115.8f, 11.8f)],
+            [(100, 0), (127.4f, 0), (127.4f, 0.6f), (121, 0.6f), (104, 0.6f), (100, 0.6f)], [(100, 0.6f), (104, 0.6f), (110, 4.4f), (115.8f, 11.8f), (100, 11.8f)],
+            [(119.2f, 4.6f), (120.2f, 4.6f), (119, 4.4f)]);
+        Vector3 from = new(118, 0, 5), to = new(122, 0, 3);
+        var paper = Vector2.Distance(new(118, 5), new(120.2f, 4.6f)) + Vector2.Distance(new(120.2f, 4.6f), new(122, 3));
+
+        Assert.Equal(paper, map.FindPath(from, to).Length, 0.01);
+        Assert.Equal(paper, map.FindPath(to, from).Length, 0.01);
     }
 
     /// <summary>
@@ -257,7 +310,7 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         Assert.Equal(42, late.SearchCost!.Value, 0.01);
     }
 
-    /// <summary>The views of a tile and its neighbours go when it changes: each answer is a map's that was built that way from the start.</summary>
+    /// <summary>An unreachable goal makes the map find out what is joined to what: that holds until a tile changes.</summary>
     [Fact]
     public void WhatALongVainSearchFoundOutIsForgottenOnceATileChanges()
     {
@@ -289,6 +342,32 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// Three tiles in a row, asked before the third is there. A corner on the first one's border is named by a point of the second, and the third
+    /// cuts the second's other border anew, so that its points are numbered otherwise: what the first knew of them is wrong then.
+    /// </summary>
+    [Fact]
+    public void AfterATileComesTheCornersTwoTilesAwayAreStillTheirOwn()
+    {
+        (float, float)[][] first = [[(20, 2), (32, 2), (32, 6), (20, 6)]];
+        (float, float)[][] second = [[(56, 0.6f), (64, 0.6f), (64, 20), (56, 20), (56, 13), (56, 10)], [(32, 0.6f), (40, 0.6f), (40, 10), (40, 13), (40, 20), (32, 20)], [(40, 10), (56, 10), (56, 13), (40, 13)]];
+        (float, float)[][] third = [[(64, 4), (70, 4), (70, 10), (64, 10)], [(64, 4), (65.2f, 2.2f), (66.2f, 2.2f), (70, 4)], [(65.2f, 2.2f), (66, 1), (72, 1), (72, 2.2f), (66.2f, 2.2f)],
+            [(64, 15), (72, 15), (72, 19), (64, 19)], [(72, 1), (74, 1), (74, 19), (72, 19), (72, 15), (72, 2.2f)]];
+        using var map = HandLaid.Map([.. first, .. second]);
+        using var apart = HandLaid.Map(third);
+        Vector3 from = new(28, 0, 5.4f), to = new(66.1f, 0, 1.2f);
+        Assert.True(map.FindPath(from, new(58, 0, 12)).IsComplete);
+        var tile = apart.Tile(new TileCoord(2, 0))!;
+        apart.Remove(new TileCoord(2, 0));
+
+        map.Add(tile);
+
+        // By (32, 6), (40, 10), (56, 10) and (64, 4).
+        var paper = Vector2.Distance(new(28, 5.4f), new(32, 6)) + Vector2.Distance(new(32, 6), new(40, 10)) + 16 + 10 + Vector2.Distance(new(64, 4), new(66.1f, 1.2f));
+        Assert.Equal(paper, map.FindPath(from, to).SearchCost!.Value, 0.001);
+    }
+
+    /// <summary>The views of a tile and its neighbours go when it changes: each answer is a map's that was built that way from the start.</summary>
     [Fact]
     public void AfterATileIsReplacedOrTakenOutTheWayIsThatOfTheMapAsItIsNow()
     {
@@ -521,7 +600,7 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         Assert.Null(Taken());
     }
 
-    /// <summary>Many doors through one wall onto the same ground: each landing but the best is one the walk behind the wall reaches as cheaply.</summary>
+    /// <summary>Many doors through one wall onto the same ground: each landing but the best is one the walk behind the wall reaches as cheaply, and nothing is made of it.</summary>
     [Fact]
     public void ManyLinksToOnePlaceCostTheSearchHardlyMoreThanOne()
     {
@@ -533,10 +612,28 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         var (first, all) = (one.FindPath(from, to), many.FindPath(from, to));
 
         Assert.Equal(first.SearchCost!.Value, all.SearchCost!.Value, 0.001);
-        Assert.InRange(all.Searched, 1, first.Searched + 4 * doors.Length);
+        Assert.InRange(all.Searched, 1, first.Searched + doors.Length);
     }
 
     // ---- answers ----
+
+    /// <summary>The goal stands in the hollow of a block, a pocket with no way in: the ground beside the block stands in for it, for either search.</summary>
+    [Fact]
+    public void ToAGoalInAClosedPocketTheWayGoesToTheGroundBesideIt()
+    {
+        using var map = Map(new ZoneScene.Builder().Floor(0, 0, 40, 40, 0).Block(new(18, 0, 18), new(22, 3, 22)).Block(new(8, 0, 10), new(14, 3, 13)).Build(), Small);
+        Vector3 from = new(3, 0, 5), to = new(20, 0, 20);
+        map.WaySearch = WaySearch.Detour;
+        var before = map.FindPath(from, to);
+        map.WaySearch = WaySearch.Polyanya;
+
+        var path = map.FindPath(from, to);
+
+        Assert.Equal(PathEnd.Complete, before.End);
+        Assert.NotNull(path.SearchCost);
+        Assert.Equal((before.End, before.Corners[^1]), (path.End, path.Corners[^1]));
+        Assert.InRange(Vector3.Distance(path.Corners[^1], to), 1, 3);
+    }
 
     [Fact]
     public void WhereTheSearchGivesUpDetourAnswersAndItIsSaidOnce()

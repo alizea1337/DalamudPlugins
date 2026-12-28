@@ -12,7 +12,7 @@ namespace Provenance.Core.Logic.Nav.Ground.Search;
 /// </summary>
 internal sealed class TileViews(DtNavMesh mesh)
 {
-    /// <summary>The most views kept between searches (about 25 MB). One search may use more while it runs.</summary>
+    /// <summary>The most views kept between searches (about 20 MB, at the 19 KB each measured in zone 614). One search may use more while it runs.</summary>
     internal const int Most = 1024;
 
     private readonly TileView?[] views = new TileView?[mesh.GetMaxTiles()];
@@ -46,12 +46,20 @@ internal sealed class TileViews(DtNavMesh mesh)
         return made;
     }
 
-    /// <summary>A tile was added, replaced or taken out here: its view and its neighbours' go. Only under the map's exclusive lock.</summary>
+    /// <summary>
+    /// A tile was added, replaced or taken out here: its view and its neighbours' go, and what the tiles beyond those know of their corners, for they
+    /// name them by the neighbours' points, which a new view may number otherwise. Only under the map's exclusive lock.
+    /// </summary>
     public void Drop(TileCoord changed)
     {
-        for (var x = -1; x <= 1; x++)
-            for (var z = -1; z <= 1; z++)
-                if (mesh.GetTileRefAt(changed.X + x, changed.Z + z, 0) is not 0 and var held) Drop(mesh.GetTileByRef(held).index);
+        for (var x = -2; x <= 2; x++)
+            for (var z = -2; z <= 2; z++)
+            {
+                if (mesh.GetTileRefAt(changed.X + x, changed.Z + z, 0) is not (not 0 and var held)) continue;
+                var index = mesh.GetTileByRef(held).index;
+                if (x is >= -1 and <= 1 && z is >= -1 and <= 1) Drop(index);
+                else if (views[index] is { } view) Array.Clear(view.Settled);
+            }
     }
 
     private void Drop(int index)
@@ -78,7 +86,8 @@ internal sealed class TileViews(DtNavMesh mesh)
     /// The one name of the corner at a point on a tile's border (<see cref="TileView.Settled"/>), or -1 (or <see cref="Shore"/>) where the ground round it leaves nothing
     /// to turn round: goes back round the point from polygon to polygon, over the borders, to the wall that comes in at it, and from there on
     /// to the wall that leaves it. The name is the point's in the polygon that first wall belongs to, so every tile gives the corner the same
-    /// one. Where the polygons don't fit together it is taken as a corner of its own: that costs time, never a way.
+    /// one. Where the polygons don't fit together, or two sheets of ground go on from one over the same stretch of a border (one may have a wall at
+    /// the point and the other none), it is taken as a corner of its own: that costs time, never a way.
     /// </summary>
     public long Settle(int index, TileView view, int point, TileViewBuilder builder)
     {
@@ -136,10 +145,12 @@ internal sealed class TileViews(DtNavMesh mesh)
 
     /// <summary>
     /// The same stretch seen from the polygon on its other side, where <paramref name="comesIn"/> asks for the one that comes in at the point
-    /// the piece leaves from, else for the one that leaves from the point the piece comes in at. Null when that side has none that fits.
+    /// the piece leaves from, else for the one that leaves from the point the piece comes in at. Null when that side has none that fits, or either
+    /// polygon shares the stretch with another one as well.
     /// </summary>
     private Place? Across(Place from, bool comesIn, TileViewBuilder builder)
     {
+        if (Forks(from)) return null;
         var piece = from.At;
         var point = from.View.Points[comesIn ? piece.A : piece.B];
         var self = mesh.GetPolyRefBase(mesh.GetTile(from.Index)) | (long)from.Polygon;
@@ -149,8 +160,15 @@ internal sealed class TileViews(DtNavMesh mesh)
         {
             var twin = view.Pieces[k];
             if (twin.To == self && Flat.Distance(view.Points[comesIn ? twin.B : twin.A], point) < TileViewBuilder.Same)
-                return new Place(index, view, polygon, k);
+                return new Place(index, view, polygon, k) is var place && Forks(place) ? null : place;
         }
         return null;
+    }
+
+    /// <summary>Whether the very same stretch leads into another polygon too: both are in the ring, one after the other.</summary>
+    private static bool Forks(Place place)
+    {
+        Piece at = place.At, next = place.View.Pieces[place.Next], before = place.View.Pieces[place.Before];
+        return next.A == at.A && next.B == at.B || before.A == at.A && before.B == at.B;
     }
 }
