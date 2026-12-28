@@ -164,7 +164,8 @@ internal sealed class LogOutputLedger
             {
                 if (last[i] == bags[i]) continue;
                 if (last[i] == stack) gone++;
-                if (bags[i] == stack) places.Add(i);
+                // A slot that shrank to the same amount took nothing in: a craft used some of the player's own there.
+                if (bags[i] == stack && stack.Quantity > SameQuantity(stack, last[i])) places.Add(i);
             }
             if (gone == count && places.Count == count)
                 foreach (var i in places) moved.Add((i, stack.Quantity));
@@ -305,7 +306,11 @@ internal sealed class LogOutputLedger
         return received == award.Produced;
     }
 
-    public LogSaleSlot? Next(Func<uint, int> reserve, Func<uint, int>? hqReserve = null, Func<LogSaleSlot, bool>? saleable = null)
+    /// <param name="reserve">How many of an item to keep, of either quality.</param>
+    /// <param name="hqReserve">How many of them must be high quality.</param>
+    /// <param name="nqReserve">How many of them must be normal quality (held for another activity in exactly that quality).</param>
+    public LogSaleSlot? Next(Func<uint, int> reserve, Func<uint, int>? hqReserve = null, Func<LogSaleSlot, bool>? saleable = null,
+        Func<uint, int>? nqReserve = null)
     {
         if (missedObservation) return null;
         for (var i = 0; i < Slots; i++)
@@ -316,15 +321,17 @@ internal sealed class LogOutputLedger
             if (saleable != null && !saleable(sale)) continue;
             var need = reserve(item.ItemId);
             var needHq = item.HighQuality ? hqReserve?.Invoke(item.ItemId) ?? 0 : 0;
+            var needNq = item.HighQuality ? 0 : nqReserve?.Invoke(item.ItemId) ?? 0;
             // Only what lies in the bags covers a need: crafting, orders and hand-ins don't take from the Armoury Chest.
-            for (var j = 0; j < MainSlots && (need > 0 || needHq > 0); j++)
+            for (var j = 0; j < MainSlots && (need > 0 || needHq > 0 || needNq > 0); j++)
             {
                 var other = last[j];
                 if (j == i || other.ItemId != item.ItemId || saleable?.Invoke(At(j, other)) == false) continue;
                 need -= other.Quantity;
                 if (other.HighQuality) needHq -= other.Quantity;
+                else needNq -= other.Quantity;
             }
-            if (need <= 0 && needHq <= 0) return sale;
+            if (need <= 0 && needHq <= 0 && needNq <= 0) return sale;
         }
         return null;
     }
@@ -337,6 +344,13 @@ internal sealed class LogOutputLedger
     {
         var i = Index(sale.Bag, sale.Slot);
         if (i >= 0 && At(i, last[i]) == sale) owned.Remove(i);
+    }
+
+    /// <summary>A sale the game never confirmed: the stack is the player's from now on, wherever it was moved since. Any exactly like it go too.</summary>
+    public void GiveUp(LogSaleSlot sale)
+    {
+        foreach (var (slot, _) in owned)
+            if (last[slot] == new LogBagItem(sale.ItemId, sale.HighQuality, sale.Quantity, sale.Crafter)) owned.Remove(slot);
     }
 
     public void MissedObservation()

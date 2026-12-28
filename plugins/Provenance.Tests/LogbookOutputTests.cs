@@ -53,6 +53,58 @@ public sealed class LogbookOutputTests
         Assert.False(book.HasPendingOutputs);
     }
 
+    /// <summary>Two of the run's own in the first slot, next to what the player already had.</summary>
+    private static (LogOutputLedger Book, LogBagItem[] Bags) TwoOfTheRunsOwn(uint item, params (int Slot, LogBagItem Item)[] players)
+    {
+        var book = new LogOutputLedger();
+        var bags = new LogBagItem[LogOutputLedger.Slots];
+        foreach (var (slot, has) in players) bags[slot] = has;
+        book.Observe(bags, Now);
+        bags[0] = new(item, false, 2);
+        book.Observe(bags, Now, _ => LogOutputAction.Gather);
+        book.BagIncrease(0, item, false, 2, Now, LogOutputAction.Gather);
+        book.Produced(item, false, 2, Now, action: LogOutputAction.Gather);
+        book.Observe(bags, Now.AddSeconds(3));
+        Assert.Equal(1, book.OwnedStacks.Bags);
+        return (book, bags);
+    }
+
+    [Fact]
+    public void ACraftThatEmptiesTheRunsStackDoesntMakeThePlayersRestTheRuns()
+    {
+        // The player had 5, the run gathered 2, one craft used 5: the 2 left are the player's.
+        var (book, bags) = TwoOfTheRunsOwn(7, (1, new(7, false, 5)));
+        bags[0] = default;
+        bags[1] = new(7, false, 2);
+        book.Observe(bags, Now.AddSeconds(4));
+        book.BagDebit(0, 7, false, Now.AddSeconds(4));
+        book.BagDebit(1, 7, false, Now.AddSeconds(4), left: 2);
+        book.Observe(bags, Now.AddSeconds(10));
+        Assert.Null(book.Next(_ => 0));
+    }
+
+    [Fact]
+    public void ANormalQualityStackHeldForAnotherActivityIsntCoveredByAHighQualityOne()
+    {
+        var (book, _) = TwoOfTheRunsOwn(7, (1, new(7, true, 5)));
+        Assert.Null(book.Next(_ => 2, _ => 0, nqReserve: _ => 2));
+        Assert.NotNull(book.Next(_ => 2, _ => 0, nqReserve: _ => 0)); // any quality does: the high-quality ones cover it
+        var (spare, _) = TwoOfTheRunsOwn(7, (1, new(7, false, 5)));
+        Assert.NotNull(spare.Next(_ => 2, _ => 0, nqReserve: _ => 2));
+    }
+
+    [Fact]
+    public void AStackWhoseSaleWasNeverConfirmedStaysThePlayersAfterItWasMoved()
+    {
+        var (book, bags) = TwoOfTheRunsOwn(7);
+        var unconfirmed = book.Next(_ => 0)!.Value;
+        (bags[0], bags[5]) = (bags[5], bags[0]);
+        book.Observe(bags, Now.AddSeconds(4));
+        Assert.Equal(1, book.OwnedStacks.Bags); // a sorted stack is still the run's
+        book.GiveUp(unconfirmed);
+        Assert.Null(book.Next(_ => 0));
+    }
+
     [Fact]
     public void WhereTheLastCraftedGearLandedIsKnown()
     {

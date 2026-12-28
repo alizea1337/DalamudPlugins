@@ -77,10 +77,11 @@ internal sealed unsafe class LogbookOutputs
         Refresh(DateTimeOffset.UtcNow);
     }
 
-    public LogSaleSelection Next(Func<uint, int> reserve, Func<uint, int>? hqReserve = null)
-        => LogSaleSelection.Read(Refresh(DateTimeOffset.UtcNow), () => ledger.Next(reserve, hqReserve, CanSell));
+    public LogSaleSelection Next(Func<uint, int> reserve, Func<uint, int>? hqReserve = null, Func<uint, int>? nqReserve = null)
+        => LogSaleSelection.Read(Refresh(DateTimeOffset.UtcNow), () => ledger.Next(reserve, hqReserve, CanSell, nqReserve));
 
     public void Forget(LogSaleSlot sale) => ledger.Forget(sale);
+    public void GiveUp(LogSaleSlot sale) => ledger.GiveUp(sale);
 
     /// <summary>After a stop: the bags stay watched while something the run made is in them, until the character logs out.</summary>
     public void WindDown()

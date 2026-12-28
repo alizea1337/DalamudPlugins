@@ -48,7 +48,8 @@ internal sealed class LogbookCraftReserves(CoreContext core, Func<LogEntry, bool
         if (!LogbookCharacter.Ready || book is not { Ready: true } || core.Plans.Catalog is not { } catalog) return false;
         book.Limit(KeepFor);
         var hq = new Dictionary<uint, int>();
-        if (Stock.InBags(hq) is not { } bags) return false;
+        // What another activity holds makes nothing here: the raw materials for it are still needed.
+        if (Stock.InBagsLessReserved(core.Config, hq) is not { } bags) return false;
         var order = core.Config.Order;
         // An order may also need to craft collectables to earn its scrips.
         if (!order.IsEmpty && core.Plans.ScripTasks.Count > 0)

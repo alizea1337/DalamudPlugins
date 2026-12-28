@@ -19,7 +19,8 @@ namespace Provenance.Modules.Logbook.Run;
 /// One visit to a gil merchant, or to the next one when the nearest can't be reached or talked to. Every physical stack is chosen
 /// afresh by the current run's ledger.
 /// </summary>
-internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelection> next, Action<LogSaleSlot> forgetStack) : ILogSaleCounter
+internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelection> next, Action<LogSaleSlot> forgetStack,
+    Action<LogSaleSlot> giveUpStack) : ILogSaleCounter
 {
     public static string CheckLastSale => L("Check your bags and the merchant's shop, then press Resume. If the last sale still cannot be confirmed, stop Logbook and start a new run.");
     private enum Step { Idle, Travel, Talk, Reopen, Choose, Context, DismissContext, Receipt, Close, Done, Failed }
@@ -422,7 +423,7 @@ internal sealed unsafe class LogbookSeller(CoreContext core, Func<LogSaleSelecti
 
     public void GiveUpUnconfirmed()
     {
-        if (UnconfirmedSale) forgetStack(selected);
+        if (UnconfirmedSale) giveUpStack(selected);
     }
 
     /// <summary>On explicit Resume, retire a proven sale or a recognised, dismissed sale prompt. No uncertain request is repeated.</summary>
