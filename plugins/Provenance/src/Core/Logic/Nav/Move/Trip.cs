@@ -1779,7 +1779,7 @@ public sealed partial class Trip
                 return PlanFromLaunch(s, false);
             if (f.Arrived) return PlanFromLaunch(s, Vector3.Distance(s.Position, f.End) <= 1);
         }
-        if (!f.Flying && WatchWalkOff(s, f)) return TripOrder.Still();
+        if (!f.Flying && WatchWalkOff(s, f)) return Phase == TripPhase.Replanning ? Replanning(s) : TripOrder.Still();
         if (f.OvershotStandingPosition)
         {
             Fail(L("Moved past the standing position."));
@@ -1815,6 +1815,12 @@ public sealed partial class Trip
             if (current.Kind == LegKind.Fly && current.Land)
             {
                 Enter(TripPhase.Land, s.Time);
+                return TripOrder.Still();
+            }
+            // At the end of its leg while still falling from a walk-off: nothing further before the landing is confirmed (WatchWalkOff bounds it).
+            if (ledgeTaken is { WalkOff: true } && !StandsAtTheEnd(s, f))
+            {
+                Hold(s.Time);
                 return TripOrder.Still();
             }
             NextLeg(s.Time);

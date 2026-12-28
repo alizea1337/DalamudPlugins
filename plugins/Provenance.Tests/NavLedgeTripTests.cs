@@ -564,6 +564,161 @@ public class NavLedgeTripTests
         Assert.EndsWith("landed on the planned floor", line);
     }
 
+    // A walk-off's landing: on the way only, and nothing walked on along the old way without one.
+
+    private static readonly Vector3 Edge = new(0, 0, 10), Below = new(0, -2, 11.5f), WalkEnd = new(0, -2, 40);
+
+    /// <summary>A walk over the edge at 10 yalms onto the floor 2 lower, walked until it is falling (at 1.75 s). Two legs: the first ends right below.</summary>
+    private static Trip WalkedOff(GroundTo? groundTo = null, bool twoLegs = false)
+    {
+        var trip = new Trip(new TripRequest(Vector3.Zero, WalkEnd, 1, false, true, false, false, false), 7, null, groundTo: groundTo);
+        trip.Planned(new TripPlan(twoLegs
+            ? [new TripLeg(LegKind.Walk, [Vector3.Zero, Edge, Below], Drop: 1), new TripLeg(LegKind.Walk, [Below, WalkEnd])]
+            : [new TripLeg(LegKind.Walk, [Vector3.Zero, Edge, Below, WalkEnd], Drop: 1)], false, "", null), 0);
+        StepOff(trip, 0);
+        return trip;
+    }
+
+    private static void StepOff(Trip trip, double from)
+    {
+        for (var i = 0; i <= 20; i++) Assert.True(trip.Tick(Feet(from + i / 12d, i * .5f * Vector3.UnitZ)).Move);
+        trip.Tick(Feet(from + 1.7, new Vector3(0, -.1f, 10.3f), 2));
+        trip.Tick(Feet(from + 1.75, new Vector3(0, -.5f, 10.5f), 4));
+        Assert.Null(trip.TakeLedgeLine());
+    }
+
+    [Theory]
+    [InlineData(1.2f, false)] // near the way, but the map doesn't join them
+    [InlineData(2.5f, true)] // too far off it to be on it
+    public void Another_floor_as_high_as_the_planned_one_is_no_landing(float beside, bool joined)
+    {
+        var trip = WalkedOff((_, to) => joined || MathF.Abs(to.X) < 1);
+        var at = Below + beside * Vector3.UnitX;
+        var order = trip.Tick(Feet(2, at));
+        Assert.StartsWith("missed", trip.TakeLedgeLine()!.Split("; ")[^1]);
+        // Let go at once, and the new way is asked for from there.
+        Assert.False(order.Move);
+        Assert.True(order.Replan);
+        for (var t = 2.05; t < 3; t += .05) Assert.False(trip.Tick(Feet(t, at)).Move);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [at, WalkEnd])], false, "", null), 3);
+        Assert.True(trip.Tick(Feet(3.05, at)).Move);
+    }
+
+    [Theory]
+    [InlineData(0f, 11.5f)] // where the way comes down
+    [InlineData(0f, 10.6f)] // right under the edge
+    [InlineData(0f, 16f)] // carried on along the way
+    [InlineData(0.4f, 13f)] // beside it, closer than the map keeps off a wall: not asked
+    [InlineData(1.2f, 13f)] // further beside it, on ground the map joins to it
+    public void A_landing_by_the_way_on_the_planned_floor_walks_on(float beside, float along)
+    {
+        var trip = WalkedOff((_, to) => to.X >= 1);
+        var order = trip.Tick(Feet(2, new Vector3(beside, -2, along)));
+        Assert.EndsWith("landed on the planned floor", trip.TakeLedgeLine());
+        Assert.Equal(TripPhase.Walk, trip.Phase);
+        Assert.True(order.Move);
+        Assert.False(order.Replan);
+    }
+
+    [Fact]
+    public void A_step_of_the_rock_on_the_way_down_is_walked_over()
+    {
+        var trip = WalkedOff();
+        for (var t = 1.8; t < 2.1; t += .05) Assert.True(trip.Tick(Feet(t, new Vector3(.3f, -1, 10.8f))).Move);
+        Assert.Null(trip.TakeLedgeLine());
+        trip.Tick(Feet(2.15, new Vector3(.3f, -1.5f, 11.2f), 4));
+        Assert.True(trip.Tick(Feet(2.3, Below)).Move);
+        Assert.EndsWith("landed on the planned floor", trip.TakeLedgeLine());
+    }
+
+    [Theory]
+    [InlineData(false)] // held up on the edge: its feet never left it
+    [InlineData(true)] // hanging in the air
+    public void Without_a_landing_in_time_the_old_way_is_not_walked_on(bool inTheAir)
+    {
+        var trip = WalkedOff();
+        var at = inTheAir ? new Vector3(0, -.5f, 10.5f) : new Vector3(0, 0, 10.4f);
+        var state = inTheAir ? (byte)4 : (byte)0;
+        var t = 1.8;
+        while (trip.Phase == TripPhase.Walk && t < 6)
+        {
+            trip.Tick(Feet(t, at, state));
+            t += .05;
+        }
+        Assert.InRange(t, 3.5, 3.9);
+        Assert.Contains("missed: not down on the planned floor after 2 s", trip.TakeLedgeLine());
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        for (var end = t + 1; t < end; t += .05)
+        {
+            var order = trip.Tick(Feet(t, at, state));
+            Assert.False(order.Move);
+            // Asked for from firm ground only.
+            if (inTheAir) Assert.False(order.Replan);
+        }
+        if (!inTheAir) return;
+        Assert.True(trip.Tick(Feet(t, Below)).Replan);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_leg_that_ends_in_the_fall_waits_for_the_landing(bool onItsFloor)
+    {
+        var trip = WalkedOff(twoLegs: true);
+        // Over the leg's end, still falling: the next leg doesn't begin.
+        for (var t = 1.8; t < 2; t += .05)
+        {
+            Assert.False(trip.Tick(Feet(t, Below + .3f * Vector3.UnitY, 4)).Move);
+            Assert.Equal(0, trip.Leg);
+        }
+        var at = onItsFloor ? Below : Below - 1.5f * Vector3.UnitY;
+        var order = trip.Tick(Feet(2.05, at));
+        if (!onItsFloor)
+        {
+            Assert.Contains("missed", trip.TakeLedgeLine());
+            Assert.True(order.Replan);
+            return;
+        }
+        Assert.EndsWith("landed on the planned floor", trip.TakeLedgeLine());
+        Assert.Equal((TripPhase.Walk, 1), (trip.Phase, trip.Leg));
+        Assert.True(trip.Tick(Feet(2.1, at)).Move);
+    }
+
+    [Fact]
+    public void Three_missed_walk_offs_end_the_trip()
+    {
+        var trip = WalkedOff();
+        var wrong = Below - 1.5f * Vector3.UnitY;
+        for (var miss = 1; ; miss++)
+        {
+            var landed = trip.Tick(Feet(miss * 10 - 8, wrong));
+            Assert.False(landed.Move);
+            if (miss == 3) break;
+            Assert.True(landed.Replan);
+            trip.TakeLedgeLine();
+            // Back on top, over the same edge again.
+            trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, Edge, Below, WalkEnd], Drop: 1)], false, "", null), miss * 10 - .1);
+            StepOff(trip, miss * 10);
+        }
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Contains("Came down away from the landing spot", trip.Failure);
+    }
+
+    [Fact]
+    public void A_fall_that_ends_within_the_asked_range_of_the_goal_has_arrived()
+    {
+        // Down beside the way, but as near the goal as was asked for: nothing to work out again.
+        var goal = new Vector3(0, -2, 13);
+        var trip = new Trip(new TripRequest(Vector3.Zero, goal, 3, false, true, false, false, false), 7, null, groundTo: (_, _) => false);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, Edge, Below, goal], Drop: 1)], false, "", null), 0);
+        for (var i = 0; i <= 20; i++) trip.Tick(Feet(i / 12d, i * .5f * Vector3.UnitZ));
+        for (var t = 1.7; t < 1.95; t += .05) trip.Tick(Feet(t, new Vector3(.8f, -1.5f, 11.8f), 4));
+        Assert.False(trip.Over);
+        trip.Tick(Feet(2, new Vector3(.8f, -2, 12)));
+        trip.Tick(Feet(2.05, new Vector3(.8f, -2, 12)));
+        Assert.Equal(TripPhase.Done, trip.Phase);
+    }
+
     [Fact]
     public void A_trip_stopped_mid_jump_still_says_how_its_jump_ended()
     {

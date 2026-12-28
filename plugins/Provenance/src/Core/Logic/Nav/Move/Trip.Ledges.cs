@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -103,7 +104,13 @@ public sealed partial class Trip
 
     private bool ApproachingWalkOff => Phase == TripPhase.Walk && legs[leg].Drop >= 0 && walkOffTaken != (Ways, leg);
 
-    /// <summary>Track the walk past its edge. True if the walker must stop for a new plan.</summary>
+    /// <summary>The character was seen in the air since it passed the walk-off's edge.</summary>
+    private bool fellFromEdge;
+
+    /// <summary>
+    /// Track the walk past its edge. True if the walker must stop: the rest of its way is void, and a new one is worked out from the
+    /// ground (or the trip has ended). A landing counts only on the way itself: another floor of about the planned one's height is a miss.
+    /// </summary>
     private bool WatchWalkOff(TripSense s, PathFollower f)
     {
         var here = legs[leg];
@@ -114,21 +121,68 @@ public sealed partial class Trip
             && Vector3.Dot(new Vector3(s.Position.X - edge.X, 0, s.Position.Z - edge.Z), new Vector3(below.X - edge.X, 0, below.Z - edge.Z)) > 0)
         {
             walkOffTaken = (Ways, leg);
+            fellFromEdge = false;
             TookLedge("walk-off", edge, below, s, walkOff: true);
         }
         if (ledgeTaken is not { WalkOff: true } taken) return false;
-        if (s.MoveState == 0 && MathF.Abs(s.Position.Y - taken.To.Y) <= LandingLevel && Across(s.Position, taken.From) >= PastTheEdge)
-            LedgeOutcome("landed on the planned floor");
-        else if (s.Time - taken.At > WalkOffLimit)
+        fellFromEdge |= s.MoveState is >= 2 and <= 5;
+        if (s.MoveState == 0 && Across(s.Position, taken.From) >= PastTheEdge && OnTheWayBelow(s.Position, here))
         {
-            // End the observation on time, but keep the bounded footing check
-            // if the character is still falling, even before a target change.
-            awaitFeet = s.MoveState != 0;
-            LedgeOutcome(FormattableString.Invariant($"missed: not down on the planned floor after {WalkOffLimit:0} s (at {NavText.Where(s.Position)})"));
+            LedgeOutcome("landed on the planned floor");
+            return ReplanFromLedge(s.Time);
         }
-        else return false;
+        // Down where the whole trip was to end, whatever the way to it: arrived.
+        if (StandsAtTheEnd(s, f)) return false;
+        // (A step of the rock on the way down is no landing yet: it goes on over it, until the time is up.)
+        var elsewhere = s.MoveState == 0 && fellFromEdge && s.Position.Y < taken.From.Y - LandingLevel && !OnTheWayBelow(s.Position, here, stepAbove: true);
+        if (!elsewhere && s.Time - taken.At <= WalkOffLimit) return false;
+        LedgeOutcome(elsewhere ? $"missed: came down beside the planned way (at {NavText.Where(s.Position)})"
+            : FormattableString.Invariant($"missed: not down on the planned floor after {WalkOffLimit:0} s (at {NavText.Where(s.Position)})"));
+        if (++missedCrossings >= MostMissedCrossings)
+        {
+            Fail(fellFromEdge ? L($"Came down away from the landing spot at {NavText.Where(taken.To)}.") : L("The character did not leave the ledge."));
+            return true;
+        }
+        // Worked out from firm ground: still falling, it waits for its feet first (bounded by FeetLimit).
+        awaitFeet = true;
         return ReplanFromLedge(s.Time);
     }
+
+    /// <summary>A landing within this of its way is on it, without asking the map (which keeps this far off walls and edges).</summary>
+    private const float OnTheWay = 0.5f;
+
+    /// <summary>
+    /// Whether the character stands on the walk-off's lower floor by its way: within <see cref="LandingRadius"/> of the way from the foot
+    /// of the edge on (carried on past the first corner along the way is fine), level with it there, and, further off than
+    /// <see cref="OnTheWay"/>, on ground the map joins straight to it. <paramref name="stepAbove"/>: whether it stands over the way
+    /// instead, higher than its floor.
+    /// </summary>
+    private bool OnTheWayBelow(Vector3 at, TripLeg walk, bool stepAbove = false)
+    {
+        var below = walk.Points[walk.Drop + 1];
+        var from = walk.Points[walk.Drop] with { Y = below.Y };
+        for (var i = walk.Drop + 1; i < walk.Points.Count; from = walk.Points[i++])
+        {
+            var piece = walk.Points[i] - from;
+            var length = Flat(piece).LengthSquared();
+            var on = from + piece * (length < 1e-6f ? 0 : Math.Clamp(Vector3.Dot(Flat(at - from), Flat(piece)) / length, 0, 1));
+            var beside = Across(at, on);
+            if (beside > LandingRadius) continue;
+            if (stepAbove)
+            {
+                if (at.Y > on.Y + LandingLevel) return true;
+                continue;
+            }
+            if (MathF.Abs(at.Y - on.Y) > LandingLevel) continue;
+            if (beside <= OnTheWay || groundTo == null || groundTo(on, at) || groundTo(below, at)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>On its feet at the end of the trip's last leg (or in reach of the goal itself).</summary>
+    private bool StandsAtTheEnd(TripSense s, PathFollower f)
+        => s.MoveState == 0 && leg == legs.Count - 1
+           && (AtTheGoal(f, s.Position) || Across(s.Position, f.End) <= f.Arrive && MathF.Abs(s.Position.Y - f.End.Y) <= LandingLevel);
 
     /// <summary>The oldest ledge line not yet said, once; null when none is left.</summary>
     public string? TakeLedgeLine() => ledgeLines.Count > 0 ? ledgeLines.Dequeue() : null;
