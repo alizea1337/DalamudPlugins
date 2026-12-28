@@ -199,11 +199,11 @@ internal static unsafe class PlaceDoors
     public static string UnclickableReason => L("The game's Yes/No window isn't as Provenance expects (the game may have been updated), so it wasn't clicked.");
 
     /// <summary>What a Yes/No that's up came to.</summary>
-    public enum Answer { NoQuestion, Yes, Declined, NotOurs, Unclickable, Held }
+    public enum Answer { NoQuestion, Yes, NotOurs, Unclickable, Held }
 
     /// <summary>
-    /// Only answers a question from the trip's own click. Yes requires the matching text from the game.
-    /// The text itself is never logged (it can name a player).
+    /// Only says Yes, to a question from the trip's own click that has the matching text from the game. Any other question is the
+    /// player's to answer, whichever click came before it. The text itself is never logged (it can name a player).
     /// </summary>
     public static Answer AnswerQuestion(Func<string, bool> ours, bool fromOurClick)
     {
@@ -213,17 +213,10 @@ internal static unsafe class PlaceDoors
         string text;
         try { text = new AddonMaster.SelectYesno((nint)yesno).Text ?? ""; }
         catch (Exception) { text = ""; }
-        if (ours(text))
-        {
-            if (Questions.YesHeld()) return Answer.Held;
-            // A Yes button the game moved isn't clicked: the trip stops with the reason.
-            return Interact.Yes(yesno) ? Answer.Yes : Answer.Unclickable;
-        }
-        // A No to the game's ticket question pays gil and teleports: never the trip's to give.
-        if (Teleporter.IsTicketQuestion(yesno->Id, text)) return Answer.NotOurs;
-        if (!Interact.No(yesno)) return Answer.Unclickable;
-        DebugLog.Write("travel", "[!] a question that isn't on the list was declined");
-        return Answer.Declined;
+        if (!ours(text)) return Answer.NotOurs;
+        if (Questions.YesHeld()) return Answer.Held;
+        // A Yes button the game moved isn't clicked: the trip stops with the reason.
+        return Interact.Yes(yesno) ? Answer.Yes : Answer.Unclickable;
     }
 
     /// <summary>Picks the menu entry that reads exactly like one of these game texts (ignoring case and the spaces around it).</summary>

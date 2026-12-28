@@ -48,6 +48,8 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     public string? TakeRepairProblem() => gatherer.TakeRepairProblem();
     public bool WindowClosed { get; private set; }
     public bool TryLater { get; private set; }
+    private static readonly TimeSpan BusyLimit = TimeSpan.FromSeconds(30);
+    private DateTimeOffset? busySince;
     public bool OwnsOutput(LogOutputAction action, uint itemId)
     {
         if (action != LogOutputAction.Gather || current == null) return false;
@@ -85,6 +87,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     {
         pendingFailure = null;
         NeedsReview = WindowClosed = TryLater = visitedNode = stopping = false;
+        busySince = null;
         Finished = true;
         Status = L($"Gathering {entry.Name}");
         if (Recorded(entry) is not false || core.Plans.Catalog is not { } catalog) return;
@@ -117,7 +120,15 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         if (Finished || current == null) return;
         var now = DateTimeOffset.UtcNow;
         if (stopping) { CloseNode(now); return; }
-        if (!LogbookCharacter.Ready || Scene.Busy) return;
+        if (!LogbookCharacter.Ready) return;
+        if (Scene.Busy)
+        {
+            gatherer.ObserveNode();
+            busySince ??= now;
+            if (now - busySince > BusyLimit) { pendingFailure = L("The game stayed busy at the node."); RequestStop(); }
+            return;
+        }
+        busySince = null;
         visitedNode |= gatherer.OwnsNode;
         if (now >= nextCheck)
         {

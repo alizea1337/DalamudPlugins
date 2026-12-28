@@ -5,11 +5,11 @@ namespace Provenance.Modules.Orders.Logic;
 
 internal enum ProductionAction
 {
-    Run, Wait, FinishCraft, ReelIn, FinishHunt, YieldHunt, HuntTimedOut, FinishFight, FightTimedOut,
+    Run, Wait, FinishCraft, ReelIn, FinishHunt, YieldHunt, HuntTimedOut, FinishFight, FightTimedOut, FinishBuying, BuyingTimedOut,
     Stop, StopTimedOut, SceneTimedOut, CloseTimedOut
 }
 
-/// <summary>An expedition yields after its current synthesis, fishing wind-down, fight against an attacker or post-hunt combat check.</summary>
+/// <summary>An expedition yields after its current synthesis, fishing wind-down, purchase, fight against an attacker or post-hunt combat check.</summary>
 internal sealed class RecipeProductionGuard
 {
     private static readonly TimeSpan StopLimit = TimeSpan.FromMinutes(2);
@@ -53,8 +53,9 @@ internal sealed class RecipeProductionGuard
         => defending || postDrop ? ProductionAction.Wait : ProductionAction.Stop;
 
     /// <param name="defending">The hunter is fighting off something that attacked the party (only read once a stop is asked for).</param>
+    /// <param name="buying">A purchase still has to settle, or a vendor's windows to close: left as they are, the next purchase or trip would fail.</param>
     public ProductionAction Next(DateTime now, bool sceneBusy, bool synthesis, bool fishing, bool postDrop = false, bool defending = false,
-        bool finalRepair = false, bool craftReleased = false, CraftBatchStatus logbookCraft = default)
+        bool finalRepair = false, bool craftReleased = false, CraftBatchStatus logbookCraft = default, bool buying = false)
     {
         // A busy frame between a failed close and the run's next stage check must not replace the failure.
         if (sceneBusy && logbookCraft.CloseFailed) return ProductionAction.Stop;
@@ -64,7 +65,7 @@ internal sealed class RecipeProductionGuard
         // Leaving an attacker mid-fight would let a trip, a job change or a sale start in combat, so before the last drop a stop
         // waits for that fight, within the same two-minute stop deadline (the hunter's own limit on one fight is two minutes too).
         var fight = Stopping && defending && !postDrop && !synthesis && !fishing;
-        if (Stopping && !synthesis && !fishing && !postDrop && !fight)
+        if (Stopping && !synthesis && !fishing && !postDrop && !fight && !buying)
         {
             // Archiving the last result clears the recipe before the crafter has closed the log.
             var closing = CraftHandoffRequested && !craftReleased;
@@ -73,10 +74,12 @@ internal sealed class RecipeProductionGuard
             if (now >= stopBy) return closing ? ProductionAction.CloseTimedOut : ProductionAction.Stop;
             return sceneBusy ? ProductionAction.Wait : ProductionAction.FinishCraft;
         }
-        if (now >= stopBy) return postDrop ? ProductionAction.HuntTimedOut : fight ? ProductionAction.FightTimedOut : ProductionAction.StopTimedOut;
+        if (now >= stopBy)
+            return postDrop ? ProductionAction.HuntTimedOut : fight ? ProductionAction.FightTimedOut
+                : buying && !synthesis && !fishing ? ProductionAction.BuyingTimedOut : ProductionAction.StopTimedOut;
         if (sceneBusy)
         {
-            if (Stopping && (synthesis || fishing)) return ProductionAction.Wait;
+            if (Stopping && (synthesis || fishing || buying)) return ProductionAction.Wait;
             sceneSince ??= now;
             if (now - sceneSince < TimeSpan.FromSeconds(30)) return ProductionAction.Wait;
             // A job change or upkeep can also close the notebook. Only the last close hands the batch back.
@@ -87,6 +90,6 @@ internal sealed class RecipeProductionGuard
         if (!Stopping) return ProductionAction.Run;
         if (postDrop) return ProductionAction.FinishHunt;
         if (fight) return ProductionAction.FinishFight;
-        return synthesis ? ProductionAction.FinishCraft : ProductionAction.ReelIn;
+        return synthesis ? ProductionAction.FinishCraft : fishing ? ProductionAction.ReelIn : ProductionAction.FinishBuying;
     }
 }

@@ -6,6 +6,15 @@ namespace Provenance.Tests;
 
 public sealed class GatheringDepartureTests
 {
+    [Fact]
+    public void A_window_that_opens_while_the_game_is_busy_is_still_the_workers_to_close()
+    {
+        var departure = new GatheringDeparture(Start, new GatheringInteraction(31, Start));
+        Assert.Equal(LeaveGathering.Wait, departure.Next(Start.AddSeconds(1), safe: false, onNode: true, gathering: true, collectable: false, 31));
+        // Past the time a click has to open the node: the window was seen before that.
+        Assert.Equal(LeaveGathering.CloseGathering, departure.Next(Start.AddSeconds(4), safe: true, true, true, false, 31));
+    }
+
     private static readonly DateTimeOffset Start = DateTimeOffset.UnixEpoch;
 
     [Fact]

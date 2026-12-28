@@ -61,6 +61,7 @@ internal sealed unsafe class BookBuyer
     /// <summary>The exchange window hands over at most this many in one go.</summary>
     private const int MaxPerExchange = 99;
     private bool pauseRequested;
+    private bool settleOnly;
     /// <summary>What the bags held of the things still to buy when a pause took hold.</summary>
     private Dictionary<uint, int> heldAtPause = new();
 
@@ -99,7 +100,7 @@ internal sealed unsafe class BookBuyer
         again.Reset();
         Failure = null;
         NeedsReview = false;
-        IsPaused = pauseRequested = false;
+        IsPaused = pauseRequested = settleOnly = false;
         if (orders.Count == 0) { step = Step.Done; return; }
         StartOrder();
     }
@@ -125,6 +126,15 @@ internal sealed unsafe class BookBuyer
     /// the way is held there: it can't travel, and the failed trip would end the run.
     /// </summary>
     public void RequestPause() => pauseRequested = true;
+
+    /// <summary>
+    /// An exchange was sent and the game hasn't answered it yet, or it is too busy for the window to be closed: a stop asks for
+    /// <see cref="SettleOnly"/> and ticks on until this ends (the exchange has its own time limit), then cancels.
+    /// </summary>
+    public bool MustSettleFirst => step == Step.Window && purchase != null || AtExchange && Scene.Busy;
+
+    /// <summary>Nothing more is bought: only the exchange already sent is waited for.</summary>
+    public void SettleOnly() => settleOnly = true;
 
     public void Resume()
     {
@@ -362,7 +372,7 @@ internal sealed unsafe class BookBuyer
             search?.Bought();
             deadline = DateTime.UtcNow.AddSeconds(60);
         }
-        if (purchase != null || Scene.Busy) return;
+        if (purchase != null || Scene.Busy || settleOnly) return;
         var got = Math.Max(0, owned - startCount);
         if (ExchangePurchase.VisitComplete(order.Amount, got, spent, BeforeExchange != null))
         {

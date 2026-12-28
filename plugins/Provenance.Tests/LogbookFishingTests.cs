@@ -48,13 +48,15 @@ public class LogbookFishingTests
     }
 
     [Theory]
-    [InlineData(30, 5, 23, 4)]
-    [InlineData(30, 5, 1_000, 30)]
-    [InlineData(120, 1, 200, 99)]
-    [InlineData(10, 0, 100, 0)]
-    [InlineData(10, 5, 4, 0)]
-    public void Buys_at_most_one_affordable_exchange_batch_of_the_requested_bait(int wanted, int price, int currency, int amount)
-        => Assert.Equal(amount, FishingRecords.BaitExchangeAmount(wanted, price, currency));
+    [InlineData(30, 5, 1, 23, 4)]
+    [InlineData(30, 5, 1, 1_000, 30)]
+    [InlineData(120, 1, 1, 200, 99)]
+    [InlineData(10, 0, 1, 100, 0)]
+    [InlineData(10, 5, 1, 4, 0)]
+    [InlineData(30, 5, 10, 11, 20)] // two exchanges of ten each are paid for
+    [InlineData(30, 5, 10, 1_000, 30)]
+    public void Buys_at_most_one_affordable_exchange_batch_of_the_requested_bait(int wanted, int price, uint units, int currency, int amount)
+        => Assert.Equal(amount, FishingRecords.BaitExchangeAmount(wanted, price, units, currency));
 
     [Fact]
     public void Can_restock_the_same_bait_again_after_the_first_batch_arrives_and_is_used_up()

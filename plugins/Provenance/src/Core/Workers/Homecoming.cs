@@ -357,8 +357,8 @@ internal sealed unsafe class Homecoming
         var loading = Services.Condition[ConditionFlag.BetweenAreas] || Services.Condition[ConditionFlag.BetweenAreas51];
         var teleporting = step == Step.Arriving || travel.TeleportUnderWay;
         travel.Cancel();
-        // While it only walks, no cast is left to come: a teleport begun after the stop is the player's own.
-        if (busy && !loading && (teleporting || Services.Condition[ConditionFlag.Casting])) Teleporter.CancelCast();
+        // While it only walks, no cast of the trip's is left to come: one under way, or begun after the stop, is the player's own.
+        if (busy && !loading && teleporting) Teleporter.CancelCast();
         CancelNote = busy && loading ? L("The teleport was already under way.") : "";
         if (!Finished) step = Step.Idle;
     }
@@ -571,7 +571,7 @@ internal sealed unsafe class Homecoming
     /// <summary>
     /// Talk to the innkeeper and pick the room: the menu entry is the innkeeper's own text for it. A menu without it, after the
     /// trip's own click, means the room isn't open to the character yet (remembered for the session); any other menu is waited
-    /// out. A question no inn asks is declined.
+    /// out, and so is any question, as no inn asks one.
     /// </summary>
     private void Talk()
     {
@@ -585,13 +585,8 @@ internal sealed unsafe class Homecoming
             Wait(0.3);
             return;
         }
-        // An innkeeper asks nothing before the room: a question after the trip's click is declined, anyone else's left alone.
-        switch (PlaceDoors.AnswerQuestion(_ => false, FromOurClick))
-        {
-            case PlaceDoors.Answer.Declined: Fail(L($"{i.NpcName} asked something unexpected, so it was declined.")); return;
-            case PlaceDoors.Answer.NotOurs: WaitOutForeign(); return;
-            case PlaceDoors.Answer.Unclickable: Fail(PlaceDoors.UnclickableReason); return;
-        }
+        // An innkeeper asks nothing before the room: a question that's up is the player's.
+        if (Interact.Ready("SelectYesno") != null) { WaitOutForeign(); return; }
         if (Interact.Menu() is { Count: > 0 })
         {
             if (PlaceDoors.InnRoomEntry(i) is not { } entry) { Fail(L($"Couldn't read what {i.NpcName} offers, so the room wasn't asked for.")); return; }
@@ -613,7 +608,7 @@ internal sealed unsafe class Homecoming
 
     /// <summary>
     /// Through the door: Yes to "Enter the estate hall?" for a house, "Go to your apartment" (and "Enter your room?") for
-    /// an apartment building, each known by the game's own text; anything else is declined (never the game's ticket question) and the trip stops.
+    /// an apartment building, each known by the game's own text; any other question is left to the player, and the trip stops when it stays.
     /// </summary>
     private void Door()
     {
@@ -625,7 +620,6 @@ internal sealed unsafe class Homecoming
         // The entrance's menu entry is a callback: never while the game has scene tasks pending.
         if (Scene.Busy) { Wait(0.3); return; }
         var answer = PlaceDoors.AnswerQuestion(s.Kind == PlaceKind.Apartment ? PlaceDoors.IsApartmentQuestion : PlaceDoors.IsHouseQuestion, FromOurClick);
-        if (answer == PlaceDoors.Answer.Declined) { Fail(L("The door asked something unexpected, so it was declined.")); return; }
         if (answer == PlaceDoors.Answer.NotOurs) { WaitOutForeign(); return; }
         if (answer == PlaceDoors.Answer.Unclickable) { Fail(PlaceDoors.UnclickableReason); return; }
         if (answer == PlaceDoors.Answer.Yes) { Wait(1); return; }
@@ -662,7 +656,7 @@ internal sealed unsafe class Homecoming
     /// <summary>A question this soon after the trip's own click (a door, an innkeeper, a menu entry) is the answer to it.</summary>
     private bool FromOurClick => clickedAt != default && DateTime.UtcNow - clickedAt < OwnQuestionWithin;
 
-    /// <summary>A Yes/No the trip didn't open is up: left alone; still there after a while, the trip stops.</summary>
+    /// <summary>A Yes/No the trip can't answer is up: left to the player; still there after a while, the trip stops.</summary>
     private void WaitOutForeign()
     {
         if (foreignSince == default) foreignSince = DateTime.UtcNow;

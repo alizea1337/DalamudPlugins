@@ -38,6 +38,10 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     private BookBuyer? exchange;
     private LogEntry? target;
     private bool stopping;
+    /// <summary>A stop waits for a purchase under way to settle, until this time.</summary>
+    private DateTime? settleBy;
+    /// <summary>It had one to settle.</summary>
+    private bool settling;
     private bool betweenWindows;
     public bool TryLater { get; private set; }
     private string? failure;
@@ -103,6 +107,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     public void Tick()
     {
         if (target == null || fisher == null) return;
+        if (settleBy != null) { SettlePurchase(); return; }
         if (!stopping)
         {
             if (fisher.ManualGear)
@@ -172,8 +177,34 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     {
         if (target == null || stopping) return;
         stopping = true;
+        settling = false;
+        settleBy = DateTime.UtcNow + StopShoppingRule.Within;
+        SettlePurchase();
+    }
+
+    /// <summary>
+    /// A stop lets a purchase already sent arrive and the shop's windows close before the fisher ends: cut off, it would stay unconfirmed
+    /// and hold up every later purchase.
+    /// </summary>
+    private void SettlePurchase()
+    {
+        var shopper = fisher?.ActiveShopper is { MustLeaveFirst: true } visit ? visit : null;
+        var open = shopper != null || exchange?.MustSettleFirst == true;
+        settling |= open;
+        if (open && DateTime.UtcNow < settleBy)
+        {
+            if (Scene.Busy) return;
+            shopper?.RequestPause(beforeNextPurchase: true);
+            shopper?.Tick();
+            exchange?.SettleOnly();
+            exchange?.Tick();
+            return;
+        }
+        settleBy = null;
         exchange?.Cancel();
+        var problem = exchange is { NeedsReview: true } ? exchange.Failure : open ? StopShoppingRule.Unsettled : settling ? core.Recovery.Blocker : null;
         exchange = null;
+        if (problem != null) (NeedsReview, failure) = (true, problem);
         fisher?.Stop(); // Subsequent ticks finish reeling in or leaving the spearfishing node.
     }
 
@@ -185,6 +216,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
         fisher?.Stop(now: true);
         target = null;
         stopping = false;
+        settleBy = null;
     }
 
     public void Reset()
@@ -230,7 +262,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
             && catalog.Gather.Fish(target!.ItemId) is { } fish)
         {
             var wanted = SpotChoice.BaitToBuy(fish, 1, core.Config.Fishing.SpareBait);
-            var amount = FishingRecords.BaitExchangeAmount(wanted, offer.Cost, GameState.CurrencyCount(offer.CurrencyItemId));
+            var amount = FishingRecords.BaitExchangeAmount(wanted, offer.Cost, offer.Units, GameState.CurrencyCount(offer.CurrencyItemId));
             if (amount > 0 && restock.Order(bait, held))
             {
                 exchange = baitBuyer;

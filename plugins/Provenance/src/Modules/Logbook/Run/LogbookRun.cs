@@ -38,8 +38,8 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     /// <summary>What the run works on after <see cref="Current"/>, in its order (crafting log only; empty when the order isn't known yet).</summary>
     public IReadOnlyList<LogEntry> Upcoming => session?.Upcoming ?? [];
     public string? StatusLine => Active ? $"{KindName(Kind)} · {Status}" : null;
-    /// <summary>The Fishing log fishes (AutoHook is paused for it); the others don't.</summary>
-    public RunWork Work => Active ? WorkOf(Kind) : RunWork.None;
+    /// <summary>The Fishing log fishes (AutoHook is paused for it), and so does the Crafting log while it catches a fish it needs.</summary>
+    public RunWork Work => !Active ? RunWork.None : Kind == LogKind.Crafting && core.RecipeProduction.FishingNow ? RunWork.Fishing : WorkOf(Kind);
     private static RunWork WorkOf(LogKind kind) => kind == LogKind.Fishing ? RunWork.Fishing : RunWork.None;
 
     private static string KindName(LogKind kind) => kind switch { LogKind.Crafting => L("Crafting"), LogKind.Gathering => L("Gathering"), LogKind.Hunting => L("Hunting"), _ => L("Fishing") };

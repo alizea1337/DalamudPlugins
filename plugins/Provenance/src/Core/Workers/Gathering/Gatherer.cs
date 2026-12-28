@@ -376,14 +376,30 @@ internal sealed unsafe class Gatherer
     public static LeaveGathering LeaveNode(GatheringDeparture departure, DateTimeOffset now)
     {
         var c = Services.Condition;
-        var safe = Services.Framework.IsInFrameworkUpdateThread && Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded
+        var readable = Services.Framework.IsInFrameworkUpdateThread && Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded
             && Services.Objects.LocalPlayer is { IsDead: false } && !c[ConditionFlag.BetweenAreas] && !c[ConditionFlag.BetweenAreas51]
-            && !c[ConditionFlag.LoggingOut] && !c[ConditionFlag.ExecutingGatheringAction] && !Scene.Busy;
-        var action = departure.Next(now, safe, safe && c[ConditionFlag.Gathering], safe && Interact.IsOpen("Gathering"),
-            safe && Interact.IsOpen("GatheringMasterpiece"), safe ? Services.Targets.Target?.GameObjectId : null);
+            && !c[ConditionFlag.LoggingOut];
+        var safe = readable && !c[ConditionFlag.ExecutingGatheringAction] && !Scene.Busy;
+        var action = departure.Next(now, safe, readable && c[ConditionFlag.Gathering], readable && Interact.IsOpen("Gathering"),
+            readable && Interact.IsOpen("GatheringMasterpiece"), readable ? Services.Targets.Target?.GameObjectId : null);
         if (action == LeaveGathering.CloseCollectable) Interact.Close("GatheringMasterpiece");
         else if (action == LeaveGathering.CloseGathering) Interact.Close("Gathering");
         return action;
+    }
+
+    private bool WatchesNode => ProtectManualNodes || visit != null || interaction.PendingUntil.HasValue || interaction.Confirmed;
+
+    private NodeAccess ObserveAccess(bool open)
+        => interaction.Observe(DateTimeOffset.UtcNow, open, open || interaction.PendingUntil.HasValue ? Services.Targets.Target?.GameObjectId : null);
+
+    /// <summary>
+    /// For the frames an owner doesn't tick this worker because the game is busy: a node's window that opens meanwhile is seen in time,
+    /// and doesn't pass for one the player opened.
+    /// </summary>
+    public void ObserveNode()
+    {
+        if (step is Step.Idle or Step.Paused || GameState.AreaLoads.Loading || Services.Objects.LocalPlayer is not { IsDead: false }) return;
+        if (WatchesNode) ObserveAccess(NodeWindowOpen);
     }
 
     public void Tick(bool finishOnly = false)
@@ -395,7 +411,6 @@ internal sealed unsafe class Gatherer
             ResetRareSwing();
             return;
         }
-        var protect = ProtectManualNodes || visit != null;
         if (TimedWindows.SetCharacter(Services.PlayerState.ContentId, me.CurrentWorld.RowId))
         {
             ResetRareSwing();
@@ -403,12 +418,12 @@ internal sealed unsafe class Gatherer
         }
         if (wasOnNode && !OnNode) ObserveGatheringSlot?.Invoke(0);
 
-        if (protect || interaction.PendingUntil.HasValue || interaction.Confirmed)
+        if (WatchesNode)
         {
             // Observe even during an action delay so a closed window cannot lend its receipt to a replacement.
             var open = NodeWindowOpen;
-            var target = open || interaction.PendingUntil.HasValue ? Services.Targets.Target?.GameObjectId : null;
-            var access = interaction.Observe(DateTimeOffset.UtcNow, open, target);
+            var access = ObserveAccess(open);
+            var protect = ProtectManualNodes || visit != null;
             if (protect && access == NodeAccess.Foreign)
             {
                 NeedsReview = true;

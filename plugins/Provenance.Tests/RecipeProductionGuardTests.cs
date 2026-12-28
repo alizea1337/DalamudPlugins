@@ -24,6 +24,29 @@ public sealed class RecipeProductionGuardTests
         Assert.Contains("knocked out", calm.UnconfirmedReason);
     }
 
+    [Fact]
+    public void A_stop_waits_until_the_shop_has_settled_the_purchase_under_way()
+    {
+        var guard = new RecipeProductionGuard();
+        Assert.Equal(ProductionAction.Run, guard.Next(Start, false, false, false, buying: true)); // nobody asked for a stop
+        guard.RequestStop(Start);
+        Assert.Equal(ProductionAction.FinishBuying, guard.Next(Start, false, false, false, buying: true));
+        // The game's scene tasks go first: nothing is sent to the shop meanwhile.
+        Assert.Equal(ProductionAction.Wait, guard.Next(Start.AddSeconds(40), true, false, false, buying: true));
+        Assert.Equal(ProductionAction.FinishBuying, guard.Next(Start.AddSeconds(41), false, false, false, buying: true));
+        Assert.Equal(ProductionAction.Stop, guard.Next(Start.AddSeconds(42), false, false, false, buying: false));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_purchase_that_never_settles_ends_the_stop_for_the_player_to_check(bool busy)
+    {
+        var guard = new RecipeProductionGuard();
+        guard.RequestStop(Start);
+        Assert.Equal(ProductionAction.BuyingTimedOut, guard.Next(Start.AddMinutes(2), busy, false, false, buying: true));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

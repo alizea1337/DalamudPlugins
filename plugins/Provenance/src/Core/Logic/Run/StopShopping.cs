@@ -1,4 +1,5 @@
 using System;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Logic.Run;
 
@@ -20,6 +21,9 @@ internal static class StopShoppingRule
 {
     /// <summary>Longer than a receipt and the leaving of the windows may take together: a game that stays busy can't hold a stop past it.</summary>
     public static readonly TimeSpan Within = TimeSpan.FromMinutes(1);
+
+    /// <summary>What a stop leaves for the player when a purchase or a shop's windows didn't settle in time.</summary>
+    public static string Unsettled => L("Could not finish at the shop. Check its window and your bags before continuing.");
 
     /// <param name="atVendor">The shopper has arrived; its visit, the leaving of the windows included, isn't over.</param>
     /// <param name="spending">The purchases' ledger, which other shoppers may share: only this one's order counts.</param>

@@ -26,8 +26,9 @@ internal static class FishingRecords
     }
 
     /// <summary>One affordable exchange batch of the requested tackle.</summary>
-    public static int BaitExchangeAmount(int wanted, int price, int currency)
-        => price <= 0 ? 0 : Math.Clamp(currency / price, 0, Math.Clamp(wanted, 0, 99));
+    /// <param name="units">How many one exchange at <paramref name="price"/> hands over.</param>
+    public static int BaitExchangeAmount(int wanted, int price, uint units, int currency)
+        => price <= 0 ? 0 : (int)Math.Clamp((long)(currency / price) * units, 0, Math.Clamp(wanted, 0, 99));
 
     public static bool WaitElsewhere(TimeSpan? nextBite, TimeSpan preparation) => nextBite > preparation;
 

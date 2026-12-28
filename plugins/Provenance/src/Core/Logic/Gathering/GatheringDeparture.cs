@@ -17,7 +17,9 @@ internal sealed class GatheringDeparture(DateTimeOffset now, GatheringInteractio
     {
         // Spearfishing shares the gathering stance. Only a land addon can identify a delayed land window after handover.
         var window = gathering || collectable || (landWorker && onNode);
-        var access = safe ? interaction.Observe(observed, window, hardTarget) : NodeAccess.Pending;
+        // A window that opens while the game is busy is noted all the same: seen only afterwards, it would pass for one the player opened.
+        var seen = safe || window ? interaction.Observe(observed, window, hardTarget) : NodeAccess.Pending;
+        var access = safe ? seen : NodeAccess.Pending;
         if (access == NodeAccess.Foreign) return LeaveGathering.NeedsReview;
         if (access == NodeAccess.Closed && !(interaction.PendingUntil > observed)) return LeaveGathering.Done;
         if (observed >= closeBy) return LeaveGathering.NeedsReview;

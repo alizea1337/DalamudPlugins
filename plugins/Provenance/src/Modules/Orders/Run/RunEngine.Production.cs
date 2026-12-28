@@ -51,6 +51,8 @@ internal sealed partial class RunEngine
         private RecipeProductionGuard guard = new();
         private bool pendingStart;
         private bool stoppingWithRod;
+        /// <summary>The stop under way had a purchase to settle first.</summary>
+        private bool settlingPurchase;
         private GatheringDeparture? departure;
         /// <summary>A batch of crafting-log entries is running: a skipped recipe is left out instead of failing the run.</summary>
         private bool batch;
@@ -106,7 +108,7 @@ internal sealed partial class RunEngine
                 if (departure != null) return L("Leaving the gathering point");
                 if (guard.Stopping && run.Active && run.Stage == RunStage.Hunt) return run.Hunt.Status;
                 if (guard.CraftHandoffRequested && !Finished) return run.Crafter.Status;
-                if (guard.Stopping && !Finished) return stoppingWithRod ? L("Reeling in") : L("Finishing the current craft");
+                if (guard.Stopping && !Finished) return stoppingWithRod ? L("Reeling in") : settlingPurchase ? L("Finishing at the shop") : L("Finishing the current craft");
                 if (pendingStart) return L("Waiting to start the recipe");
                 return run.Detail.Length > 0 ? run.Detail : run.Headline;
             }
@@ -249,7 +251,7 @@ internal sealed partial class RunEngine
             run.windDownNeedsReview = false;
             run.errandReview = null;
             run.scripVisit = null;
-            stoppingWithRod = false;
+            stoppingWithRod = settlingPurchase = false;
             guard = new RecipeProductionGuard();
             run.WindowHandBack = null;
             leftOut.Clear();
@@ -300,13 +302,16 @@ internal sealed partial class RunEngine
                 departure = null;
             }
             var synthesis = run.Active && run.Crafting && run.Crafter.SynthesisUnderWay;
-            var fishing = run.ReelingIn || (run.fishBegun && run.Fish.HandlingCatch && run.Fish.GearOut);
+            var fishing = FishingUnderWay;
             var postDrop = run.Active && run.Stage == RunStage.Hunt && run.Hunt.ObserveDrops();
             var scene = Scene.Busy;
             if (batch && run.Active && run.Crafting) run.Crafter.ObserveEquipment(scene);
+            if (scene && run.Active && run.Stage == RunStage.Gather) run.Gather.ObserveNode();
             if (postDrop && run.Hunt.CheckDeadline(scene ? CalmInterruption.Unobserved : null)) { HoldHuntFailure(); return; }
             // Only asked once a stop is pending: it scans the object table.
             var defending = guard.Stopping && run.Active && run.Stage == RunStage.Hunt && run.Hunt.Defending;
+            var buying = guard.Stopping && run.Active && PurchaseUnderWay;
+            settlingPurchase |= buying;
             var craftingBatch = batch && run.Active && run.Crafting;
             var finalRepair = run.Active && run.Crafting && run.Crafter.FinalRepairPending;
             var now = DateTime.UtcNow;
@@ -314,7 +319,7 @@ internal sealed partial class RunEngine
             var decision = guard.Next(now, scene, synthesis, fishing, postDrop, defending,
                 finalRepair: finalRepair,
                 craftReleased: run.Crafter.IsPaused || run.Crafter.Finished,
-                logbookCraft: craft);
+                logbookCraft: craft, buying: buying);
             if (decision == ProductionAction.FinishHunt)
             {
                 run.Hunt.RequestPause();
@@ -343,6 +348,11 @@ internal sealed partial class RunEngine
                     run.Hunt.GiveUpDefence();
                     HoldHuntFailure();
                     return;
+                case ProductionAction.BuyingTimedOut:
+                    Failure = StopShoppingRule.Unsettled;
+                    NeedsReview = true;
+                    Cancel();
+                    return;
                 case ProductionAction.CloseTimedOut:
                     DebugLog.Write("crafter", $"recipe production stopped ({decision}, step {craft.Step})");
                     Failure = craft.CloseTimeoutMessage;
@@ -369,6 +379,11 @@ internal sealed partial class RunEngine
                         Failure = run.Crafter.Failure;
                         NeedsReview = true;
                     }
+                    else if (settlingPurchase && core.Recovery.Blocker is { } unconfirmed)
+                    {
+                        Failure = unconfirmed;
+                        NeedsReview = true;
+                    }
                     DebugLog.Write("crafter", $"recipe production stopped ({decision}, pending start {pendingStart}, needs review {NeedsReview})");
                     Cancel();
                     return;
@@ -378,6 +393,16 @@ internal sealed partial class RunEngine
                 case ProductionAction.ReelIn:
                     if (run.ReelingIn) run.TickFishWindDown(ownsTick: true);
                     else run.Fish.Tick();
+                    return;
+                case ProductionAction.FinishBuying:
+                    if (VendorVisit is { } shopper)
+                    {
+                        shopper.RequestPause(beforeNextPurchase: true);
+                        shopper.Tick();
+                        return;
+                    }
+                    run.Books.SettleOnly();
+                    run.Books.Tick();
                     return;
             }
             if (pendingStart)
@@ -406,6 +431,16 @@ internal sealed partial class RunEngine
             }
             CheckEnd();
         }
+
+        /// <summary>The rod or a spearfishing window is out, or the click that opens a node is on its way: a stop puts it away first.</summary>
+        private bool FishingUnderWay => run.ReelingIn || run.fishBegun && !run.Fish.IsPaused
+            && (run.Fish.HandlingCatch && run.Fish.GearOut || run.Fish.SpearClaimed);
+
+        /// <summary>The visit to a vendor that a stop has to let end first (the run's own shopper, or the fisher's on a trip for bait).</summary>
+        private Shopper? VendorVisit => (run.Stage == RunStage.Vendors ? run.Shopper : run.fishBegun ? run.Fish.ActiveShopper : null) is { MustLeaveFirst: true } shopper
+            ? shopper : null;
+
+        private bool PurchaseUnderWay => VendorVisit != null || run.Stage == RunStage.Learn && run.buyingBooks && run.Books.MustSettleFirst;
 
         private void HoldHuntFailure()
         {
@@ -496,8 +531,13 @@ internal sealed partial class RunEngine
                 run.Crafter.RequestYield();
             else if (run.Active && run.Crafting && (run.Crafter.SynthesisUnderWay || run.Crafter.FinalRepairPending))
                 run.Crafter.RequestPause(stopping: true);
-            stoppingWithRod = run.ReelingIn || (run.fishBegun && run.Fish.HandlingCatch && run.Fish.GearOut);
-            if (stoppingWithRod && !run.ReelingIn) run.Fish.RequestPause();
+            stoppingWithRod = FishingUnderWay;
+            // A spearfishing node that is only just opening is left again: asked for a pause, the fisher would gig it to its end.
+            if (stoppingWithRod && !run.ReelingIn)
+            {
+                if (run.Fish.HandlingCatch) run.Fish.RequestPause();
+                else run.Fish.Pause();
+            }
             Tick();
         }
 

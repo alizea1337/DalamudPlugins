@@ -548,7 +548,7 @@ internal static unsafe class Teleporter
     public static void CancelCast()
     {
         if (toCancel.Held) CancelHeld();
-        else if (Services.Condition[ConditionFlag.Casting]) StopCasting();
+        else if (CastingTeleport) StopCasting();
         else toCancel.Stop(DateTime.UtcNow);
     }
 
@@ -573,11 +573,14 @@ internal static unsafe class Teleporter
     /// <summary>The plugin unloads: nobody is left to cancel a cast.</summary>
     public static void Forget() => toCancel.Forget();
 
+    /// <summary>Any other cast (a mount, a potion) isn't a trip's to stop.</summary>
+    private static bool CastingTeleport => Services.Objects.LocalPlayer is { IsCasting: true } me
+        && me.CastActionType == (byte)ActionType.Action && me.CastActionId == TeleportAction;
+
     /// <summary>Every frame, after the activities: the cast of a teleport whose trip was stopped before it came up (<see cref="CastToCancel"/>).</summary>
     public static void WatchCast()
     {
-        var casting = Services.Objects.LocalPlayer is { IsCasting: true } me && me.CastActionType == (byte)ActionType.Action && me.CastActionId == TeleportAction;
-        if (!toCancel.Tick(DateTime.UtcNow, Asking, casting, GameState.AreaLoads.Loading)) return;
+        if (!toCancel.Tick(DateTime.UtcNow, Asking, CastingTeleport, GameState.AreaLoads.Loading)) return;
         StopCasting();
         DebugLog.Write("travel", "a teleport no longer needed (its trip was stopped, or went on without it) began its cast; cancelled");
     }
@@ -631,16 +634,6 @@ internal static unsafe class Teleporter
         var telepo = Telepo.Addresses.Instance.Value == 0 ? null : Telepo.Instance();
         if (telepo == null || telepo->UseTicketInvoker.AddonId == 0 && !AsksForTicket(telepo)) return null;
         return telepo->UseTicketInvoker.AddonId != 0 && AsksForTicket(telepo);
-    }
-
-    /// <summary>
-    /// This Yes/No window is the game's ticket question. Only for the player or <see cref="WaitForTicket"/>: both answers teleport, a No
-    /// for gil.
-    /// </summary>
-    internal static bool IsTicketQuestion(uint window, string text)
-    {
-        var telepo = Telepo.Instance();
-        return telepo != null && telepo->UseTicketInvoker.AddonId == window || QuestionShape.AnyFits(text, ticketTexts.Value);
     }
 
     // Let the teleport observe its own window while it loads. WaitForTicket checks the fresh

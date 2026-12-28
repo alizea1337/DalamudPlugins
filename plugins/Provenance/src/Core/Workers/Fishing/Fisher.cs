@@ -176,6 +176,8 @@ internal sealed unsafe partial class Fisher : IDisposable
     public bool Idle => step == Step.Idle;
     public bool HandlingCatch => step is Step.Fish or Step.Spear or Step.Settle or Step.Ending;
     public bool GearOut => SomethingOut;
+    /// <summary>The click that opens a spearfishing node went out, or its window is this fisher's (with <see cref="ProtectManualGear"/>).</summary>
+    public bool SpearClaimed => gear.Owned == FishingGear.Spear;
     public int Caught(uint itemId) => caught.GetValueOrDefault(itemId);
     /// <summary>Why the fisher gave up (no gearset, no bait anywhere, nothing reachable); the run stops on it.</summary>
     public string? Failure { get; private set; }
