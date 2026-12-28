@@ -46,7 +46,10 @@ internal sealed class AnyAngleSearch
 {
     /// <summary>A search stops after this many nodes (starting value: ten times what the longest way across a large zone took in the lab).</summary>
     internal const int MostNodes = 1_000_000;
-    /// <summary>Room for at most this many nodes (about 7 MB) is kept from one search to the next.</summary>
+    /// <summary>
+    /// Room for this many nodes (about 7 MB) is always kept from one search to the next; more only while the last search needed a good part of it.
+    /// (It lies there until the next search either way, and one question often is several searches in a row: making it anew each time took about a tenth of the longest.)
+    /// </summary>
     private const int MostKept = 1 << 16;
     /// <summary>Lengths and distances from a line under this are nothing, in yalms.</summary>
     private const double Near = 1e-7;
@@ -201,7 +204,7 @@ internal sealed class AnyAngleSearch
         foreach (var t in touched) place[t.Index] = 0;
         touched.Clear();
         queue.Clear();
-        if (nodes.Length > MostKept) nodes = new Node[1024];
+        if (nodes.Length > MostKept && count < nodes.Length / 8) nodes = new Node[1024];
         count = names = polygons = 0;
         found = -1;
         this.filter = filter;
