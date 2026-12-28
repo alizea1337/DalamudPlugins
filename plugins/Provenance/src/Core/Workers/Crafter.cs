@@ -57,6 +57,7 @@ internal sealed unsafe class Crafter
     private readonly CoreContext core;
     private Raphael raphael => core.Raphael;
     private DateTime synthStarted;
+    private FirstCraftAction firstAction = new();
     private DateTime lastCraftEnded;
     private int actionsUsed;
     private readonly Action<string, bool> log;
@@ -1489,6 +1490,7 @@ internal sealed unsafe class Crafter
             if (activeRecipe == 0 && DateTime.UtcNow < deadline) { Wait(0.1); return; }
             if (!result.MatchesRecipe(activeRecipe)) { Fail(L("Couldn't confirm the recipe in the synthesis window."), reviewResult: true); return; }
             synthStarted = DateTime.UtcNow;
+            firstAction = new();
             preClickReplans = 0;
             actionsUsed = 0;
             // Time between two crafts of the same recipe, for estimates.
@@ -1814,6 +1816,12 @@ internal sealed unsafe class Crafter
         }
         // Sitting down at the start of a craft, and every action's animation, lock actions for a moment; one sent then is
         // refused. Wait the lock out (the game keeps it), and give the very first action a second after the window opens.
+        var openingAction = actionIndex == 0 && !fallback && rotation.Count > 0;
+        if (openingAction)
+        {
+            var (firstType, firstId) = CraftActions.For(rotation[0], Current!.Recipe.Job.ClassJobId());
+            firstAction.Look(DateTime.UtcNow - synthStarted, ActionManager.Instance()->AnimationLock, GameState.CanUse(firstType, firstId));
+        }
         if (ActionManager.Instance()->AnimationLock > 0 || actionIndex == 0 && !fallback && DateTime.UtcNow - synthStarted < TimeSpan.FromSeconds(1))
         {
             Wait(0.1);
@@ -1928,7 +1936,8 @@ internal sealed unsafe class Crafter
         var conditionCode = synth->AtkValuesCount > 12 ? synth->AtkValues[12].Int : -1;
         var observedCondition = (uint)conditionCode <= (int)CraftCondition.Robust ? ((CraftCondition)conditionCode).ToString() : "unknown";
         actionPending = GameState.Use(type, id);
-        DebugLog.Write("crafter", $"step {actionIndex + 1}/{rotation.Count} {CurrentAction} ({id}){(fallback ? " fallback" : "")}: {(actionPending ? "sent" : "not sent")}; window step {stepIndex}, condition {observedCondition}");
+        DebugLog.Write("crafter", $"step {actionIndex + 1}/{rotation.Count} {CurrentAction} ({id}){(fallback ? " fallback" : "")}: {(actionPending ? "sent" : "not sent")}; window step {stepIndex}, condition {observedCondition}"
+            + (openingAction ? "; first action " + firstAction.Sent(DateTime.UtcNow - synthStarted) : ""));
         if (raphaelId == StellarSteadyHand && !actionPending) FinishWithoutSteadyHand();
         if (!actionPending && stall.NotTaken(DateTime.UtcNow, stepIndex)) { FailStalled(); return; }
         if (actionPending) actionsUsed++;
