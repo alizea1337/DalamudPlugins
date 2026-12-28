@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using ECommons;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.UI;
@@ -111,14 +112,36 @@ internal static unsafe class Questions
         return yesHold.Held(DateTime.UtcNow, yesno == null ? 0u : yesno->Id, enabled: !Interact.Greyed(button));
     }
 
-    /// <summary>From <see cref="Interact"/>: a Yes was clicked (<see cref="YesHold.Clicked"/>).</summary>
-    public static void YesClicked() => yesHold.Clicked();
+    private static readonly GreyedYes greyedYes = new();
+    private static string greyedBy = "";
+
+    /// <summary>
+    /// From <see cref="Interact"/>: the Yes of the question that's up is being clicked (<see cref="YesHold.Clicked"/>). One still greyed
+    /// out is noted in the log with the file that asked for it (<paramref name="by"/>), and so is what comes of it.
+    /// </summary>
+    public static void YesClicked(bool greyed, string by)
+    {
+        yesHold.Clicked();
+        if (greyed)
+        {
+            greyedBy = System.IO.Path.GetFileNameWithoutExtension(by);
+            DebugLog.Write("questions", $"{greyedBy}: Yes clicked while still greyed out");
+        }
+        if (greyed || greyedYes.Watching) greyedYes.Clicked(DateTime.UtcNow, Interact.VisibleWindow("SelectYesno"), Prompt(), greyed);
+    }
+
+    /// <summary>Plugin.cs, every frame: what a Yes clicked while greyed out came to, for the log (no question text).</summary>
+    public static void WatchGreyedYes()
+    {
+        if (greyedYes.Watching && greyedYes.Outcome(DateTime.UtcNow, Interact.VisibleWindow("SelectYesno"), Prompt()) is { } outcome)
+            DebugLog.Write("questions", $"{greyedBy}: the question with the greyed out Yes {outcome}");
+    }
 
     /// <summary>
     /// Answers the Yes/No that's up (<paramref name="yes"/> or no) only when its text fits one of <paramref name="known"/>;
     /// any other is left alone for the player. Never logs the text (it can name a player).
     /// </summary>
-    public static QuestionAnswer Answer(IReadOnlyList<QuestionShape> known, bool yes = true)
+    public static QuestionAnswer Answer(IReadOnlyList<QuestionShape> known, bool yes = true, [CallerFilePath] string by = "")
     {
         var yesno = Interact.Ready("SelectYesno");
         if (yesno == null) return QuestionAnswer.None;
@@ -127,7 +150,7 @@ internal static unsafe class Questions
         catch (Exception) { text = null; }
         if (!QuestionShape.AnyFits(text, known)) return QuestionAnswer.NotOurs;
         if (yes && YesHeld()) return QuestionAnswer.Held;
-        var clicked = yes ? Interact.Yes(yesno) : Interact.No(yesno);
+        var clicked = yes ? Interact.Yes(yesno, by: by) : Interact.No(yesno);
         return clicked ? QuestionAnswer.Answered : QuestionAnswer.Unclickable;
     }
 

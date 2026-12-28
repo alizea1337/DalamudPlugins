@@ -758,6 +758,7 @@ public sealed class Plugin : IDalamudPlugin
             mapBar?.Update();
             guard.Tick();
             Context.Observe();
+            Questions.WatchGreyedYes();
         }
         catch (Exception e)
         {

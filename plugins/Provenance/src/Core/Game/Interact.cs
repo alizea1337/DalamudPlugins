@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Dalamud.Game.Chat;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
@@ -393,8 +394,8 @@ internal static unsafe class Interact
     }
 
     /// <summary>Confirms a Yes/No dialog if one is open (see <see cref="Yes(AtkUnitBase*, bool)"/>).</summary>
-    public static bool Yes()
-        => Ready("SelectYesno") is var yn && yn != null && Yes(yn);
+    public static bool Yes([CallerFilePath] string by = "")
+        => Ready("SelectYesno") is var yn && yn != null && Yes(yn, by: by);
 
     /// <summary>Declines a Yes/No dialog if one is open (see <see cref="No(AtkUnitBase*)"/>).</summary>
     public static bool No()
@@ -403,13 +404,14 @@ internal static unsafe class Interact
     /// <summary>
     /// Clicks Yes on this Yes/No window, only when its Yes button is where it should be: otherwise nothing is clicked
     /// (<see cref="WindowWatch"/> notes it once) and false comes back. <paramref name="respectDisabled"/>: never a
-    /// disabled button (ECommons otherwise enables it first).
+    /// disabled button (ECommons otherwise enables it first). <paramref name="by"/>: the calling file, for the log.
     /// </summary>
-    public static bool Yes(AtkUnitBase* window, bool respectDisabled = false)
+    public static bool Yes(AtkUnitBase* window, bool respectDisabled = false, [CallerFilePath] string by = "")
     {
         if (window == null || !Present("SelectYesno", "Yes button", ((AddonSelectYesno*)window)->YesButton)) return false;
+        var greyed = !respectDisabled && Greyed(((AddonSelectYesno*)window)->YesButton);
+        Questions.YesClicked(greyed, by);
         new AddonMaster.SelectYesno((nint)window) { RespectDisabledButtons = respectDisabled }.Yes();
-        Questions.YesClicked();
         return true;
     }
 
