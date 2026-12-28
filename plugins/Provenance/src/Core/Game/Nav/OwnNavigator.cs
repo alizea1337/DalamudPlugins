@@ -375,6 +375,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
         Release();
     }
 
+    public bool FlagPlaced => AgentMap.Instance() is var agent && agent != null && agent->FlagMarkerCount > 0;
+
     public Vector3? FlagPoint
     {
         get
