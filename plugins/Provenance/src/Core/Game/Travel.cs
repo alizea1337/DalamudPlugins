@@ -2373,6 +2373,9 @@ internal sealed unsafe partial class Travel
 
     internal static bool CanMountNow => MountReady(ActionManager.Instance());
 
+    /// <summary>The game's answer for Mount now: 0 when it would take it, else the row of the message it would refuse it with.</summary>
+    internal static uint MountStatus => ActionManager.Instance() is var am && am != null ? am->GetActionStatus(ActionType.GeneralAction, MountRoulette) : 1;
+
     private static bool MountReady(ActionManager* am) => am != null && am->GetActionStatus(ActionType.GeneralAction, MountRoulette) == 0;
 
     /// <summary>Mount roulette, when the game allows it here. True when the cast started.</summary>
@@ -2380,7 +2383,9 @@ internal sealed unsafe partial class Travel
     {
         if (Seat.StandFirst("mounting up")) return false;
         var am = ActionManager.Instance();
-        return MountReady(am) && am->UseAction(ActionType.GeneralAction, MountRoulette);
+        if (!MountReady(am)) return false;
+        AnswerWatch.Mounting();
+        return am->UseAction(ActionType.GeneralAction, MountRoulette);
     }
 
     /// <summary>

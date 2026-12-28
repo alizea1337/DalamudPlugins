@@ -59,6 +59,7 @@ internal sealed class CoreContext
         observers.Add(HandInSkipper);
         observers.Add(SteadyHand);
         observers.Add(new AchievementWatch());
+        observers.Add(new AnswerWatch());
         // The quest chains other plugins ask for (Plugin.cs offers the IPC): an activity of the core's, with its compact strip.
         QuestChains = new Workers.Quests.QuestChainRun(this);
         Activities.Add(QuestChains);

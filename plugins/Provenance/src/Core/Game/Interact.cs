@@ -129,6 +129,7 @@ internal static unsafe class Interact
         ts->Target = (GameObjectStruct*)o.Address;
         if (guarded is { } at) Tries.Clicked(DateTime.UtcNow, o.GameObjectId, at, OnMount, noSight);
         var busy = GameState.Occupied;
+        AnswerWatch.Clicking(o);
         var taken = ts->InteractWithObject((GameObjectStruct*)o.Address, !noSight) != 0;
         // Not taken while the game is busy (a shop or a talk still winding down) says nothing about the spot.
         if (!taken && !busy) Tries.NotTaken();

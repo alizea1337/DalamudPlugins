@@ -106,6 +106,7 @@ internal sealed unsafe class LinkTaker
         if (ts == null) return false;
         var distance = Interact.Distance(holder);
         ts->Target = (GameObjectStruct*)holder.Address;
+        AnswerWatch.Clicking(holder);
         var accepted = ts->InteractWithObject((GameObjectStruct*)holder.Address, true) != 0;
         if (accepted) MoveIntent.Expect(30, "taking " + link.What);
         DebugLog.Write("nav", $"talking to {link.What}'s holder {distance:0.0} yalms away ({link}): {(accepted ? "accepted" : "refused")}");

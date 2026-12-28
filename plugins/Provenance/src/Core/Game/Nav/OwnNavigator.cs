@@ -1233,6 +1233,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             Note($"{press}: the game said no ({status})");
             return false;
         }
+        if (press == TripPress.Mount) AnswerWatch.Mounting();
         var used = am->UseAction(ActionType.GeneralAction, id);
         Note(used ? $"{press} pressed" : $"{press}: the game declined the action");
         return used;

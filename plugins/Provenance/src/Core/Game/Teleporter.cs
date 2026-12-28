@@ -501,6 +501,7 @@ internal static unsafe class Teleporter
         }
         var before = telepo->UseTicketInvoker.AddonId;
         MoveIntent.Expect(40, "teleport to " + (d.Estate ?? d.Name));
+        AnswerWatch.Teleporting();
         if (telepo->Teleport(d.AetheryteId, d.SubIndex))
         {
             toCancel.Asked(AsksForTicket(telepo), (d.AetheryteId, d.SubIndex));
