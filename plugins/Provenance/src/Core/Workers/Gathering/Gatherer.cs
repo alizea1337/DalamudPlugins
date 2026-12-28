@@ -17,6 +17,7 @@ using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Estimating;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Timing;
 using static Provenance.Core.Logic.Text.Loc;
@@ -919,7 +920,13 @@ internal sealed unsafe class Gatherer
 
     private Vector3? VisibleStand()
     {
-        var live = LiveNode();
+        var me = Services.Objects.LocalPlayer?.Position ?? Vector3.Zero;
+        var c = Services.Condition;
+        var speed = c[ConditionFlag.InFlight] || c[ConditionFlag.Diving] ? TripTimeModel.StartingFlySpeed
+            : c[ConditionFlag.Mounted] ? TripTimeModel.StartingRideSpeed : TripTimeModel.StartingRunSpeed;
+        var open = OpenNodes().ToList();
+        var id = NodeChoice.HeadFor(liveDestination?.Id, open.Select(o => (o.GameObjectId, Vector3.Distance(o.Position, me))).ToList(), speed);
+        var live = open.Find(o => o.GameObjectId == id);
         liveDestination = live == null ? null : (live.GameObjectId, new GatheringSpot(live.BaseId, live.Position));
         return live == null ? null : Catalog.Gather.StandFor(live.BaseId, live.Position);
     }
@@ -927,17 +934,21 @@ internal sealed unsafe class Gatherer
     /// <summary>A node of the group in view this far away is gone to directly.</summary>
     private const float InView = 100f;
 
-    /// <summary>The nearest node of the chosen group that can be opened: not the one just gathered, nor one that wouldn't open.</summary>
+    /// <summary>The nearest of <see cref="OpenNodes"/>.</summary>
     private IGameObject? LiveNode(bool includeSkipped = false)
     {
         var me = Services.Objects.LocalPlayer?.Position ?? Vector3.Zero;
+        return OpenNodes(includeSkipped).OrderBy(o => Vector3.DistanceSquared(o.Position, me)).FirstOrDefault();
+    }
+
+    /// <summary>The nodes of the chosen group in view that can be opened: not the one just gathered, nor one that wouldn't open.</summary>
+    private IEnumerable<IGameObject> OpenNodes(bool includeSkipped = false)
+    {
         var now = DateTime.UtcNow;
         return Services.Objects
             .Where(o => o.ObjectKind == ObjectKind.GatheringPoint && o.IsTargetable && nodePoints.Contains(o.BaseId)
                         && (!ConfirmEmptySite || !TimedWindows.FailedLiveSpot(node!, new(o.BaseId, o.Position), GameState.ScheduleNow))
-                        && (includeSkipped || !skipNodes.TryGetValue(o.GameObjectId, out var until) || now >= until))
-            .OrderBy(o => Vector3.DistanceSquared(o.Position, me))
-            .FirstOrDefault();
+                        && (includeSkipped || !skipNodes.TryGetValue(o.GameObjectId, out var until) || now >= until));
     }
 
     private bool ConfirmEmptySite => node is { OncePerWindow: true } && visit == null;

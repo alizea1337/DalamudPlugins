@@ -36,6 +36,24 @@ public static class NodeChoice
         return (primary.Target, primary.Point, shared);
     }
 
+    /// <summary>Another node has to save this much of the way for the trip to turn away from the one it heads for.</summary>
+    public const double WorthTurningSeconds = 3;
+
+    /// <summary>
+    /// The node to head for among those in view that can be opened (0: none). The one headed for is kept while it is still among them:
+    /// two about equally far off would take turns at being the nearest as the character moves, and it would turn each time.
+    /// </summary>
+    /// <param name="headedFor">The node the trip heads for already, if any.</param>
+    /// <param name="open">Each node's object and its distance in yalms, without those just gathered or put aside.</param>
+    public static ulong HeadFor(ulong? headedFor, IReadOnlyCollection<(ulong Id, float Yalms)> open, double yalmsPerSecond)
+    {
+        if (open.Count == 0) return 0;
+        var nearest = open.MinBy(n => n.Yalms);
+        foreach (var kept in open)
+            if (kept.Id == headedFor && (kept.Yalms - nearest.Yalms) / yalmsPerSecond < WorthTurningSeconds) return kept.Id;
+        return nearest.Id;
+    }
+
     /// <summary>
     /// Whether an open timed node closes before the character can stand at it, taken at the quickest (flying all the way), so that a
     /// node there is still time for is never passed over.

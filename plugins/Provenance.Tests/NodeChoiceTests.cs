@@ -14,6 +14,29 @@ namespace Provenance.Tests;
 public class NodeChoiceTests
 {
     [Fact]
+    public void WithNoNodeHeadedForYetTheNearestIsTaken()
+        => Assert.Equal(2u, NodeChoice.HeadFor(null, [(1, 80f), (2, 40f)], yalmsPerSecond: 20));
+
+    [Theory]
+    [InlineData(80f, 78f, 1u)] // about as near: no turning
+    [InlineData(90f, 40f, 1u)] // 2.5 s in flight
+    [InlineData(100f, 35f, 2u)] // 3.25 s
+    public void AnotherNodeIsOnlyTurnedToWhenItSavesAFewSeconds(float headedFor, float other, uint expected)
+        => Assert.Equal(expected, NodeChoice.HeadFor(1, [(1, headedFor), (2, other)], yalmsPerSecond: 20));
+
+    [Fact]
+    public void OnFootAShorterLeadIsAlreadyWorthIt()
+        => Assert.Equal(2u, NodeChoice.HeadFor(1, [(1, 60f), (2, 40f)], yalmsPerSecond: 6));
+
+    [Fact]
+    public void ANodeGoneGatheredOrPutAsideIsLeftForTheNearestOfTheRest()
+    {
+        // The one headed for is no longer among the nodes that can be opened.
+        Assert.Equal(3u, NodeChoice.HeadFor(1, [(2, 90f), (3, 70f)], yalmsPerSecond: 20));
+        Assert.Equal(0u, NodeChoice.HeadFor(1, [], yalmsPerSecond: 20));
+    }
+
+    [Fact]
     public void Try_recorded_shared_spots_first_but_fall_back_after_they_are_exhausted()
     {
         var single = new GatheringSpot(1, default);
