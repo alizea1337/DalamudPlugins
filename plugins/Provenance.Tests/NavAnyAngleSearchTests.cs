@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using DotRecast.Core.Numerics;
 using DotRecast.Detour;
@@ -232,6 +233,36 @@ public class NavAnyAngleSearchTests
             if (cost > free + 0.1) longer++;
         }
         Assert.True(ways > 60 && longer > 20, $"{ways} ways, {longer} longer for it");
+    }
+
+    /// <summary>
+    /// The map pools its searches in a bag that keeps what is in it for each thread, so a search that held on to the map would keep it (hundreds of megabytes for a big
+    /// zone) as long as the threads that asked live.
+    /// </summary>
+    [Fact]
+    public void AMapNoLongerUsedIsLetGo()
+    {
+        var map = AskedAndDisposed();
+
+        for (var i = 0; i < 10 && map.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.False(map.IsAlive);
+    }
+
+    // Not inlined: a variable of the test's own would keep it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference AskedAndDisposed()
+    {
+        using var map = NavPolyanyaTests.Map(NavPolyanyaTests.Scattered(1, 47, 20), NavPolyanyaTests.Small);
+        map.WaySearch = WaySearch.Polyanya;
+        // The rules a trip asks with know the visit, and with it the map.
+        var rules = new NavRules { Report = _ => GC.KeepAlive(map) };
+        Assert.True(map.FindPath(new(1, 0, 1), new(46, 0, 46), rules: rules).IsComplete);
+        return new WeakReference(map);
     }
 
     [Fact]

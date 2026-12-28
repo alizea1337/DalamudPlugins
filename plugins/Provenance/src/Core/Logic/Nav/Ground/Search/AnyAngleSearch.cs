@@ -156,9 +156,9 @@ internal sealed class AnyAngleSearch
         Begin(to, filter);
         (this.dry, this.shut, this.open, this.only, this.most) = (dry, shut, open, only, most);
         RoundShut();
-        if (stop.IsCancellationRequested) return SearchEnd.GaveUp;
         try
         {
+            if (stop.IsCancellationRequested) return SearchEnd.GaveUp;
             var root = On(from, new Flat(start.X, start.Z));
             for (var g = 0; g < goalCount; g++) targets[g] = On(goals[g].Polygon, new Flat(goals[g].At.X, goals[g].At.Z));
             Add(new Node { Root = root, Polygon = from, RootName = -1, LeftName = -1, RightName = -1, Parent = -1, Step = Step.Start });
@@ -177,7 +177,13 @@ internal sealed class AnyAngleSearch
             }
             return RanOut() ? SearchEnd.NeedsTiles : SearchEnd.NoWay;
         }
-        finally { views.Trim(); }
+        finally
+        {
+            views.Trim();
+            // The search is kept for the next question: held on to, the rules of this one would keep the visit they know, and its map.
+            this.filter = null!;
+            this.shut = this.open = this.only = null;
+        }
     }
 
     private void Begin(ReadOnlySpan<Goal> to, IDtQueryFilter filter)

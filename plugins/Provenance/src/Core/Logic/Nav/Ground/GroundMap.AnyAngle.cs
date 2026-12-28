@@ -144,11 +144,18 @@ public sealed partial class GroundMap
             return true;
         }
 
+        // The bag of searchers keeps what is in it for each thread that asked: a search that held the map would keep the map, all its tiles with it, for good.
+        Func<TileCoord, bool> Laid()
+        {
+            var map = new WeakReference<GroundMap>(this);
+            return at => map.TryGetTarget(out var it) && it.tiles.ContainsKey(at);
+        }
+
         // Nothing costs less than its length: only a way shorter than the best one is dear can be cheaper.
         Way? Ask(double most = double.PositiveInfinity)
         {
             var known = LazyInitializer.EnsureInitialized(ref views, () => new TileViews(mesh));
-            var search = s.AnyAngle ??= new AnyAngleSearch(mesh, known, tiles.ContainsKey);
+            var search = s.AnyAngle ??= new AnyAngleSearch(mesh, known, Laid());
             var end = search.Find(startRef, start, [new Goal(goalRef, goal)], filter, dry, shut?.Count > 0 ? shut : null, open, beside, Math.Min(most, price - WorthTaking), best == null ? SearchLimit : further,
                 patience: tiles.Count * PatienceForTile, inVain: Volatile.Read(ref islands) == null ? InVain : null);
             s.GaveUp |= best == null && end == SearchEnd.GaveUp;
