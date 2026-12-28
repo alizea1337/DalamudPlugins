@@ -38,6 +38,12 @@ public sealed partial class GroundMap
     /// <summary>How often the search is asked again to keep off what made its ways dear, before Detour's way is held against them.</summary>
     private const int MostTries = 3;
 
+    /// <summary>
+    /// What is asked after the shortest way (one that keeps off dear ground, how far a cheaper one can lead) makes at most this many nodes and
+    /// this many times those of the shortest way: past that it takes longer than what it may save. Then that much is not known.
+    /// </summary>
+    private const int LeastFurther = 5000, FurtherShare = 3;
+
     /// <summary>Added to the price of a way over a spot one got stuck at over and over: any way round it is better, as in today's answers.</summary>
     private const double StuckAgain = 1e6;
 
@@ -77,6 +83,7 @@ public sealed partial class GroundMap
     private Way? AnyAngle(Searcher s, long startRef, Vector3 start, long goalRef, Vector3 goal, NavFilter filter, NavRules? rules)
     {
         if (Volatile.Read(ref islands) is { } pieces && !pieces.Joined(startRef, goalRef, filter)) return null;
+        var further = SearchLimit;
         HashSet<long>? open = null, near = null, beside = null;
         IReadOnlySet<long>? shut = null;
         s.Dear.Clear();
@@ -86,6 +93,7 @@ public sealed partial class GroundMap
         if (filter.AvoidPolygons == null)
         {
             if (Ask() is not { } shortest) return null;
+            further = Math.Min(SearchLimit, LeastFurther + s.AnyAngle!.Nodes * FurtherShare);
             var its = Weigh(s, shortest, start, filter, rules, ref dry);
             var spare = its - Least(shortest, start, goal, s.AnyAngle!.Cost);
             if (spare <= WorthTaking || its - shortest.Path.RoutingCost < WorthTaking && spare <= WorthClimbing * its) return shortest;
@@ -102,7 +110,7 @@ public sealed partial class GroundMap
             if (price < StuckAgain)
             {
                 s.Near.Clear();
-                near = s.AnyAngle.Reached(price, s.Near, SearchLimit) ? s.Near : null;
+                near = s.AnyAngle.Reached(price, s.Near, further) ? s.Near : null;
             }
         }
         // The shortest way is the very line to keep away from: the search is only asked to straighten what Detour finds.
@@ -140,9 +148,9 @@ public sealed partial class GroundMap
             // The first one's nodes are asked once more, for the near ground.
             ref var search = ref best == null ? ref s.AnyAngle : ref s.Aside;
             search ??= new AnyAngleSearch(mesh, known, tiles.ContainsKey);
-            var end = search.Find(startRef, start, [new Goal(goalRef, goal)], filter, dry, shut?.Count > 0 ? shut : null, open, beside, Math.Min(most, price - WorthTaking), SearchLimit,
+            var end = search.Find(startRef, start, [new Goal(goalRef, goal)], filter, dry, shut?.Count > 0 ? shut : null, open, beside, Math.Min(most, price - WorthTaking), best == null ? SearchLimit : further,
                 patience: tiles.Count * PatienceForTile, inVain: Volatile.Read(ref islands) == null ? InVain : null);
-            s.GaveUp |= end == SearchEnd.GaveUp;
+            s.GaveUp |= best == null && end == SearchEnd.GaveUp;
             if (end != SearchEnd.Found || search.Corridor(s.Path) is not (> 0 and var count)) return null;
             var corners = Corners(s, start, goal, count, out var links);
             if (corners.Count == 0) return null;
