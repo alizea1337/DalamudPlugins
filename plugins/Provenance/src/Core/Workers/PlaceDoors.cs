@@ -6,6 +6,7 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using ECommons.UIHelpers.AddonMasterImplementations;
 using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
+using FFXIVClientStructs.FFXIV.Client.UI;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.SavedPlaces;
@@ -196,25 +197,22 @@ internal static unsafe class PlaceDoors
     /// <summary>Why a trip stops when the Yes/No window's button isn't where it should be.</summary>
     public static string UnclickableReason => L("The game's Yes/No window isn't as Provenance expects (the game may have been updated), so it wasn't clicked.");
 
-    /// <summary>What a Yes/No that's up came to.</summary>
-    public enum Answer { NoQuestion, Yes, NotOurs, Unclickable, Held }
-
     /// <summary>
     /// Only says Yes, to a question from the trip's own click that has the matching text from the game. Any other question is the
-    /// player's to answer, whichever click came before it. The text itself is never logged (it can name a player).
+    /// player's to answer, whichever click came before it, and a Yes greyed out is never pressed (<see cref="DoorQuestion"/>).
+    /// The text itself is never logged (it can name a player).
     /// </summary>
-    public static Answer AnswerQuestion(Func<string, bool> ours, bool fromOurClick)
+    public static DoorAnswer AnswerQuestion(Func<string, bool> ours, bool fromOurClick)
     {
         var yesno = Interact.Ready("SelectYesno");
-        if (yesno == null) return Answer.NoQuestion;
-        if (!fromOurClick) return Answer.NotOurs;
+        if (yesno == null) return DoorAnswer.NoQuestion;
         string text;
         try { text = new AddonMaster.SelectYesno((nint)yesno).Text ?? ""; }
         catch (Exception) { text = ""; }
-        if (!ours(text)) return Answer.NotOurs;
-        if (Questions.YesHeld()) return Answer.Held;
+        var answer = DoorQuestion.Answer(fromOurClick, ours(text), Interact.Greyed(((AddonSelectYesno*)yesno)->YesButton));
+        if (answer != DoorAnswer.Yes) return answer;
         // A Yes button the game moved isn't clicked: the trip stops with the reason.
-        return Interact.Yes(yesno) ? Answer.Yes : Answer.Unclickable;
+        return Interact.Yes(yesno, respectDisabled: true) ? DoorAnswer.Yes : DoorAnswer.Unclickable;
     }
 
     /// <summary>Picks the menu entry that reads exactly like one of these game texts (ignoring case and the spaces around it).</summary>

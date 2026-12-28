@@ -617,11 +617,11 @@ internal sealed unsafe class Homecoming
         // The entrance's menu entry is a callback: never while the game has scene tasks pending.
         if (Scene.Busy) { Wait(0.3); return; }
         var answer = PlaceDoors.AnswerQuestion(s.Kind == PlaceKind.Apartment ? PlaceDoors.IsApartmentQuestion : PlaceDoors.IsHouseQuestion, FromOurClick);
-        if (answer == PlaceDoors.Answer.NotOurs) { WaitOutForeign(); return; }
-        if (answer == PlaceDoors.Answer.Unclickable) { Fail(PlaceDoors.UnclickableReason); return; }
-        if (answer == PlaceDoors.Answer.Yes) { Wait(1); return; }
+        if (answer == DoorAnswer.NotOurs) { WaitOutForeign(); return; }
+        if (answer == DoorAnswer.Unclickable) { Fail(PlaceDoors.UnclickableReason); return; }
+        if (answer == DoorAnswer.Yes) { Wait(1); return; }
         // The door's own question, still the click's answer once its Yes is let go of.
-        if (answer == PlaceDoors.Answer.Held) { clickedAt = DateTime.UtcNow; Wait(0.3); return; }
+        if (answer == DoorAnswer.Held) { clickedAt = DateTime.UtcNow; Wait(0.3); return; }
         if (Interact.Menu() is { Count: > 0 })
         {
             if (!FromOurClick) { WaitOutForeign(); return; }
