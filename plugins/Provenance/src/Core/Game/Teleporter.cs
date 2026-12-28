@@ -297,7 +297,7 @@ internal static unsafe class Teleporter
     }
 
     /// <summary>Whether the run can get to an area, by the reach rule (<see cref="WayInto"/>).</summary>
-    public static bool CanReach(uint territoryId) => WayInto(territoryId).Way != ReachWay.None;
+    public static bool CanReach(uint territoryId, bool fromHere = false) => WayInto(territoryId, fromHere: fromHere).Way != ReachWay.None;
 
     /// <summary>What picking a destination in the aethernet window came to.</summary>
     public enum AethernetPick
@@ -548,8 +548,8 @@ internal static unsafe class Teleporter
     public static void CancelCast()
     {
         if (toCancel.Held) CancelHeld();
-        else if (CastingTeleport) StopCasting();
-        else toCancel.Stop(DateTime.UtcNow);
+        else if (!CastingTeleport) toCancel.Stop(DateTime.UtcNow);
+        else if (toCancel.Ours) StopCasting(); // the trip's own can have been broken off, and the player be on their way elsewhere
     }
 
     /// <summary>

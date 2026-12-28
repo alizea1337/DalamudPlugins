@@ -51,6 +51,27 @@ public class CastToCancelTests
     }
 
     [Fact]
+    public void OnlyTheCastOfTheTripsOwnTeleportIsItsToStop()
+    {
+        var cast = new CastToCancel();
+        cast.Asked(held: false);
+        Assert.True(cast.Ours); // the cast can be up a frame before it is seen here
+        cast.Tick(At(0.4), asking: false, casting: true, loading: false);
+        Assert.True(cast.Ours);
+
+        // Broken off by moving. The player teleports, by the game's own menu or by /prov tp, before the trip tries again.
+        cast.Tick(At(2), asking: false, casting: false, loading: false);
+        cast.Tick(At(3), asking: false, casting: true, loading: false);
+        Assert.False(cast.Ours);
+        cast.Tick(At(5), asking: false, casting: false, loading: false);
+        cast.Asked(held: false);
+        cast.Keep();
+        Assert.False(cast.Ours);
+        cast.Tick(At(6), asking: false, casting: true, loading: false);
+        Assert.False(cast.Ours);
+    }
+
+    [Fact]
     public void ATeleportHeldBackByTheTicketQuestionIsCancelledWheneverThePlayerAnswers()
     {
         var cast = new CastToCancel();

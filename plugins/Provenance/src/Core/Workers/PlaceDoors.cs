@@ -9,6 +9,7 @@ using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.SavedPlaces;
+using Provenance.Core.Logic.Text;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
@@ -32,12 +33,9 @@ internal static unsafe class PlaceDoors
 
     private static HashSet<uint>? houseDoors, apartmentDoors;
     private static readonly Dictionary<uint, string?> InnEntries = new();
-    private static readonly Lazy<string> HouseQuestion = new(() =>
-        Squash(Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Warp>().GetRowOrDefault(HouseEnterWarp)?.Question.ExtractText() ?? ""));
-    private static readonly Lazy<string> ApartmentQuestion = new(() =>
-        Squash(Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRowOrDefault(ApartmentRoomQuestion)?.Text.ExtractText() ?? ""));
-
-    private static string Squash(string text) => new(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
+    private static readonly Lazy<IReadOnlyList<QuestionShape>> HouseQuestion = new(() =>
+        Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Warp>().GetRowOrDefault(HouseEnterWarp) is { } row ? [Questions.Shape(row.Question)] : []);
+    private static readonly Lazy<IReadOnlyList<QuestionShape>> ApartmentQuestion = new(() => Questions.Addon(ApartmentRoomQuestion));
 
     /// <summary>For <c>/prov selfcheck</c>: the game's texts the door questions and the apartment menu are known by (a missing one is refused, never accepted).</summary>
     public static IEnumerable<Logic.Diagnostics.CheckItem> SelfCheck()
@@ -190,10 +188,10 @@ internal static unsafe class PlaceDoors
     }
 
     /// <summary>"Enter the estate hall?" (a house's door).</summary>
-    public static bool IsHouseQuestion(string text) => HouseQuestion.Value.Length > 0 && Squash(text).Contains(HouseQuestion.Value, StringComparison.Ordinal);
+    public static bool IsHouseQuestion(string text) => QuestionShape.AnyFits(text, HouseQuestion.Value);
 
     /// <summary>"Enter your room?" (the apartment entrance).</summary>
-    public static bool IsApartmentQuestion(string text) => ApartmentQuestion.Value.Length > 0 && Squash(text).Contains(ApartmentQuestion.Value, StringComparison.Ordinal);
+    public static bool IsApartmentQuestion(string text) => QuestionShape.AnyFits(text, ApartmentQuestion.Value);
 
     /// <summary>Why a trip stops when the Yes/No window's button isn't where it should be.</summary>
     public static string UnclickableReason => L("The game's Yes/No window isn't as Provenance expects (the game may have been updated), so it wasn't clicked.");

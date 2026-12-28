@@ -25,6 +25,12 @@ internal sealed class CastToCancel
     private (uint Aetheryte, byte SubIndex) to;
     private DateTime? until;
 
+    /// <summary>The cast under way is that of the teleport asked for.</summary>
+    private bool casts;
+
+    /// <summary>A teleport under way is a trip's, not one the player began themself (from the game's own menu, or <see cref="Keep"/>).</summary>
+    public bool Ours => casts || asked && !players;
+
     /// <summary>The trip's teleport waits for the player's answer to the ticket question: not stopped yet.</summary>
     public bool Held => asked && held;
 
@@ -70,6 +76,7 @@ internal sealed class CastToCancel
     {
         // Held back it can't be cast, whatever the flag reads.
         held &= asking && !casting;
+        casts = casting && Ours;
         if (held)
         {
             if (until != null) until = now + AfterAnswer;
