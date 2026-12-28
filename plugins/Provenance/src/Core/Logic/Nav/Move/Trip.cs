@@ -118,6 +118,11 @@ public sealed partial class Trip
     private const double SecondJump = 1.2;
     private const double AirborneRetryInterval = 0.12;
     private const int AirbornePressLimit = 2;
+    /// <summary>
+    /// A forward take-off keeps moving this long after its second jump while the game reports the ground (move state 0) and not yet the
+    /// flight: the take-off traces show about 0.3 s of it, the mount let go of in the middle of its take-off. A trial value.
+    /// </summary>
+    private const double FollowUpMoves = 0.5;
     private const double StepAsideFor = 1.2;
     /// <summary>A step aside with less room than this (yalms) on the map isn't made.</summary>
     private const float AsideLeast = 0.6f;
@@ -244,6 +249,8 @@ public sealed partial class Trip
     private double triedAt;
     private enum Hop { None, Pressed, Crouching, Airborne, FollowUpIssued }
     private Hop hop;
+    /// <summary>When the jump in the air was pressed that is waiting for the flight (NaN: none, refused, or come down again).</summary>
+    private double followedUpAt = double.NaN;
     /// <summary>A forward take-off's creep round to face its way has begun, and is over (<see cref="FaceRamp"/>).</summary>
     private bool rampTurning, rampFaced;
     /// <summary>The way a forward take-off's creep turns round (+1 or -1; 0: none, the map showed no ground for it).</summary>
@@ -1283,6 +1290,7 @@ public sealed partial class Trip
             mountOrJumpPending = false;
         }
         hop = hop == Hop.FollowUpIssued ? Hop.Airborne : Hop.None;
+        followedUpAt = double.NaN;
     }
 
     private TripOrder TakingOff(TripSense s)
@@ -1365,10 +1373,13 @@ public sealed partial class Trip
             nextAirbornePress = s.Time;
             TakeOffPressed(s);
         }
-        else if (SecondTakeOffPress(s)) press = TripPress.Jump;
+        else if (SecondTakeOffPress(s)) (press, followedUpAt) = (TripPress.Jump, s.Time);
+        // Coming down again: that jump came to nothing.
+        if (s.MoveState == 5) followedUpAt = double.NaN;
         if (ramp == null) return TripOrder.Still(press.Value);
         // Forward from the jump on, while it is under way (a refused jump stands until the next one: no riding on along the ground).
-        return OnTheRamp(s, ramp, press.Value, moving: press == TripPress.Jump || hop != Hop.None || s.MoveState != 0);
+        return OnTheRamp(s, ramp, press.Value, moving: press == TripPress.Jump || hop != Hop.None || s.MoveState != 0
+            || s.Time - followedUpAt < FollowUpMoves);
     }
 
     /// <summary>
@@ -2827,6 +2838,7 @@ public sealed partial class Trip
         mountOrJumpPending = mountRepeated = false;
         descentLow = float.NaN;
         hop = Hop.None;
+        followedUpAt = double.NaN;
         rampTurning = rampFaced = false;
         rampSide = 0;
         shortStepSince = creepSince = walkInAirSince = double.NaN;

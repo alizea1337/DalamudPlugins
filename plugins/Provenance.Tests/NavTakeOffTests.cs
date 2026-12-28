@@ -312,6 +312,11 @@ public class NavTakeOffTests
         public readonly List<float> Facings = new();
         /// <summary>The game refuses this many airborne follow-up jumps (Manual: the hop lands again on the ground).</summary>
         public int RefuseFollowUps;
+        /// <summary>
+        /// From the second press taken up until the game says the mount flies: the take-off traces show it reporting the ground meanwhile
+        /// (move state 0), and in one start in about sixty no flight comes of it at all (infinite).
+        /// </summary>
+        public double? GroundReportedFor;
         private double? flyAt, hopFrom;
         private readonly MountModel mount = new();
 
@@ -337,6 +342,7 @@ public class NavTakeOffTests
                     RefuseFollowUps--;
                     trip.TakeOffJumpRefused();
                 }
+                else if (MoveState is 3 or 4 && GroundReportedFor is { } reported) (flyAt, hopFrom, MoveState) = (T + reported, null, 0);
                 else if (MoveState is 3 or 4) flyAt ??= T + 0.15;
             }
             if (hopFrom is { } h)
@@ -545,6 +551,44 @@ public class NavTakeOffTests
         AlongTheRamp(plan.Legs[0], pilot, manual ? "Manual, refused" : "Auto, refused");
         // A refused jump: no take-off, distance or climb sample.
         Assert.DoesNotContain(trip.Samples, s => s.What is >= MoveMeasure.TakeOffStandingAuto and <= MoveMeasure.TakeOffMovingManualYalms or MoveMeasure.Climb);
+    }
+
+    [Fact]
+    public void AfterTheSecondJumpTheForwardTakeOffKeepsMovingUntilTheGameSaysItFlies()
+    {
+        var r = FromTheGround();
+        var plan = Plan(new Field(), r, TripVariation.ExactMode);
+        var (trip, pilot) = TakeOff(plan, r, manual: true, set: p => p.GroundReportedFor = 0.3);
+        Assert.Equal(TripPhase.Cruise, trip.Phase);
+        var jump = pilot.Frames.FindIndex(f => f.Order.Press == TripPress.Jump);
+        Assert.All(pilot.Frames.Skip(jump), f => Assert.True(f.Order.Move, $"stood at {f.At} ({f.T:0.00} s)"));
+        AlongTheRamp(plan.Legs[0], pilot, "ground reported after the second jump");
+    }
+
+    [Fact]
+    public void AfterASecondJumpThatNeverFliesTheForwardTakeOffStopsMovingWithinHalfASecond()
+    {
+        var r = FromTheGround();
+        var plan = Plan(new Field(), r, TripVariation.ExactMode);
+        var (_, pilot) = TakeOff(plan, r, manual: true, set: p => p.GroundReportedFor = double.PositiveInfinity, seconds: 2.5);
+        var second = pilot.Frames.FindLastIndex(f => f.Order.Press == TripPress.Jump);
+        Assert.Equal(2, pilot.Frames.Count(f => f.Order.Press == TripPress.Jump));
+        var since = pilot.Frames[second].T;
+        Assert.All(pilot.Frames.Skip(second).Where(f => f.T < since + 0.45), f => Assert.True(f.Order.Move));
+        Assert.All(pilot.Frames.Skip(second).Where(f => f.T > since + 0.5), f => Assert.False(f.Order.Move));
+        var ramp = plan.Legs[0].Ramp!;
+        Assert.True(pilot.At.Z <= plan.Legs[0].Points[ramp.End].Z + 0.5f, $"ran past the ramp's end to {pilot.At}");
+    }
+
+    [Fact]
+    public void ASecondJumpTheGameRefusesAddsNoMovementAfterTheHopHasLanded()
+    {
+        var r = FromTheGround();
+        var plan = Plan(new Field(), r, TripVariation.ExactMode);
+        var (_, pilot) = TakeOff(plan, r, manual: true, set: p => p.RefuseFollowUps = 2, seconds: 2);
+        var last = pilot.Frames.FindLastIndex(f => f.Order.Press == TripPress.Jump);
+        // The hop (0.8 s from its press) is over: on the ground again, it stands until the next try.
+        Assert.All(pilot.Frames.Skip(last).Where(f => f.T > 0.9), f => Assert.False(f.Order.Move, $"rode on at {f.At}"));
     }
 
     [Fact]
