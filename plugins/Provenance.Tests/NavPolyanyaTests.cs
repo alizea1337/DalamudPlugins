@@ -158,6 +158,22 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         Assert.Equal(paper, path.Length, 0.01);
     }
 
+    /// <summary>
+    /// The ground round a corner goes a little more than all the way round: its last polygon lies partly over the first, as on a steep slope
+    /// in Outer La Noscea, where such a corner was taken for none and the way led round the next one.
+    /// </summary>
+    [Theory]
+    [InlineData(16), InlineData(32)]
+    public void AWayTurnsWhereTheGroundGoesRoundACornerMoreThanOnce(float x)
+    {
+        using var map = HandLaid.Map([(x, 16), (x - 8, 17.2f), (x - 8, 8), (x, 8)], [(x, 16), (x, 8), (x + 8, 8), (x + 8, 16)],
+            [(x, 16), (x + 8, 16), (x + 8, 24), (x, 24)], [(x, 16), (x, 24), (x - 8, 24), (x - 8, 16)]);
+
+        var path = map.FindPath(new(x - 7, 0, 19), new(x - 7, 0, 13));
+
+        Assert.Equal(2 * Math.Sqrt(7 * 7 + 3 * 3), path.SearchCost!.Value, 0.001);
+    }
+
     [Fact]
     public void WhereSheetsOfGroundLieOverEachOtherAtABorderTheSearchDoesNotGoRoundInCircles()
     {

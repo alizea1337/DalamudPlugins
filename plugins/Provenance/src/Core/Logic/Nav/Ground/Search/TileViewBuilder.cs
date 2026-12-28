@@ -206,10 +206,12 @@ internal sealed class TileViewBuilder(DtNavMesh mesh, Func<TileCoord, bool> has)
         var fresh = turnings[point] == Turning.Never && arriving[point] < 0 ? point : AddPoint(points[point]);
         var (p, k) = (polygon, at);
         Piece leaving;
+        var wide = 0.0;
         for (var guard = 0; ; guard++)
         {
             var next = After(rings, p, k);
             leaving = pieces[next];
+            wide += Wide(points[pieces[k].A], points[point], points[leaving.B]);
             pieces[k] = pieces[k] with { B = fresh };
             pieces[next] = pieces[next] with { A = fresh };
             if (!Within(leaving.To, own) || guard > 64) break;
@@ -220,7 +222,7 @@ internal sealed class TileViewBuilder(DtNavMesh mesh, Func<TileCoord, bool> has)
         }
         arriving[fresh] = polygon * 256 + (at - rings[polygon]);
         if (first.To == 0 && leaving.To == 0)
-            turnings[fresh] = Reflex(points[first.A], points[fresh], points[leaving.B]) ? Turning.Corner : Turning.Never;
+            turnings[fresh] = Reflex(points[first.A], points[fresh], points[leaving.B], wide) ? Turning.Corner : Turning.Never;
         else
         {
             turnings[fresh] = Turning.Border;
@@ -232,9 +234,21 @@ internal sealed class TileViewBuilder(DtNavMesh mesh, Func<TileCoord, bool> has)
 
     private static bool Within(long to, long own) => to != 0 && to - own is >= 0 and < 1L << DtDetour.DT_POLY_BITS;
 
-    /// <summary>Whether the ground between a wall that comes from <paramref name="a"/> to <paramref name="at"/> and one that goes on to <paramref name="b"/> is more than a half turn wide.</summary>
-    internal static bool Reflex(Flat a, Flat at, Flat b)
+    /// <summary>How wide a polygon is at a corner of it, as an angle, by the corners before and after.</summary>
+    internal static double Wide(Flat before, Flat at, Flat after)
     {
+        Flat into = at - before, on = after - at;
+        return Math.PI - Math.Atan2(Flat.Cross(into, on), Flat.Dot(into, on));
+    }
+
+    /// <summary>
+    /// Whether the ground between a wall that comes from <paramref name="a"/> to <paramref name="at"/> and one that goes on to <paramref name="b"/> is more than a half turn wide.
+    /// The walls alone can't tell a little from a whole turn and a little (on steep slopes the last polygon round a corner may lie partly over the first): that
+    /// <paramref name="wide"/>, all its polygons' angles together, says.
+    /// </summary>
+    internal static bool Reflex(Flat a, Flat at, Flat b, double wide)
+    {
+        if (wide > 1.5 * Math.PI) return true;
         Flat into = at - a, on = b - at;
         var turn = Flat.Cross(into, on) / (into.Length * on.Length);
         return turn < -1e-7 || turn < 1e-7 && Flat.Dot(into, on) < 0;

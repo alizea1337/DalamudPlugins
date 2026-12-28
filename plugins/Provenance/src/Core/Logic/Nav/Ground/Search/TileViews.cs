@@ -117,18 +117,20 @@ internal sealed class TileViews(DtNavMesh mesh)
             arriving = before;
             if (arriving.View == start.View && arriving.Piece == start.Piece) return water ? Shore : -1;
         }
-        var leaving = arriving with { Piece = arriving.Next };
+        var (coming, leaving) = (arriving, arriving with { Piece = arriving.Next });
+        var wide = 0.0;
         for (var guard = 0; ; guard++)
         {
             if (guard > MostRound) return inDoubt;
+            wide += TileViewBuilder.Wide(coming.View.Points[coming.At.A], leaving.View.Points[leaving.At.A], leaving.View.Points[leaving.At.B]);
             water |= (leaving.View.Kinds[leaving.Polygon] & Kind.Water) != 0;
             if (leaving.At.To == 0) break;
             if (Across(leaving, comesIn: true, builder) is not { } twin) return inDoubt;
-            leaving = twin with { Piece = twin.Next };
+            (coming, leaving) = (twin, twin with { Piece = twin.Next });
             if (leaving.At.A != twin.At.B) return inDoubt;
         }
         var corner = arriving.At.B;
-        return TileViewBuilder.Reflex(arriving.View.Points[arriving.At.A], arriving.View.Points[corner], leaving.View.Points[leaving.At.B])
+        return TileViewBuilder.Reflex(arriving.View.Points[arriving.At.A], arriving.View.Points[corner], leaving.View.Points[leaving.At.B], wide)
             ? ((long)arriving.Index << 32) + corner + 1 : water ? Shore : -1;
     }
 
