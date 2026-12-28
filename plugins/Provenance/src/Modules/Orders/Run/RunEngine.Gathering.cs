@@ -83,7 +83,7 @@ internal sealed partial class RunEngine
         if (blocked.Count > 0)
         {
             FailedItems = blocked.Select(kv => kv.Value.ItemId).Distinct().ToArray();
-            Stop(L($"Can't reduce the collectables for {string.Join(", ", FailedItems.Select(ItemName))}: the bags also hold {ItemName(blocked[0].Key)} from before this run. Put it away, or turn on \"Reduce spare collectables\"."), true, now: true);
+            Stop(L($"Can't reduce the collectables for {string.Join(", ", FailedItems.Select(ItemName))}: the bags also hold {ItemName(blocked[0].Key)} from before this run. Put it away first."), true, now: true);
             return;
         }
         var fishMinimums = plans.ScripTasks.Where(t => scripPhase && t.Option.ClassJobId == Core.Data.FishAccess.Fisher)
@@ -145,7 +145,8 @@ internal sealed partial class RunEngine
         }
         if (Fish.Failure is { } fishFailure)
         {
-            if (hosted)
+            // Not after an error that ended the fisher's ticks: the stop's own wind-down has its time limit then.
+            if (hosted && workerError == null)
             {
                 // The rod and the spearfishing window are put away first, which the fisher has a time limit for: nothing else starts beside them.
                 if (!Fish.Idle)
@@ -156,8 +157,9 @@ internal sealed partial class RunEngine
                 }
                 windDownNeedsReview |= Fish.GearOut;
             }
-            // The rest can still be had: a batch leaves out only the entries that need the fisher.
-            FailedItems = Targets.Where(t => Left(t) > 0 && (!Reachable(t) || GatherTargets.NeedsFisher(t, workTargets, reduceFor))).Select(t => t.ItemId).ToArray();
+            // The rest can still be had: a batch leaves out only the entries that need the fisher, which is all of them once the gatherer has given up.
+            FailedItems = Targets.Where(t => Left(t) > 0 && (Gather.Failure != null || !Reachable(t) || GatherTargets.NeedsFisher(t, workTargets, reduceFor)))
+                .Select(t => t.ItemId).ToArray();
             Stop(fishFailure, true, now: true);
             return;
         }

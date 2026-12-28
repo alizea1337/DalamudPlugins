@@ -75,12 +75,20 @@ internal sealed partial class Fisher
         reported.Clear();
         givenUpFish.Clear();
         // The Fish Guide takes one catch after another: a spot left alone for one of them rests for the next as well.
-        if (!SingleCatch) resting.Clear();
-        brokenCounts.Clear();
+        // Its failures there add up too, or a fish that bites in a window would come back to a useless spot for ever.
+        if (!SingleCatch) ForgetRests();
         costsAt = default;
         ranked = null;
         CurrentWindowCloses = default;
         baitShop.Clear();
+    }
+
+    /// <summary>Every spot is worth a try again.</summary>
+    public void ForgetRests()
+    {
+        resting.Clear();
+        brokenCounts.Clear();
+        ranked = null;
     }
 
     /// <summary>

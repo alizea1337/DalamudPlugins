@@ -185,7 +185,7 @@ internal sealed unsafe partial class Fisher
         if (shopper.Failure is { } why)
         {
             // It may still arrive, or a window is in the way: buying again would pay twice, or fail the same way.
-            if (shopper.NeedsReview) { Fail(why); return; }
+            if (shopper.NeedsReview) { Fail(why, review: true); return; }
             // A trip that failed for a passing reason (a fight, a stuck path, an NPC that didn't answer) is tried
             // again after a while. A bait that keeps failing, or that the gil left can't pay for, isn't tried again
             // this run: the next choice falls back to Versatile Lure or says why it can't.
@@ -473,7 +473,7 @@ internal sealed unsafe partial class Fisher
     {
         if (angler.Failure is { } failure)
         {
-            if (angler.UnknownQuestion) Fail(failure, question: true);
+            if (angler.UnknownQuestion) Fail(failure, review: true);
             // The rod doesn't work at all: what is caught with a gig still can be.
             else GiveUp(angler.FishOnly ? [current!.Value.ItemId] : targets.Select(t => t.ItemId).Where(id => Data.Fish(id) is not { Spear: true }), failure);
             return;

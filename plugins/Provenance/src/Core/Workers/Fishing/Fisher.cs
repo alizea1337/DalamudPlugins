@@ -182,8 +182,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// <summary>Why the fisher gave up (no gearset, no bait anywhere, nothing reachable); the run stops on it.</summary>
     public string? Failure { get; private set; }
     /// <summary>The <see cref="Failure"/> is one the player has to look at: a trip for bait (<see cref="Shopper.NeedsReview"/>), or a question after a catch.</summary>
-    public bool NeedsReview => Failure != null && (unknownQuestion || shopper.NeedsReview);
-    private bool unknownQuestion;
+    public bool NeedsReview { get; private set; }
     /// <summary>Has fish to work on and isn't paused (nor stopped and only reeling in).</summary>
     public bool Running => step is not (Step.Idle or Step.Paused or Step.Ending) && targets.Any(t => left(t) > 0);
     /// <summary>Paused, with the rod reeled in and the spearfishing window closed.</summary>
@@ -336,7 +335,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     private void ResetRun()
     {
         Failure = null;
-        unknownQuestion = false;
+        NeedsReview = false;
         Status = "";
         Waiting = false;
         pausing = false;
@@ -1034,10 +1033,10 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// Gives up: the run stops on <see cref="Failure"/> (the first reason is kept). What the fisher has out is put
     /// away on the ticks the run keeps giving (<see cref="Step.Ending"/>, <see cref="Busy"/> meanwhile), then Idle.
     /// </summary>
-    /// <param name="question">A question nobody but the player can answer is up.</param>
-    private void Fail(string message, bool question = false)
+    /// <param name="review">Only the player can clear it up (see <see cref="NeedsReview"/>).</param>
+    private void Fail(string message, bool review = false)
     {
-        unknownQuestion |= question;
+        NeedsReview |= review;
         Failure ??= message;
         Stop();
         Status = Failure;

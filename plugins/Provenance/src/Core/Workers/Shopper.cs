@@ -191,6 +191,7 @@ internal sealed unsafe class Shopper
     private void StartStop()
     {
         orderedHere = false;
+        unreadySince = null;
         core.VendorLeaving.End();
         var offer = Stop.First().Offer;
         travel.GoTo(L($"{offer.NpcName} in {offer.PlaceName}"), offer.TerritoryId, offer.Position, 3.5f,

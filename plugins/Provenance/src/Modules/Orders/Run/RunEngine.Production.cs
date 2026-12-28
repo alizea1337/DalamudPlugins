@@ -74,7 +74,7 @@ internal sealed partial class RunEngine
             // Bait stays in the bags: the next fish may take the same.
             run.Shopper.Received = (item, amount) => { if (plans.Plan.BuysAsMaterial(item)) purchase = (item, amount); };
             plans.KeepScripTasks = () => run.EarningScrips;
-            run.playersCollectables = id => core.Config.Stock.Inventory || core.Config.Run.ReduceCollectables ? 0 : StartingBags.Collectable(id);
+            run.playersCollectables = id => core.Config.Stock.Inventory ? 0 : StartingBags.Collectable(id);
             plans.RunActive = () => run.Active;
             plans.RunCrafting = () => run.Active && run.Crafting;
         }
