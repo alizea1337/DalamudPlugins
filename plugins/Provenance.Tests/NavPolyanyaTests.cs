@@ -13,9 +13,9 @@ namespace Provenance.Tests;
 public class NavPolyanyaTests(ITestOutputHelper output)
 {
     /// <summary>Tiles of 16 yalms, no jumps looked for.</summary>
-    private static readonly GroundSettings Small = GroundSettings.Game with { TileCells = 80, Jumps = new() { JumpAcross = 0, MaxDrop = 0 } };
+    internal static readonly GroundSettings Small = GroundSettings.Game with { TileCells = 80, Jumps = new() { JumpAcross = 0, MaxDrop = 0 } };
 
-    private static GroundMap Map(ZoneScene scene, GroundSettings settings, params GroundLink[] links)
+    internal static GroundMap Map(ZoneScene scene, GroundSettings settings, params GroundLink[] links)
     {
         var map = new GroundMap(settings) { WaySearch = WaySearch.Polyanya };
         var builder = new GroundTileBuilder(settings);
@@ -24,7 +24,7 @@ public class NavPolyanyaTests(ITestOutputHelper output)
     }
 
     /// <summary>A floor with posts and boxes at any angle.</summary>
-    private static ZoneScene Scattered(int seed, float size, int things)
+    internal static ZoneScene Scattered(int seed, float size, int things)
     {
         var random = new Random(seed);
         float Between(float a, float b) => a + (b - a) * random.NextSingle();
@@ -383,5 +383,43 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         Assert.Equal(2u, Taken());
         map.RejectLink(2);
         Assert.Null(Taken());
+    }
+
+    /// <summary>Many doors through one wall onto the same ground: each landing but the best is one the walk behind the wall reaches as cheaply.</summary>
+    [Fact]
+    public void ManyLinksToOnePlaceCostTheSearchHardlyMoreThanOne()
+    {
+        (float, uint)[] doors = Enumerable.Range(0, 24).Select(i => (2 + i * 1.1f, (uint)i + 1)).ToArray();
+        using var many = Walled(LinkKind.Door, true, doors);
+        using var one = Walled(LinkKind.Door, true, doors[..1]);
+        Vector3 from = new(4, 0, 2), to = new(36, 0, 2);
+
+        var (first, all) = (one.FindPath(from, to), many.FindPath(from, to));
+
+        Assert.Equal(first.SearchCost!.Value, all.SearchCost!.Value, 0.001);
+        Assert.InRange(all.Searched, 1, first.Searched + 4 * doors.Length);
+    }
+
+    // ---- answers ----
+
+    [Fact]
+    public void WhereTheSearchGivesUpDetourAnswersAndItIsSaidOnce()
+    {
+        using var map = Map(Scattered(5, 58, 60), Small);
+        Vector3 from = new(3, 0, 3), to = new(54, 0, 53);
+        map.WaySearch = WaySearch.Detour;
+        var before = map.FindPath(from, to);
+        map.WaySearch = WaySearch.Polyanya;
+        map.SearchLimit = 20;
+        var reports = new List<string>();
+
+        var path = map.FindPath(from, to, rules: new NavRules { Report = reports.Add });
+
+        Assert.Equal(before.Corners, path.Corners);
+        Assert.Null(path.SearchCost);
+        Assert.Contains("gave up", Assert.Single(reports));
+        map.SearchLimit = 100_000;
+        Assert.NotNull(map.FindPath(from, to, rules: new NavRules { Report = reports.Add }).SearchCost);
+        Assert.Single(reports);
     }
 }

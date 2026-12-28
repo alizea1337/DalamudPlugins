@@ -101,6 +101,9 @@ public sealed class NavFilter : IDtQueryFilter
         this.retryDirections = retryDirections;
     }
 
+    /// <summary>The polygons <see cref="NavRules.Avoid"/>'s line runs through, as given.</summary>
+    internal IReadOnlySet<long>? AvoidPolygons => avoidPolygons;
+
     /// <summary>
     /// How long an interaction link takes, in seconds, from the first word with its holder to standing at the other
     /// end (talk, menu, Yes/No, the ride or the loading screen). Starting values, to be tuned once measured in game;

@@ -97,8 +97,12 @@ internal sealed class AnyAngleSearch
     private int goalCount;
     private IDtQueryFilter filter = null!;
     private bool dry;
-    private IReadOnlySet<long>? shut;
+    private IReadOnlySet<long>? shut, open;
     private long tick;
+
+    /// <summary>Whether some ground is kept off in this search.</summary>
+    private bool Restricted => dry || shut != null;
+
     private int found = -1;
 
     public AnyAngleSearch(DtNavMesh mesh, TileViews views, Func<TileCoord, bool> has)
@@ -120,12 +124,13 @@ internal sealed class AnyAngleSearch
 
     /// <param name="dry">Keep out of water (the start's and the goals' own polygons don't count).</param>
     /// <param name="shut">Polygons to keep off, the same way.</param>
+    /// <param name="open">Polygons open all the same.</param>
     public SearchEnd Find(long from, Vector3 start, ReadOnlySpan<Goal> to, IDtQueryFilter filter, bool dry = false, IReadOnlySet<long>? shut = null,
-        int limit = MostNodes, CancellationToken stop = default)
+        IReadOnlySet<long>? open = null, int limit = MostNodes, CancellationToken stop = default)
     {
         Begin(to, filter);
-        this.dry = dry;
-        this.shut = shut;
+        (this.dry, this.shut, this.open) = (dry, shut, open);
+        if (stop.IsCancellationRequested) return SearchEnd.GaveUp;
         try
         {
             var root = new Flat(start.X, start.Z);
@@ -237,7 +242,19 @@ internal sealed class AnyAngleSearch
         corner.AsSpan(names, n - names).Clear();
         here.AsSpan(polygons, p - polygons).Fill(-1);
         (names, polygons) = (n, p);
+        if (Restricted) RoundShut(tile);
         return tile;
+    }
+
+    /// <summary>Ground kept off is an obstacle like any other: a way may turn at every point of it.</summary>
+    private void RoundShut(Touched tile)
+    {
+        var first = mesh.GetPolyRefBase(mesh.GetTile(tile.Index));
+        for (var p = 0; p < tile.View.Polygons; p++)
+        {
+            if (!(dry && (tile.View.Kinds[p] & Kind.Water) != 0) && shut?.Contains(first | (uint)p) != true) continue;
+            foreach (var piece in tile.View.Ring(p)) corner[tile.Points + piece.A] = tile.Points + piece.A + 1;
+        }
     }
 
     private Touched TileOf(long reference, out int polygon)
@@ -272,7 +289,9 @@ internal sealed class AnyAngleSearch
         var point = name - tile.Points;
         if (tile.View.Turnings[point] != Turning.Border) return tile.View.Turnings[point] == Turning.Corner ? name : -1;
         var settled = views.Settle(tile.Index, tile.View, point, builder);
-        return settled < 0 ? -1 : TileAt((int)((settled - 1) >> 32)).Points + (int)((settled - 1) & uint.MaxValue);
+        // Beside ground kept off in the neighbour a way may turn as well. Which points those are isn't looked up: one too many costs only time.
+        if (settled < 0) return Restricted ? name : -1;
+        return TileAt((int)((settled - 1) >> 32)).Points + (int)((settled - 1) & uint.MaxValue);
     }
 
     // ---- nodes ----
@@ -338,7 +357,20 @@ internal sealed class AnyAngleSearch
         var node = nodes[at];
         if (Dearer(node.RootName, node.Cost) || Shut(node.Polygon)) return -1;
         if (node.Step == Step.Landing && Reached(node.Polygon, node.Root, node.Cost)) return -1;
+        if (Restricted && node.Step == Step.Walk && SeesAll(node) && WentRound(node)) return -1;
         return Leave(at);
+    }
+
+    /// <summary>
+    /// Whether the polygon was already looked at from the same corner of it. A real corner has an obstacle at it, which ends the way round it;
+    /// one that is only taken for a corner (<see cref="RoundShut"/>) may have none, and the search would circle it for ever.
+    /// </summary>
+    private bool WentRound(in Node node)
+    {
+        var tile = TileOf(node.Polygon, out var polygon);
+        for (var k = here[tile.Polygons + polygon]; k >= 0; k = nodes[k].NextHere)
+            if (nodes[k].RootName == node.RootName && nodes[k].Cost <= node.Cost + Tie && SeesAll(nodes[k])) return true;
+        return false;
     }
 
     /// <summary>
@@ -396,9 +428,9 @@ internal sealed class AnyAngleSearch
     /// <summary>Whether the search was told to keep off a polygon. One with a goal on it is always open.</summary>
     private bool Shut(long reference)
     {
-        if (!dry && shut == null) return false;
+        if (!Restricted) return false;
         if (!(dry && (TileOf(reference, out var polygon).View.Kinds[polygon] & Kind.Water) != 0) && shut?.Contains(reference) != true) return false;
-        return !HasGoal(reference);
+        return open?.Contains(reference) != true && !HasGoal(reference);
     }
 
     private bool HasGoal(long reference)

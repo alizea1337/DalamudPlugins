@@ -789,6 +789,8 @@ public sealed partial class GroundMap : IDisposable
         });
         if (rules != null && (rules.StepCosts != null || rules.Learned != null))
             result.path.ApplyCosts(rules);
+        if (result.path.SearchGaveUp)
+            rules?.Report?.Invoke($"The any-angle search gave up on the ground from {NavText.Where(from)} to {NavText.Where(to)}; Detour's search answered.");
         if (result.failedAt is { } spot)
         {
             result.path.CrossesRepeatedSpot = true;
@@ -816,8 +818,10 @@ public sealed partial class GroundMap : IDisposable
         }
 
         var anyAngle = waySearch == WaySearch.Polyanya;
+        s.GaveUp = false;
         var (soft, count, endRef, end) = (anyAngle ? AnyAngle(s, startRef, start, goalRef, goal, filter, rules) : null)
             ?? ByDetour(s, to, reachXz, reachY, startRef, start, goalRef, goal, filter, rules, anyAngle);
+        soft.SearchGaveUp = s.GaveUp;
         if (rules?.Learned is not { } learned || learned.Crossings(soft) is not { Count: > 0 } crossings) return soft;
         var retry = RetryFilter(s, rules, count, crossings);
         var attempt = s.Query.FindPath(startRef, endRef, Rc(start), Rc(end), retry, s.Path, out var retryCount, MaxPathPolygons);
@@ -869,14 +873,20 @@ public sealed partial class GroundMap : IDisposable
         var endRef = s.Path[count - 1];
         var end = goal;
         if (!reached && s.Query.ClosestPointOnPoly(endRef, Rc(goal), out var closest, out _).Succeeded()) end = V(closest);
-        var corners = Corners(s, start, end, count, out var links);
-        var searched = s.Query.GetNodePool().GetNodeCount();
         // Missing tiles and island size come from the search towards the original goal. The retry
         // targets the end already reached, so even a partial path keeps its endpoint and status.
         var needed = reached ? null : MissingFromSearch(s, goal);
         var reason = reached ? PathEnd.Complete : needed!.Count > 0 ? PathEnd.NeedsTiles : PathEnd.Unreachable;
+        return Pulled(s, reason, needed, count, start, endRef, end, filter, rules);
+    }
+
+    /// <summary>The way along the corridor Detour's search has just found, pulled tight, and repaired where it reaches the goal on foot.</summary>
+    private Way Pulled(Searcher s, PathEnd reason, List<TileCoord>? needed, int count, Vector3 start, long endRef, Vector3 end, NavFilter filter, NavRules? rules)
+    {
+        var searched = s.Query.GetNodePool().GetNodeCount();
+        var corners = Corners(s, start, end, count, out var links);
         var soft = new GroundPath(reason, corners, needed, count, searched, links);
-        if (reached && links == null && rules?.Avoid == null && Repaired(s, start, end, filter, rules, soft, count) is { } repaired)
+        if (reason == PathEnd.Complete && links == null && rules?.Avoid == null && Repaired(s, start, end, filter, rules, soft, count) is { } repaired)
             (soft, count) = repaired;
         return new Way(soft, count, endRef, end);
     }
@@ -1953,6 +1963,10 @@ public sealed partial class GroundMap : IDisposable
         public readonly DtNavMeshQuery Query = new(mesh);
         /// <summary>The any-angle search and its buffers, once the map was asked by it.</summary>
         public AnyAngleSearch? AnyAngle;
+        /// <summary>That search stopped at its limit during the question being answered.</summary>
+        public bool GaveUp;
+        /// <summary>Polygons its next try is to keep off (<see cref="AnyAngle(Searcher, long, Vector3, long, Vector3, NavFilter, NavRules?)"/>).</summary>
+        public readonly HashSet<long> Dear = new();
         public long[] Path = new long[MaxPathPolygons];
         /// <summary>A second corridor, built while <see cref="Repaired"/> tries one; swapped with <see cref="Path"/> when tried.</summary>
         public long[] Kept = new long[MaxPathPolygons];
