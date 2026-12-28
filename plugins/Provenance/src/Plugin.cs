@@ -656,7 +656,13 @@ public sealed class Plugin : IDalamudPlugin
     private void FlagCommand()
     {
         if (RefusedWhileWorking()) return;
-        if (Navigator.FlagPoint is not { } point) { Services.Chat.PrintError("[Provenance] " + L("Place a map flag first.")); return; }
+        if (Navigator.FlagPoint is not { } point)
+        {
+            Services.Chat.PrintError("[Provenance] " + (Navigator.FlagPlaced
+                ? L("The map flag is in another zone. /prov flag only goes to a flag in the zone you're in.")
+                : L("Place a map flag first.")));
+            return;
+        }
         var fly = Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight];
         if (Navigator.MoveTo(point, fly, floor: Core.Logic.Nav.Move.RouteFloor.Flag)) Services.Chat.Print("[Provenance] " + (fly ? L("Working out the way to the flag by air. Type /prov stop to stop.") : L("Working out the way to the flag. Type /prov stop to stop.")));
         else Services.Chat.PrintError("[Provenance] " + (Navigator.Failure is { } why ? why.Text : L($"{Navigator.Name} is already busy with another path.")));

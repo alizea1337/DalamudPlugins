@@ -2994,6 +2994,7 @@
  "The loop stopped with a problem; see below": "Die Schleife wurde mit einem Problem gestoppt; siehe unten",
  "The loop stops once you have this many Cosmocredits.": "Die Schleife stoppt, sobald du so viele Kosmokredite hast.",
  "The loop switches gearsets between the ticked ones, to whichever has the best mission on the board.": "Die Schleife wechselt zwischen den angehakten Ausrüstungssets, zu dem mit der besten Mission auf der Tafel.",
+ "The map flag is in another zone. /prov flag only goes to a flag in the zone you're in.": "Die Kartenflagge steht in einem anderen Gebiet. /prov flag führt nur zu einer Flagge in dem Gebiet, in dem du bist.",
  "The map for the new destination is still being built.": "Die Karte für das neue Ziel wird noch gebaut.",
  "The map for the new destination was not ready in time.": "Die Karte für das neue Ziel war nicht rechtzeitig bereit.",
  "The map for this route is still being checked.": "Die Karte für diesen Weg wird noch geprüft.",

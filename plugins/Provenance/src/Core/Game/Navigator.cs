@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Provenance.Core.Game.Nav;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Nav.Links;
@@ -91,7 +92,11 @@ internal static class Navigator
     /// </summary>
     private static void AskToStand() => Seat.StandFirst("a trip");
 
+    /// <summary>The map flag in this zone; null without one here (<see cref="FlagPlaced"/> tells whether one is elsewhere).</summary>
     public static Vector3? FlagPoint => own?.FlagPoint;
+
+    /// <summary>A map flag is placed, in whatever zone.</summary>
+    public static unsafe bool FlagPlaced => AgentMap.Instance() is var map && map != null && map->FlagMarkerCount > 0;
 
     /// <summary>Walks until within <paramref name="range"/> of the destination.</summary>
     /// <param name="variedWithin">
