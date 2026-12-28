@@ -41,7 +41,13 @@ public sealed class NavTripMaps : ITripMaps
         this.maps = maps;
         this.remaining = remaining < Budget ? remaining : Budget;
         trip = maps.SnapshotTrip();
+        trip.Waited = times.Waited;
     }
+
+    private readonly PlanTimes times = new();
+
+    /// <summary>Where the plan's time went (<see cref="PlanTimes.Line"/>), for the debug log.</summary>
+    internal string TimesLine => times.Line;
 
     public bool Current => maps.Current(trip);
     internal bool WaitedForMap => trip.WaitedForMap;
@@ -150,21 +156,30 @@ public sealed class NavTripMaps : ITripMaps
     /// after the plan's waits for tiles, in one look at the ground map, on the plan's own thread.
     /// </summary>
     public async Task<(TripPlan Plan, string Map)> PlanOnMap(TripRequest request, CancellationToken cancel, IReadOnlyList<NavLink> links,
-        TripVariation variation, TripTimeModel times)
+        TripVariation variation, TripTimeModel model)
     {
-        var plan = await TripPlanner.Plan(this, request, cancel, links, variation, times).ConfigureAwait(false);
+        var plan = await TripPlanner.Plan(this, request, cancel, links, variation, model).ConfigureAwait(false);
+        times.End();
         var around = TripReplay.Around(request.From, request.To);
         return (plan, maps.MapPrint(trip, s => TripReplay.Box(request.From, request.To, around, s)));
     }
 
+    public IDisposable? CheckingLanding() => times.Begin(PlanPart.Landing);
+
     public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
-        => maps.FindTripPath(from, to, Left(WalkWait), cancel, trip);
+        => Timed(() => maps.FindTripPath(from, to, Left(WalkWait), cancel, trip));
+
+    private async Task<NavAnswer<GroundPath?>> Timed(Func<Task<NavAnswer<GroundPath?>>> search)
+    {
+        using var timed = times.Begin(PlanPart.Ground);
+        return await search().ConfigureAwait(false);
+    }
 
     public Task<NavAnswer<GroundPath?>> WalkAvoiding(Vector3 from, Vector3 to, IReadOnlyList<Vector3> avoid, CancellationToken cancel)
-        => maps.FindTripPathAvoiding(from, to, avoid, Left(WalkWait), cancel, trip);
+        => Timed(() => maps.FindTripPathAvoiding(from, to, avoid, Left(WalkWait), cancel, trip));
 
     public Task<NavAnswer<GroundPath?>> WalkOnFloor(Vector3 from, Vector3 to, CancellationToken cancel)
-        => maps.FindWalkingPath(from, to, Left(WalkWait), cancel, trip);
+        => Timed(() => maps.FindWalkingPath(from, to, Left(WalkWait), cancel, trip));
 
     public async Task<NavStatus> FlightReady(CancellationToken cancel)
     {
@@ -187,8 +202,10 @@ public sealed class NavTripMaps : ITripMaps
             var left = most - wait.Elapsed;
             if (left <= TimeSpan.Zero || cancel.IsCancellationRequested) return NavStatus.NotReady;
             trip.WaitedForMap = true;
+            var from = wait.Elapsed;
             try { await Task.Delay(left < Poll ? left : Poll, cancel).ConfigureAwait(false); }
             catch (OperationCanceledException) { return NavStatus.NotReady; }
+            finally { times.Waited((wait.Elapsed - from).TotalSeconds); }
         }
     }
 
@@ -199,11 +216,13 @@ public sealed class NavTripMaps : ITripMaps
     public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from)
         => maps.Air is { } air && air.Snap(point, mode, from, out var free) ? free : null;
 
-    public AirPath Fly(Vector3 from, Vector3 to, AirMode mode)
-        => maps.Air is { } air ? air.Find(from, to, mode) : AirPath.None(AirReason.StartNotFree);
+    public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => Fly(from, to, mode, CancellationToken.None);
 
     public AirPath Fly(Vector3 from, Vector3 to, AirMode mode, CancellationToken cancel)
-        => maps.Air is { } air ? air.Find(from, to, mode, cancel) : AirPath.None(AirReason.StartNotFree);
+    {
+        using var timed = times.Begin(PlanPart.Flight);
+        return maps.Air is { } air ? air.Find(from, to, mode, cancel) : AirPath.None(AirReason.StartNotFree);
+    }
 
     public bool? SmallIsland(Vector3 point, float maxSpan) => maps.SmallIsland(point, maxSpan) is { IsReady: true } answer ? answer.Value : null;
     public bool? SmallIsland(Vector3 point) => maps.SmallIsland(point) is { IsReady: true } answer ? answer.Value : null;

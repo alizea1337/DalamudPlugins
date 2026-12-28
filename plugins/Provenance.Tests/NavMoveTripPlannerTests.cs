@@ -49,10 +49,25 @@ public class NavMoveTripPlannerTests
         /// <summary>Walks after this many are never answered (a search the map hasn't finished).</summary>
         public int AnswerOnly = int.MaxValue;
         public readonly List<(Vector3, Vector3)> Walks = new();
+        /// <summary>The walks asked for while the planner said it is checking a landing.</summary>
+        public readonly List<(Vector3, Vector3)> LandingWalks = new();
+        public bool Landing { get; private set; }
+
+        public IDisposable? CheckingLanding()
+        {
+            Landing = true;
+            return new LandingChecked(this);
+        }
+
+        private sealed class LandingChecked(FakeMaps maps) : IDisposable
+        {
+            public void Dispose() => maps.Landing = false;
+        }
 
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
         {
             Walks.Add((from, to));
+            if (Landing) LandingWalks.Add((from, to));
             if (Walks.Count > AnswerOnly) return new TaskCompletionSource<NavAnswer<GroundPath?>>().Task;
             return PendingWalk ?? Task.FromResult(WalkAnswer(from, to));
         }
@@ -113,6 +128,20 @@ public class NavMoveTripPlannerTests
         var trip = new Trip(request, 0, openAhead: null);
         trip.Planned(plan, 0);
         Assert.Equal(shortBy, trip.ShortBy);
+    }
+
+    [Fact]
+    public void OnlyTheWalksFromALandingAreTimedAsItsCheck()
+    {
+        var maps = new FakeMaps();
+        var goal = new Vector3(0, 0, 200);
+        var plan = Plan(maps, Request(goal, mayFly: true, mounted: true));
+        Assert.Equal(LegKind.Fly, plan.Legs[0].Kind);
+        // The whole way on the ground is no landing check; the walks from where the flight comes down are.
+        Assert.Contains((Vector3.Zero, goal), maps.Walks);
+        Assert.NotEmpty(maps.LandingWalks);
+        Assert.All(maps.LandingWalks, w => Assert.True(w.Item1.Z > 150 || w.Item2.Z > 150 && w.Item1 != Vector3.Zero, $"{w}"));
+        Assert.False(maps.Landing);
     }
 
     private static NavFailure FinishPendingTileQuery(TripDriver driver, double now)

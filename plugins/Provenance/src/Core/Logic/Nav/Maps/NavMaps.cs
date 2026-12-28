@@ -175,6 +175,8 @@ public sealed class NavMaps : INavMaps, IDisposable
         public Lazy<NavRules> Rules { get; } = rules;
         // The query worker records an actual wait for this plan; the movement thread reads it at the old route's end.
         public volatile bool WaitedForMap;
+        /// <summary>Told how long each wait for the map took (seconds), on the query's own worker: where the plan's time went.</summary>
+        public Action<double>? Waited;
     }
 
     internal TripSnapshot SnapshotTrip()
@@ -769,7 +771,9 @@ public sealed class NavMaps : INavMaps, IDisposable
                     var left = bound - clock.Elapsed;
                     if (left <= TimeSpan.Zero || cancel.IsCancellationRequested) return new NavAnswer<T?>(NavStatus.NotReady, sofar());
                     if (trip != null) trip.WaitedForMap = true;
-                    await Task.Delay(left < Poll ? left : Poll, cancel).ConfigureAwait(false);
+                    var from = clock.Elapsed;
+                    try { await Task.Delay(left < Poll ? left : Poll, cancel).ConfigureAwait(false); }
+                    finally { trip?.Waited?.Invoke((clock.Elapsed - from).TotalSeconds); }
                 }
             }
             catch (OperationCanceledException)

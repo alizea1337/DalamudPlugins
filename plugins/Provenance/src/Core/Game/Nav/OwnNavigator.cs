@@ -847,6 +847,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         }
         // Said before the checks below, which may still discard the plan (a blocked take-off, an edge that isn't open).
         if (map.Length > 0) Note($"plan made on the map: {map}");
+        if (planningMaps is { } asked) Note(asked.TimesLine);
         if (RouteChoice.Line(plan) is { Length: > 0 } candidates) Note(candidates);
         if (plan.Candidates.Where(c => c.Dropped).Select(c => c.Kind).ToList() is { Count: > 0 } dropped)
             Note($"extra searches dropped for time ({string.Join(", ", dropped.Select(RouteChoice.Name))}); to plan it alike: navlab trip {planningReplay} {TripReplay.DropOption(dropped)}");

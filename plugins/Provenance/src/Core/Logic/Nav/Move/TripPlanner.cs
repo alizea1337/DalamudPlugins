@@ -29,6 +29,9 @@ public interface ITripMaps
     /// <summary>A connected floor for landing and ledge checks. Includes verified walk-overs.</summary>
     Task<NavAnswer<GroundPath?>> WalkOnFloor(Vector3 from, Vector3 to, CancellationToken cancel) => Walk(from, to, cancel);
 
+    /// <summary>The landing check begins (for the plan's times in the debug log); it ends when the answer is disposed. Null: not timed.</summary>
+    IDisposable? CheckingLanding() => null;
+
     /// <summary>Waits a bounded time for the flight map: Ready, or why there is none (NotReady when the wait ran out).</summary>
     Task<NavStatus> FlightReady(CancellationToken cancel);
 
@@ -1950,6 +1953,7 @@ public static class TripPlanner
     private static async Task<(TripPlan? Plan, string Why)> Finish(ITripMaps maps, TripRequest r, AirPath air, AirMode mode, Vector3 ground, CancellationToken cancel,
         Turns turns, TripVariation variation, Departure takeOff, bool keepSide = false)
     {
+        using var timed = maps.CheckingLanding();
         var found = await FinishRoomy(maps, r, air, mode, ground, cancel, turns, variation, takeOff, keepSide).ConfigureAwait(false);
         // The saved refusals are a preference, never a reason to fail: with none of them kept, a trip they left without a plan is asked again.
         if (found.Plan is { Failure: null } || variation.RefusedKnown is not { Count: > 0 }) return found;

@@ -819,6 +819,10 @@ public class NavMapsTests
         var next = new NavTripMaps(maps);
         Assert.True((await next.Walk(from, to, default)).IsReady);
         Assert.False(next.WaitedForMap);
+        // The waits are counted as tiles in the plan's times, for the walk and for the flight map.
+        Assert.DoesNotContain("tiles 0.00", ground.TimesLine);
+        Assert.DoesNotContain("tiles 0.00", flight.TimesLine);
+        Assert.Contains("tiles 0.00", next.TimesLine);
     }
 
     [Fact]
