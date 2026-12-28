@@ -157,6 +157,21 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         Assert.Equal(paper, path.Length, 0.01);
     }
 
+    [Fact]
+    public void WhereSheetsOfGroundLieOverEachOtherAtABorderTheSearchDoesNotGoRoundInCircles()
+    {
+        // Two polygons on each side share the same stretch of the border (as two floors within a step of each other do in a real zone): one can
+        // go from one to the next round the corner at (32, 10) without end.
+        using var map = HandLaid.Map([(24, 2), (32, 2), (32, 10), (24, 10)], [(26, 4), (32, 4), (32, 10), (26, 10)], [(24, 12), (32, 12), (32, 18), (24, 18)],
+            [(32, 2), (40, 2), (40, 10), (32, 10)], [(32, 4), (38, 4), (38, 10), (32, 10)], [(32, 10), (40, 10), (40, 18), (32, 18)]);
+
+        var path = map.FindPath(new(25, 0, 3), new(26, 0, 17));
+
+        Assert.NotNull(path.SearchCost);
+        Assert.InRange(path.Searched, 1, 200);
+        Assert.Equal(Vector2.Distance(new(25, 3), new(32, 10)) + 2 + Vector2.Distance(new(32, 12), new(26, 17)), path.Length, 0.01);
+    }
+
     /// <summary>
     /// Walls whose room ends right on a tile's border, so that the neighbour's edge goes on past their corners: the way turns at the end of a
     /// partly shared edge. Detour keeps such an end to a 255th of the edge only, so the pulled line may lie a little off the search's own.

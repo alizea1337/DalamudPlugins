@@ -19,12 +19,17 @@ public sealed partial class GroundMap
     /// Where only its slopes make the shortest way dearer than it is seen from above, and by no more than this share, it is taken as it is: no
     /// other way can save more, and asking Detour for one takes longer than the search did.
     /// </summary>
-    private const double WorthClimbing = 0.01;
+    private const double WorthClimbing = 0.02;
     /// <summary>
     /// The corridor pulled tight may be this much longer, in yalms, than the search says: Detour's rounding of a shared stretch (an eighth of a
     /// yalm at most) moves a corner a little. More than that is another corner (<see cref="OwnLine"/>).
     /// </summary>
     private const double Astray = 0.1;
+    /// <summary>
+    /// A search that made this many nodes for every tile of the map took as long as finding out what is joined to what (<see cref="Islands"/>)
+    /// takes: only then is that done.
+    /// </summary>
+    private const int PatienceForTile = 8;
     /// <summary>How often the search is asked again to keep off what made its ways dear, before Detour's way is held against them.</summary>
     private const int MostTries = 3;
 
@@ -57,7 +62,7 @@ public sealed partial class GroundMap
     /// <remarks>
     /// Exact on plain, level ground and over links: the shortest way costs nothing extra, so it is the cheapest and is taken as it is. Not exact:
     /// <list type="bullet">
-    /// <item>Slopes: a way they make dearer by up to a hundredth of its length is taken as well (<see cref="WorthClimbing"/>).</item>
+    /// <item>Slopes: a way they make dearer by up to a fiftieth of its length is taken as well (<see cref="WorthClimbing"/>).</item>
     /// <item>Steeper ones, water, shipped and learned costs: the search is asked again to keep off the polygons that made its way dear, then
     /// Detour, on the ground a cheaper way can run over, and the cheapest by today's price is taken (<see cref="Weigh"/>).</item>
     /// <item>A line to keep away from: Detour's way, and the shortest over no other dear ground than that one crosses.</item>
@@ -92,8 +97,7 @@ public sealed partial class GroundMap
             if (price < StuckAgain)
             {
                 s.Near.Clear();
-                s.AnyAngle.Reached(price, s.Near);
-                near = s.Near;
+                near = s.AnyAngle.Reached(price, s.Near, SearchLimit) ? s.Near : null;
             }
         }
         // The shortest way is the very line to keep away from: the search is only asked to straighten what Detour finds.
@@ -130,7 +134,8 @@ public sealed partial class GroundMap
             // The first one's nodes are asked once more, for the near ground.
             ref var search = ref best == null ? ref s.AnyAngle : ref s.Aside;
             search ??= new AnyAngleSearch(mesh, known, tiles.ContainsKey);
-            var end = search.Find(startRef, start, [new Goal(goalRef, goal)], filter, dry, shut?.Count > 0 ? shut : null, open, Math.Min(most, price - WorthTaking), SearchLimit, inVain: Volatile.Read(ref islands) == null ? InVain : null);
+            var end = search.Find(startRef, start, [new Goal(goalRef, goal)], filter, dry, shut?.Count > 0 ? shut : null, open, Math.Min(most, price - WorthTaking), SearchLimit,
+                patience: tiles.Count * PatienceForTile, inVain: Volatile.Read(ref islands) == null ? InVain : null);
             s.GaveUp |= end == SearchEnd.GaveUp;
             if (end != SearchEnd.Found || search.Corridor(s.Path) is not (> 0 and var count)) return null;
             var corners = Corners(s, start, goal, count, out var links);

@@ -48,8 +48,6 @@ internal sealed class AnyAngleSearch
     internal const int MostNodes = 1_000_000;
     /// <summary>Room for at most this many nodes (about 7 MB) is kept from one search to the next.</summary>
     private const int MostKept = 1 << 16;
-    /// <summary>With this many nodes a search has got long: it took about as long as finding out for a whole zone what is joined to what.</summary>
-    private const int Long = 4096;
     /// <summary>Lengths and distances from a line under this are nothing, in yalms.</summary>
     private const double Near = 1e-7;
     /// <summary>A corner reached this much dearer than before is dropped: under it, rounding could drop the better of two equals.</summary>
@@ -134,9 +132,10 @@ internal sealed class AnyAngleSearch
     /// <param name="shut">Polygons to keep off, the same way.</param>
     /// <param name="open">Polygons open all the same.</param>
     /// <param name="most">A way that costs more than this counts as none.</param>
-    /// <param name="inVain">Asked once, when the search has got long: whether there can't be a way, so that it needn't go on.</param>
+    /// <param name="patience">How many nodes it makes before it asks <paramref name="inVain"/>.</param>
+    /// <param name="inVain">Asked once: whether there can't be a way, so that it needn't go on.</param>
     public SearchEnd Find(long from, Vector3 start, ReadOnlySpan<Goal> to, IDtQueryFilter filter, bool dry = false, IReadOnlySet<long>? shut = null,
-        IReadOnlySet<long>? open = null, double most = double.PositiveInfinity, int limit = MostNodes, CancellationToken stop = default, Func<bool>? inVain = null)
+        IReadOnlySet<long>? open = null, double most = double.PositiveInfinity, int limit = MostNodes, CancellationToken stop = default, int patience = 0, Func<bool>? inVain = null)
     {
         Begin(to, filter);
         (this.dry, this.shut, this.open, this.most) = (dry, shut, open, most);
@@ -150,7 +149,7 @@ internal sealed class AnyAngleSearch
             if (Leave(0) is >= 0 and var only) Queue(only);
             while (queue.TryDequeue(out var at, out _))
             {
-                if (inVain != null && count > Long)
+                if (inVain != null && count > patience)
                 {
                     if (inVain()) return SearchEnd.NoWay;
                     inVain = null;
@@ -167,12 +166,13 @@ internal sealed class AnyAngleSearch
 
     /// <summary>
     /// After a way was found: goes on to every polygon some way of at most this cost runs over, and puts them and the links into the set.
-    /// Dead ends are left out, and ground that was kept off.
+    /// Dead ends are left out, and ground that was kept off. False when that takes more nodes than the limit.
     /// </summary>
-    public void Reached(double most, HashSet<long> into)
+    public bool Reached(double most, HashSet<long> into, int limit)
     {
         while (queue.TryDequeue(out var at, out var least) && least <= most)
         {
+            if (count > limit) return false;
             if (nodes[at].Step == Step.End) continue;
             for (var on = 0; at >= 0 && on < MostStraightOn; on++) at = Take(at);
             if (at >= 0) Queue(at);
@@ -188,6 +188,7 @@ internal sealed class AnyAngleSearch
                 }
         }
         views.Trim();
+        return true;
     }
 
     private void Begin(ReadOnlySpan<Goal> to, IDtQueryFilter filter)
@@ -413,13 +414,14 @@ internal sealed class AnyAngleSearch
         var node = nodes[at];
         if (Dearer(node.RootName, node.Cost) || Shut(node.Polygon)) return -1;
         if (node.Step == Step.Landing && Reached(node.Polygon, node.Root, node.Cost)) return -1;
-        if (Restricted && node.Step == Step.Walk && SeesAll(node) && WentRound(node)) return -1;
+        if (node.Step == Step.Walk && SeesAll(node) && WentRound(node)) return -1;
         return Leave(at);
     }
 
     /// <summary>
-    /// Whether the polygon was already looked at from the same corner of it. A real corner has an obstacle at it, which ends the way round it;
-    /// one that is only taken for a corner (<see cref="RoundShut"/>, <see cref="RoundWater"/>) may have none, and the search would circle it for ever.
+    /// Whether the polygon was already looked at from the same corner of it. Most corners have an obstacle at them, which ends the way round
+    /// them. Where sheets of ground lie over each other at a tile's border, and at a point only taken for a corner (<see cref="RoundShut"/>,
+    /// <see cref="RoundWater"/>), there may be none, and the search would go round it for ever.
     /// </summary>
     private bool WentRound(in Node node)
     {
@@ -538,7 +540,7 @@ internal sealed class AnyAngleSearch
             || InLine(node) && Flat.Dot(node.Left - node.Root, node.Right - node.Root) < 0;
 
     /// <summary>Whether the root lies on the line the stretch lies on, so that it sees nothing but the nearer end of it.</summary>
-    private static bool InLine(in Node node) => Math.Abs(Flat.Cross((node.Left - node.Right).Unit, node.Root - node.Right)) < Near;
+    private static bool InLine(in Node node) => Math.Abs(Flat.Cross(node.Left - node.Right, node.Root - node.Right)) < Near * Flat.Distance(node.Left, node.Right);
 
     /// <summary>
     /// The stretches of the polygon's other edges, each cut where the lines of sight past the two ends of the node's own stretch fall on it:
@@ -564,9 +566,9 @@ internal sealed class AnyAngleSearch
         if (!all)
         {
             (toLeft, toRight) = (node.Left - root, node.Right - root);
-            leftCost = cost + toLeft.Length;
-            rightCost = cost + toRight.Length;
-            (toLeft, toRight) = (toLeft.Unit, toRight.Unit);
+            double leftLength = toLeft.Length, rightLength = toRight.Length;
+            (leftCost, rightCost) = (cost + leftLength, cost + rightLength);
+            (toLeft, toRight) = (toLeft * (1 / leftLength), toRight * (1 / rightLength));
             leftCorner = CornerAt(node.LeftName);
             rightCorner = CornerAt(node.RightName);
             if (Dearer(leftCorner, leftCost)) leftCorner = -1;
@@ -599,11 +601,17 @@ internal sealed class AnyAngleSearch
     }
 
     private void Walk(int at, in Node node, long to, Flat root, int name, double cost, Flat left, int leftName, Flat right, int rightName)
-        => Offer(new Node
+    {
+        if (name >= 0)
         {
-            Root = root, Left = left, Right = right, Cost = cost, Polygon = to, Before = node.Polygon, RootName = name, LeftName = leftName, RightName = rightName,
-            Parent = at, Step = Step.Walk,
-        });
+            if (cost > least[name] + Tie) return;
+            if (cost < least[name]) least[name] = cost;
+        }
+        if (count == nodes.Length) Array.Resize(ref nodes, count * 2);
+        ref var next = ref nodes[count++];
+        (next.Root, next.Left, next.Right, next.Cost, next.Polygon, next.Before) = (root, left, right, cost, to, node.Polygon);
+        (next.RootName, next.LeftName, next.RightName, next.Parent, next.Step) = (name, leftName, rightName, at, Step.Walk);
+    }
 
     /// <summary>A dead end with no goal on it (told only of tiles already come to: looking into the others costs more than it saves).</summary>
     private bool Pointless(long reference, Touched from)
