@@ -892,17 +892,9 @@ public sealed partial class Trip
         if (latest.Floor != RouteFloor.Exact || latest.PreciseEnd || walkingToLaunch || legs.Count == 0 || WayEnd is not { } end) return false;
         if (endSpot is { } spot)
             return latest.VariedEnd && Across(spot, latest.To) < latest.SpotRange && MathF.Abs(end.Y - latest.To.Y) <= latest.Rise;
-        switch (legs[^1])
-        {
-            case { Kind: LegKind.Fly, Land: true }:
-                return TripPlanner.GetsThere(end - TripPlanner.Hover * Vector3.UnitY, latest.To, latest.Range, latest.Rise);
-            case { Kind: LegKind.Fly }:
-                return Vector3.Distance(end, latest.To) <= MathF.Max(latest.Range, TripPlanner.Beside);
-            case { Kind: LegKind.Walk }:
-                return Across(end, latest.To) <= latest.Range && MathF.Abs(end.Y - latest.To.Y) <= latest.Rise;
-            default:
-                return false;
-        }
+        return legs[^1] is { Kind: LegKind.Fly, Land: true }
+            ? TripPlanner.GetsThere(end - TripPlanner.Hover * Vector3.UnitY, latest.To, latest.Range, latest.Rise)
+            : TripDriver.EndsInReach(legs[^1], end, latest);
     }
 
     /// <summary>

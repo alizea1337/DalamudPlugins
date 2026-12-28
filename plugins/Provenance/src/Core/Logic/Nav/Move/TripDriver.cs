@@ -531,13 +531,18 @@ public sealed class TripDriver
         if (last.Points.Count == 0) return false;
         var end = last.Points[^1];
         if (latest.PreciseEnd) return last.Kind == LegKind.Walk && PathFollower.AtStandingPosition(end, latest.To, latest.Range);
-        // A walk: within the range across and the request's own allowance up or down (TripRequest.Rise). A flight that doesn't land: within
-        // the range in a straight line, as the planner takes it (at least Beside).
-        if (last.Kind == LegKind.Walk)
-            return Vector2.Distance(new Vector2(end.X, end.Z), new Vector2(latest.To.X, latest.To.Z)) <= latest.Range
-                   && TripPlanner.GetsThere(end, latest.To, latest.Range, latest.Rise);
-        return last is { Kind: LegKind.Fly, Land: false } && Vector3.Distance(end, latest.To) <= MathF.Max(latest.Range, TripPlanner.Beside);
+        return EndsInReach(last, end, latest);
     }
+
+    /// <summary>
+    /// A last leg that walks, or flies without landing, ends in reach of the goal. A walk: within the range across and the request's own
+    /// allowance up or down (<see cref="TripRequest.Rise"/>). A flight that doesn't land: within the range in a straight line, as the
+    /// planner takes it (at least <see cref="TripPlanner.Beside"/>).
+    /// </summary>
+    internal static bool EndsInReach(TripLeg last, Vector3 end, TripRequest latest) => last.Kind == LegKind.Walk
+        ? Vector2.Distance(new Vector2(end.X, end.Z), new Vector2(latest.To.X, latest.To.Z)) <= latest.Range
+          && TripPlanner.GetsThere(end, latest.To, latest.Range, latest.Rise)
+        : last is { Kind: LegKind.Fly, Land: false } && Vector3.Distance(end, latest.To) <= MathF.Max(latest.Range, TripPlanner.Beside);
 
     internal void PlanningExpired(double now, RoutePlanWindow window)
     {
