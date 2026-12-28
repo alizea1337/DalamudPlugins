@@ -30,6 +30,11 @@ public sealed partial class GroundMap
     /// takes: only then is that done.
     /// </summary>
     private const int PatienceForTile = 8;
+    /// <summary>
+    /// How many polygons beside Detour's way a straighter one is looked for. In real zones seven keep nearly all that a
+    /// look over the whole ground finds, for about a third of the time it takes on top; with three the ways in fields stay as bent as Detour's.
+    /// </summary>
+    private const int StepsAside = 7;
     /// <summary>How often the search is asked again to keep off what made its ways dear, before Detour's way is held against them.</summary>
     private const int MostTries = 3;
 
@@ -72,7 +77,7 @@ public sealed partial class GroundMap
     private Way? AnyAngle(Searcher s, long startRef, Vector3 start, long goalRef, Vector3 goal, NavFilter filter, NavRules? rules)
     {
         if (Volatile.Read(ref islands) is { } pieces && !pieces.Joined(startRef, goalRef, filter)) return null;
-        HashSet<long>? open = null, near = null;
+        HashSet<long>? open = null, near = null, beside = null;
         IReadOnlySet<long>? shut = null;
         s.Dear.Clear();
         var (dry, price) = (false, double.PositiveInfinity);
@@ -110,7 +115,8 @@ public sealed partial class GroundMap
             && Hold(detours, Weigh(s, detours, start, filter, rules, ref dry)))
         {
             open = new HashSet<long>(corridor);
-            // Only one that is shorter as well: near Detour's then, where looking takes little.
+            // Only one that is shorter as well, and near Detour's, where looking takes little.
+            beside = Beside(corridor, StepsAside);
             if (Ask(detours.Path.RoutingCost) is { } straighter) Hold(straighter, Weigh(s, straighter, start, filter, rules, ref dry));
         }
         corridor.CopyTo(s.Path, 0);
@@ -134,7 +140,7 @@ public sealed partial class GroundMap
             // The first one's nodes are asked once more, for the near ground.
             ref var search = ref best == null ? ref s.AnyAngle : ref s.Aside;
             search ??= new AnyAngleSearch(mesh, known, tiles.ContainsKey);
-            var end = search.Find(startRef, start, [new Goal(goalRef, goal)], filter, dry, shut?.Count > 0 ? shut : null, open, Math.Min(most, price - WorthTaking), SearchLimit,
+            var end = search.Find(startRef, start, [new Goal(goalRef, goal)], filter, dry, shut?.Count > 0 ? shut : null, open, beside, Math.Min(most, price - WorthTaking), SearchLimit,
                 patience: tiles.Count * PatienceForTile, inVain: Volatile.Read(ref islands) == null ? InVain : null);
             s.GaveUp |= end == SearchEnd.GaveUp;
             if (end != SearchEnd.Found || search.Corridor(s.Path) is not (> 0 and var count)) return null;
@@ -143,6 +149,25 @@ public sealed partial class GroundMap
             if (links == null && Across(corners) > search.Cost + Astray && !Swims(s, count)) corners = OwnLine(s, start, goal, goalRef, search);
             return new Way(new GroundPath(PathEnd.Complete, corners, null, count, search.Nodes, links) { SearchCost = search.Cost }, count, goalRef, goal);
         }
+    }
+
+    /// <summary>A corridor and the polygons round it, so many steps away from it.</summary>
+    private HashSet<long> Beside(long[] corridor, int steps)
+    {
+        var all = new HashSet<long>(corridor);
+        var edge = new List<long>(corridor);
+        for (; steps > 0; steps--)
+        {
+            var next = new List<long>();
+            foreach (var at in edge)
+            {
+                mesh.GetTileAndPolyByRefUnsafe(at, out var tile, out var poly);
+                for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
+                    if (tile.links[k].refs is not 0 and var beyond && all.Add(beyond)) next.Add(beyond);
+            }
+            edge = next;
+        }
+        return all;
     }
 
     private Way? Bent(Searcher s, in Way way, NavRules? rules)

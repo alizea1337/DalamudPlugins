@@ -100,14 +100,14 @@ internal sealed class AnyAngleSearch
     private int goalCount;
     private IDtQueryFilter filter = null!;
     private bool dry;
-    private IReadOnlySet<long>? shut, open;
+    private IReadOnlySet<long>? shut, open, only;
     private double most;
     /// <summary>Where the corners of the polygons to keep off lie, in twentieths of a yalm.</summary>
     private readonly HashSet<(int X, int Z)> round = new();
     private long tick;
 
     /// <summary>Whether some ground is kept off in this search.</summary>
-    private bool Restricted => dry || shut != null;
+    private bool Restricted => dry || shut != null || only != null;
 
     private int found = -1;
 
@@ -131,14 +131,15 @@ internal sealed class AnyAngleSearch
     /// <param name="dry">Keep out of water (the start's and the goals' own polygons don't count).</param>
     /// <param name="shut">Polygons to keep off, the same way.</param>
     /// <param name="open">Polygons open all the same.</param>
+    /// <param name="only">All the ground there is for this search; null: no limit.</param>
     /// <param name="most">A way that costs more than this counts as none.</param>
     /// <param name="patience">How many nodes it makes before it asks <paramref name="inVain"/>.</param>
     /// <param name="inVain">Asked once: whether there can't be a way, so that it needn't go on.</param>
     public SearchEnd Find(long from, Vector3 start, ReadOnlySpan<Goal> to, IDtQueryFilter filter, bool dry = false, IReadOnlySet<long>? shut = null,
-        IReadOnlySet<long>? open = null, double most = double.PositiveInfinity, int limit = MostNodes, CancellationToken stop = default, int patience = 0, Func<bool>? inVain = null)
+        IReadOnlySet<long>? open = null, IReadOnlySet<long>? only = null, double most = double.PositiveInfinity, int limit = MostNodes, CancellationToken stop = default, int patience = 0, Func<bool>? inVain = null)
     {
         Begin(to, filter);
-        (this.dry, this.shut, this.open, this.most) = (dry, shut, open, most);
+        (this.dry, this.shut, this.open, this.only, this.most) = (dry, shut, open, only, most);
         RoundShut();
         if (stop.IsCancellationRequested) return SearchEnd.GaveUp;
         try
@@ -146,7 +147,7 @@ internal sealed class AnyAngleSearch
             var root = On(from, new Flat(start.X, start.Z));
             for (var g = 0; g < goalCount; g++) targets[g] = On(goals[g].Polygon, new Flat(goals[g].At.X, goals[g].At.Z));
             Add(new Node { Root = root, Polygon = from, RootName = -1, LeftName = -1, RightName = -1, Parent = -1, Step = Step.Start });
-            if (Leave(0) is >= 0 and var only) Queue(only);
+            if (Leave(0) is >= 0 and var next) Queue(next);
             while (queue.TryDequeue(out var at, out _))
             {
                 if (inVain != null && count > patience)
@@ -487,6 +488,7 @@ internal sealed class AnyAngleSearch
     private bool Shut(long reference)
     {
         if (!Restricted) return false;
+        if (only?.Contains(reference) == false) return true;
         if (!(dry && (TileOf(reference, out var polygon).View.Kinds[polygon] & Kind.Water) != 0) && shut?.Contains(reference) != true) return false;
         return open?.Contains(reference) != true && !HasGoal(reference);
     }
