@@ -60,6 +60,39 @@ public sealed class LogBatchTests
     }
 
     [Fact]
+    public void A_due_window_leaves_out_entries_whose_materials_are_still_with_a_retainer()
+    {
+        static LogBatchCandidate AtRetainer(LogBatchCandidate c) => c with { Facts = c.Facts with { FromRetainers = true } };
+        var due = Entry(1, timed: [TimedLog]);
+        var ready = AtRetainer(Entry(2));
+        var sameNode = AtRetainer(Entry(3, timed: [TimedLog]));
+        LogBatchChoice Choose(LogBatchCandidate first) => LogBatch.Choose([first, ready, sameNode, Entry(4)], Roomy,
+            due: new HashSet<LogEntry> { due.Entry }, dueItems: new HashSet<uint> { TimedLog });
+
+        Assert.Equal(new uint[] { 1, 4 }, Ids(Choose(due)));
+        // The group visits the bell itself: the others come along.
+        Assert.Equal(new uint[] { 1, 3, 2, 4 }, Ids(Choose(AtRetainer(due))));
+    }
+
+    [Fact]
+    public void Entries_that_need_a_parked_node_get_the_rest_only_when_nothing_else_can_go()
+    {
+        var both = Entry(1, [Sand], timed: [TimedLog]);
+        var onlyTheNode = Entry(2, timed: [TimedLog]);
+        var usedUp = Entry(3, [Ore, Sand], timed: [TimedLog]);
+        var parked = new HashSet<uint> { TimedLog, Ore };
+        var forRest = new HashSet<uint> { TimedLog };
+
+        var choice = LogBatch.Choose([both, onlyTheNode, usedUp], Roomy, parkedItems: parked, restFor: forRest);
+        Assert.Equal(new uint[] { 1 }, Ids(choice));
+        Assert.True(choice.RestOnly);
+        choice = LogBatch.Choose([both, onlyTheNode, usedUp, Entry(4, [Log])], Roomy, parkedItems: parked, restFor: forRest);
+        Assert.Equal(new uint[] { 4 }, Ids(choice));
+        Assert.False(choice.RestOnly);
+        Assert.Empty(LogBatch.Choose([both, onlyTheNode, usedUp], Roomy, parkedItems: parked).Entries);
+    }
+
+    [Fact]
     public void Entries_that_need_scrips_go_after_the_others_in_a_batch_of_their_own()
     {
         LogBatchCandidate Scrips(uint id) => Entry(id, [Ore]) with { Facts = Entry(id, [Ore]).Facts with { Scrips = true } };

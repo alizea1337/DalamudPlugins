@@ -131,10 +131,8 @@ internal sealed partial class RunEngine
         }
         if (Fish.Failure is { } fishFailure)
         {
-            // As above: the items' failure only when no fish still needed can be had.
-            var fishLeft = workTargets.Where(t => t.Supply == Supply.Fish && Left(t) > 0).ToList();
-            if (fishLeft.Count > 0 && !fishLeft.Any(Reachable))
-                FailedItems = Targets.Where(t => Left(t) > 0 && !Reachable(t)).Select(t => t.ItemId).ToArray();
+            // The gatherer can still get the rest: a batch leaves out only the entries that need the fish.
+            FailedItems = Targets.Where(t => Left(t) > 0 && (!Reachable(t) || GatherTargets.NeedsFisher(t, workTargets, reduceFor))).Select(t => t.ItemId).ToArray();
             Stop(fishFailure, true, now: true);
             return;
         }

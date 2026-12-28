@@ -113,4 +113,10 @@ public static class GatherTargets
         }
         return list;
     }
+
+    /// <summary>Only the fisher can get it: a fish, or something reduced from fish alone.</summary>
+    /// <param name="reduceFor">Each collectable gathered to be reduced, and the target it is for.</param>
+    public static bool NeedsFisher(GatherTarget target, IReadOnlyCollection<GatherTarget> work, IReadOnlyDictionary<uint, GatherTarget> reduceFor)
+        => target.Supply == Supply.Fish || target.Supply == Supply.Reduce
+            && work.Where(w => reduceFor.TryGetValue(w.ItemId, out var result) && result.ItemId == target.ItemId).All(w => w.Supply == Supply.Fish);
 }

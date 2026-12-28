@@ -102,4 +102,16 @@ public class GatherTargetTests
         Assert.Equal(0, GatherTargets.Progress(new[] { a }, _ => 9).Got);
         Assert.Equal(1f, GatherTargets.Progress(new GatherTarget[0], _ => 0).Fraction);
     }
+
+    /// <summary>What a failure of the fisher belongs to: the gatherer can still get the rest.</summary>
+    [Fact]
+    public void Only_fish_and_what_is_reduced_from_fish_alone_needs_the_fisher()
+    {
+        GatherTarget Of(uint item, Supply supply) => new(item, supply, 1, 1);
+        GatherTarget fish = Of(1, Supply.Fish), ore = Of(2, Supply.Gather), fromFish = Of(3, Supply.Reduce), fromBoth = Of(4, Supply.Reduce);
+        GatherTarget[] work = [fish, ore, Of(31, Supply.Fish), Of(41, Supply.Fish), Of(42, Supply.GatherTimed)];
+        var reduceFor = new Dictionary<uint, GatherTarget> { [31] = fromFish, [41] = fromBoth, [42] = fromBoth };
+
+        Assert.Equal(new uint[] { 1, 3 }, new[] { fish, ore, fromFish, fromBoth }.Where(t => GatherTargets.NeedsFisher(t, work, reduceFor)).Select(t => t.ItemId));
+    }
 }

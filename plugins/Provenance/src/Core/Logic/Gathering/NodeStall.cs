@@ -11,16 +11,22 @@ internal sealed class NodeStall
     /// <summary>Longer than any row of actions that leaves the node as it is (six buffs before the first gather take about 15 s).</summary>
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(45);
 
-    private (int Integrity, int Collectability, DateTime Since)? last;
+    /// <summary>Looks at the node come at least this often; more time than that in between (a busy game) doesn't count.</summary>
+    private static readonly TimeSpan Between = TimeSpan.FromSeconds(3);
+
+    private (int Integrity, int Collectability, DateTime Since, DateTime Seen)? last;
 
     /// <summary>True once the node has shown the same for <see cref="Limit"/>.</summary>
     public bool Stuck(int integrity, int collectability, DateTime now)
     {
         if (last is not { } seen || seen.Integrity != integrity || seen.Collectability != collectability)
         {
-            last = (integrity, collectability, now);
+            last = (integrity, collectability, now, now);
             return false;
         }
+        var away = now - seen.Seen;
+        seen = seen with { Seen = now, Since = away > Between ? seen.Since + away : seen.Since };
+        last = seen;
         return now - seen.Since >= Limit;
     }
 

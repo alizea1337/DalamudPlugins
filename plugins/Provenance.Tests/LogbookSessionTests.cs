@@ -354,29 +354,42 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
-    public void A_node_that_opened_during_the_survey_is_available_before_a_future_departure()
+    public void Of_two_openings_it_is_time_to_set_off_for_the_nearer_goes_first()
     {
         var worker = new Worker();
         worker.Routes[Near.Id] = new(25, Now.AddSeconds(1), DepartsAt: Now);
         worker.Routes[Timed.Id] = new(5, Now.AddSeconds(5), DepartsAt: Now);
-        var run = Make(worker, Timed, Near);
+        var run = Make(worker, Near, Timed);
         run.Tick(Now, 134);
-        Frames(run, Now.AddSeconds(2));
-        Assert.Equal(Near.Id, Assert.Single(worker.Starts).Id);
+        Frames(run, Now.AddSeconds(2)); // one has opened since the survey
+        Assert.Equal(Timed.Id, Assert.Single(worker.Starts).Id);
+        worker.Credit[Timed.Id] = worker.Finished = true;
+        Frames(run, Now.AddSeconds(20));
+        Assert.Equal(Near.Id, worker.Starts[1].Id);
     }
 
     [Fact]
-    public void Does_work_available_now_before_setting_off_for_a_future_opening()
+    public void Sets_off_in_time_for_an_opening_before_doing_nearer_work()
     {
         var worker = new Worker();
-        worker.Routes[Near.Id] = new(25);
-        worker.Routes[Timed.Id] = new(5, Now.AddSeconds(3), DepartsAt: Now.AddSeconds(-2));
-        var run = Make(worker, Timed, Near);
+        worker.Routes[Near.Id] = new(5);
+        worker.Routes[Timed.Id] = new(60, Now.AddSeconds(50), DepartsAt: Now.AddSeconds(-10));
+        var run = Make(worker, Near, Timed);
         Frames(run, Now);
+        Assert.Equal(Timed.Id, Assert.Single(worker.Starts).Id); // the nearer entry could take the whole window
+        worker.Credit[Timed.Id] = worker.Finished = true;
+        Frames(run, Now.AddSeconds(70));
+        Assert.Equal(Near.Id, worker.Starts[1].Id);
+    }
+
+    [Fact]
+    public void Works_on_what_can_be_had_until_it_is_time_to_set_off_for_an_opening()
+    {
+        var worker = new Worker();
+        worker.Routes[Near.Id] = new(60);
+        worker.Routes[Timed.Id] = new(5, Now.AddMinutes(10), DepartsAt: Now.AddMinutes(9));
+        Frames(Make(worker, Timed, Near), Now);
         Assert.Equal(Near.Id, Assert.Single(worker.Starts).Id);
-        worker.Credit[Near.Id] = worker.Finished = true;
-        Frames(run, Now.AddSeconds(1));
-        Assert.Equal(Timed.Id, worker.Starts[1].Id);
     }
 
     [Fact]

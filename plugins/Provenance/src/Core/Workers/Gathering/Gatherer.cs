@@ -154,6 +154,8 @@ internal sealed unsafe class Gatherer
     /// <summary>The gathers left on the node when it was last looked at; below zero before that.</summary>
     private int lastIntegrity;
     private readonly NodeStall stall = new();
+    /// <summary>A node that no longer reacts is being left: the way out, and what to say once its window is closed.</summary>
+    private (GatheringDeparture Way, string Why)? leaving;
     private bool luckUsed;
     private bool collectableFull;
 
@@ -201,6 +203,8 @@ internal sealed unsafe class Gatherer
     public IReadOnlyCollection<uint> FailedItems { get; private set; } = [];
     /// <summary>Those of <see cref="FailedItems"/> worth another try later: their node was found used up, or was given up for <see cref="GiveUpFor"/>.</summary>
     public IReadOnlyCollection<uint> TryAgain { get; private set; } = [];
+    /// <summary>Items dropped at a node group because their node stayed gone: it comes back in time.</summary>
+    public IEnumerable<uint> Dropped => drops.Items;
     /// <summary>
     /// With other work to turn to: fail with <see cref="TryAgain"/> rather than stand here until a node that was given up may be tried again.
     /// </summary>
@@ -286,6 +290,7 @@ internal sealed unsafe class Gatherer
         visitStart = null;
         wasOnNode = false;
         interaction = new();
+        leaving = null;
         NeedsReview = false;
         gpWaitSince = null;
         gpWaitedThisCycle = 0;
@@ -329,6 +334,7 @@ internal sealed unsafe class Gatherer
         // Nothing half-done stays behind (its windows, or the run's slot stop waiting on an extraction).
         upkeep.Cancel();
         if (step == Step.Idle) return;
+        leaving = null;
         ObserveGatheringSlot?.Invoke(0);
         if (wasOnNode && !OnNode) NodeClosed();
         lastVisitEnd = null;
@@ -356,6 +362,7 @@ internal sealed unsafe class Gatherer
         if (wasOnNode && !OnNode) NodeClosed();
         wasOnNode = false;
         interaction = new();
+        leaving = null;
         visitStart = null;
         lastVisitEnd = null;
         EndGpWait();
@@ -418,6 +425,7 @@ internal sealed unsafe class Gatherer
         }
         if (wasOnNode && !OnNode) ObserveGatheringSlot?.Invoke(0);
 
+        if (leaving is var (way, why)) { LeaveStuckNode(way, why); return; }
         if (WatchesNode)
         {
             // Observe even during an action delay so a closed window cannot lend its receipt to a replacement.
@@ -612,7 +620,9 @@ internal sealed unsafe class Gatherer
         }
         if (NodeChoice.Pick(candidates) is not { } pick)
         {
-            if (LeaveRatherThanRetry && skipped.Count > 0)
+            // Not with a timed node about to open: that one comes first.
+            var soon = TimeSpan.FromMinutes(core.Config.Run.TimedLeadMinutes) + WindowHandBack.Margin;
+            if (LeaveRatherThanRetry && skipped.Count > 0 && !closed.Any(c => c.Opens <= soon))
             {
                 FailedItems = stillNeeded.Select(t => t.ItemId).Where(id => skipped.Contains(id) || unreachable.Contains(id)).ToArray();
                 TryAgain = FailedItems.Where(id => skipped.Contains(id) || drops.Items.Contains(id)).ToArray();
@@ -863,7 +873,7 @@ internal sealed unsafe class Gatherer
         // An ordinary node (stood beside, not at a recorded stand) is left from a varied spot on the side the trip comes from.
         air = null;
         var item = Catalog.ItemName(current!.Value.ItemId);
-        travel.GoTo(reviving ? L($"another node, so the {item} node comes back") : L($"the {item} node"), node.TerritoryId, new Vector2(stand.X, stand.Z), range,
+        travel.GoTo(reviving ? L($"a node near the {item} node") : L($"the {item} node"), node.TerritoryId, new Vector2(stand.X, stand.Z), range,
             VisibleStand, spot.ApproachHeight(stand), variedEnd: stand == spot.At);
         Go(Step.Travel);
     }
@@ -900,7 +910,8 @@ internal sealed unsafe class Gatherer
         if (travel.Current == Travel.State.Failed)
         {
             if (travel.TicketFailure is { } ticket) { Fail(ticket); return; }
-            var why = L($"Couldn't get to the {Catalog.ItemName(current!.Value.ItemId)} node: {travel.Failure}");
+            var item = Catalog.ItemName(current!.Value.ItemId);
+            var why = reviving ? L($"Couldn't get to a node near the {item} node: {travel.Failure}") : L($"Couldn't get to the {item} node: {travel.Failure}");
             var tried = liveDestination?.Spot ?? spot;
             if (ConfirmEmptySite) { FailedTimedSpot(tried, why); return; }
             log(why, true);
@@ -1071,7 +1082,7 @@ internal sealed unsafe class Gatherer
 
     /// <summary>
     /// The rounds over the known spots ended without a node. Spots reached and empty: a regular node moves to another of its
-    /// group's points when gathered, so waiting for it is no use and the item is dropped (<see cref="GatheringDrops"/>: until
+    /// group's points when gathered, so waiting for it is no use: the others are gathered to bring it back (<see cref="NodeRevival"/>), else the item is dropped (<see cref="GatheringDrops"/>: until
     /// its own node shows up in view; a timed one is tried again later, as its windows change).
     /// No trip got to a spot: given up for a while, as when the way fails.
     /// </summary>
@@ -1476,6 +1487,23 @@ internal sealed unsafe class Gatherer
     private DateTime nodeBusySince;
     private static readonly TimeSpan NodeBusyFor = TimeSpan.FromSeconds(30);
 
+    /// <summary>A failure at an open node is only said once the node is closed: whoever hears of it goes on to the next thing from there.</summary>
+    private void LeaveAndFail(string why)
+    {
+        leaving = (new GatheringDeparture(DateTimeOffset.UtcNow, interaction), why);
+        Status = L("Leaving the gathering point");
+    }
+
+    private void LeaveStuckNode(GatheringDeparture way, string why)
+    {
+        var action = LeaveNode(way, DateTimeOffset.UtcNow);
+        if (action is not (LeaveGathering.Done or LeaveGathering.NeedsReview)) return;
+        leaving = null;
+        // The player's own window, or one that won't close: theirs to see to.
+        NeedsReview = action == LeaveGathering.NeedsReview;
+        Fail(NeedsReview ? GatheringDeparture.ManualClose : why);
+    }
+
     private void WorkNode()
     {
         var c = Services.Condition;
@@ -1484,7 +1512,7 @@ internal sealed unsafe class Gatherer
         if (Scene.Busy)
         {
             if (nodeBusySince == default) nodeBusySince = DateTime.UtcNow;
-            else if (DateTime.UtcNow - nodeBusySince > NodeBusyFor) { Fail(L("The game stayed busy at the node.")); return; }
+            else if (DateTime.UtcNow - nodeBusySince > NodeBusyFor) { LeaveAndFail(L("The game stayed busy at the node.")); return; }
             Wait(0.1);
             return;
         }
@@ -1493,7 +1521,7 @@ internal sealed unsafe class Gatherer
         var window = masterpiece == null ? GatheringWindow.Open() : null;
         if (stall.Stuck(masterpiece?.Integrity ?? window?.Integrity ?? 0, masterpiece?.Collectability ?? 0, DateTime.UtcNow))
         {
-            Fail(L("Nothing happened at the node for a while. Check your bags and the gathering window."));
+            LeaveAndFail(L("Nothing happened at the node for a while. Check your bags and the gathering window."));
             return;
         }
         if (masterpiece != null) { lastIntegrity = masterpiece.Integrity; WorkCollectable(masterpiece); return; }
@@ -1598,7 +1626,7 @@ internal sealed unsafe class Gatherer
         if (!reviving && current is { } c2 && slots.FirstOrDefault(s => s.ItemId == c2.ItemId && Fits(s)) is { } same)
             return (false, same);
         var take = NodeRevival.Filler(slots.Where(s => !s.Collectable).Select(s => s.ItemId).ToList(), Items.IsCrystal, GameState.BagCount,
-            roomForNew: Stock.FreeSlots() > core.Config.Security.MinFreeSlots + 1);
+            roomForNew: !reviving || Stock.FreeSlots() > core.Config.Security.MinFreeSlots + 1);
         return (false, take == 0 ? null : slots.First(s => s.ItemId == take));
     }
 

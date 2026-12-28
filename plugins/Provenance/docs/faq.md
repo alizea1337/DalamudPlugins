@@ -609,7 +609,7 @@ while waiting is on and there is time for the return trip. If you're already the
 to craft after allowing for the return trip and the time set for leaving early. It doesn't make that trip if
 *Go to the next timed node while waiting* is off or it can't confirm a way back. It can still gather other materials for the group.
 When nothing is left to do for the group, or a return trip no longer fits, Logbook works on other recipes and
-comes back a few minutes before the node opens.
+comes back a few minutes before the node opens. If the node opens within minutes, it waits there instead.
 
 If a recipe needs a particular piece of equipment, check the ingredient marked *Unselected*. When
 Provenance asks, choose the piece you want to use in the game's crafting log within one minute.
@@ -633,7 +633,7 @@ cause of a batch failure is unclear. A failed retry leaves the other recipes in 
 Some ingredients can't be gathered, bought or crafted by a run, such as drops from a duty. The Crafting tab lists
 them before you start, with how many you're short and how many missing entries need them. Put them in your
 bags first, or Logbook leaves those entries out. Your bags only count while *Inventory and crystals* is on under
-Settings, General; with it off, a run still uses what it got itself since you started or resumed it. Materials and folklore tomes sold for scrips are listed when no exchange you can use sells them,
+Settings, General; with it off, a run still uses what came into your bags since you started or resumed it. Materials and folklore tomes sold for scrips are listed when no exchange you can use sells them,
 or when you're short of scrips and the run can't earn them. Scrips the order on Plan is about to spend are kept
 for it. Recipes above your level, without a gearset or whose master book you haven't read are not looked at.
 
@@ -647,7 +647,7 @@ again when their turn comes. So are the materials of a recipe Logbook had to lea
 It doesn't sell bait or gear it bought, items bought with scrips or items fetched from retainers.
 
 The Gathering Log and the Fish Guide go ten levels at a time too: first what they can get now from levels 1 to 10, then
-11 to 20 and so on. Within those levels, an item or fish whose time is over in ten minutes goes before the others. They sell what they gathered or caught after every ten levels and with fewer than 10 bag slots free.
+11 to 20 and so on. Within those levels, an item or fish whose time is over in ten minutes, or that it is time to set off for, goes before the others. They sell what they gathered or caught after every ten levels and with fewer than 10 bag slots free.
 They keep what your current order needs, but nothing for the Crafting Log, which gathers its materials itself. Items and
 fish waiting for their time or weather don't hold the next levels up. When Logbook goes back for one from levels it has
 already sold after, there is no trip to the shop just for that: it goes with the next sale, at the latest once there is
@@ -675,8 +675,8 @@ bags.
 
 ### What happens when a node is used up before there is enough?
 
-A regular gathering node comes back once other nodes near it have been used up. When the only place for a material runs
-out, the gatherer uses up to four others near it, then looks at the place again. The Crafting Log also comes back
+A regular gathering node comes back once other nodes near it have been used up. When the node for a material runs
+out, the gatherer uses up as many as four others near it, then looks at the first place again. The Crafting Log also comes back
 later for a recipe whose node stayed away, and leaves it out only after three batches in a row made nothing with that
 material. In the Gathering Log and the Fish Guide, an entry whose place is no use right now also waits while Logbook
 does others, and is left out after three tries.
@@ -687,7 +687,8 @@ Logbook works on entries available now before waiting for a known gathering or f
 window opens beyond your run time limit in Security, the expedition pauses and shows its local opening
 time. With no limit set, it waits until the window opens. On the Crafting Log, when only closed timed nodes
 are left for a batch and other missing recipes can be worked on, Logbook turns to those meanwhile and comes back a
-few minutes before the node opens. Fish caught on an Ocean Fishing voyage count in
+few minutes before the node opens. With no other recipe left, it gets the other materials for recipes that need
+that node too. Fish caught on an Ocean Fishing voyage count in
 the Fishing tab. *Start a Fish Guide voyage* chooses a route with missing, reachable species and hands the trip to Ocean Fishing.
 
 ## Custom Deliveries

@@ -15,7 +15,7 @@ internal static class HostedWait
     /// The wait beyond the lead that makes handing back worth it. The expedition comes back earlier than this before
     /// the opening (its own allowance is smaller), so a run started for a due window never hands back again.
     /// </summary>
-    public static readonly TimeSpan HandBackMargin = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan HandBackMargin = Core.Logic.Run.WindowHandBack.Margin;
 
     /// <summary>
     /// The detail of a run that stands and waits for a reason. An expedition shows it in place of the headline, so there what is

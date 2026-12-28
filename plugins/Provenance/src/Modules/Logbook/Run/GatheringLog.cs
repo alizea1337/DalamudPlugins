@@ -121,7 +121,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         if (Finished || current == null) return;
         var now = DateTimeOffset.UtcNow;
         if (stopping) { CloseNode(now); return; }
-        if (!LogbookCharacter.Ready) return;
+        if (!LogbookCharacter.Ready) { busySince = null; return; }
         if (Scene.Busy)
         {
             gatherer.ObserveNode();

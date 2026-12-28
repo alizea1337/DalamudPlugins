@@ -192,6 +192,7 @@ internal sealed partial class CompanyPreparation
             case Step.Gather:
                 gatherer.Tick();
                 Status = gatherer.Status;
+                if (gatherer.NeedsReview) { End(gatherer.Failure, review: true); return; }
                 if (gatherer.OnNode || gatherer.UpkeepBusy || !TimeToCheckField()) break;
                 if (gatherer.Failure != null || gatherer.Waiting && gatherer.ReduceBlocked != null ||
                     !fieldWork.Any(t => StillInField(t) && !gatherer.Unreachable.Contains(t.ItemId)))
@@ -276,7 +277,7 @@ internal sealed partial class CompanyPreparation
                 fisher!.Tick();
                 if (fisher.Busy || step == Step.Fish && !fisher.IsPaused && fisher.Failure == null) return;
                 break;
-            case Step.Gather when gatherer.OnNode || gatherer.UpkeepBusy:
+            case Step.Gather when gatherer.Failure == null && (gatherer.OnNode || gatherer.UpkeepBusy):
                 gatherer.Tick();
                 return;
             case Step.Shop:

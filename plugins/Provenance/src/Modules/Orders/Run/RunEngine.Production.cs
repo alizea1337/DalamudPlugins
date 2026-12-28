@@ -94,7 +94,7 @@ internal sealed partial class RunEngine
         public IReadOnlyDictionary<uint, string> LeftOut => leftOut;
         public IReadOnlyCollection<uint> FailedFor => failedFor;
         public IReadOnlyCollection<uint> FailedItems => failedFor.Count > 0 ? run.FailedItems : [];
-        public IReadOnlyCollection<uint> TryAgain => FailedItems.Intersect(run.Gather.TryAgain).ToArray();
+        public IReadOnlyCollection<uint> TryAgain => FailedItems.Intersect(run.Gather.TryAgain.Concat(run.Gather.Dropped)).ToArray();
         public IReadOnlyCollection<uint> ShortAfterCraft { get; private set; } = [];
         public WindowHandBack? WindowHandBack => run.WindowHandBack;
         public long? GilLeft => spending.Remaining(core.Config.Security.MaxGilPerRun);

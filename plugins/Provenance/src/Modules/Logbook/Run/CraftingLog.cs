@@ -139,7 +139,12 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
         // Finished gear needs no bag slot while its part of the Armoury Chest has room.
         var newStacks = stock.NewStacks(plan, id => GearGoesToArmoury?.Invoke() == true ? Stock.ArmouryRoom(id) : null);
         if (entries.Count == 1) zonesOf[entries[0].Id] = zones;
-        return new LogBatchFacts(null, obtain, timed, newStacks, plan.VendorGil) { Nodes = nodes, Scrips = plan.Lines.Any(l => l.WillBuy) };
+        return new LogBatchFacts(null, obtain, timed, newStacks, plan.VendorGil)
+        {
+            Nodes = nodes,
+            Scrips = plan.Lines.Any(l => l.WillBuy),
+            FromRetainers = plan.Lines.Any(l => stock.ToWithdraw(l) > 0),
+        };
     }
 
     public void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack)

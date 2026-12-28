@@ -347,7 +347,7 @@ internal sealed class Preparation
                 if (action == LeaveGathering.NeedsReview) { End(GatheringDeparture.ManualClose, true); return; }
                 if (action != LeaveGathering.Done) return;
                 break;
-            case Step.Gather when gatherer.OnNode || gatherer.UpkeepBusy:
+            case Step.Gather when gatherer.Failure == null && (gatherer.OnNode || gatherer.UpkeepBusy):
                 gatherer.Tick();
                 return;
             case Step.Shop:

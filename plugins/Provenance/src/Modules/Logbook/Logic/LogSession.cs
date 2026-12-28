@@ -52,7 +52,6 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private bool consumed, workerStopping, stoppingForBags, stopProblem;
     private string? firstBlock, otherExpedition, requestedPause, requestedStop;
     private DateTimeOffset deadline, checkWindowsAt, nextDeparture, checkSalesAt;
-    private DateTimeOffset? firstOpening;
     private LogEntry? windowEntry, pausedHunt;
     /// <summary><see cref="windowEntry"/> waits for another try (a used-up node, a spot that was no use), not for a window.</summary>
     private bool windowIsRest;
@@ -95,6 +94,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// <summary>What each entry of the running batch takes and where it ranked, to put back the ones a hand-back doesn't concern.</summary>
     private readonly Dictionary<LogEntry, (LogBatchFacts Facts, Rank Rank)> batchFacts = [];
     private bool stoppingForWindow;
+    /// <summary>When the run time limit ends the run; null without one.</summary>
+    private DateTimeOffset? endsAt;
     /// <summary>The highest section begun so far and the highest reported as done (-1: none yet).</summary>
     private int begun = -1, reported = -1;
     /// <summary>A batch or an entry began since the last finished sale after a section; one of those is under way, or was interrupted.</summary>
@@ -165,6 +166,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     public void Tick(DateTimeOffset now, uint territory, DateTimeOffset? runUntil = null, string? securityStop = null,
         bool sellOutputs = false, int freeSlots = int.MaxValue)
     {
+        endsAt = runUntil;
         if (Active && !Paused && requestedStop == null)
         {
             if (now >= runUntil) Stop(L("The expedition reached the run time limit in Security."), true, false, now);
@@ -238,7 +240,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             // What the section still needs is only known once the survey is through.
             if (batcher != null && phase == Phase.Survey) return;
             // Only a little more room: that can wait until a group's node, about to open, was seen to.
-            if (securityStop != null || now >= checkSalesAt && !parked.Values.Any(p => now >= p.Due - DueAllowance))
+            if (securityStop != null || now >= checkSalesAt && !DueWithin(DueAllowance, now))
             {
                 checkSalesAt = now.AddSeconds(1);
                 if (TrySell()) return;
@@ -253,7 +255,6 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         firstBlock = otherExpedition = null;
         consumed = false;
         NextWindow = null;
-        firstOpening = null;
         windowEntry = null;
         ready.Clear();
         picked.Clear();
@@ -282,7 +283,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                     }
                     else if (parked.TryGetValue(entry, out var wait))
                     {
-                        if (now < wait.Due) TrackWindow(entry, wait.Due, wait.Opens);
+                        if (!IsDue(wait, now)) TrackWindow(entry, InTime(wait) ? wait.Due : wait.Opens, wait.Opens);
                         else TakeDue(entry, worker.Inspect(entry, now), now);
                     }
                     else if (later.TryGetValue(entry, out var next) && now < next.At) TrackWindow(entry, next.At, next.At, rest: true);
@@ -307,17 +308,18 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             RememberBlock(entry, why);
             return;
         }
-        if (opportunity.OpensAt is { } opens && opens > now && (firstOpening == null || opens < firstOpening))
-            firstOpening = opens;
         if (!WaitForWindow(entry, opportunity, now, runUntil)) ready.Enqueue(entry, RankOf(entry, opportunity, now));
     }
 
     private Rank RankOf(LogEntry entry, LogOpportunity opportunity, DateTimeOffset now)
-        => (worker.InSections ? LogSection.Of(entry.Level) : 0, TurnOf(opportunity, now), stillDue.Contains(entry) ? -1 : opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+        => (worker.InSections ? LogSection.Of(entry.Level) : 0, CantWait(opportunity, now) ? 0 : 1, stillDue.Contains(entry) ? -1 : opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
 
-    /// <summary>0: open now and closing soon, however far it is; 1: can be had now; 2: opens later.</summary>
-    private static int TurnOf(LogOpportunity opportunity, DateTimeOffset now)
-        => opportunity.OpensAt > now ? 2 : opportunity.ClosesAt <= now + ClosingSoon ? 0 : 1;
+    /// <summary>
+    /// Goes before what can be had at any time, however far it is: a window that closes soon, or one it is time to set off for
+    /// (until then <see cref="WaitForWindow"/> keeps it out of the queue).
+    /// </summary>
+    private static bool CantWait(LogOpportunity opportunity, DateTimeOffset now)
+        => opportunity.OpensAt > now || opportunity.ClosesAt <= now + ClosingSoon;
 
     /// <summary>Where an entry of the last batch goes back into the queue.</summary>
     private Rank RankAgain(LogEntry entry) => batchFacts.TryGetValue(entry, out var f) ? f.Rank : FirstOf(entry);
@@ -365,6 +367,16 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
     }
 
+    /// <summary>Its node opens before the run time limit: worth going back for.</summary>
+    private bool InTime((DateTimeOffset Due, DateTimeOffset Opens, IReadOnlyCollection<uint> Items) wait) => !(wait.Opens >= endsAt);
+
+    /// <summary>It is time to go back for a parked entry's node.</summary>
+    private bool IsDue((DateTimeOffset Due, DateTimeOffset Opens, IReadOnlyCollection<uint> Items) wait, DateTimeOffset now)
+        => InTime(wait) && now >= wait.Due;
+
+    /// <summary>A parked entry's node is due, or will be within this time.</summary>
+    private bool DueWithin(TimeSpan time, DateTimeOffset now) => parked.Values.Any(p => IsDue(p, now + time));
+
     private void RememberBlock(LogEntry entry, string reason) => firstBlock ??= $"{entry.Name} — {reason}";
 
     private void Choose(DateTimeOffset now, DateTimeOffset? runUntil)
@@ -376,7 +388,6 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             consumed = true;
             if (worker.Recorded(entry) != false) return;
             var opportunity = worker.Inspect(entry, now);
-            if (opportunity.OpensAt > now && firstOpening <= now) { NewSurvey(); return; }
             if (opportunity.Blocked != null || WaitForWindow(entry, opportunity, now, runUntil)) return;
             if (beforeEntry?.Invoke() is { } busy) { Hold(busy); return; }
             Current = entry;
@@ -421,7 +432,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private void ChooseBatch(ILogBatchWorker batcher, DateTimeOffset now, DateTimeOffset? runUntil)
     {
         // A parked group fell due since the last survey, or while the candidates are being planned: survey again so it leads the next batch.
-        if (parked.Any(p => now >= p.Value.Due && dueReady.Concat(picked).All(c => c.Entry != p.Key))) { NewSurvey(); return; }
+        if (parked.Any(p => IsDue(p.Value, now) && dueReady.Concat(picked).All(c => c.Entry != p.Key))) { NewSurvey(); return; }
         if (picked.Count == 0 && dueReady.Count == 0 && retryAlone.Count == 0 && SectionDone(runUntil)) return;
         if (picked.Count == 0)
         {
@@ -481,11 +492,14 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
         if (probed.Count < picked.Count) return;
 
-        var due = parked.Where(p => now >= p.Value.Due).Select(p => p.Key).ToHashSet();
+        var due = parked.Where(p => IsDue(p.Value, now)).Select(p => p.Key).ToHashSet();
         var dueItems = due.SelectMany(e => parked[e].Items).ToHashSet();
-        var parkedItems = parked.Where(p => now < p.Value.Due).SelectMany(p => p.Value.Items).Concat(nodeRest.Now(now)).ToHashSet();
+        var parkedItems = parked.Where(p => !due.Contains(p.Key)).SelectMany(p => p.Value.Items).Concat(nodeRest.Now(now)).ToHashSet();
+        // Before a wait for a parked group's node: the entries held back for it get the rest they need, as only then can they go along.
+        var restFor = ready.Count > 0 || DueWithin(DueAllowance, now) ? null
+            : parked.Values.Where(InTime).SelectMany(p => p.Items).Except(nodeRest.Now(now)).ToHashSet();
         var limits = batcher.Limits();
-        var choice = LogBatch.Choose(probed, limits, due, dueItems, parkedItems, batcher.Zones);
+        var choice = LogBatch.Choose(probed, limits, due, dueItems, parkedItems, batcher.Zones, restFor);
         // The batch crafts in its order: by job, then from low to high level (the ranking only chose which entries go).
         var entries = choice.Entries.Take(batchLimit).OrderBy(e => e.JobId).ThenBy(e => e.Level).ThenBy(e => e.Id).ToList();
         if (entries.Count > 1)
@@ -493,7 +507,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             var joint = batcher.ProbeTogether(entries);
             var limit = limits.LimitReason(joint.NewStackItems.Count, joint.Gil);
             if (joint.Blocked != null || limit != null
-                || !entries.Any(due.Contains) && joint.Obtain.Overlaps(parkedItems))
+                || !entries.Any(due.Contains) && joint.Obtain.Any(i => parkedItems.Contains(i) && !(choice.RestOnly && restFor!.Contains(i))))
             {
                 // A stack can cover either recipe alone. Try a smaller group next tick, without losing
                 // the other entries or probing the whole queue again.
@@ -550,7 +564,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         begun = Math.Max(begun, entries.Max(e => LogSection.Of(e.Level)));
         // Handing back only pays when there is other work to turn to meanwhile. A group going back for its node may hand back too: for a
         // second timed node, or a window it missed. On its way to the first it never does, as it sets off within the run's margin.
-        StartBatch(batcher, startWith, ranks, now, handBack: ready.Count > 0);
+        // Entries that only got the rest join the group they were held back for.
+        StartBatch(batcher, startWith, ranks, now, handBack: ready.Count > 0 || retryAlone.Count > 0 || choice.RestOnly);
     }
 
     /// <summary>Goes to sell in the middle of the work: for bag space, or after a hunt that gave way.</summary>
@@ -668,7 +683,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         Current = batch.FirstOrDefault(e => e.Id == crafting && crafting != 0) ?? open.FirstOrDefault() ?? Current;
         if (!workerStopping && open.Count == 0 && !worker.Finished) RequestWorkerStop(now);
         // A parked group's node is about to open: finish the current action and go back for it.
-        if (!workerStopping && !worker.Finished && parked.Values.Any(p => now >= p.Due))
+        if (!workerStopping && !worker.Finished && DueWithin(TimeSpan.Zero, now))
         {
             stoppingForWindow = true;
             RequestWorkerStop(now);

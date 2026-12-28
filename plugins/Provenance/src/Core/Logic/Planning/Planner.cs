@@ -144,7 +144,7 @@ public static class Planner
         if (fallback != 0 && lines.TryGetValue(fallback, out var standIn)) Settle(standIn);
 
         var craftSteps = postOrder.Select(id => lines[id]).Where(l => l.Supply == Supply.Craft && l.Crafts > 0).ToList();
-        // An order keeps the player's order; for log entries only the changes of job count.
+        // An order keeps the player's order; for crafts made once each (log entries, Skyward) only the changes of job count.
         if (exact != null) craftSteps = ByJob(craftSteps);
         var tree = new List<PlanTreeNode>();
         if (includeTree)

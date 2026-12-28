@@ -929,12 +929,14 @@ public partial class LogbookBatchSessionTests
     }
 
     // The cane needs a timed node; the bags hold room for one new stack, so each entry goes alone.
-    private static (Worker Worker, LogSession Run) HandedBackForTheCane(DateTimeOffset? runUntil = null, TimeSpan? lead = null)
+    private static (Worker Worker, LogSession Run) HandedBackForTheCane(DateTimeOffset? runUntil = null, TimeSpan? lead = null,
+        params LogEntry[] others)
     {
         var worker = new Worker { Room = new LogBatchLimits(FreeSlots: 7, Reserve: 5, GilLeft: null), Lead = lead ?? TimeSpan.FromMinutes(2) };
         worker.Facts[Cane.Id] = Needs([], [TimedLog], stack: 900);
         worker.Facts[File.Id] = Needs([Ore], stack: 901);
-        var run = Make(worker, Cane, File);
+        foreach (var other in others) worker.Facts[other.Id] = Needs([Log], [TimedLog], stack: 1000 + other.Id);
+        var run = Make(worker, [Cane, File, .. others]);
         Frames(run, Now, runUntil);
         worker.HandBack = (Now.AddMinutes(61), new[] { TimedLog });
         worker.Finished = true;
@@ -1206,10 +1208,72 @@ public partial class LogbookBatchSessionTests
 
         Frames(run, Now.AddMinutes(56));
         Assert.True(worker.Stopping);
-        worker.Finished = true;
+        worker.Credit[File.Id] = worker.Finished = true;
         Frames(run, Now.AddMinutes(57));
 
         Assert.Equal(Ids(Cane), worker.Batches[3].Ids);
+        Assert.True(worker.Batches[3].HandBack); // the entries still to be tried alone are work to turn to as well
+    }
+
+    /// <summary>
+    /// Entries that need the closed node and more: they join its group, but only a batch that has everything else can go back for the node.
+    /// </summary>
+    [Fact]
+    public void With_nothing_else_to_do_the_rest_is_got_for_entries_that_need_the_closed_node_too()
+    {
+        var saplings = new LogEntry(6, 304, 9, 31, "Elder Saplings");
+        var (worker, run) = HandedBackForTheCane(others: saplings);
+        worker.Facts[saplings.Id] = Needs([Log], [TimedLog], stack: 902);
+        worker.Finished = true;
+        worker.Credit[File.Id] = true;
+        Frames(run, Now.AddMinutes(10));
+
+        Assert.Equal(Ids(saplings), worker.Batches[2].Ids);
+        Assert.True(worker.Batches[2].HandBack); // it joins the others by the node once it has the rest
+        worker.Facts[saplings.Id] = Needs([], [TimedLog], stack: 902);
+        worker.HandBack = (Now.AddMinutes(61), new[] { TimedLog });
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(20));
+
+        Assert.Equal(3, worker.Batches.Count);
+        Assert.StartsWith("Waiting for ", run.Status);
+        worker.Room = new LogBatchLimits(FreeSlots: 100, Reserve: 5, GilLeft: null);
+        Frames(run, Now.AddMinutes(56));
+        Assert.Equal(Ids(Cane, saplings), worker.Batches[3].Ids);
+    }
+
+    [Fact]
+    public void The_rest_is_not_got_with_the_node_about_to_open_or_beyond_the_run_time_limit()
+    {
+        var saplings = new LogEntry(6, 304, 9, 31, "Elder Saplings");
+        var (worker, run) = HandedBackForTheCane(others: saplings);
+        worker.Facts[saplings.Id] = Needs([Log], [TimedLog], stack: 902);
+        worker.Credit[File.Id] = worker.Finished = true;
+        Frames(run, Now.AddMinutes(54)); // back for the node at 0:56
+        Assert.Equal(2, worker.Batches.Count);
+
+        var limit = Now.AddMinutes(50);
+        (worker, run) = HandedBackForTheCane(limit, others: saplings);
+        worker.Facts[saplings.Id] = Needs([Log], [TimedLog], stack: 902);
+        worker.Credit[File.Id] = worker.Finished = true;
+        Frames(run, Now.AddMinutes(10), limit);
+        Assert.Equal(2, worker.Batches.Count);
+        Assert.True(run.Paused);
+    }
+
+    [Fact]
+    public void A_node_that_opens_only_after_the_run_time_limit_is_not_gone_back_for()
+    {
+        var limit = Now.AddMinutes(60);
+        var (worker, run) = HandedBackForTheCane(limit); // opens at 1:01, back for it at 0:56
+        Frames(run, Now.AddMinutes(57), limit);
+        Assert.False(worker.Stopping);
+        worker.Credit[File.Id] = worker.Finished = true;
+        Frames(run, Now.AddMinutes(58), limit);
+
+        Assert.Equal(2, worker.Batches.Count);
+        Assert.True(run.Paused);
+        Assert.EndsWith("beyond your run time limit.", run.Status);
     }
 
     [Fact]
