@@ -16,8 +16,8 @@ using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Diagnostics;
 using Provenance.Core.Logic.Estimating;
 using Provenance.Core.Logic.Gathering;
-using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Nav.Move;
+using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Timing;
 using static Provenance.Core.Logic.Text.Loc;
@@ -1371,6 +1371,7 @@ internal sealed unsafe class Gatherer
         if ((c[ConditionFlag.InFlight] || c[ConditionFlag.Mounted]) && interactTries >= 2)
         {
             // Opening didn't land us (too high, or over ground the game won't land on): land first.
+            NoteNotOpened(live, me, "landing first");
             mustLand = true;
             landing = default;
             Go(Step.Approach);
@@ -1425,10 +1426,11 @@ internal sealed unsafe class Gatherer
             return;
         }
         // The game kept refusing, from every spot the steps after a refusal reached (nearer, another side): given up, with why.
-        if (Interact.Refusal(live) is { } refused) { GiveUp(live, L($"Couldn't open the {Catalog.ItemName(current!.Value.ItemId)} node: {refused}.")); return; }
+        if (Interact.Refusal(live) is { } refused) { NoteNotOpened(live, me, "given up"); GiveUp(live, L($"Couldn't open the {Catalog.ItemName(current!.Value.ItemId)} node: {refused}.")); return; }
         openingSince ??= DateTime.UtcNow;
         if (interactTries >= OpenClicks || DateTime.UtcNow - openingSince > OpenFor)
         {
+            NoteNotOpened(live, me, "given up");
             GiveUp(live, L($"Couldn't open the {Catalog.ItemName(current!.Value.ItemId)} node."));
             return;
         }
@@ -1439,10 +1441,28 @@ internal sealed unsafe class Gatherer
         // Only a click that went out counts: while the steps after a refusal are walked no click goes out, and counting those looks
         // used the tries up before the steps were done (0.35.3 report: the node was given up while the character got off its mount).
         var sent = Interact.TryStart(live);
-        if (sent != null) interactTries++;
+        if (sent is { } answer)
+        {
+            interactTries++;
+            clickTaken = answer;
+        }
         if (sent == true)
             interaction = new GatheringInteraction(lastNodeObject, DateTimeOffset.UtcNow);
         Wait(1.2);
+    }
+
+    /// <summary>The game took the last click on the node (which says nothing yet about its window).</summary>
+    private bool clickTaken;
+
+    /// <summary>Debug line for a node that didn't open: from where it was clicked and what the game said, which the next steps to it are judged by.</summary>
+    private void NoteNotOpened(IGameObject live, IGameObject me, string then)
+    {
+        var c = Services.Condition;
+        var how = c[ConditionFlag.Diving] ? "diving" : c[ConditionFlag.InFlight] ? "in flight" : c[ConditionFlag.Mounted] ? "mounted" : "on foot";
+        var said = AnswerWatch.LastRefusal is var row and not 0 ? $"refused with message row {row}" : clickTaken ? "taken, but no window came" : "not taken";
+        DebugLog.Write("gather", FormattableString.Invariant($"node not opened after {interactTries} click(s) in {(DateTime.UtcNow - (openingSince ?? DateTime.UtcNow)).TotalSeconds:0.0} s: ")
+            + FormattableString.Invariant($"{Across(live.Position, me.Position):0.0} yalms across, the node {live.Position.Y - me.Position.Y:+0.0;-0.0;0.0} up, ")
+            + $"{how}, the last click {said}; {then}");
     }
 
     /// <summary>

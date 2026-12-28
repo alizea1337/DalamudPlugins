@@ -26,6 +26,9 @@ internal sealed unsafe class AnswerWatch : IFrameObserver
     /// <summary>The first error message since the last frame: its row above, its time (<see cref="Environment.TickCount64"/>, cut to 32 bits) below; 0 none.</summary>
     private static long heard;
 
+    /// <summary>The message row the last click, mount or teleport request was refused with; 0 while no refusal was heard for it.</summary>
+    public static uint LastRefusal { get; private set; }
+
     private bool wasLoading, wasGathering;
 
     private static double Now => Environment.TickCount64 / 1000d;
@@ -56,6 +59,7 @@ internal sealed unsafe class AnswerWatch : IFrameObserver
             Services.Chat.LogMessage += OnLogMessage;
         }
         Interlocked.Exchange(ref heard, 0);
+        LastRefusal = 0;
         Answers.Did(what, Now);
     }
 
@@ -78,7 +82,11 @@ internal sealed unsafe class AnswerWatch : IFrameObserver
         if (Interlocked.Exchange(ref heard, 0) is var told and not 0)
         {
             var ago = unchecked((uint)Environment.TickCount64 - (uint)told) / 1000d;
-            if (Answers.Refused((uint)(told >> 32), Now - ago) is { } refusal) Note(refusal);
+            if (Answers.Refused((uint)(told >> 32), Now - ago) is { } refusal)
+            {
+                LastRefusal = (uint)(told >> 32);
+                Note(refusal);
+            }
         }
         var c = Services.Condition;
         var loading = GameState.AreaLoads.Loading;
