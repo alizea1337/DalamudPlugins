@@ -1996,8 +1996,7 @@ internal sealed unsafe partial class Travel
         {
             airArrivalPress = now;
             airArrivalPresses++;
-            var am = ActionManager.Instance();
-            if (am != null && am->GetActionStatus(ActionType.GeneralAction, Dismount) == 0 && am->UseAction(ActionType.GeneralAction, Dismount)) DismountsPressed++;
+            GetOff();
         }
         Status = L($"Landing near {what}");
         return true;

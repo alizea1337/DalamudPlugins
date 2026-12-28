@@ -5,7 +5,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.Text;
-using Lumina.Excel.Sheets;
+using Provenance.Core.Game.Nav;
 using Provenance.Core.Logic.Diagnostics;
 
 namespace Provenance.Core.Game;
@@ -91,7 +91,7 @@ internal sealed unsafe class AnswerWatch : IFrameObserver
         var c = Services.Condition;
         var loading = GameState.AreaLoads.Loading;
         var gathering = c[ConditionFlag.Gathering] && GameState.CurrentJob is Miner or Botanist;
-        if (wasLoading && !loading && !c[ConditionFlag.Mounted] && MayRideHere()) Wait.Begin("the loading screen", Now);
+        if (wasLoading && !loading && !c[ConditionFlag.Mounted] && OwnNavigator.MayRideIn(Services.ClientState.TerritoryType)) Wait.Begin("the loading screen", Now);
         else if (wasGathering && !gathering && !loading) Wait.Begin("the node closed", Now);
         (wasLoading, wasGathering) = (loading, gathering);
         if (Wait.Waiting)
@@ -103,8 +103,6 @@ internal sealed unsafe class AnswerWatch : IFrameObserver
         if (Node.Watching && Node.Frame(Now, Interact.Ready("Gathering") != null || Interact.Ready("GatheringMasterpiece") != null,
             c[ConditionFlag.ExecutingGatheringAction]) is { } opened) Note(opened);
     }
-
-    private static bool MayRideHere() => Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(Services.ClientState.TerritoryType)?.Mount == true;
 
     private static void Note(string text) => DebugLog.Write("answer", text);
 }
