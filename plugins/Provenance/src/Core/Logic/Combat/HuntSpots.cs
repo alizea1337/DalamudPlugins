@@ -71,6 +71,18 @@ internal sealed class HuntSpots(int count, int rounds = HuntSpots.Rounds)
     /// <summary>No area could be reached (as opposed to areas searched without finding the monster).</summary>
     public bool NoneReached => lost.Count >= count;
 
+    /// <summary>The other areas still to come before the hunt gives up, without those no trip reaches.</summary>
+    public int OthersLeft
+    {
+        get
+        {
+            var left = 0;
+            for (var ahead = 1; ahead < count && index + ahead < end; ahead++)
+                if (!lost.Contains((index + ahead) % count)) left++;
+            return left;
+        }
+    }
+
     /// <summary>The trip aims at the top ground at the area's centre, not the floor nearest the character's height.</summary>
     public bool FromAbove => fromAbove.Contains(Spot);
 

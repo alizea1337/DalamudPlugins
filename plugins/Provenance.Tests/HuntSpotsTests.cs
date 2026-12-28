@@ -7,6 +7,19 @@ namespace Provenance.Tests;
 
 public sealed class HuntSpotsTests
 {
+    [Fact]
+    public void TheOtherAreasLeftLeaveOutThoseWithNoWayAndEndWithTheLastRound()
+    {
+        var spots = new HuntSpots(3, rounds: 2);
+        Assert.Equal(2, spots.OthersLeft);
+        spots.TravelFailed(false);
+        Assert.Equal(1, spots.OthersLeft); // the first one, due again in the second round, has no way to it
+        var once = new HuntSpots(3, rounds: 1);
+        once.NotFound();
+        once.NotFound();
+        Assert.Equal(0, once.OthersLeft);
+    }
+
     /// <summary>Where the hunt goes, trip by trip, until it gives up, when every trip fails (as the 0.36.2 report's Mists biast).</summary>
     private static List<(int Spot, bool FromAbove)> TripsWhenNoneArrives(HuntSpots spots, bool groundAboveDiffers = true)
     {

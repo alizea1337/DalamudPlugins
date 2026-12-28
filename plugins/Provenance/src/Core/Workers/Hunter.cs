@@ -497,6 +497,9 @@ internal sealed unsafe class Hunter
         var now = DateTime.UtcNow;
         if (mob != null)
         {
+            if (!foundNoted)
+                DebugLog.Write("hunt", $"search ended: {spot.Name} found after {(now - searchSince).TotalSeconds:0.0} s, {spots.OthersLeft} other area(s) left");
+            foundNoted = true;
             // Ready for a fight of the hunter's own choosing first (Tick fights back whatever the health). Nothing is searched for
             // meanwhile, so the rest doesn't use up the search's time.
             var health = me.MaxHp > 0 ? (int)(me.CurrentHp * 100 / me.MaxHp) : 100;
@@ -517,7 +520,8 @@ internal sealed unsafe class Hunter
                 Wait(0.25);
                 return;
             }
-            DebugLog.Write("hunt", $"no {spot.Name} to fight near the spawn area in zone {spot.TerritoryId}"
+            DebugLog.Write("hunt", $"search ended: nothing after {(now - searchSince).TotalSeconds:0.0} s, {spots.OthersLeft} other area(s) left; "
+                + $"no {spot.Name} to fight near the spawn area in zone {spot.TerritoryId}"
                 + (kind.Count == 0 ? " (none in sight)" : $": {MobPick.Why(kind.Select(k => k.Seen).ToList())}") + "; trying the next spot");
             NextSpot(me);
         }
@@ -832,9 +836,15 @@ internal sealed unsafe class Hunter
 
     private IBattleNpc? Target() => Services.Objects.SearchById(engagement.Target) as IBattleNpc;
 
+    /// <summary>When the search under way began (a rest before the fight doesn't move it), and whether its end was written down.</summary>
+    private DateTime searchSince;
+    private bool foundNoted;
+
     private void Go(Step next)
     {
         step = next;
+        searchSince = DateTime.UtcNow;
+        foundNoted = false;
         stepSince = DateTime.UtcNow;
         nextMove = default;
         gearHold.Clear();
