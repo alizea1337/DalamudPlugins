@@ -18,6 +18,16 @@ public class ActionAnswersTests
     }
 
     [Fact]
+    public void ARefusalInTheClicksOwnMomentIsItsAnswer()
+    {
+        // As the watcher works it out a frame later, from the clock's milliseconds: a hair before the click by the rounding.
+        const long clicked = 86400100;
+        var answers = new ActionAnswers();
+        answers.Did("a click on a node", clicked / 1000d);
+        Assert.Equal("the game refused a click on a node: message row 1310, 0.00 s after it", answers.Refused(1310, (clicked + 16) / 1000d - 16 / 1000d));
+    }
+
+    [Fact]
     public void ARefusalLongAfterOrBeforeOrWithNothingDoneIsNotOurs()
     {
         var answers = new ActionAnswers();
