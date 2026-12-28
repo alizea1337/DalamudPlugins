@@ -60,6 +60,7 @@ internal sealed unsafe class Appraiser
     private uint selectingItem;
     private ExchangeReceipt? receipt;
     private bool closingSent;
+    private bool settleOnly;
     /// <summary>The appraiser's window is gone: the talk or menu may come back until the game lets the character go.</summary>
     private readonly WindowLeaving leaving = new();
     /// <summary>0: pick the tab, 1: pick the row, 2: submit.</summary>
@@ -83,6 +84,15 @@ internal sealed unsafe class Appraiser
     /// <summary>Held by a pause before another trip.</summary>
     public bool IsPaused { get; private set; }
     public bool Capped { get; private set; }
+    /// <summary>
+    /// A collectable was handed over and neither the bags nor the scrips show it yet: a stop asks for <see cref="SettleOnly"/> and ticks
+    /// on until this ends (the hand-over has its own time limit), then cancels.
+    /// </summary>
+    public bool MustSettleFirst => step == Step.Window && receipt != null;
+    /// <summary>Nothing more is handed over: only what was already is waited for.</summary>
+    public void SettleOnly() => settleOnly = true;
+    /// <summary>A collectable handed over was never confirmed: the player has to look.</summary>
+    public bool Unsettled { get; private set; }
     /// <summary>Collectables handed over this time.</summary>
     public int TurnedIn => turnedIn;
     /// <summary>Reasons some or all of the queue stayed in the bags.</summary>
@@ -106,7 +116,7 @@ internal sealed unsafe class Appraiser
         turnedAway.Clear();
         again.Reset();
         windowOpened = false;
-        IsPaused = pauseRequested = false;
+        IsPaused = pauseRequested = settleOnly = Unsettled = false;
         Capped = false;
         turnedIn = 0;
         receipt = null;
@@ -414,7 +424,10 @@ internal sealed unsafe class Appraiser
             switch (receipt.Read(left, DateTime.UtcNow, balance))
             {
                 case ExchangeState.Waiting: Wait(0.3); return;
-                case ExchangeState.TimedOut: Fail(L("Couldn't confirm the turn-in. Check your bags and scrip balance.")); return;
+                case ExchangeState.TimedOut:
+                    Unsettled = true;
+                    Fail(L("Couldn't confirm the turn-in. Check your bags and scrip balance."));
+                    return;
             }
             core.Recovery.Confirm(this);
             receipt = null;
@@ -423,7 +436,7 @@ internal sealed unsafe class Appraiser
             phase = left > 0 ? 1 : 0;
             deadline = DateTime.UtcNow.AddSeconds(60);
         }
-        if (!Stock.BagsReady(verifyCollectables: true) || !Stock.CurrencyReady()) return;
+        if (settleOnly || !Stock.BagsReady(verifyCollectables: true) || !Stock.CurrencyReady()) return;
         var window = Interact.Ready(Window);
         if (window == null)
         {

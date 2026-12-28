@@ -568,7 +568,8 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     {
         stopReason = reason;
         stopProblem = problem;
-        stopBy = DateTime.UtcNow.AddSeconds(50);
+        // A craft or a purchase for Potkin's list has two minutes of its own to settle, and says then what it is stuck on.
+        stopBy = DateTime.UtcNow.AddSeconds(stoppingFortune ? 130 : 50);
         Move(Step.Stopping, L("Finishing the current action"));
     }
 
@@ -591,7 +592,10 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
             return;
         }
         if (stoppingFortune) Fortune.Tick(); else gatherer.Tick();
-        if (stoppingFortune ? Fortune.Done : gatherer.Finished) { Problem = stopProblem; Move(Step.Idle, stopReason); }
+        if (!(stoppingFortune ? Fortune.Done : gatherer.Finished)) return;
+        var unsettled = stoppingFortune ? Fortune.Failure : gatherer.SafetyStop ? gatherer.Failure : null;
+        Problem = stopProblem || unsettled != null;
+        Move(Step.Idle, unsettled ?? stopReason);
     }
 
     public void Unload() => Stop(L("Provenance was unloaded."), true, true);

@@ -94,6 +94,8 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     {
         foreach (var discipline in disciplines.Values)
             if (discipline.StartBlocker() is { } reason) return reason;
+        // Nothing can be bought or handed in before it is looked at: no entry is to blame for that.
+        if (core.Recovery.Blocker is { } review) return review;
         if (Services.Condition[ConditionFlag.Gathering]) return L("Leave the gathering point before starting an entry.");
         if (Services.Condition[ConditionFlag.ExecutingCraftingAction] || Interact.IsOpen("Synthesis"))
             return L("Finish your current synthesis before starting an entry.");
@@ -153,6 +155,8 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         if (run.Current != previous && run.Current is { } next) Note(L($"Working on {next.Name} (log entry {next.Id})."));
         if (!run.Active || run.Paused) Note(run.Status);
         if (!run.Active) DropSales();
+        // The Run page can only show what has to be checked once nothing runs any more, a paused Logbook included.
+        else if (run.Paused && core.Recovery.Blocker is { } review) Stop(review, true, true);
     }
 
     /// <summary>Paused from outside (the character didn't stand up): as the Pause button, with the reason in the log.</summary>

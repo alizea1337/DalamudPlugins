@@ -40,6 +40,8 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     private bool stopping;
     /// <summary>A stop waits for a purchase under way to settle, until this time; null without one.</summary>
     private DateTime? settleBy;
+    /// <summary>What a purchase or exchange the game never confirmed left for the player to look at.</summary>
+    private string? unsettled;
     private bool betweenWindows;
     public bool TryLater { get; private set; }
     private string? failure;
@@ -194,11 +196,14 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
             shopper?.Tick();
             exchange?.SettleOnly();
             exchange?.Tick();
+            if (shopper?.Unsettled == true) unsettled = shopper.Status;
+            else if (exchange is { Unsettled: true } or { NeedsReview: true }) unsettled = exchange.Status;
             return;
         }
         exchange?.Cancel();
-        var problem = exchange is { NeedsReview: true } ? exchange.Failure : open ? StopShoppingRule.Unsettled : settleBy != null ? core.Recovery.Blocker : null;
+        var problem = unsettled ?? (exchange is { NeedsReview: true } ? exchange.Failure : open ? StopShoppingRule.Unsettled : settleBy != null ? core.Recovery.Blocker : null);
         settleBy = null;
+        unsettled = null;
         exchange = null;
         if (problem != null) (NeedsReview, failure) = (true, problem);
         fisher?.Stop(); // Subsequent ticks finish reeling in or leaving the spearfishing node.
@@ -213,6 +218,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
         target = null;
         stopping = false;
         settleBy = null;
+        unsettled = null;
     }
 
     public void Reset()

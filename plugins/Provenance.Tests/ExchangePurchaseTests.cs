@@ -31,6 +31,26 @@ public sealed class ExchangePurchaseTests
     }
 
     [Fact]
+    public void An_exchange_whose_confirmation_went_away_unpressed_bought_nothing()
+    {
+        var row = new ExchangeRow(ExchangeShop.Inclusion, 77, 12, 41, 1, 352, 25);
+        var ticket = new ExchangePurchase(row, 3, 5, DateTime.UnixEpoch);
+        ticket.DialogClosed(); // not up yet
+        Assert.False(ticket.Declined);
+        Assert.True(ticket.Matches(row, 3, 91));
+        Assert.False(ticket.Declined);
+        ticket.DialogClosed();
+        Assert.True(ticket.Declined);
+
+        var pressed = new ExchangePurchase(row, 3, 5, DateTime.UnixEpoch);
+        Assert.True(pressed.Matches(row, 3, 91));
+        Assert.True(pressed.TryConfirm(DateTime.UnixEpoch, sceneBusy: false, buttonReady: true));
+        pressed.DialogClosed();
+        Assert.False(pressed.Declined);
+        Assert.True(pressed.Confirmed);
+    }
+
+    [Fact]
     public void A_confirmation_that_does_not_check_out_is_looked_at_again_for_one_second_then_left_alone()
     {
         var now = DateTime.UnixEpoch;

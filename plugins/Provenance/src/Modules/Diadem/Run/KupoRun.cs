@@ -94,7 +94,13 @@ internal sealed class KupoRun(CoreContext core)
     public void Tick()
     {
         if (Done) return;
-        if (step == Step.Stopping) { Production?.Tick(); if (Production?.Finished != false) Finish(L("Crafting stopped.")); return; }
+        if (step == Step.Stopping)
+        {
+            Production?.Tick();
+            if (Production is { Finished: true, NeedsReview: true } unsettled) Fail(unsettled.Failure ?? L("Check the last craft before continuing."));
+            else if (Production?.Finished != false) Finish(L("Crafting stopped."));
+            return;
+        }
         if (DateTime.UtcNow >= by) { Fail(L($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}. Check the current step in game.")); return; }
         if (!DiademWindows.Ready) return;
         if (step == Step.Craft) { Craft(); return; }
@@ -355,7 +361,7 @@ internal sealed class KupoRun(CoreContext core)
         if (Done) return;
         if (step is Step.Craft or Step.Stopping && Production is { Finished: false } production)
         {
-            if (!now) { production.RequestStop(); Set(Step.Stopping, L("Finishing the current craft"), 50); return; }
+            if (!now) { production.RequestStop(); Set(Step.Stopping, L("Finishing the current craft")); return; }
             production.Cancel();
         }
         Finish(L("Kupo of Fortune stopped."));

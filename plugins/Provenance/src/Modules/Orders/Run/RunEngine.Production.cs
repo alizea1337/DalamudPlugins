@@ -53,6 +53,8 @@ internal sealed partial class RunEngine
         private bool stoppingWithRod;
         /// <summary>The stop under way had a purchase to settle first.</summary>
         private bool settlingPurchase;
+        /// <summary>What came of it when the game never answered: the player has to look before anything else is bought or handed in.</summary>
+        private string? unsettled;
         private GatheringDeparture? departure;
         /// <summary>A batch of crafting-log entries is running: a skipped recipe is left out instead of failing the run.</summary>
         private bool batch;
@@ -255,6 +257,7 @@ internal sealed partial class RunEngine
             run.errandReview = null;
             run.scripVisit = null;
             stoppingWithRod = settlingPurchase = false;
+            unsettled = null;
             guard = new RecipeProductionGuard();
             run.WindowHandBack = null;
             leftOut.Clear();
@@ -382,7 +385,7 @@ internal sealed partial class RunEngine
                         Failure = run.Crafter.Failure;
                         NeedsReview = true;
                     }
-                    else if (settlingPurchase && core.Recovery.Blocker is { } unconfirmed)
+                    else if (settlingPurchase && (unsettled ?? core.Recovery.Blocker) is { } unconfirmed)
                     {
                         Failure = unconfirmed;
                         NeedsReview = true;
@@ -402,10 +405,19 @@ internal sealed partial class RunEngine
                     {
                         shopper.RequestPause(beforeNextPurchase: true);
                         shopper.Tick();
+                        if (shopper.Unsettled) unsettled = shopper.Status;
+                        return;
+                    }
+                    if (run.Stage == RunStage.TurnIn)
+                    {
+                        run.TurnIn.SettleOnly();
+                        run.TurnIn.Tick();
+                        if (run.TurnIn.Unsettled || run.TurnIn.NeedsReview) unsettled = run.TurnIn.Status;
                         return;
                     }
                     run.Books.SettleOnly();
                     run.Books.Tick();
+                    if (run.Books.Unsettled || run.Books.NeedsReview) unsettled = run.Books.Status;
                     return;
             }
             if (pendingStart)
@@ -443,7 +455,9 @@ internal sealed partial class RunEngine
         private Shopper? VendorVisit => (run.Stage == RunStage.Vendors ? run.Shopper : run.fishBegun ? run.Fish.ActiveShopper : null) is { MustLeaveFirst: true } shopper
             ? shopper : null;
 
-        private bool PurchaseUnderWay => VendorVisit != null || run.Stage == RunStage.Learn && run.buyingBooks && run.Books.MustSettleFirst;
+        /// <summary>A purchase, an exchange or a hand-in for scrips that a stop has to see settled first.</summary>
+        private bool PurchaseUnderWay => VendorVisit != null || run.Stage == RunStage.Learn && run.buyingBooks && run.Books.MustSettleFirst
+            || run.Stage == RunStage.TurnIn && run.TurnIn.MustSettleFirst;
 
         private void HoldHuntFailure()
         {

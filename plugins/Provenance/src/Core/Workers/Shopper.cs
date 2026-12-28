@@ -113,6 +113,10 @@ internal sealed unsafe class Shopper
     }
     private bool OtherPurchasePending => spending?.PendingItem > 0 && spending.PendingFor(this) == 0;
     public string? Failure { get; private set; }
+    /// <summary>A purchase said Yes to never showed up in the bags: it may still, so the player has to look.</summary>
+    public bool Unsettled { get; private set; }
+    /// <summary>Something was ordered on this visit, so a purchase question still open may be its own.</summary>
+    private bool orderedHere;
     /// <summary>The trip to the vendor ended because the player moved the character, another plugin steered it, or a ticket question came up.</summary>
     public bool SteeredAway => travel.StoppedByPlayer || travel.SteeringConflict || ticketAsked;
     private bool ticketAsked;
@@ -145,6 +149,7 @@ internal sealed unsafe class Shopper
         receiptLine = null;
         equipTickedAt = null;
         Failure = null;
+        Unsettled = false;
         FailedItems = [];
         again.Reset();
         IsPaused = false;
@@ -181,6 +186,7 @@ internal sealed unsafe class Shopper
 
     private void StartStop()
     {
+        orderedHere = false;
         core.VendorLeaving.End();
         var offer = Stop.First().Offer;
         travel.GoTo(L($"{offer.NpcName} in {offer.PlaceName}"), offer.TerritoryId, offer.Position, 3.5f,
@@ -280,7 +286,8 @@ internal sealed unsafe class Shopper
         var question = Interact.IsOpen("SelectYesno");
         var open = question || CounterVisit.AnyOpen(CounterVisit.Vendor);
         var next = leaving.Next(DateTime.UtcNow, open, GameState.Occupied, Scene.Busy);
-        if (next == LeavingStep.Close)
+        // With nothing ordered here, a question is the player's own: it is left alone, and so are the windows under it.
+        if (next == LeavingStep.Close && (!question || orderedHere))
         {
             if (question) AnswerOrder(yes: false);
             CounterVisit.Close(CounterVisit.Vendor);
@@ -561,11 +568,13 @@ internal sealed unsafe class Shopper
         if (OtherPurchasePending) { Fail(L("Another vendor purchase is still pending.")); return; }
         if (spending?.PendingFor(this) is > 0 and var item)
         {
+            var sent = !spending.CanDecline(this);
             var receipt = boundPurchase == null ? spending.Read(GameState.ReceivedCount(item), DateTime.UtcNow, this)
                 : spending.ReadBound(boundPurchase, Stock.BagsReady() ? GameState.ReceivedCount(item) : null,
                     Stock.CurrencyReady() ? GameState.BagCount(1) : null, DateTime.UtcNow, this);
             if (receipt == ExchangeState.TimedOut)
             {
+                Unsettled = sent;
                 // Leave the saved order for a final check after our own shop has closed.
                 if (boundPurchase is { ConfirmationAttempted: true } && !Interact.IsOpen("SelectYesno"))
                     boundPurchase = null;
@@ -698,6 +707,7 @@ internal sealed unsafe class Shopper
             Wait(0.2);
             return;
         }
+        orderedHere = true;
         items[index].Select(amount);
         buyWait.Sent();
         // With a receipt to wait for, the line waits for it: a declined or unconfirmed purchase bought nothing.
