@@ -95,8 +95,9 @@ public sealed partial class GroundMap
             if (Ask() is not { } shortest) return null;
             further = Math.Min(SearchLimit, LeastFurther + s.AnyAngle!.Nodes * FurtherShare);
             var its = Weigh(s, shortest, start, filter, rules, ref dry);
-            // No way costs less than the search's least, seen from above, nor, over links or not, than the straight line.
-            if (its - Math.Max(s.AnyAngle!.Floor, Vector3.Distance(start, goal)) <= WorthTaking) return shortest;
+            // No way costs less than the search's least, seen from above, nor, over links or not, than the straight line
+            // between its ends (by the way's own corners: a start put on an upright wall can lie yalms over the corner the way begins at).
+            if (its - Math.Max(s.AnyAngle!.Floor, Vector3.Distance(shortest.Path.Corners[0], shortest.Path.Corners[^1])) <= WorthTaking) return shortest;
             Hold(shortest, its);
             shut = s.Dear;
             for (var tries = 0; tries < MostTries && (dry || s.Dear.Count > 0); tries++)

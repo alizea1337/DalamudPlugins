@@ -367,6 +367,29 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
         Assert.InRange(path.RoutingCost, 75, 75.91f);
     }
 
+    /// <summary>
+    /// From the foot of an upright wall: put on the ground one can stand high up on it, though the way starts at its foot. No way is that long, so it says nothing of
+    /// what the way found may cost: round the box the shorter way goes over a hump, and the longer level one costs less.
+    /// </summary>
+    [Fact]
+    public void FromTheFootOfAWallTheWayIsNoDearerThanDetours()
+    {
+        const float wall = 1.99f; // The same cell as 2: upright.
+        using var map = HandLaid.Map((x, z) => x == wall ? 5 : x is 6 or 7 && z == 11.6f ? 1.4f : 0,
+            [(2, 8), (2, 11.6f), (wall, 10.2f)],
+            [(2, 4), (6, 4), (6, 8), (2, 8)], [(2, 8), (6, 8), (6, 11.6f), (2, 11.6f)], [(2, 11.6f), (6, 11.6f), (6, 16), (2, 16)],
+            [(6, 4), (7, 4), (7, 8), (6, 8)], [(6, 11.6f), (7, 11.6f), (7, 16), (6, 16)],
+            [(7, 4), (12, 4), (12, 8), (7, 8)], [(7, 8), (12, 8), (12, 11.6f), (7, 11.6f)], [(7, 11.6f), (12, 11.6f), (12, 16), (7, 16)]);
+        Vector3 from = new(1.8f, 5, 10), to = new(12, 0, 10);
+        map.WaySearch = WaySearch.Detour;
+        var before = map.FindPath(from, to, 1, 5);
+        map.WaySearch = WaySearch.Polyanya;
+        var now = map.FindPath(from, to, 1, 5);
+
+        Assert.True(now.IsComplete);
+        Assert.True(now.RoutingCost <= before.RoutingCost + 0.02, $"{now.RoutingCost:0.000} where Detour's costs {before.RoutingCost:0.000}");
+    }
+
     /// <summary>Hills of up to 10 yalms, some of them too steep to walk, with a few boxes.</summary>
     private static ZoneScene Hills(int seed)
     {
