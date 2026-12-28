@@ -119,4 +119,19 @@ public class NavAnyAngleSearchTests
         Assert.Equal(SearchEnd.Found, bench.Ask(from, [to]));
         Assert.Equal(cost, bench.Search.Cost);
     }
+
+    [Fact]
+    public void OnceWarmASearchLeavesNoGarbage()
+    {
+        var bench = new Bench(NavPolyanyaTests.Scattered(4, 58, 60), NavPolyanyaTests.Small);
+        Vector3 from = new(1, 0, 1), to = new(57, 0, 57);
+        var (start, goals) = (bench.On(from), new[] { bench.On(to) });
+        var filter = new NavFilter(NavPolyanyaTests.Small);
+        for (var i = 0; i < 3; i++) Assert.Equal(SearchEnd.Found, bench.Search.Find(start.Polygon, from, goals, filter));
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; i++) bench.Search.Find(start.Polygon, from, goals, filter);
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 100);
+    }
 }

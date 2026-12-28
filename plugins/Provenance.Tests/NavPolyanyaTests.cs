@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Ground;
 using Xunit;
@@ -421,5 +423,91 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         map.SearchLimit = 100_000;
         Assert.NotNull(map.FindPath(from, to, rules: new NavRules { Report = reports.Add }).SearchCost);
         Assert.Single(reports);
+    }
+
+    // ---- threads, and what was asked before ----
+
+    private static List<(Vector3 From, Vector3 To, NavRules? Rules)> Questions(GroundMap map, int seed, int count)
+    {
+        var reference = new WayReference(map, y => y < 1);
+        var random = new Random(seed);
+        var rules = new NavRules { StepCosts = NavFixTable.Read("""
+            {"format":1,"builder":1,"zones":{"132":{"entries":[{"id":"rough","kind":"cost","why":"Rough ground","box":{"min":[20,-1,20],"max":[40,1,40]},"factor":3}]}}}
+            """).For(132) };
+        return Enumerable.Range(0, count).Select(i => (reference.Draw(random), reference.Draw(random), i % 4 == 0 ? rules : null)).ToList();
+    }
+
+    private static string Told(GroundPath path) => $"{path.End} {path.SearchCost:R} {path.Searched} {string.Join(" ", path.Corners.Select(c => $"{c.X:R},{c.Y:R},{c.Z:R}"))}";
+
+    [Fact]
+    public void EveryThreadGetsTheAnswerAFreshMapGivesWhateverWasAskedBefore()
+    {
+        var scene = Scattered(6, 58, 60);
+        using var shared = Map(scene, Small);
+        var questions = Questions(shared, 6, 40);
+        // Each asked of a map that was never asked anything.
+        var expected = questions.Select(q =>
+        {
+            using var fresh = Map(scene, Small);
+            return Told(fresh.FindPath(q.From, q.To, 0.05f, 1f, q.Rules));
+        }).ToList();
+        Assert.Contains(expected, e => e.Length > 150);
+
+        var wrong = new ConcurrentQueue<string>();
+        var threads = Enumerable.Range(0, 8).Select(t => new Thread(() =>
+        {
+            var random = new Random(t);
+            for (var n = 0; n < 300; n++)
+            {
+                var i = random.Next(questions.Count);
+                var told = Told(shared.FindPath(questions[i].From, questions[i].To, 0.05f, 1f, questions[i].Rules));
+                if (told != expected[i]) wrong.Enqueue($"{told}\nwhere a fresh map says\n{expected[i]}");
+            }
+        })).ToList();
+        threads.ForEach(t => t.Start());
+        threads.ForEach(t => t.Join());
+
+        Assert.True(wrong.IsEmpty, wrong.FirstOrDefault());
+    }
+
+    [Fact]
+    public void WhilstTilesChangeEveryAnswerIsThatOfTheMapBeforeOrAfter()
+    {
+        ZoneScene one = Scattered(7, 58, 60), other = Scattered(8, 58, 60);
+        using var map = Map(one, Small);
+        using var then = Map(one, Small);
+        var builder = new GroundTileBuilder(Small);
+        var questions = Questions(map, 7, 20);
+        var before = questions.Select(q => Told(then.FindPath(q.From, q.To, 0.5f, 1f, q.Rules))).ToList();
+        then.Add(builder.Build(other, new(1, 1)));
+        var after = questions.Select(q => Told(then.FindPath(q.From, q.To, 0.5f, 1f, q.Rules))).ToList();
+        Assert.NotEqual(before, after);
+        var done = false;
+        var wrong = new ConcurrentQueue<string>();
+        int saw = 0;
+        var threads = Enumerable.Range(0, 4).Select(t => new Thread(() =>
+        {
+            var random = new Random(t);
+            while (!Volatile.Read(ref done))
+            {
+                var i = random.Next(questions.Count);
+                var told = Told(map.FindPath(questions[i].From, questions[i].To, 0.5f, 1f, questions[i].Rules));
+                if (told != before[i] && told != after[i]) wrong.Enqueue(told);
+                else if (told != before[i]) Interlocked.Increment(ref saw);
+            }
+        })).ToList();
+        threads.ForEach(t => t.Start());
+
+        for (var n = 0; n < 100; n++)
+        {
+            // Replacing takes the old tile out and puts the new one in under one lock: nobody sees the hole.
+            map.Add(builder.Build(n % 2 == 0 ? other : one, new(1, 1)));
+            Thread.Sleep(1);
+        }
+        Volatile.Write(ref done, true);
+        threads.ForEach(t => t.Join());
+
+        Assert.True(wrong.IsEmpty, wrong.FirstOrDefault());
+        Assert.True(saw > 0);
     }
 }
