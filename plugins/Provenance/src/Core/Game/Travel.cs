@@ -620,7 +620,6 @@ internal sealed unsafe partial class Travel
         inZoneTeleports = 0;
         choiceMayLand = false;
         arrival.NewTrip(fromArrival);
-        dismountsSeen = DismountsPressed;
         teleportAsk?.Cancel();
         teleportAsk = null;
         heldTeleport = null;
@@ -640,6 +639,7 @@ internal sealed unsafe partial class Travel
         redirectPending = false;
         ResetIndoors(trip: true);
         Current = State.Idle;
+        dismountsSeen = DismountsPressed;
         Note($"trip to {what} in {Place(territory)} (zone {territory}), within {range:0.#} yalms, from {Place(Services.ClientState.TerritoryType)} (zone {Services.ClientState.TerritoryType})"
              + (saved != null ? $"; to the spot saved for {saved.Name}, {Where(saved.Spot)}" : ""));
         if (Services.ClientState.TerritoryType == territory) { Enter(State.WaitingForMap, 90); return; }
