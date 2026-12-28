@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.61.0
+
+**New**
+
+- Added a way to bring back a gathering node that ran out before there was enough: your character uses up as many as four other nodes near it, then looks at the first place again. Until now the material was given up, and every recipe that needs it with it.
+- Added a Logbook section to the bug report.
+
+**Changed**
+
+- Changed what the Logbook does while a timed node is closed: it works on other recipes and comes back a few minutes before the node opens, with a *Craft here* place selected too, and also for a second timed node of the same recipe. With no other recipe left, it gets the other materials for recipes that need that node.
+- Changed the order within ten levels: an item or fish whose time is over in ten minutes, or that it is time to set off for, goes before the others.
+- Changed what happens when a node or fishing spot is no use right now: the Logbook does other entries and tries again later, three times at most.
+- Changed how many Crafting Log recipes are planned together: finished gear that goes to the Armoury Chest no longer counts as a bag slot, so nearly full bags don't shrink the plan to one or two recipes.
+- Changed trips and job changes in the Logbook to fewer of them: parts of one job are made together, monster drops from one zone are hunted in one visit, and Hunting Log targets in the zone you are in go first.
+- Changed the Gathering Log: it now reaches places in zones without an aetheryte.
+
+**Bugs Fixed**
+
+- Fixed a bug that left your character standing next to a closed timed node, or in the house, for up to half an hour with other recipes still to make.
+- Fixed a bug that let the Logbook sell the last of an item you already had after a craft had used some of it.
+- Fixed a bug that made one failed fish or material leave out recipes that don't need it.
+- Fixed a bug that kept your character at a gathering node that no longer reacts, for example with full bags.
+- Fixed a bug that could walk away in the middle of a purchase when a run was stopped, and one that went on after a purchase the game never confirmed.
+- Fixed a bug that made the Logbook gather or buy materials again that it already had, or craft with your own, with *Inventory and crystals* off.
+- Fixed a bug that could make the Logbook craft a recipe twice when the game took a moment to record it.
+- Fixed a bug that could stop a teleport you started yourself.
+- Fixed a bug that made the Fish Guide wait for Resume after a fishing hole had to rest, and one that let no order set out in time for a fish that bites for about a minute and a half.
+- Fixed a bug that sent your character from node to node for a crystal you can't carry any more of.
+
 ## 0.60.0
 
 **New**
