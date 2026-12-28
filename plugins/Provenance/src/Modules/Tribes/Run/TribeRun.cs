@@ -589,7 +589,9 @@ internal sealed unsafe partial class TribeRun : IActivity
             if (Pausing && (gathering || step == Step.Gather))
             {
                 gatherer.Tick();
-                if (!gatherer.OnNode && !Services.Condition[ConditionFlag.Gathering]) PauseNow();
+                // It failed as it finished: a window it couldn't close is the player's now, anything else shows again on Resume.
+                if (gatherer.NeedsReview) Stop(gatherer.Failure, problem: true);
+                else if (gatherer.Failure != null || !gatherer.OnNode && !Services.Condition[ConditionFlag.Gathering]) PauseNow();
                 return;
             }
             if (Pausing && step is Step.Tour or Step.Unlock && stepper.MidFight)
@@ -970,6 +972,7 @@ internal sealed unsafe partial class TribeRun : IActivity
     {
         gatherer.Tick();
         Status = gatherer.Status;
+        if (gatherer.NeedsReview) { Stop(gatherer.Failure, problem: true); return; }
         if (gatherer.Failure is { } why)
         {
             Log(L($"Gathering crystals: {why}"), true);
@@ -2097,6 +2100,7 @@ internal sealed unsafe partial class TribeRun : IActivity
         gatherer.Tick();
         if (stepper.State == StepperState.NeedsGather) stepper.Tick();
         Status = gatherer.Status;
+        if (gatherer.NeedsReview) { Stop(gatherer.Failure, problem: true); return; }
         if (gatherer.Failure is { } why)
         {
             StopGatherer();

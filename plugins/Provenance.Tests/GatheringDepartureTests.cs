@@ -15,6 +15,27 @@ public sealed class GatheringDepartureTests
         Assert.Equal(LeaveGathering.CloseGathering, departure.Next(Start.AddSeconds(4), safe: true, true, true, false, 31));
     }
 
+    [Fact]
+    public void A_window_that_closed_while_the_game_was_busy_lends_nothing_to_the_next_one()
+    {
+        var departure = new GatheringDeparture(Start, new GatheringInteraction(31, Start));
+        departure.Next(Start.AddSeconds(1), safe: false, onNode: true, gathering: true, collectable: false, 31);
+        Assert.Equal(LeaveGathering.Wait, departure.Next(Start.AddSeconds(2), safe: false, onNode: false, gathering: false, collectable: false, 31));
+
+        // The player opened the same node again.
+        Assert.Equal(LeaveGathering.NeedsReview, departure.Next(Start.AddSeconds(3), safe: true, onNode: true, gathering: true, collectable: false, 31));
+    }
+
+    [Fact]
+    public void A_moment_in_which_nothing_can_be_read_says_nothing_about_the_window()
+    {
+        var departure = new GatheringDeparture(Start, new GatheringInteraction(31, Start));
+        departure.Next(Start.AddSeconds(1), safe: false, onNode: true, gathering: true, collectable: false, 31);
+        departure.Next(Start.AddSeconds(2), safe: false, onNode: false, gathering: false, collectable: false, null, readable: false);
+
+        Assert.Equal(LeaveGathering.CloseGathering, departure.Next(Start.AddSeconds(3), safe: true, onNode: true, gathering: true, collectable: false, 31));
+    }
+
     private static readonly DateTimeOffset Start = DateTimeOffset.UnixEpoch;
 
     [Fact]

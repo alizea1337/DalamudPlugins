@@ -149,7 +149,15 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
             pendingFailure = gatherer.Failure;
             current = null;
         }
-        else if (gatherer.Failure is { } why) { pendingFailure = why; TryLater = gatherer.TryAgain.Count > 0; Failed(current.Id, site.BaseId); RequestStop(); }
+        else if (gatherer.Failure is { } why)
+        {
+            pendingFailure = why;
+            Failed(current.Id, site.BaseId);
+            // Another place to gather it that hasn't been tried is worth another go, whatever was wrong with this one.
+            TryLater = gatherer.TryAgain.Count > 0 || new GatheringSurvey(core, core.Plans.Catalog!, failedGroups)
+                .Inspect(current, GameState.ScheduleNow).Site is { } next && !failedGroups[current.Id].Contains(next.BaseId);
+            RequestStop();
+        }
         else if (gatherer.Waiting && site.Timed && !Eorzea.IsUp(site.Mask, GameState.ScheduleNow))
         { WindowClosed = true; RequestStop(); }
     }

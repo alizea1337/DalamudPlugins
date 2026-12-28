@@ -277,6 +277,9 @@ internal sealed partial class CompanyPreparation
                 fisher!.Tick();
                 if (fisher.Busy || step == Step.Fish && !fisher.IsPaused && fisher.Failure == null) return;
                 break;
+            case Step.Gather when gatherer.NeedsReview:
+                End(gatherer.Failure, review: true);
+                return;
             case Step.Gather when gatherer.Failure == null && (gatherer.OnNode || gatherer.UpkeepBusy):
                 gatherer.Tick();
                 return;

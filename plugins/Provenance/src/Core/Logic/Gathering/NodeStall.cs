@@ -11,7 +11,7 @@ internal sealed class NodeStall
     /// <summary>Longer than any row of actions that leaves the node as it is (six buffs before the first gather take about 15 s).</summary>
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(45);
 
-    /// <summary>Looks at the node come at least this often; more time than that in between (a busy game) doesn't count.</summary>
+    /// <summary>Looks at the node come at least this often. Of a longer time in between (a busy game) only this much counts.</summary>
     private static readonly TimeSpan Between = TimeSpan.FromSeconds(3);
 
     private (int Integrity, int Collectability, DateTime Since, DateTime Seen)? last;
@@ -25,7 +25,7 @@ internal sealed class NodeStall
             return false;
         }
         var away = now - seen.Seen;
-        seen = seen with { Seen = now, Since = away > Between ? seen.Since + away : seen.Since };
+        seen = seen with { Seen = now, Since = away > Between ? seen.Since + away - Between : seen.Since };
         last = seen;
         return now - seen.Since >= Limit;
     }

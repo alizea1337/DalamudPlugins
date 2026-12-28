@@ -331,7 +331,7 @@ internal sealed partial class RunEngine
 
     private TimeSpan HandBackLead(TimeSpan next)
         => HostedWait.LeadBefore(next, WindowLead, fishWaits.Where(f => f.Value is { } w && w != TimeSpan.MaxValue && !Fish.Unreachable.Contains(f.Key))
-            .Select(f => (f.Value!.Value, FishLead(f.Key))));
+            .Select(f => (f.Value!.Value, Fish.LeadFor(f.Key))));
 
     /// <summary>
     /// A scrip round with only closed timed nodes left, the next one opening well beyond the lead, and enough gathered to
@@ -399,7 +399,7 @@ internal sealed partial class RunEngine
             var timed = Timed(t);
             var fish = t.Supply == Supply.Fish;
             var wait = fish ? FishWait(id) : timed ? LandWait(id, now) ?? TimeSpan.MaxValue : (TimeSpan?)null;
-            if (orderSpace.Active && fish && wait <= FishLead(id)) wait = TimeSpan.Zero;
+            if (orderSpace.Active && fish && wait <= Fish.LeadFor(id)) wait = TimeSpan.Zero;
             // Both qualities share the count; an HQ result or a by-catch fish may still open a stack of its own.
             var hq = GameState.BagCount(id, true);
             var fits = orderSpace.Active && wait != null && left > 0

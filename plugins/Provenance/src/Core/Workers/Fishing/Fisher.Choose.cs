@@ -82,13 +82,17 @@ internal sealed partial class Fisher
     /// <summary>
     /// How early before a fish's window the fisher wants to be at work: <see cref="FishingSettings.WindowLeadMinutes"/>
     /// plus catching the fish Fisher's Intuition needs, at least as early as the angler starts on them before the
-    /// window (<see cref="SpotChoice.Lead"/>). Zero for an item that isn't a known fish.
+    /// window (<see cref="SpotChoice.Lead"/>), and the trip there. Zero for an item that isn't a known fish.
     /// </summary>
     public TimeSpan LeadFor(uint itemId)
         => core.Plans.Catalog?.Gather.Fish(itemId) is { } f ? Lead(f) : TimeSpan.Zero;
 
+    /// <summary>The trip to a fishing hole. A single catch's trip is worked out for its spot instead (<see cref="SpotChoice.ForOneCatch"/>).</summary>
+    private static readonly TimeSpan Trip = TimeSpan.FromMinutes(1.5);
+
     private TimeSpan Lead(FishInfo f)
-        => SpotChoice.Lead(f, Settings.WindowLeadMinutes, Data.Fish, 60.0 / Math.Max(0.2, core.Config.Timings.FishPerMinute));
+        => SpotChoice.Lead(f, Settings.WindowLeadMinutes, Data.Fish, 60.0 / Math.Max(0.2, core.Config.Timings.FishPerMinute))
+            + (SingleCatch ? TimeSpan.Zero : Trip);
 
     private FishPlaces Places(uint itemId)
     {

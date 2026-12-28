@@ -58,8 +58,10 @@ internal sealed class GatheringSurvey
         if (first.Site == null) return other.Site == null && first.Opportunity.Blocked != other.Opportunity.Blocked
             ? Block($"{first.Opportunity.Blocked} {other.Opportunity.Blocked}") : other;
         if (other.Site == null) return first;
-        var a = (first.Opportunity.OpensAt ?? now, first.Opportunity.TravelCost);
-        var b = (other.Opportunity.OpensAt ?? now, other.Opportunity.TravelCost);
+        // As within a job: a place that failed for this entry comes last.
+        var tried = failed.GetValueOrDefault(entry.Id);
+        var a = (tried?.Contains(first.Site.Value.BaseId), first.Opportunity.OpensAt ?? now, first.Opportunity.TravelCost);
+        var b = (tried?.Contains(other.Site.Value.BaseId), other.Opportunity.OpensAt ?? now, other.Opportunity.TravelCost);
         return a.CompareTo(b) <= 0 ? first : other;
     }
 

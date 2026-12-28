@@ -89,7 +89,7 @@ internal sealed partial class RunEngine
         {
             if (Fish.WindowDestination(fish.ItemId) is not { } pool) return new(outbound, null, Settings.TravelAhead);
             // The fisher may need to catch other fish before the window opens.
-            var extra = FishLead(fish.ItemId) - WindowLead;
+            var extra = Fish.LeadFor(fish.ItemId) - WindowLead;
             return new(outbound, BackTo(pool.Territory, pool.Position) + (extra > TimeSpan.Zero ? extra : TimeSpan.Zero), Settings.TravelAhead);
         }
         return new(outbound, land is { } node ? BackTo(node.Spot.TerritoryId, node.Spot.Position) : null, Settings.TravelAhead);

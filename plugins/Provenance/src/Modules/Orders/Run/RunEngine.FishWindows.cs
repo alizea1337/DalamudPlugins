@@ -28,22 +28,15 @@ internal sealed partial class RunEngine
         return best;
     }
 
-    /// <summary>A fish with a window that bites now, or soon enough that the fisher should take over (<see cref="FishLead"/>).</summary>
+    /// <summary>A fish with a window that bites now, or soon enough that the fisher should take over (<see cref="Core.Workers.Fishing.Fisher.LeadFor"/>).</summary>
     private (uint ItemId, TimeSpan Wait)? DueFish()
     {
         (uint ItemId, TimeSpan Wait)? best = null;
         foreach (var (id, wait) in fishWaits)
-            if (wait is { } w && w != TimeSpan.MaxValue && w <= FishLead(id) && !Fish.Unreachable.Contains(id) && (best is not { } b || w < b.Wait))
+            if (wait is { } w && w != TimeSpan.MaxValue && w <= Fish.LeadFor(id) && !Fish.Unreachable.Contains(id) && (best is not { } b || w < b.Wait))
                 best = (id, w);
         return best;
     }
-
-    /// <summary>
-    /// How early the fisher takes over for a fish with a window: its own lead (the minutes to be at the spot
-    /// before it opens, and catching the fish for Fisher's Intuition first, as early as the angler starts on them;
-    /// <see cref="Core.Workers.Fishing.Fisher.LeadFor"/>) and the trip there.
-    /// </summary>
-    private TimeSpan FishLead(uint itemId) => Fish.LeadFor(itemId) + FishTrip;
 
     /// <summary>Asks the fisher when each fish still needed bites, and when the last of them can be in.</summary>
     private void UpdateFishWaits()

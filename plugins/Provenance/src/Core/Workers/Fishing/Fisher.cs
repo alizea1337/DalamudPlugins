@@ -480,7 +480,8 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// <summary>Paused at once when nothing is out; otherwise reels in (and leaves an open window) first.</summary>
     private void PauseOnceIn()
     {
-        if (SomethingOut)
+        // A node clicked a moment ago can still open, wherever the search has moved on to: its claim runs out first.
+        if (SomethingOut || SpearClaimed)
         {
             Settle(Step.Paused);
             Status = L("Pausing");

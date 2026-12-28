@@ -388,7 +388,7 @@ internal sealed unsafe class Gatherer
             && !c[ConditionFlag.LoggingOut];
         var safe = readable && !c[ConditionFlag.ExecutingGatheringAction] && !Scene.Busy;
         var action = departure.Next(now, safe, readable && c[ConditionFlag.Gathering], readable && Interact.IsOpen("Gathering"),
-            readable && Interact.IsOpen("GatheringMasterpiece"), readable ? Services.Targets.Target?.GameObjectId : null);
+            readable && Interact.IsOpen("GatheringMasterpiece"), readable ? Services.Targets.Target?.GameObjectId : null, readable);
         if (action == LeaveGathering.CloseCollectable) Interact.Close("GatheringMasterpiece");
         else if (action == LeaveGathering.CloseGathering) Interact.Close("Gathering");
         return action;
@@ -438,7 +438,11 @@ internal sealed unsafe class Gatherer
                 Fail(GatheringDeparture.ManualClose);
                 return;
             }
-            if (protect && (access == NodeAccess.Pending || open && !OnNode)) return;
+            if (protect && (access == NodeAccess.Pending || open && !OnNode))
+            {
+                if (open && BusyTooLong()) LeaveAndFail(L("The game stayed busy at the node."));
+                return;
+            }
         }
         if (instanceTrip.Busy)
         {
@@ -529,7 +533,8 @@ internal sealed unsafe class Gatherer
         var here = Services.ClientState.TerritoryType;
         var unlocked = Teleporter.Unlocked();
         var reach = new Dictionary<uint, bool>();
-        bool CanReach(uint t) => reach.TryGetValue(t, out var r) ? r : reach[t] = Teleporter.CanReach(t);
+        // A single visit sets off from here, now: a zone only its border leads into counts, as in the survey that chose it.
+        bool CanReach(uint t) => reach.TryGetValue(t, out var r) ? r : reach[t] = Teleporter.CanReach(t, fromHere: visit != null);
 
         var candidates = new List<(GatherTarget Target, GatherPoint Point, long Score)>();
         var closed = new List<(uint Item, TimeSpan? Opens)>();
@@ -1483,9 +1488,16 @@ internal sealed unsafe class Gatherer
 
     // ------------------------------------------------------------------ inside a node
 
-    /// <summary>Since when the game has had scene tasks pending at the node (default: none).</summary>
+    /// <summary>Since when the game has been busy at the open node (default: it isn't).</summary>
     private DateTime nodeBusySince;
     private static readonly TimeSpan NodeBusyFor = TimeSpan.FromSeconds(30);
+
+    /// <summary>The game has kept the character from working its open node for <see cref="NodeBusyFor"/>.</summary>
+    private bool BusyTooLong()
+    {
+        if (nodeBusySince == default) nodeBusySince = DateTime.UtcNow;
+        return DateTime.UtcNow - nodeBusySince > NodeBusyFor;
+    }
 
     /// <summary>A failure at an open node is only said once the node is closed: whoever hears of it goes on to the next thing from there.</summary>
     private void LeaveAndFail(string why)
@@ -1507,12 +1519,10 @@ internal sealed unsafe class Gatherer
     private void WorkNode()
     {
         var c = Services.Condition;
-        if (c[ConditionFlag.ExecutingGatheringAction] || c[ConditionFlag.Casting]) { Wait(0.1); return; }
-        // A slot is a callback to the node's window: never while the game has scene tasks pending, and not for ever.
-        if (Scene.Busy)
+        // A slot is a callback to the node's window: never while the game has scene tasks pending or an action runs, and not for ever.
+        if (c[ConditionFlag.ExecutingGatheringAction] || c[ConditionFlag.Casting] || Scene.Busy)
         {
-            if (nodeBusySince == default) nodeBusySince = DateTime.UtcNow;
-            else if (DateTime.UtcNow - nodeBusySince > NodeBusyFor) { LeaveAndFail(L("The game stayed busy at the node.")); return; }
+            if (BusyTooLong()) { LeaveAndFail(L("The game stayed busy at the node.")); return; }
             Wait(0.1);
             return;
         }
@@ -1545,6 +1555,7 @@ internal sealed unsafe class Gatherer
         if (slot == null || (visit != null && !wantHidden && slot.ItemId != current?.ItemId))
         {
             Interact.Close("Gathering");
+            lastIntegrity = -1; // left, not used up: it stays where it is
             Wait(1);
             return;
         }
@@ -1610,7 +1621,7 @@ internal sealed unsafe class Gatherer
     /// </summary>
     private (bool UseSkills, GatherSlot? Slot) PickSlot(List<GatherSlot> slots)
     {
-        bool Fits(GatherSlot s) => GameState.BagCount(s.ItemId) < 9999 - Math.Max(1, s.Yield);
+        bool Fits(GatherSlot s) => GameState.BagCount(s.ItemId) + Math.Max(1, s.Yield) <= 9999;
         bool Wanted(GatherSlot s) => targets.Any(t => t.ItemId == s.ItemId && left(t) > 0) && Fits(s);
         if (rareOpenedAt.HasValue && visit == null)
         {
@@ -1625,8 +1636,8 @@ internal sealed unsafe class Gatherer
         if (slots.FirstOrDefault(Wanted) is { } other) return (true, other);
         if (!reviving && current is { } c2 && slots.FirstOrDefault(s => s.ItemId == c2.ItemId && Fits(s)) is { } same)
             return (false, same);
-        var take = NodeRevival.Filler(slots.Where(s => !s.Collectable).Select(s => s.ItemId).ToList(), Items.IsCrystal, GameState.BagCount,
-            roomForNew: !reviving || Stock.FreeSlots() > core.Config.Security.MinFreeSlots + 1);
+        var take = NodeRevival.Filler(slots.Where(s => !s.Collectable).Select(s => s.ItemId).ToList(), Items.IsCrystal,
+            i => GameState.BagCount(i, false), roomForNew: !reviving || Stock.FreeSlots() > core.Config.Security.MinFreeSlots + 1);
         return (false, take == 0 ? null : slots.First(s => s.ItemId == take));
     }
 
@@ -1790,6 +1801,7 @@ internal sealed unsafe class Gatherer
         if (next == Step.Gear && node is { Timed: true }) timedGear.Reset();
         if (next == Step.Gear) gearCombatTime = default;
         if (next != Step.Interact) EndGpWait();
+        nodeBusySince = default;
         step = next;
         stepSince = DateTime.UtcNow;
         Wait(wait);

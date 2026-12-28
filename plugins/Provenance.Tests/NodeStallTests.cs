@@ -41,15 +41,25 @@ public sealed class NodeStallTests
     }
 
     [Fact]
-    public void Time_in_which_nobody_looked_at_the_node_does_not_count()
+    public void A_long_time_in_which_nobody_looked_at_the_node_hardly_counts()
     {
         var stall = new NodeStall();
         stall.Stuck(4, 0, Now);
         var back = Now + NodeStall.Limit; // the game was busy, or the rotation was being worked out
 
-        Assert.False(stall.Stuck(4, 0, back));
-        for (var s = 1; s < (int)NodeStall.Limit.TotalSeconds; s++) Assert.False(stall.Stuck(4, 0, back.AddSeconds(s)));
+        Assert.False(StuckAfter(stall, 4, 0, back, NodeStall.Limit - TimeSpan.FromSeconds(5)));
         Assert.True(stall.Stuck(4, 0, back + NodeStall.Limit));
+    }
+
+    /// <summary>A game that is only ever calm for a moment: the node is as stuck, it takes a little longer to tell.</summary>
+    [Fact]
+    public void A_node_seen_only_now_and_then_is_stuck_too()
+    {
+        var stall = new NodeStall();
+        var at = Now;
+        while (!stall.Stuck(4, 0, at) && at < Now + TimeSpan.FromMinutes(5)) at = at.AddSeconds(4);
+
+        Assert.InRange(at - Now, NodeStall.Limit, NodeStall.Limit * 1.5);
     }
 
     [Fact]

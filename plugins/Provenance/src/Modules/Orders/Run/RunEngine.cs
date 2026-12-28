@@ -158,8 +158,6 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private static readonly TimeSpan ReelInPatience = TimeSpan.FromMinutes(2);
     /// <summary>After fishing stops with the rod out, the fisher keeps its ticks this long to reel in.</summary>
     private static readonly TimeSpan WindDown = TimeSpan.FromSeconds(30);
-    /// <summary>The trip to a fishing hole, on top of the fisher's lead, when deciding to go for a fish window.</summary>
-    private static readonly TimeSpan FishTrip = TimeSpan.FromMinutes(1.5);
 
     /// <summary>The worker ticked every frame in the gathering stage.</summary>
     private Worker worker = Worker.Land;
