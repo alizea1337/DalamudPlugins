@@ -58,7 +58,11 @@ internal sealed class TileViewBuilder(DtNavMesh mesh, Func<TileCoord, bool> has)
         for (var p = 0; p < count; p++)
             for (var k = rings[p]; k < rings[p + 1]; k++) Turn(rings, own, p, k);
         foreach (var at in folded)
+        {
             for (var k = 0; k < points.Count; k++) if (Flat.Distance(points[k], at) < Same) turnings[k] = Turning.Corner;
+            for (var p = 0; p < count; p++)
+                for (var k = rings[p]; k < rings[p + 1]; k++) if (Flat.Distance(points[pieces[k].A], at) < Same) kinds[p] |= Kind.Folded;
+        }
         return new TileView
         {
             Points = points.ToArray(), Turnings = turnings.ToArray(), Arriving = arriving.ToArray(), Pieces = pieces.ToArray(), Rings = rings, Kinds = kinds,

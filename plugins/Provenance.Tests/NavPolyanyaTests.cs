@@ -225,6 +225,23 @@ public class NavPolyanyaTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The same at a point, (32, 12), where another piece of ground touches the one with the two sheets: that one has no corner there, and the ways onto either sheet have to know it as
+    /// the corner of their own ground.
+    /// </summary>
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public void AWayTurnsOntoEitherOfTwoSheetsWhereOtherGroundTouchesToo(bool longFirst)
+    {
+        (float, float)[] longer = [(32, 8), (38, 8), (38, 20), (32, 20)], shorter = [(32, 8), (36, 8), (36, 12), (32, 12)];
+        using var map = HandLaid.Map([(32, 12), (30, 16), (26, 16), (26, 13)], [(26, 8), (32, 8), (32, 12), (26, 11.6f)], longFirst ? longer : shorter, longFirst ? shorter : longer);
+        Vector3 from = new(27, 0, 9), to = new(33, 0, 19);
+        var paper = Vector2.Distance(new(27, 9), new(32, 12)) + Vector2.Distance(new(32, 12), new(33, 19));
+
+        Assert.Equal(paper, map.FindPath(from, to, 0.1f, 1f).SearchCost!.Value, 0.001);
+        Assert.Equal(paper, map.FindPath(to, from, 0.1f, 1f).SearchCost!.Value, 0.001);
+    }
+
+    /// <summary>
     /// Recast can leave a small triangle the wrong way round, folded over the polygon beside it (one in each of zones 153, 180, 398 and 401): at one of its
     /// corners, (120.2, 4.6), two walls then leave and none comes in.
     /// </summary>
@@ -240,6 +257,119 @@ public class NavPolyanyaTests(ITestOutputHelper output)
 
         Assert.Equal(paper, map.FindPath(from, to).Length, 0.01);
         Assert.Equal(paper, map.FindPath(to, from).Length, 0.01);
+    }
+
+    /// <summary>The two ways between two points, held against Detour's: never dearer, whichever way round the polygons were given.</summary>
+    private static void HoldsAgainstDetour(GroundMap map, Vector3 from, Vector3 to, float reach = 0.3f)
+    {
+        foreach (var (a, b) in new[] { (from, to), (to, from) })
+        {
+            map.WaySearch = WaySearch.Detour;
+            var before = map.FindPath(a, b, reach, 1f);
+            map.WaySearch = WaySearch.Polyanya;
+            var now = map.FindPath(a, b, reach, 1f);
+            Assert.True(before.IsComplete && now.IsComplete, $"{a} to {b}: {before}, {now}");
+            Assert.True(now.RoutingCost <= before.RoutingCost + 0.01, $"{a} to {b}: {now.RoutingCost} by {string.Join(" ", now.Corners)}, where Detour's costs {before.RoutingCost} by {string.Join(" ", before.Corners)}");
+        }
+    }
+
+    /// <summary>
+    /// A landing with two decks on the same stretch of its border (x 32), one climbing away from it and one falling away. From deck to deck one has to come
+    /// to the landing and turn back: there is no straight way, though seen from above one lies right over the other.
+    /// </summary>
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public void FromOneDeckToTheOtherTheWayComesToTheLandingBothHangOn(bool upperFirst)
+    {
+        // The lower deck is a cell wider, so that the two can be told apart by where their corners lie.
+        static float High(float x, float z) => x > 31.9f ? 20 : z is > 3.9f and < 8.1f ? 20 + (32 - x) / 2 : 20 - (32 - x) / 2;
+        (float, float)[] upper = [(16, 4), (32, 4), (32, 8), (16, 8)], lower = [(16, 3.8f), (32, 3.8f), (32, 8.2f), (16, 8.2f)];
+        using var map = HandLaid.Map(High, upperFirst ? upper : lower, upperFirst ? lower : upper, [(32, 2), (40, 2), (40, 10), (32, 10)]);
+        var random = new Random(1);
+        for (var i = 0; i < 200; i++)
+        {
+            Vector3 below = new(17 + 14 * random.NextSingle(), 0, 4.3f + 3.4f * random.NextSingle()), above = new(17 + 14 * random.NextSingle(), 0, 4.3f + 3.4f * random.NextSingle());
+            below.Y = 20 - (32 - below.X) / 2;
+            above.Y = 20 + (32 - above.X) / 2;
+
+            HoldsAgainstDetour(map, below, above, 0.1f);
+
+            foreach (var way in new[] { map.FindPath(below, above, 0.1f, 1f), map.FindPath(above, below, 0.1f, 1f) })
+                Assert.True(way.Corners.Max(c => c.X) > 31.9f, $"{below} to {above} straight through the deck: {string.Join(" ", way.Corners)}");
+        }
+    }
+
+    /// <summary>
+    /// Two sheets side by side on a landing's border (x 32) that only touch, in (32, 12), one there two yalms over the other: each fits the landing somewhere along its
+    /// edge, so the map joins both to it. From one to the other one goes by the bridge behind them.
+    /// </summary>
+    [Fact]
+    public void WhereTwoSheetsTouchFarOverEachOtherTheWayDoesNotTurnThere()
+    {
+        (float, float)[] left = [(20, 0), (32, 0), (32, 12), (20, 12), (20, 11)], right = [(20, 12.4f), (32, 12), (32, 24), (20, 24), (20, 13.4f)], bridge = [(18, 11), (20, 11), (20, 12), (20, 12.4f), (20, 13.4f), (18, 13.4f)];
+        using var map = HandLaid.Map((polygon, x, z) => (x, z) != (32, 12) ? 20 : polygon == 0 ? 21 : polygon == 1 ? 19 : 20, left, right, bridge, [(32, 0), (40, 0), (40, 24), (32, 24)]);
+        Vector3 from = new(26, 20, 11), to = new(26, 20, 13);
+
+        HoldsAgainstDetour(map, from, to, 0.1f);
+
+        Assert.All(map.FindPath(from, to, 0.1f, 1f).Corners.Concat(map.FindPath(to, from, 0.1f, 1f).Corners), c => Assert.InRange(c.X, 18, 26.01f));
+    }
+
+    /// <summary>
+    /// The same with a long way round on level ground from the one to the other. It costs just what it is long, so nothing but what the search knows it passed over says that Detour's, by the
+    /// border, is the shorter: over one stretch where both hang on it, or round the point where they touch.
+    /// </summary>
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public void BesideALongWayRoundTheWayByTheBorderIsNotForgotten(bool touching)
+    {
+        using var map = touching
+            ? HandLaid.Map((polygon, x, z) => (x, z) != (32, 12) ? 20 : polygon == 0 ? 20.4f : polygon == 1 ? 19.6f : 20, [(20, 10), (32, 10), (32, 12), (20, 12)], [(20, 12.4f), (32, 12), (32, 14), (20, 14)],
+                [(2, 10), (20, 10), (20, 12), (2.2f, 12), (2, 12)], [(2, 12), (2.2f, 12), (2.2f, 12.4f), (2, 12.4f)], [(2, 12.4f), (2.2f, 12.4f), (20, 12.4f), (20, 14), (2, 14)], [(32, 10), (40, 10), (40, 14), (32, 14)])
+            : HandLaid.Map([(24, 4), (32, 4), (32, 8), (24, 8)], [(16, 4.4f), (32, 4.4f), (32, 7), (16, 7)], [(24, 8), (32, 8), (32, 12), (24, 12)], [(12, 8), (16, 8), (24, 8), (24, 12), (12, 12)],
+                [(12, 4.4f), (16, 4.4f), (16, 7), (16, 8), (12, 8)], [(32, 3), (40, 3), (40, 8), (32, 8)]);
+
+        if (touching) HoldsAgainstDetour(map, new(30, 20, 11), new(30, 20, 13), 0.1f);
+        else HoldsAgainstDetour(map, new(31, 0, 7.7f), new(23, 0, 5.7f), 0.1f);
+    }
+
+    /// <summary>The same on level ground, where only the length can be wrong: in over the border (z 32) and out again over the same stretch, a corner nearer than the one that ends the wall.</summary>
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public void InAndOutOverOneStretchOfABorderTheWayIsNoDearerThanDetours(bool turned)
+    {
+        (float, float)[][] ground = [[(41, 30), (48, 29.8f), (47.8f, 32), (42.4f, 32)], [(48, 29.8f), (49.6f, 30), (50, 32), (47.8f, 32)], [(49.6f, 30), (64, 29.4f), (64, 32), (50, 32)],
+            [(40.4f, 26), (46.4f, 26), (46.4f, 32), (40.4f, 32)], [(44, 32), (57.8f, 32), (57.4f, 35)]];
+        using var map = HandLaid.Map(turned ? ground.Reverse().ToArray() : ground);
+
+        HoldsAgainstDetour(map, new(57.69527f, 0, 30.075827f), new(44.42879f, 0, 31.0899f));
+    }
+
+    /// <summary>Two pieces of ground that touch in a corner of a folded polygon, (47.2, 37.4): what gets to that point on the one says nothing of the other.</summary>
+    [Fact]
+    public void PastTheCornerOfAFoldedPolygonTheWayIsNoDearerThanDetours()
+    {
+        using var map = HandLaid.Map([(32, 38.4f), (47.2f, 37.4f), (47.2f, 64), (32, 64)], [(47.2f, 32), (47.4f, 32), (47.4f, 37.2f)], [(47.2f, 32), (47.4f, 37.2f), (47.2f, 37.4f)],
+            [(47.2f, 37.4f), (47.4f, 37.2f), (47.4f, 64), (47.2f, 64)], [(47.4f, 37.2f), (64, 38), (64, 64), (47.4f, 64)], [(47.2f, 37.4f), (32, 38.4f), (39.6f, 51)], [(64, 52.2f), (84.2f, 51.8f), (84.8f, 61), (64, 61.4f)],
+            [(64, 61.4f), (84.8f, 61), (85.4f, 64)], [(64, 61.4f), (85.4f, 64), (64, 64)], [(84.2f, 51.8f), (91.4f, 52.6f), (91.2f, 61.6f), (84.8f, 61)], [(84.8f, 61), (91.2f, 61.6f), (90.2f, 64), (85.4f, 64)],
+            [(91.2f, 61.6f), (96, 61.4f), (96, 64), (90.2f, 64)]);
+
+        HoldsAgainstDetour(map, new(93.19099f, 0, 62.938538f), new(40.355873f, 0, 43.519066f));
+    }
+
+    /// <summary>The start lies in the folded polygon itself, the one with the corner (15.4, 2.4); the polygons far from it only make the map take that one for the start's.</summary>
+    [Fact]
+    public void OutOfAFoldedPolygonTheWayIsNoDearerThanDetours()
+    {
+        using var map = HandLaid.Map([(0, 0), (1.6f, 0), (1.4f, 1.6f), (0, 1.2f)], [(0, 1.2f), (1.4f, 1.6f), (1.4f, 4.2f), (0, 4.2f)], [(0, 4.2f), (1.4f, 4.2f), (1.8f, 4.6f), (0, 4.6f)], [(0, 4.6f), (1.8f, 4.6f), (1.4f, 32), (0, 32)],
+            [(1.4f, 1.6f), (22.6f, 1.2f), (22.4f, 4.2f)], [(1.4f, 1.6f), (22.4f, 4.2f), (1.4f, 4.2f)], [(1.4f, 4.2f), (22.4f, 4.2f), (22.6f, 4.6f), (1.8f, 4.6f)], [(1.8f, 4.6f), (22.6f, 4.6f), (23, 32), (1.4f, 32)],
+            [(22.2f, 0), (24.6f, 0), (25.4f, 1.4f), (22.6f, 1.2f)], [(22.6f, 1.2f), (25.4f, 1.4f), (24.6f, 4.2f)], [(22.6f, 1.2f), (24.6f, 4.2f), (22.4f, 4.2f)], [(22.4f, 4.2f), (24.6f, 4.2f), (25, 4.6f)],
+            [(22.4f, 4.2f), (25, 4.6f), (22.6f, 4.6f)], [(22.6f, 4.6f), (25, 4.6f), (25, 32)], [(22.6f, 4.6f), (25, 32), (23, 32)], [(25, 4.6f), (32, 4.6f), (32, 32), (25, 32)],
+            [(22.6f, 1.2f), (1.4f, 1.6f), (15.4f, 2.4f)], [(32, 12.4f), (51.4f, 11.4f), (46.6f, 14.6f), (32, 14.6f)], [(32, 14.6f), (46.6f, 14.6f), (46.2f, 32)], [(46.6f, 14.6f), (64, 14), (64, 32)],
+            [(46.6f, 14.6f), (64, 32), (46.2f, 32)], [(64, 26.8f), (77.6f, 28.2f), (75.6f, 32), (64, 32)], [(64, 32), (75.8f, 32), (76.8f, 59.8f)], [(75.8f, 32), (81.4f, 32), (81.2f, 60.4f), (76.8f, 59.8f)]);
+
+        HoldsAgainstDetour(map, new(14.833901f, 0, 2.1009881f), new(23.138023f, 0, 13.325701f));
+        HoldsAgainstDetour(map, new(14.833901f, 0, 2.1009881f), new(78.83483f, 0, 57.16906f));
     }
 
     /// <summary>

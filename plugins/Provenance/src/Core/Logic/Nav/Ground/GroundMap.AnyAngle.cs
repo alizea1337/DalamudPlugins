@@ -16,8 +16,8 @@ public sealed partial class GroundMap
     /// </summary>
     private const double WorthTaking = 0.01;
     /// <summary>
-    /// The corridor pulled tight may be this much longer, in yalms, than the search says: Detour's rounding of a shared stretch (an eighth of a
-    /// yalm at most) moves a corner a little. More than that is another corner (<see cref="OwnLine"/>).
+    /// The corridor pulled tight may be this much longer or shorter, in yalms, than the search says: Detour's rounding of a shared stretch (an eighth of a
+    /// yalm at most) moves a corner a little. More than that is another line (<see cref="OwnLine"/>).
     /// </summary>
     private const double Astray = 0.1;
     /// <summary>
@@ -71,10 +71,13 @@ public sealed partial class GroundMap
     /// <list type="bullet">
     /// <item>Slopes: Detour is asked as well, and the cheaper by today's price is taken (<see cref="Weigh"/>). That price goes straight from corner to
     /// corner, so up and down again between two of them costs nothing, for either way.</item>
+    /// <item>Two sheets of ground on one stretch of a tile's border, and a polygon folded over its neighbour: where a way by them could be the shortest, Detour is asked as well
+    /// (<see cref="AnyAngleSearch.Floor"/>).</item>
     /// <item>Water, shipped and learned costs: before that the search is asked again to keep off the polygons that made its way dear.</item>
     /// <item>A line to keep away from: Detour's way, and the shortest over no other dear ground than that one crosses.</item>
     /// </list>
-    /// So no way is dearer than Detour's, though it need not be the cheapest there is.
+    /// So no way is dearer than Detour's, though it need not be the cheapest there is. (Dearer than one of Detour's over a spot one got stuck at over and over it may be, on purpose:
+    /// <see cref="StuckAgain"/>.)
     /// </remarks>
     private Way? AnyAngle(Searcher s, long startRef, Vector3 start, long goalRef, Vector3 goal, NavFilter filter, NavRules? rules)
     {
@@ -92,8 +95,8 @@ public sealed partial class GroundMap
             if (Ask() is not { } shortest) return null;
             further = Math.Min(SearchLimit, LeastFurther + s.AnyAngle!.Nodes * FurtherShare);
             var its = Weigh(s, shortest, start, filter, rules, ref dry);
-            // No way costs less than that seen from above, nor, over links or not, than the straight line.
-            if (its - Math.Max(s.AnyAngle!.Cost, Vector3.Distance(start, goal)) <= WorthTaking) return shortest;
+            // No way costs less than the search's least, seen from above, nor, over links or not, than the straight line.
+            if (its - Math.Max(s.AnyAngle!.Floor, Vector3.Distance(start, goal)) <= WorthTaking) return shortest;
             Hold(shortest, its);
             shut = s.Dear;
             for (var tries = 0; tries < MostTries && (dry || s.Dear.Count > 0); tries++)
@@ -152,7 +155,11 @@ public sealed partial class GroundMap
             if (end != SearchEnd.Found || search.Corridor(s.Path) is not (> 0 and var count)) return null;
             var corners = Corners(s, start, goal, count, out var links);
             if (corners.Count == 0) return null;
-            if (links == null && Across(corners) > search.Cost + Astray && !Swims(s, count)) corners = OwnLine(s, start, goal, goalRef, search);
+            if (links == null && Math.Abs(Across(corners) - search.Cost) > Astray && !Swims(s, count))
+            {
+                if (OwnLine(s, start, goal, goalRef, search) is not { } own) return null;
+                corners = own;
+            }
             return new Way(new GroundPath(PathEnd.Complete, corners, null, count, search.Nodes, links) { SearchCost = search.Cost }, count, goalRef, goal);
         }
     }
@@ -179,14 +186,19 @@ public sealed partial class GroundMap
         => rules?.Learned?.Crossings(way.Path) is { Count: > 0 } crossings && BendAround(s, way.Path, crossings, rules) is { } bent ? way with { Path = bent } : null;
 
     /// <summary>
-    /// The way's corners as the search has them, set on the height of the ground: Detour keeps the stretch two tiles share in 255ths of the
-    /// edge only, and where a corner lies at its end, the corridor pulled tight can go round the next corner instead.
+    /// The way's corners as the search has them, set on the height of the ground, where the corridor pulled tight is another line. Two things make it one.
+    /// Detour keeps the stretch two tiles share in 255ths of the edge only, and where a corner lies at its end, the pulled line can go round the next corner
+    /// instead: then the search's is right. Or the corridor comes back over the border it went out by, from one sheet of ground to another: pulled tight it goes
+    /// by both ends of the stretch, or straight past it, and the search's may turn where the two lie yalms apart. So null where the map's own check says
+    /// that this line can't be walked: then Detour answers.
     /// </summary>
-    private static List<Vector3> OwnLine(Searcher s, Vector3 start, Vector3 goal, long goalRef, AnyAngleSearch search)
+    private List<Vector3>? OwnLine(Searcher s, Vector3 start, Vector3 goal, long goalRef, AnyAngleSearch search)
     {
         var corners = new List<Vector3> { OnGround(s.Path[0], start) };
         foreach (var (at, polygon) in search.Turns()) corners.Add(OnGround(polygon, new Vector3((float)at.X, start.Y, (float)at.Z)));
         corners.Add(OnGround(goalRef, goal));
+        for (var i = 1; i < corners.Count; i++)
+            if (!TurnClear(s, corners[i - 1], corners[i])) return null;
         return corners;
 
         // Right at a polygon's corner Detour as often as not says the point is outside it and gives no height: the nearest of the polygon does.

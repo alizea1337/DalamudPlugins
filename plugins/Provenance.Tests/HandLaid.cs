@@ -18,20 +18,24 @@ internal static class HandLaid
     public static GroundMap Map(params (float X, float Z)[][] polygons) => Map((_, _) => 0, polygons);
 
     /// <param name="high">How high the ground lies at a corner, from its X and Z.</param>
-    public static GroundMap Map(Func<float, float, float> high, params (float X, float Z)[][] polygons)
+    public static GroundMap Map(Func<float, float, float> high, params (float X, float Z)[][] polygons) => Map((_, x, z) => high(x, z), polygons);
+
+    /// <param name="high">How high a polygon lies at a corner of it, from its place in the list and the corner's X and Z: two whose heights differ there aren't joined.</param>
+    public static GroundMap Map(Func<int, float, float, float> high, params (float X, float Z)[][] polygons)
     {
         var settings = GroundSettings.Game;
         var map = new GroundMap(settings) { WaySearch = WaySearch.Polyanya };
-        foreach (var tile in polygons.GroupBy(p => settings.TileOf(p.Average(c => c.X), p.Average(c => c.Z)))) map.Add(Tile(settings, high, tile.Key, tile.ToList()));
+        var solid = polygons.Select((p, i) => p.Select(c => (c.X, High: high(i, c.X, c.Z), c.Z)).ToArray());
+        foreach (var tile in solid.GroupBy(p => settings.TileOf(p.Average(c => c.X), p.Average(c => c.Z)))) map.Add(Tile(settings, tile.Key, tile.ToList()));
         return map;
     }
 
-    private static GroundTile Tile(GroundSettings s, Func<float, float, float> high, TileCoord at, List<(float X, float Z)[]> polygons)
+    private static GroundTile Tile(GroundSettings s, TileCoord at, List<(float X, float High, float Z)[]> polygons)
     {
         const int most = 6, none = 0xffff, border = 0x8000;
         var (left, low, _, _) = s.TileArea(at);
         var corners = polygons.SelectMany(p => p).Distinct().ToList();
-        var cells = corners.Select(c => (X: (int)MathF.Round((c.X - left) / s.CellSize), Z: (int)MathF.Round((c.Z - low) / s.CellSize))).ToList();
+        var cells = corners.Select(c => (X: (int)MathF.Round((c.X - left) / s.CellSize), Y: (int)MathF.Round(c.High / s.CellHeight), Z: (int)MathF.Round((c.Z - low) / s.CellSize))).ToList();
         // Recast goes with the clock seen so.
         var rings = polygons.Select(p => p.Reverse().Select(c => corners.IndexOf(c)).ToArray()).ToList();
         var table = Enumerable.Repeat(none, rings.Count * most * 2).ToArray();
@@ -47,7 +51,7 @@ internal static class HandLaid
             }
         var data = DtNavMeshBuilder.CreateNavMeshData(new DtNavMeshCreateParams
         {
-            verts = cells.SelectMany(c => new[] { c.X, (int)MathF.Round(high(left + c.X * s.CellSize, low + c.Z * s.CellSize) / s.CellHeight), c.Z }).ToArray(), vertCount = cells.Count, polys = table, polyCount = rings.Count, nvp = most,
+            verts = cells.SelectMany(c => new[] { c.X, c.Y, c.Z }).ToArray(), vertCount = cells.Count, polys = table, polyCount = rings.Count, nvp = most,
             polyFlags = rings.Select(_ => (int)GroundFlags.Walk).ToArray(), polyAreas = rings.Select(_ => GroundTileBuilder.DetourGround).ToArray(),
             tileX = at.X, tileZ = at.Z, bmin = new RcVec3f(left, 0, low), bmax = new RcVec3f(left + s.TileSize, 60, low + s.TileSize),
             walkableHeight = s.AgentHeight, walkableRadius = s.AgentRadius, walkableClimb = s.AgentClimb, cs = s.CellSize, ch = s.CellHeight, buildBvTree = true,

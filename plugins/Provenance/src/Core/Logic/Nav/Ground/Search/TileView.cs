@@ -30,6 +30,11 @@ internal enum Kind : byte
     DeadEnd = 2,
     /// <summary>An edge of it faces a tile the map doesn't have yet.</summary>
     Open = 4,
+    /// <summary>
+    /// It has a corner of a small triangle that Recast left the wrong way round, folded over the polygon beside it (or is that triangle): there one point can stand for
+    /// several pieces of ground, so what is said of ways over it isn't sure.
+    /// </summary>
+    Folded = 8,
 }
 
 /// <summary>A link one can take from a polygon: its Detour polygon, the end it is entered at (0 or 1) and the polygon it lands on. <c>To</c> is not yet put on an edge of that one (<see cref="TileView.Onto(int, Flat)"/>).</summary>
@@ -42,7 +47,7 @@ internal readonly record struct Exit(long Link, int Entered, long Landing, Flat 
 /// </summary>
 /// <remarks>
 /// A point stands for one corner of the ground, not for a place: where two pieces of ground touch in a single point, or two floors lie over
-/// each other, each has a point of its own. A corner is then named by its tile and the point's number, never by where it lies.
+/// each other, each has a point of its own (but for a <see cref="Kind.Folded"/> polygon's). A corner is then named by its tile and the point's number, never by where it lies.
 /// </remarks>
 internal sealed class TileView
 {

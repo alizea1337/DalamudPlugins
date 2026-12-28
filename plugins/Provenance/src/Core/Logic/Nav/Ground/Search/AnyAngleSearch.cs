@@ -117,6 +117,8 @@ internal sealed class AnyAngleSearch
     private bool Restricted => dry || shut != null || only != null;
 
     private int found = -1;
+    /// <summary>The least a way can cost that this search passed over because it can't be told for sure (<see cref="Floor"/>).</summary>
+    private double doubtful;
 
     public AnyAngleSearch(DtNavMesh mesh, TileViews views, Func<TileCoord, bool> has)
     {
@@ -128,6 +130,12 @@ internal sealed class AnyAngleSearch
 
     /// <summary>What the way found costs: its length seen from above and its links' prices.</summary>
     public double Cost { get; private set; }
+
+    /// <summary>
+    /// No way costs less, seen from above: <see cref="Cost"/>, or less than that where a way in and out over one stretch of a border was passed over (<see cref="TurnsBack"/>)
+    /// or a way led over ground at a folded polygon (<see cref="Kind.Folded"/>). Then the way found need not be the shortest.
+    /// </summary>
+    public double Floor => Math.Min(Cost, doubtful);
 
     /// <summary>Which of the goals the way ends at.</summary>
     public int GoalReached { get; private set; }
@@ -180,6 +188,7 @@ internal sealed class AnyAngleSearch
         if (nodes.Length > MostKept && count < nodes.Length / 8) nodes = new Node[1024];
         count = names = polygons = 0;
         found = -1;
+        doubtful = double.PositiveInfinity;
         this.filter = filter;
         if (goals.Length < to.Length) (goals, targets) = (new Goal[to.Length], new Flat[to.Length]);
         to.CopyTo(goals);
@@ -359,13 +368,18 @@ internal sealed class AnyAngleSearch
             Enqueue(at, node.Cost + Flat.Distance(node.Root, node.Left));
             return;
         }
+        Enqueue(at, Least(node));
+    }
+
+    /// <summary>The least a way through a node can cost.</summary>
+    private double Least(in Node node)
+        => node.Step == Step.Walk ? Least(node.Cost, node.Root, node.Left, node.Right) : Least(node.Cost, node.Root, node.Root, node.Root);
+
+    private double Least(double cost, Flat root, Flat left, Flat right)
+    {
         var ahead = double.PositiveInfinity;
-        for (var g = 0; g < goalCount; g++)
-        {
-            var goal = targets[g];
-            ahead = Math.Min(ahead, node.Step == Step.Walk ? Ahead(node.Root, node.Left, node.Right, goal) : Flat.Distance(node.Root, goal));
-        }
-        Enqueue(at, node.Cost + ahead);
+        for (var g = 0; g < goalCount; g++) ahead = Math.Min(ahead, Ahead(root, left, right, targets[g]));
+        return cost + ahead;
     }
 
     private void Enqueue(int at, double least)
@@ -437,6 +451,7 @@ internal sealed class AnyAngleSearch
     {
         var node = nodes[at];
         var tile = TileOf(node.Polygon, out var polygon);
+        if ((tile.View.Kinds[polygon] & Kind.Folded) != 0) doubtful = Math.Min(doubtful, Least(node));
         nodes[at].NextHere = here[tile.Polygons + polygon];
         here[tile.Polygons + polygon] = at;
         var before = count;
@@ -565,10 +580,13 @@ internal sealed class AnyAngleSearch
             if (Dearer(rightCorner, rightCost)) rightCorner = -1;
         }
         var points = tile.View.Points;
+        var over = all ? tile.Index : IndexOf(node.Before);
         foreach (var piece in tile.View.Ring(polygon))
         {
             if (piece.To == 0 || piece.To == node.Before || Pointless(piece.To, tile) || Shut(piece.To)) continue;
             Flat a = points[piece.A], b = points[piece.B];
+            var back = over != tile.Index && IndexOf(piece.To) == over;
+            if (back && TurnsBack(node, a, b)) continue;
             double fromRight = 0, toLeftAt = 1;
             if (!all)
             {
@@ -581,13 +599,64 @@ internal sealed class AnyAngleSearch
             var r = fromRight <= 0 ? a : fromRight >= 1 ? b : Flat.Lerp(a, b, fromRight);
             var l = toLeftAt <= 0 ? a : toLeftAt >= 1 ? b : Flat.Lerp(a, b, toLeftAt);
             int first = tile.Points + piece.A, last = tile.Points + piece.B;
-            if (fromRight > 0 && rightCorner >= 0)
+            if (fromRight > 0 && rightCorner >= 0 && !(back && Apart(node, piece.To, node.Right)))
                 Walk(at, node, piece.To, node.Right, rightCorner, rightCost, r, fromRight >= 1 ? last : -1, a, first, first, a, last, b);
             if (toLeftAt > fromRight && Flat.Distance(l, r) > Near)
                 Walk(at, node, piece.To, root, name, cost, l, toLeftAt >= 1 ? last : -1, r, fromRight <= 0 ? first : -1, first, a, last, b);
-            if (toLeftAt < 1 && leftCorner >= 0)
+            if (toLeftAt < 1 && leftCorner >= 0 && !(back && Apart(node, piece.To, node.Left)))
                 Walk(at, node, piece.To, node.Left, leftCorner, leftCost, b, last, l, toLeftAt <= 0 ? first : -1, first, a, last, b);
         }
+    }
+
+    /// <summary>
+    /// Whether a piece of an edge that leads back into the tile the node comes from lies on the node's own stretch: then a second sheet of ground hangs on that stretch
+    /// of the border too, over or under the first. No line of sight goes over a line and back over it, so from one sheet to the other the way
+    /// has to come to the border and turn there. Where the two really meet isn't known here (their heights can be yalms apart at one end), so such a way is
+    /// left to Detour, and only the least it can cost is kept (<see cref="Floor"/>).
+    /// </summary>
+    private bool TurnsBack(in Node node, Flat a, Flat b)
+    {
+        var along = node.Right - node.Left;
+        var length = along.Length;
+        along *= 1 / length;
+        double from = Flat.Dot(a - node.Left, along), to = Flat.Dot(b - node.Left, along);
+        (from, to) = (Math.Clamp(Math.Min(from, to), 0, length), Math.Clamp(Math.Max(from, to), 0, length));
+        // Two polygons side by side only touch there, to within the rounding of their corners.
+        if (to - from <= Math.Min(TileViewBuilder.Same, length / 2)) return false;
+        doubtful = Math.Min(doubtful, Least(node.Cost, node.Root, node.Left + along * from, node.Left + along * to));
+        return true;
+    }
+
+    /// <summary>
+    /// The same where the two sheets lie side by side and only touch, at the end of the node's stretch: whether one lies there too high over the other for
+    /// a way to turn from it onto the other. Detour joins each of them to the polygon between all along its edge, though it may fit there at one end only.
+    /// </summary>
+    private bool Apart(in Node node, long beyond, Flat at)
+    {
+        if (HeightAt(node.Before, at, out var climb) is not { } one || HeightAt(beyond, at, out _) is not { } other || Math.Abs(one - other) <= climb) return false;
+        doubtful = Math.Min(doubtful, Least(node.Cost, node.Root, at, at));
+        return true;
+    }
+
+    /// <summary>How high a polygon's outline lies at a point of it; null for a point off it.</summary>
+    private double? HeightAt(long reference, Flat at, out float climb)
+    {
+        mesh.GetTileAndPolyByRefUnsafe(reference, out var tile, out var poly);
+        climb = tile.data.header.walkableClimb;
+        for (var j = 0; j < poly.vertCount; j++)
+        {
+            RcVec3f a = Corner(tile.data, poly.verts[j]), b = Corner(tile.data, poly.verts[(j + 1) % poly.vertCount]);
+            Flat from = new(a.X, a.Z), along = new Flat(b.X, b.Z) - from;
+            var t = Math.Clamp(Flat.Dot(at - from, along) / Flat.Dot(along, along), 0, 1);
+            if (Flat.Distance(from + along * t, at) < TileViewBuilder.Same) return a.Y + (b.Y - a.Y) * t;
+        }
+        return null;
+    }
+
+    private static int IndexOf(long reference)
+    {
+        DtDetour.DecodePolyId(reference, out _, out var index, out _);
+        return index;
     }
 
     private void Walk(int at, in Node node, long to, Flat root, int name, double cost, Flat left, int leftName, Flat right, int rightName, int first, Flat a, int last, Flat b)
