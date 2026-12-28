@@ -394,7 +394,10 @@ internal sealed unsafe class Gatherer
         return action;
     }
 
-    private bool WatchesNode => ProtectManualNodes || visit != null || interaction.PendingUntil.HasValue || interaction.Confirmed;
+    /// <summary>A node this worker clicked is open, or its window is on the way.</summary>
+    public bool NodeClaimed => interaction.Active;
+
+    private bool WatchesNode => ProtectManualNodes || visit != null || NodeClaimed;
 
     private NodeAccess ObserveAccess(bool open)
         => interaction.Observe(DateTimeOffset.UtcNow, open, open || interaction.PendingUntil.HasValue ? Services.Targets.Target?.GameObjectId : null);

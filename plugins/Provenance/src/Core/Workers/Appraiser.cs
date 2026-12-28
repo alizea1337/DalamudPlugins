@@ -85,10 +85,10 @@ internal sealed unsafe class Appraiser
     public bool IsPaused { get; private set; }
     public bool Capped { get; private set; }
     /// <summary>
-    /// A collectable was handed over and neither the bags nor the scrips show it yet: a stop asks for <see cref="SettleOnly"/> and ticks
-    /// on until this ends (the hand-over has its own time limit), then cancels.
+    /// The appraiser's window is open (neither the bags nor the scrips may show the last hand-over yet), or it and the menu behind it are
+    /// being left: a stop asks for <see cref="SettleOnly"/> and ticks on until this ends (each has its own time limit), then cancels.
     /// </summary>
-    public bool MustSettleFirst => step == Step.Window && receipt != null;
+    public bool MustSettleFirst => step is Step.Window or Step.Closing or Step.Leaving or Step.FailureCleanup;
     /// <summary>Nothing more is handed over: only what was already is waited for.</summary>
     public void SettleOnly() => settleOnly = true;
     /// <summary>A collectable handed over was never confirmed: the player has to look.</summary>
@@ -287,7 +287,7 @@ internal sealed unsafe class Appraiser
             step = Step.Done;
             return;
         }
-        // Leaving has a time limit of its own, and with everything turned in running out of it is no failure.
+        // Leaving has a time limit of its own.
         if (step is not (Step.Travel or Step.Leaving))
         {
             if (DateTime.UtcNow >= deadline)
@@ -324,11 +324,16 @@ internal sealed unsafe class Appraiser
                     Wait(0.5);
                     return;
                 }
-                leaving.Begin(DateTime.UtcNow, WindowLeaving.Within, WindowLeaving.MenuBackWithin);
+                leaving.Begin(DateTime.UtcNow, WindowLeaving.AfterTrade, WindowLeaving.MenuBackWithin);
                 step = Step.Leaving;
                 return;
             case Step.Leaving:
                 if (CounterVisit.Leave(leaving, CounterVisit.Vendor) is LeavingStep.Close or LeavingStep.Wait) { Wait(0.3); return; }
+                if (CounterVisit.AnyOpen(CounterVisit.Vendor))
+                {
+                    Fail(L("A window of the last vendor stayed open; check it before resuming."), leaveWindow: true);
+                    return;
+                }
                 step = Step.Done;
                 Status = turnedIn > 0 ? L($"Turned in {turnedIn} collectables") : L("Nothing to turn in");
                 return;
@@ -425,7 +430,6 @@ internal sealed unsafe class Appraiser
             {
                 case ExchangeState.Waiting: Wait(0.3); return;
                 case ExchangeState.TimedOut:
-                    Unsettled = true;
                     Fail(L("Couldn't confirm the turn-in. Check your bags and scrip balance."));
                     return;
             }
@@ -436,7 +440,8 @@ internal sealed unsafe class Appraiser
             phase = left > 0 ? 1 : 0;
             deadline = DateTime.UtcNow.AddSeconds(60);
         }
-        if (settleOnly || !Stock.BagsReady(verifyCollectables: true) || !Stock.CurrencyReady()) return;
+        if (settleOnly) { Close(); return; }
+        if (!Stock.BagsReady(verifyCollectables: true) || !Stock.CurrencyReady()) return;
         var window = Interact.Ready(Window);
         if (window == null)
         {
@@ -523,6 +528,7 @@ internal sealed unsafe class Appraiser
                     return;
                 }
                 receipt = pending;
+                deadline = ExchangeReceipt.VisitUntil(deadline, DateTime.UtcNow);
                 button->ClickAddonButton(window);
                 Wait(1.0);
                 return;
@@ -669,6 +675,7 @@ internal sealed unsafe class Appraiser
     private void Fail(string message, bool leaveWindow = false)
     {
         NeedsReview = leaveWindow;
+        Unsettled |= receipt != null;
         Interact.StopApproach();
         travel.Cancel();
         Status = message;

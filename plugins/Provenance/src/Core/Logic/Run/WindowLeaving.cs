@@ -24,6 +24,9 @@ internal sealed class WindowLeaving
     /// <summary>How long leaving may take, unless a caller says otherwise.</summary>
     public static readonly TimeSpan Within = TimeSpan.FromSeconds(5);
 
+    /// <summary>The same after a purchase or a turn-in, where a window still open at the end is for the player to check.</summary>
+    public static readonly TimeSpan AfterTrade = TimeSpan.FromSeconds(30);
+
     /// <summary>The visit's menu may still come back this long after its window closed, to a character that is free.</summary>
     public static readonly TimeSpan MenuBackWithin = TimeSpan.FromSeconds(1);
 

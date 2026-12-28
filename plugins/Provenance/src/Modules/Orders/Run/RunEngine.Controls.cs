@@ -241,8 +241,10 @@ internal sealed partial class RunEngine
         TurnIn.Cancel();
         if (hosted)
         {
-            if (Stage == RunStage.Learn && buyingBooks && Books.NeedsReview) errandReview = Books.Failure;
-            if (Stage == RunStage.TurnIn && TurnIn.NeedsReview) errandReview = TurnIn.Failure;
+            if (Stage == RunStage.Vendors && Shopper.NeedsReview) errandReview = Shopper.Failure;
+            if (Stage == RunStage.Gather && Fish.PurchaseNeedsReview) errandReview = Fish.Failure;
+            if (Stage == RunStage.Learn && buyingBooks && (Books.NeedsReview || Books.Unsettled)) errandReview = Books.Failure;
+            if (Stage == RunStage.TurnIn && (TurnIn.NeedsReview || TurnIn.Unsettled)) errandReview = TurnIn.Failure;
             if (Stage == RunStage.Retainers && plans.LogStock != null && Retainers.NeedsReview)
                 errandReview = Retainers.Failure ?? L("Check the retainer window and your bags before resuming.");
         }

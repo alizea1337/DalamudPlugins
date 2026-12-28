@@ -128,11 +128,11 @@ internal sealed unsafe class BookBuyer
     public void RequestPause() => pauseRequested = true;
 
     /// <summary>
-    /// An exchange was sent and the game hasn't answered it yet, or it is too busy for the window to be closed: a stop asks for
-    /// <see cref="SettleOnly"/> and ticks on until this ends (the exchange has its own time limit), then cancels.
+    /// The exchange is open (one sent may not be answered yet), or it and the menu behind it are being left, or the game is too busy
+    /// for a window to be closed: a stop asks for <see cref="SettleOnly"/> and ticks on until this ends (each has its own time limit),
+    /// then cancels.
     /// </summary>
-    public bool MustSettleFirst => step == Step.Window && purchase != null || AtExchange && Scene.Busy
-        || settleOnly && step is Step.Window or Step.Closing or Step.Leaving;
+    public bool MustSettleFirst => step is Step.Window or Step.Closing or Step.Leaving || AtExchange && Scene.Busy;
 
     /// <summary>Nothing more is bought: an exchange not confirmed yet is declined, a confirmed one waited for, then the windows are left.</summary>
     public void SettleOnly() => settleOnly = true;
@@ -225,7 +225,7 @@ internal sealed unsafe class BookBuyer
             else Approach();
             return;
         }
-        // Leaving has a time limit of its own, and with everything bought running out of it is no failure.
+        // Leaving has a time limit of its own.
         if (step is not (Step.Travel or Step.Leaving))
         {
             if (DateTime.UtcNow >= deadline)
@@ -252,11 +252,17 @@ internal sealed unsafe class BookBuyer
                 CloseWindows();
                 if (step == Step.Failed) return;
                 if (Windows.Any(Interact.IsOpen) || Dialogs.Any(Interact.IsOpen)) { Wait(0.3); return; }
-                leaving.Begin(DateTime.UtcNow, WindowLeaving.Within, WindowLeaving.MenuBackWithin);
+                leaving.Begin(DateTime.UtcNow, WindowLeaving.AfterTrade, WindowLeaving.MenuBackWithin);
                 step = Step.Leaving;
                 return;
             case Step.Leaving:
                 if (CounterVisit.Leave(leaving, CounterVisit.Vendor) is LeavingStep.Close or LeavingStep.Wait) { Wait(0.3); return; }
+                // An expedition's owner settles its exchange itself, whatever stays open.
+                if (BeforeExchange == null && CounterVisit.AnyOpen(CounterVisit.Vendor))
+                {
+                    Fail(L("A window of the last vendor stayed open; check it before resuming."), leaveWindows: true);
+                    return;
+                }
                 if (settleOnly) { step = Step.Done; return; }
                 var bought = orders.Dequeue();
                 if (orders.Count == 0) { step = Step.Done; Status = BeforeExchange == null ? L("Bought everything") : L("Exchange complete"); return; }
@@ -362,7 +368,7 @@ internal sealed unsafe class BookBuyer
             purchase.ChecksPassed();
             if (settleOnly && !purchase.Confirmed)
             {
-                if (!Scene.Busy) PressCancel(d, dialog);
+                if (!Scene.Busy && PressCancel(d, dialog)) purchase.CancelPressed();
                 return;
             }
             var button = d == "ShopExchangeItemDialog" ? new AddonMaster.ShopExchangeItemDialog(dialog).ExchangeButton
@@ -371,14 +377,13 @@ internal sealed unsafe class BookBuyer
             return;
         }
         purchase?.DialogClosed();
-        if (settleOnly && purchase is { Declined: true })
+        if (state != ExchangeState.Received && settleOnly && purchase is { Declined: true })
         {
             purchase = null;
             if (BeforeExchange == null) core.Recovery.Confirm(this);
         }
         else if (state == ExchangeState.TimedOut)
         {
-            Unsettled = purchase!.Confirmed;
             Fail(L($"The exchange did not hand over {name}."));
             return;
         }
@@ -525,16 +530,22 @@ internal sealed unsafe class BookBuyer
         if (row.Shop == ExchangeShop.Inclusion)
         {
             if (!Record()) return;
-            purchase = new ExchangePurchase(row, amount, owned, DateTime.UtcNow);
+            Sent(row, amount, owned);
             Trace($"InclusionShop: callback 14 (buy) row {row.Index}, {amount} time(s), item {row.Item} for {row.Price} of {row.Currency} each");
             Callback.Fire(shop, true, 14, (uint)row.Index, (uint)amount);
         }
         else
         {
             if (!ExchangeWindow.SubmitDirect(shop, row, amount, Record)) return;
-            purchase = new ExchangePurchase(row, amount, owned, DateTime.UtcNow);
+            Sent(row, amount, owned);
             Trace($"{ExchangeWindow.Name(row.Shop)}: callback 0 (buy) row {row.Index}, {amount} time(s), item {row.Item} for {row.Price} of {row.Currency} each");
         }
+    }
+
+    private void Sent(ExchangeRow row, int amount, int owned)
+    {
+        purchase = new ExchangePurchase(row, amount, owned, DateTime.UtcNow);
+        deadline = ExchangeReceipt.VisitUntil(deadline, DateTime.UtcNow);
     }
 
     /// <summary>Every callback and search decision goes to the debug log, so a report shows what the window was sent.</summary>
@@ -552,11 +563,13 @@ internal sealed unsafe class BookBuyer
 
     private void LeaveConfirmation() => Fail(L($"The exchange confirmation for {Name(Current.ItemId)} could not be verified. Check the open window."), leaveWindows: true);
 
-    private static void PressCancel(string name, AtkUnitBase* dialog)
+    private static bool PressCancel(string name, AtkUnitBase* dialog)
     {
         var button = name == "ShopExchangeItemDialog" ? new AddonMaster.ShopExchangeItemDialog(dialog).CancelButton
             : new AddonMaster.ShopExchangeCurrencyDialog(dialog).CancelButton;
-        if (Interact.ButtonReady(button)) button->ClickAddonButton(dialog);
+        if (!Interact.ButtonReady(button)) return false;
+        button->ClickAddonButton(dialog);
+        return true;
     }
 
     private void CloseWindows()
@@ -609,6 +622,7 @@ internal sealed unsafe class BookBuyer
     {
         var close = AtExchange && !leaveWindows;
         NeedsReview = leaveWindows;
+        Unsettled |= purchase is { Confirmed: true };
         Failure = message;
         Status = message;
         step = Step.Failed;

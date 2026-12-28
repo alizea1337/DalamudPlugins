@@ -6,6 +6,16 @@ namespace Provenance.Tests;
 
 public sealed class ExchangeReceiptTests
 {
+    /// <summary>A visit's own time limit leaves what was sent just before it the receipt's whole time.</summary>
+    [Fact]
+    public void AVisitLastsUntilWhatWasJustSentIsAnswered()
+    {
+        var now = new DateTime(2026, 12, 28, 12, 0, 0, DateTimeKind.Utc);
+        var visitEnds = now.AddSeconds(60);
+        Assert.Equal(visitEnds, ExchangeReceipt.VisitUntil(visitEnds, sent: now.AddSeconds(5)));
+        Assert.True(ExchangeReceipt.VisitUntil(visitEnds, sent: now.AddSeconds(58)) > now.AddSeconds(58 + ExchangeReceipt.TimeoutSeconds));
+    }
+
     private static readonly DateTime Start = new(2026, 1, 1);
 
     [Fact]

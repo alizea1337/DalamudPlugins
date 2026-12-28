@@ -39,8 +39,16 @@ public sealed class ExchangePurchaseTests
         Assert.False(ticket.Declined);
         Assert.True(ticket.Matches(row, 3, 91));
         Assert.False(ticket.Declined);
+        // Gone by itself, or the player pressed its button: that takes the receipt, or its time limit, to tell.
         ticket.DialogClosed();
-        Assert.True(ticket.Declined);
+        Assert.False(ticket.Declined);
+
+        var cancelled = new ExchangePurchase(row, 3, 5, DateTime.UnixEpoch);
+        Assert.True(cancelled.Matches(row, 3, 91));
+        cancelled.CancelPressed();
+        Assert.False(cancelled.Declined);
+        cancelled.DialogClosed();
+        Assert.True(cancelled.Declined);
 
         var pressed = new ExchangePurchase(row, 3, 5, DateTime.UnixEpoch);
         Assert.True(pressed.Matches(row, 3, 91));

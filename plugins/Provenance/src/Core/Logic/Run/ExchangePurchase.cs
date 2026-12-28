@@ -23,7 +23,7 @@ internal sealed class ExchangePurchase(ExchangeRow row, int quantity, int owned,
 {
     private readonly ExchangeReceipt receipt = new(owned, buying: true, now, (long)row.Units * quantity);
     private ushort firstDialog;
-    private bool closed;
+    private bool closed, cancelPressed;
     private DateTime? firstFailedCheck;
     public ExchangeRow Row => row;
     public int Quantity => quantity;
@@ -57,8 +57,12 @@ internal sealed class ExchangePurchase(ExchangeRow row, int quantity, int owned,
     public void DialogClosed() => closed |= firstDialog != 0;
     /// <summary>The confirmation was pressed: from here on the exchange may have gone through.</summary>
     public bool Confirmed => receipt.ConfirmationAttempted;
-    /// <summary>The confirmation came up and is gone again without being pressed: nothing was exchanged.</summary>
-    public bool Declined => closed && !Confirmed;
+    public void CancelPressed() => cancelPressed = true;
+    /// <summary>
+    /// The confirmation was cancelled and is gone: nothing was exchanged. One that went away by itself can have been confirmed by the
+    /// player, so its receipt is waited for.
+    /// </summary>
+    public bool Declined => closed && cancelPressed && !Confirmed;
     public bool TryConfirm(DateTime observed, bool sceneBusy, bool buttonReady) => firstDialog != 0 && !closed
         && receipt.TryConfirm(observed, sceneBusy, buttonReady);
 }

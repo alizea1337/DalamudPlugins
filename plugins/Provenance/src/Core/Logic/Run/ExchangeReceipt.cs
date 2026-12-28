@@ -11,6 +11,10 @@ internal sealed class ExchangeReceipt(int owned, bool buying, DateTime sent, lon
     private readonly DateTime deadline = sent.AddSeconds(TimeoutSeconds);
     public bool ConfirmationAttempted { get; private set; }
 
+    /// <summary>When a visit's own time limit ends once something was sent: not before that has been answered, or its own time is up.</summary>
+    public static DateTime VisitUntil(DateTime until, DateTime sent)
+        => sent.AddSeconds(TimeoutSeconds + 3) is var answered && answered > until ? answered : until;
+
     public static ExchangeReceipt? ForAppraisal(int owned, int? balance, DateTime now)
         => owned > 0 && balance is >= 0 ? new ExchangeReceipt(owned, buying: false, now, balanceBefore: balance) : null;
 

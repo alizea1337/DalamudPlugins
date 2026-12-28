@@ -409,7 +409,7 @@ internal sealed partial class RunEngine
                     {
                         shopper.RequestPause(beforeNextPurchase: true);
                         shopper.Tick();
-                        if (shopper.Unsettled) unsettled = shopper.Status;
+                        if (shopper.NeedsReview) unsettled = shopper.Status;
                         return;
                     }
                     if (run.Stage == RunStage.Retainers)
@@ -547,7 +547,7 @@ internal sealed partial class RunEngine
             // A failed close can reach us before the next stage check. Keep its failure even if the crafter has finished.
             guard.RequestStop(DateTime.UtcNow, resumeAfterHunt,
                 closeCraftingLog: closeCraftingLog && run.Active && run.Crafting && run.Crafter.Started,
-                gathering: run.Active && run.Stage == RunStage.Gather);
+                gathering: run.Active && run.Stage == RunStage.Gather && (run.worker == Worker.Land || run.Gather.NodeClaimed));
             if (run.Active)
             {
                 run.CancelNodeTrip();

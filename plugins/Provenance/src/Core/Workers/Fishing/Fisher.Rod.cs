@@ -168,11 +168,24 @@ internal sealed unsafe partial class Fisher
 
     private void ShopTick()
     {
-        if (!Settings.BuyBait) { shopper.Cancel(); Go(Step.Choose); return; }
+        if (!Settings.BuyBait)
+        {
+            if (!shopper.MustLeaveFirst)
+            {
+                shopper.Cancel();
+                if (pausing) PauseOnceIn();
+                else Go(Step.Choose);
+                return;
+            }
+            // A purchase already sent still arrives, and the shop's windows are left.
+            shopper.RequestPause(beforeNextPurchase: true);
+        }
         shopper.Tick();
         Status = shopper.Status;
         if (shopper.Failure is { } why)
         {
+            // It may still arrive, or a window is in the way: buying again would pay twice, or fail the same way.
+            if (shopper.NeedsReview) { Fail(why); return; }
             // A trip that failed for a passing reason (a fight, a stuck path, an NPC that didn't answer) is tried
             // again after a while. A bait that keeps failing, or that the gil left can't pay for, isn't tried again
             // this run: the next choice falls back to Versatile Lure or says why it can't.

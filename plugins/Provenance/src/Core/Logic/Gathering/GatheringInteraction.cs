@@ -10,6 +10,9 @@ internal sealed class GatheringInteraction(ulong objectId = 0, DateTimeOffset ac
     public bool Confirmed { get; private set; }
     public DateTimeOffset? PendingUntil => objectId != 0 && !Confirmed ? accepted + GatheringDeparture.OpeningTime : null;
 
+    /// <summary>A node was clicked and its window is open or may still open.</summary>
+    public bool Active => Confirmed || PendingUntil.HasValue;
+
     public NodeAccess Observe(DateTimeOffset now, bool window, ulong? hardTarget)
     {
         var different = hardTarget is > 0 && hardTarget != objectId;

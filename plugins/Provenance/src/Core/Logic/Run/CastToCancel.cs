@@ -16,6 +16,9 @@ internal sealed class CastToCancel
     /// <summary>The same after the ticket question's answer: a little longer, as letting that cast through would be paid for.</summary>
     public static readonly TimeSpan AfterAnswer = TimeSpan.FromSeconds(3);
 
+    /// <summary>A cast that comes up later than this after the game took the teleport is one the player asked for.</summary>
+    private static readonly TimeSpan OursWithin = TimeSpan.FromSeconds(5);
+
     /// <summary>A teleport was taken and its cast hasn't come up.</summary>
     private bool asked;
     /// <summary>The game still asks whether a ticket pays for that teleport.</summary>
@@ -24,6 +27,8 @@ internal sealed class CastToCancel
     private bool players;
     private (uint Aetheryte, byte SubIndex) to;
     private DateTime? until;
+    /// <summary>Since when the cast could have come up: the teleport was taken, and no question holds it back (any more).</summary>
+    private DateTime? dueSince;
 
     /// <summary>The cast under way is that of the teleport asked for.</summary>
     private bool casts;
@@ -37,7 +42,8 @@ internal sealed class CastToCancel
     /// <summary>The game took a teleport.</summary>
     /// <param name="held">It asks first whether a ticket pays for it.</param>
     /// <param name="to">Where it goes, as the game takes it.</param>
-    public void Asked(bool held, (uint Aetheryte, byte SubIndex) to = default) => (asked, this.held, this.to, until, players) = (true, held, to, null, false);
+    public void Asked(bool held, (uint Aetheryte, byte SubIndex) to = default) 
+        => (asked, this.held, this.to, until, players, dueSince) = (true, held, to, null, false, null);
 
     /// <summary>The game still holds the teleport to <paramref name="to"/> back, stopped or not.</summary>
     public bool Holds((uint Aetheryte, byte SubIndex) to) => held && this.to == to;
@@ -76,6 +82,9 @@ internal sealed class CastToCancel
     {
         // Held back it can't be cast, whatever the flag reads.
         held &= asking && !casting;
+        // The game asks about one teleport at a time, so a question that isn't ours is about another one: ours came to nothing.
+        if (!held && asking && !casting) (asked, until) = (false, null);
+        else if (!held && now - (dueSince ??= now) > OursWithin) asked = false;
         casts = casting && Ours;
         if (held)
         {

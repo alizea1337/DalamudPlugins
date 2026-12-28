@@ -578,13 +578,10 @@ internal sealed unsafe class Homecoming
         var i = inn!;
         Status = L($"Asking {i.NpcName} for a room");
         if (AwaitEntry()) return;
+        // Before the menu and the talk, whose clicks would go on for as long as either comes back.
+        if (DateTime.UtcNow > deadline) { Fail(L($"{i.NpcName} didn't let you in.")); return; }
         // The room is a menu entry, a callback: never while the game has scene tasks pending.
-        if (Scene.Busy)
-        {
-            if (DateTime.UtcNow > deadline) { Fail(L($"{i.NpcName} didn't let you in.")); return; }
-            Wait(0.3);
-            return;
-        }
+        if (Scene.Busy) { Wait(0.3); return; }
         // An innkeeper asks nothing before the room: a question that's up is the player's.
         if (Interact.Ready("SelectYesno") != null) { WaitOutForeign(); return; }
         if (Interact.Menu() is { Count: > 0 })
@@ -602,7 +599,7 @@ internal sealed unsafe class Homecoming
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var npc = Interact.Nearest(ObjectKind.EventNpc, i.Is);
         if (npc != null && Interact.RefusalOnFoot(npc) is { } why) { Fail(L($"Couldn't talk to {i.NpcName}: {why}.")); return; }
-        if (DateTime.UtcNow > deadline || tries >= 8) { Fail(L($"{i.NpcName} didn't let you in.")); return; }
+        if (tries >= 8) { Fail(L($"{i.NpcName} didn't let you in.")); return; }
         Click(npc);
     }
 

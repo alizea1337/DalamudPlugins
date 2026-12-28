@@ -115,7 +115,11 @@ internal sealed unsafe class Shopper
     public string? Failure { get; private set; }
     /// <summary>A purchase said Yes to never showed up in the bags: it may still, so the player has to look.</summary>
     public bool Unsettled { get; private set; }
-    /// <summary>Something was ordered on this visit, so a purchase question still open may be its own.</summary>
+    /// <summary>A window of the visit stayed open past the time for leaving it.</summary>
+    private bool windowLeft;
+    /// <summary>The failure is one the player has to look at before anything else goes on: <see cref="Unsettled"/>, or a window in the way.</summary>
+    public bool NeedsReview => Unsettled || windowLeft;
+    /// <summary>Something was ordered on this visit and isn't settled, so a purchase question still open may be its own.</summary>
     private bool orderedHere;
     /// <summary>The trip to the vendor ended because the player moved the character, another plugin steered it, or a ticket question came up.</summary>
     public bool SteeredAway => travel.StoppedByPlayer || travel.SteeringConflict || ticketAsked;
@@ -149,7 +153,7 @@ internal sealed unsafe class Shopper
         receiptLine = null;
         equipTickedAt = null;
         Failure = null;
-        Unsettled = false;
+        Unsettled = windowLeft = false;
         FailedItems = [];
         again.Reset();
         IsPaused = false;
@@ -329,20 +333,21 @@ internal sealed unsafe class Shopper
         if (step is LeavingStep.Close or LeavingStep.Wait) { Wait(0.3); return false; }
         if (step == LeavingStep.Done || !open && !Scene.Busy) return true;
         FailedItems = [];
+        windowLeft = open;
         Fail(L("A window of the last vendor stayed open; check it before resuming."));
         return false;
     }
+
+    /// <summary>Since when the shop has been open without being ready.</summary>
+    private DateTime? unreadySince;
 
     /// <summary>To the pause asked for through <see cref="Leave"/>. The stop stays this one, so a resume buys the rest of its list.</summary>
     private void LeaveVendor()
     {
         StopTalkApproach();
-        leaving.Begin(DateTime.UtcNow, ClosingWithin);
+        leaving.Begin(DateTime.UtcNow, WindowLeaving.AfterTrade);
         step = Step.Leaving;
     }
-
-    /// <summary>How long the shop may take to close after the last item (a window closes only once the scene is calm).</summary>
-    private static readonly TimeSpan ClosingWithin = TimeSpan.FromSeconds(30);
 
     private void Talk()
     {
@@ -454,6 +459,7 @@ internal sealed unsafe class Shopper
     {
         if (boundPurchase != null) Settled?.Invoke(refunded);
         boundPurchase = null;
+        orderedHere = false;
         core.Recovery.Confirm(this);
     }
 
@@ -574,7 +580,8 @@ internal sealed unsafe class Shopper
                     Stock.CurrencyReady() ? GameState.BagCount(1) : null, DateTime.UtcNow, this);
             if (receipt == ExchangeState.TimedOut)
             {
-                Unsettled = sent;
+                // The can't-equip warning's Yes can send the purchase without another question.
+                Unsettled = sent || warningAccepted;
                 // Leave the saved order for a final check after our own shop has closed.
                 if (boundPurchase is { ConfirmationAttempted: true } && !Interact.IsOpen("SelectYesno"))
                     boundPurchase = null;
@@ -595,8 +602,9 @@ internal sealed unsafe class Shopper
         if (pauseBeforeNext) { LeaveVendor(); return; }
         var next = NextToBuy();
         // Before the menu behind a shop closed by hand: with the list bought, no entry of it is wanted any more.
-        if (next == null) { leaving.Begin(DateTime.UtcNow, ClosingWithin); step = Step.Closing; return; }
+        if (next == null) { leaving.Begin(DateTime.UtcNow, WindowLeaving.AfterTrade); step = Step.Closing; return; }
         var shopAddon = Interact.Ready("Shop");
+        if (shopAddon != null || !Interact.IsOpen("Shop")) unreadySince = null;
         if (shopAddon == null)
         {
             if (Interact.Menu() != null)
@@ -605,7 +613,13 @@ internal sealed unsafe class Shopper
                 step = Step.Menu;
                 return;
             }
-            if (Interact.IsOpen("Shop")) { Wait(0.2); return; }
+            if (Interact.IsOpen("Shop"))
+            {
+                if (DateTime.UtcNow - (unreadySince ??= DateTime.UtcNow) > WindowLeaving.AfterTrade)
+                    FailAtStop(L($"{Stop.First().Offer.NpcName} didn't answer."), VendorStopFailure.Other);
+                else Wait(0.2);
+                return;
+            }
             // The shop closed with nothing behind it (the player's Escape, or the game): talk to the vendor again, its menu
             // from the first entry.
             if (!talkBudget.ShopClosed(DateTime.UtcNow))

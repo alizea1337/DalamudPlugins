@@ -127,7 +127,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
             buyer.Tick();
             if (!buyer.Finished) return;
             failure = buyer.Failure;
-            NeedsReview = buyer.NeedsReview;
+            NeedsReview = buyer.NeedsReview || buyer.Unsettled;
             exchange = null;
             if (failure == null && !restock.Received(GameState.BagCount(restock.Pending)))
                 failure = L("The exchange did not hand over the requested bait.");
@@ -141,6 +141,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
         {
             // The fisher has already begun reeling in on failure.
             failure ??= why;
+            NeedsReview |= fisher.PurchaseNeedsReview;
             stopping = true;
         }
         if (stopping && fisher.Idle)
@@ -196,7 +197,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
             shopper?.Tick();
             exchange?.SettleOnly();
             exchange?.Tick();
-            if (shopper?.Unsettled == true) unsettled = shopper.Status;
+            if (shopper?.NeedsReview == true) unsettled = shopper.Status;
             else if (exchange is { Unsettled: true } or { NeedsReview: true }) unsettled = exchange.Status;
             return;
         }

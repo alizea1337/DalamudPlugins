@@ -183,6 +183,8 @@ internal sealed unsafe partial class Fisher : IDisposable
     public string? Failure { get; private set; }
     /// <summary>The one fish the <see cref="Failure"/> belongs to; 0 when no fish can be caught.</summary>
     public uint FailedFish { get; private set; }
+    /// <summary>The <see cref="Failure"/> is a trip for bait the player has to look at (<see cref="Shopper.NeedsReview"/>).</summary>
+    public bool PurchaseNeedsReview => Failure != null && shopper.NeedsReview;
     /// <summary>Has fish to work on and isn't paused (nor stopped and only reeling in).</summary>
     public bool Running => step is not (Step.Idle or Step.Paused or Step.Ending) && targets.Any(t => left(t) > 0);
     /// <summary>Paused, with the rod reeled in and the spearfishing window closed.</summary>
@@ -459,6 +461,12 @@ internal sealed unsafe partial class Fisher : IDisposable
         pausing = true;
         travel.Cancel();
         Navigator.Stop();
+        if (step == Step.Shop && shopper.MustLeaveFirst)
+        {
+            shopper.RequestPause(beforeNextPurchase: true);
+            Status = L("Pausing after this vendor");
+            return;
+        }
         if (step == Step.Shop) shopper.Cancel();
         if (OurAngler) angler.Stop(ProtectManualGear && gear.Owned != FishingGear.Rod);
         switch (step)

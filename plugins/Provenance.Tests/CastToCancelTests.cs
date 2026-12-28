@@ -200,6 +200,33 @@ public class CastToCancelTests
         Assert.False(cast.Tick(At(20), asking: false, casting: true, loading: false));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AQuestionOfThePlayersOwnTeleportEndsTheWaitForTheTrips(bool stoppedBeforeTheAnswer)
+    {
+        // The game took the trip's teleport and never cast it; the player teleports from the game's menu before the trip asks again.
+        var cast = new CastToCancel();
+        cast.Asked(held: false);
+        Assert.False(cast.Tick(At(0.1), asking: false, casting: false, loading: false));
+        Assert.False(cast.Tick(At(5), asking: true, casting: false, loading: false));
+        if (stoppedBeforeTheAnswer) Assert.False(cast.Stop(At(5.5)));
+        Assert.False(cast.Tick(At(6), asking: false, casting: true, loading: false));
+        Assert.False(cast.Ours);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(6, false)]
+    public void ACastLongAfterTheTeleportWasTakenIsNotTheTrips(double at, bool ours)
+    {
+        var cast = new CastToCancel();
+        cast.Asked(held: false);
+        cast.Tick(At(0), asking: false, casting: false, loading: false);
+        cast.Tick(At(at), asking: false, casting: true, loading: false);
+        Assert.Equal(ours, cast.Ours);
+    }
+
     [Fact]
     public void TheCastAfterAnAnswerHasThreeSecondsToComeUp()
     {
