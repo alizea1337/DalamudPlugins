@@ -689,4 +689,26 @@ public class NavTakeOffTests
         // Both blocked: no flight from here (the navigator then asks for a way on the ground).
         Assert.NotNull(plan.CheckFlightStart(Start, (_, _) => true).Failure);
     }
+
+    [Theory]
+    [InlineData(0.05)]
+    [InlineData(0.2)]
+    [InlineData(0.4)]
+    public void ANewWayTakenOverWhileTheMountIsStillComingRoundDoesNotStopIt(double after)
+    {
+        // Set off from standing facing away: the mount moves along its way while its model still comes round. A new way, nearly the same.
+        Vector3[] points = [Start, new(0, 1.5f, 0), new(0, 6f, 40), new(0, 6f, 120)];
+        var trip = new Trip(FromTheGround() with { To = points[^1] }, 3, openAhead: null, exact: true);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null), 0);
+        var pilot = new Pilot(Start, 180 * Deg, manual: true);
+        while (trip.Phase != TripPhase.Cruise) pilot.Step(trip);
+        for (var from = pilot.T; pilot.T < from + after;) pilot.Step(trip);
+        var goal = points[^1] + 2 * Vector3.UnitX;
+        Assert.True(trip.Retarget(goal, 1.5f));
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Fly, [pilot.At, new(0, 6f, 40), goal])], false, "", null), pilot.T);
+
+        var before = pilot.Frames.Count;
+        for (var i = 0; i < 2 * 30; i++) pilot.Step(trip);
+        Assert.All(pilot.Frames.Skip(before), f => Assert.True(f.Order.Move, $"stood at {f.At}"));
+    }
 }

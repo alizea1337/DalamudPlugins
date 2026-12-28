@@ -238,6 +238,8 @@ public sealed partial class Trip
     private int leg;
     private PathFollower? follower;
     private Steering? steering;
+    /// <summary>The last frame's order in flight, held turning towards a corner included; null when it stood or wasn't flying (<see cref="Steer"/>).</summary>
+    private TripOrder? flown;
     private bool steeringInAir;
     private double phaseSince;
     private double planSince = double.NaN;
@@ -1071,6 +1073,7 @@ public sealed partial class Trip
         }
         var now = s.Time;
         EndSpeedStretch();
+        flown = null;
         if (Phase == TripPhase.StepAside) observedRecovery = null;
         // The mount's own cast is held here, not ticked.
         mountCast |= s.Busy;
@@ -1220,6 +1223,7 @@ public sealed partial class Trip
         };
         WatchSpeed(s, order, phase);
         crept = order.Creep;
+        flown = s.Flying && (order.Move || flightHeld) ? order : null;
         sent = !order.Move || order.Creep ? null
             : sent is { } last && MathF.Abs(Heading.Wrap(order.Heading - last.Heading)) < PushedAside / 2 ? (order.Heading, last.Since, last.Frames + 1)
             : (order.Heading, s.Time, 1);
@@ -2845,6 +2849,15 @@ public sealed partial class Trip
             steering = new Steering(inAir ? SteerLimits.Flying : SteerLimits.OnFoot, rng.Next(), wobble: !variation.Exact);
             steering.Reset(initialHeading ?? s.Facing);
             steeringInAir = inAir;
+            // Another way taken over in flight: on from the heading and pitch the mount is flown along. Its model can still be coming round,
+            // and it is seldom level: steered from those, it hovered although the new way led on as before. A straight climb or dive has no
+            // heading to come round from: straight along the new way.
+            if (inAir && s.Flying && flown is { } on)
+            {
+                var to = follower!.Target - s.Position;
+                if (on.Lift) steering.Reset(Heading.Of(to), Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch));
+                else steering.Reset(on.Heading, on.Pitch);
+            }
         }
         return steering;
     }

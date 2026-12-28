@@ -1604,6 +1604,80 @@ public class NavMoveTripTests
         Assert.True(sim.HorizontalTravel <= offset + 0.6f, $"Flew {sim.HorizontalTravel:F1} yalms sideways for a {offset:F1}-yalm offset.");
     }
 
+    /// <summary>In flight along a straight way for <paramref name="seconds"/>, then a new way to another goal is taken over: the frames after that.</summary>
+    private static List<TripOrder> NewWayInFlight(Vector3 goal, Func<Vector3, Vector3> next, double seconds)
+    {
+        var from = new Vector3(0, 200, 0);
+        var sim = new Sim { At = from, Mounted = true, Flying = true, Speed = 20f, Facing = MathF.PI };
+        static TripPlan To(Vector3 at, Vector3 goal) => new([new TripLeg(LegKind.Fly, [at, goal], AirMode.Fly)], false, "", null);
+        var trip = Started(sim, Request(from + goal, mayFly: true, mounted: true) with { From = from, Flying = true }, To(from, from + goal));
+        sim.Run(trip, seconds);
+        var to = next(from + goal);
+        Assert.True(trip.Retarget(to, 1.5f));
+        sim.Run(trip, 0.1);
+        Assert.True(sim.Orders[^1].Move);
+        var before = sim.Orders.Count;
+        trip.Planned(To(sim.At, to), sim.T);
+        sim.Run(trip, 1.5);
+        return sim.Orders.Skip(before).ToList();
+    }
+
+    [Theory]
+    [InlineData(35f)]
+    [InlineData(50f)]
+    [InlineData(-30f)]
+    [InlineData(-45f)]
+    public void ANewWayOnTheSameSlopeIsFlownOnWithoutAHover(float degrees)
+    {
+        // The goal a little aside of where it was: the mount climbs or dives on as it did.
+        var pitch = degrees * MathF.PI / 180;
+        var orders = NewWayInFlight(200 * new Vector3(0, MathF.Sin(pitch), MathF.Cos(pitch)), g => g + 3 * Vector3.UnitX, seconds: 4);
+        Assert.All(orders, o => Assert.True(o.Move));
+        Assert.All(orders, o => Assert.InRange(o.Pitch, pitch - 0.1f, pitch + 0.1f));
+    }
+
+    [Fact]
+    public void ANewWayTakenOverInAStraightClimbIsFlownStraightAway()
+    {
+        // The mount climbs as it stood, facing away from the way on.
+        var orders = NewWayInFlight(60 * Vector3.UnitY, _ => new Vector3(0, 230, 100), seconds: 2);
+        Assert.All(orders, o => Assert.True(o.Move));
+        Assert.InRange(MathF.Abs(orders[0].Heading), 0, 5 * MathF.PI / 180);
+    }
+
+    [Fact]
+    public void ANewWayTakenOverInFlightThatLeadsBackIsStillTurnedToFirst()
+    {
+        var orders = NewWayInFlight(200 * Vector3.UnitZ, _ => new Vector3(0, 200, -100), seconds: 2);
+        Assert.False(orders[0].Move);
+        Assert.True(orders[^1].Move);
+    }
+
+    [Fact]
+    public void AMountHeldToTurnGoesOnTurningWhenItTakesOverANewWay()
+    {
+        // Held at a corner that leads back; halfway round it gets a new way that leads back as well.
+        var from = new Vector3(0, 200, 0);
+        TripPlan Back(Vector3 at, Vector3 goal) => new([new TripLeg(LegKind.Fly, [at, goal], AirMode.Fly)], false, "", null);
+        int Held(bool newWay)
+        {
+            var sim = new Sim { At = from, Mounted = true, Flying = true, Speed = 20f, Facing = MathF.PI };
+            var goal = from + 200 * Vector3.UnitZ;
+            var trip = Started(sim, Request(goal, mayFly: true, mounted: true) with { From = from, Flying = true }, Back(from, goal));
+            sim.Run(trip, 0.6);
+            Assert.False(sim.Orders[^1].Move);
+            if (newWay)
+            {
+                Assert.True(trip.Retarget(goal + Vector3.UnitX, 1.5f));
+                trip.Planned(Back(sim.At, goal + Vector3.UnitX), sim.T);
+            }
+            sim.Run(trip, 3);
+            Assert.True(sim.Orders[^1].Move);
+            return sim.Orders.Count(o => !o.Move);
+        }
+        Assert.InRange(Held(newWay: true), 1, Held(newWay: false) + 1);
+    }
+
     [Fact]
     public void AnAirborneDepartureCanReachANearCornerBehindTheMount()
     {
