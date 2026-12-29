@@ -55,6 +55,22 @@ public class ZoneBorderTests
     }
 
     [Fact]
+    public void A_line_that_did_not_open_is_left_out_and_the_way_goes_over_another()
+    {
+        var shut = Uldah.Without([NaldToThalWest]);
+        (ReachWay Way, BorderRoute? Border) From(ZoneBorders table) => ZoneReach.Way(table, Thal, new Vector3(-130f, 7f, 12f), Nald, [], _ => false, useAethernet: true,
+            () => [new BorderStart(Nald, NaldToThalWest.At, 0f)]);
+
+        Assert.Equal([NaldToThalWest], From(Uldah).Border!.Lines);
+        Assert.Equal([NaldToThalNorth], From(shut).Border!.Lines);
+        // Both shut: no way in is known, and the trip says so.
+        Assert.Equal(ReachWay.None, From(Uldah.Without([NaldToThalWest, NaldToThalNorth])).Way);
+        // The line back is another one.
+        Assert.Contains(ThalToNald, shut.From(Thal));
+        Assert.Same(Uldah, Uldah.Without([]));
+    }
+
+    [Fact]
     public void Two_borders_are_crossed_when_one_does_not_reach()
     {
         var route = BorderRoutes.Find(Uldah, Central, new Vector3(-100f, 0f, -380f), [new BorderStart(Nald, NaldAetheryte, BorderRoutes.TeleportExtra)]);

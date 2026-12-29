@@ -277,13 +277,15 @@ internal static unsafe class Teleporter
     /// trip (the run may be elsewhere by then).</param>
     /// <param name="unlocked">The teleport list, when the caller has it already (see <see cref="Unlocked"/>).</param>
     /// <param name="starts">The border walk's starts, when the caller asks about many areas (<see cref="Borders.Starts"/>, made once).</param>
+    /// <param name="shut">Zone lines left out: those that didn't open on this trip.</param>
     public static (ReachWay Way, BorderRoute? Border) WayInto(uint territoryId, Vector3? goal = null, bool useAethernet = true, bool fromHere = false,
-        bool borders = true, List<Destination>? unlocked = null, IReadOnlyList<BorderStart>? starts = null)
+        bool borders = true, List<Destination>? unlocked = null, IReadOnlyList<BorderStart>? starts = null,
+        IReadOnlyCollection<ZoneBorder>? shut = null)
     {
         unlocked ??= Unlocked();
         var zones = unlocked.Select(d => d.TerritoryId).ToHashSet();
         var list = unlocked;
-        return ZoneReach.Way(Borders.Table, territoryId, goal, (uint)Services.ClientState.TerritoryType, zones, zone => AethernetRoute(zone) != null, useAethernet,
+        return ZoneReach.Way(Borders.Table.Without(shut ?? []), territoryId, goal, (uint)Services.ClientState.TerritoryType, zones, zone => AethernetRoute(zone) != null, useAethernet,
             () => starts ?? Borders.Starts(useAethernet, list, fromHere), borders);
     }
 

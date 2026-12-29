@@ -63,6 +63,8 @@ internal sealed unsafe partial class Travel
         public bool NoBorders;
         /// <summary>The trip may take the aethernet (<see cref="GoTo"/>'s <c>useAethernet</c>): the walk to a zone line takes it as the trip would.</summary>
         public bool MayHop;
+        /// <summary>The zone lines that didn't take the character across on this trip: planned round once, then the trip fails.</summary>
+        public readonly List<ZoneBorder> Shut = [];
 
         /// <summary>A new trip: no route yet. <see cref="NoBorders"/> (what kind of trip this is) and <see cref="CrossingFrom"/> stay.</summary>
         public void Reset(bool mayHop)
@@ -70,6 +72,7 @@ internal sealed unsafe partial class Travel
             Route = null;
             At = 0;
             MayHop = mayHop;
+            Shut.Clear();
             NewLine(reached: false);
         }
 
@@ -83,7 +86,7 @@ internal sealed unsafe partial class Travel
     }
     /// <summary>How close to the middle of a zone line's box the walk to it goes (inside the box: its narrowest is about 3 yalms deep).</summary>
     private const float BorderRange = 1f;
-    /// <summary>Arrived in a zone line's box without a zone change: this long for the change, the walk asked once more into it, then the trip fails.</summary>
+    /// <summary>Arrived in a zone line's box without a zone change: this long for the change, the walk asked once more into it, then the way is planned round that line, once.</summary>
     private const double CrossingPatience = 12;
     /// <summary>How long a move is expected after the approach to a line, or the wait at it, begins (the zone change is the game's, not the player's).</summary>
     private const double CrossingMoveSeconds = 40;
@@ -827,6 +830,32 @@ internal sealed unsafe partial class Travel
         return true;
     }
 
+    /// <summary>
+    /// The area didn't change at a zone line (closed to the character so far, or its box missed): left out, the way into the goal's zone is
+    /// planned once more from where the character stands, by the same reach rule. False where nothing else leads there, or at a second such line.
+    /// </summary>
+    private bool GoRoundShutLine()
+    {
+        if (border.Shut.Count > 1) return false;
+        var (way, route) = Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y), border.MayHop, fromHere: true, shut: border.Shut);
+        Note($"{what}: the area didn't change at the zone line into zone {border.Shut[0].To}; without it: {way}");
+        switch (way)
+        {
+            case ReachWay.Border:
+                StartBorders(route!, "another zone line didn't open");
+                return true;
+            case ReachWay.Aethernet:
+                border.Route = null;
+                return StartNearestHop();
+            case ReachWay.Teleport:
+                border.Route = null;
+                aethernetOnly = false;
+                Enter(State.Teleporting);
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>What the character has to attune to before a trip gets into the goal's zone; null when that isn't known.</summary>
     private string? ToUnlock(bool useAethernet) => Teleporter.MissingUnlock(territory, useAethernet) is { } unlock ? unlock + "." : null;
 
@@ -1161,7 +1190,8 @@ internal sealed unsafe partial class Travel
                 if (DateTime.UtcNow > deadline)
                 {
                     Navigator.Stop();
-                    if (GoTheUsualWay("the area didn't change at the zone line")) return;
+                    border.Shut.Add(line);
+                    if (GoTheUsualWay("the area didn't change at the zone line") || GoRoundShutLine()) return;
                     FailToReach(L($"Reached the border of {Place(line.To)}, but the area didn't change (the way may not be open to you yet)."));
                 }
                 return;
@@ -2429,7 +2459,7 @@ internal sealed unsafe partial class Travel
         var atCrystal = crystalTrip == null || here == crystalTrip.territory;
         var route = over || hopOptional || border.NoBorders ? null
             : Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y), useAethernet: false,
-                starts: [new BorderStart(here, Services.Objects.LocalPlayer?.Position, 0f)]).Border;
+                starts: [new BorderStart(here, Services.Objects.LocalPlayer?.Position, 0f)], shut: border.Shut).Border;
         // The teleport to the crystal was refused: from the zone next door the line leads straight in; further off the way there would be
         // a walk through whole zones.
         if (!atCrystal && route is { Lines.Count: > 1 }) route = null;
