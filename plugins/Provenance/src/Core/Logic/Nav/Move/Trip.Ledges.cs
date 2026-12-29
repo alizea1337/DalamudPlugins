@@ -175,12 +175,14 @@ public sealed partial class Trip
         LeaveOut("walk-off", null, taken.From, observed: fellFromEdge || !s.Busy);
         LedgeOutcome(elsewhere ? $"missed: came down beside the planned way (at {NavText.Where(s.Position)})"
             : FormattableString.Invariant($"missed: not down on the planned floor after {WalkOffLimit:0} s (at {NavText.Where(s.Position)})"));
+        var why = fellFromEdge ? L($"Came down away from the landing spot at {NavText.Where(taken.To)}.") : L("The character did not leave the ledge.");
+        Note = why;
         // Held up at the edge by a window, it never went over: nothing was missed.
         Misses.Miss(seen: fellFromEdge || !s.Busy);
         Misses.Recovering = true;
         if (Misses.TooMany)
         {
-            FailAfterMisses(fellFromEdge ? L($"Came down away from the landing spot at {NavText.Where(taken.To)}.") : L("The character did not leave the ledge."));
+            FailAfterMisses(why);
             return true;
         }
         // Worked out from firm ground: still falling, it waits for its feet first (bounded by FeetLimit).

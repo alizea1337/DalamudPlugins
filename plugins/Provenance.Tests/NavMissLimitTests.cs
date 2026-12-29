@@ -101,6 +101,47 @@ public class NavMissLimitTests
         Assert.Contains("took over a minute", driver.Failure.Text);
     }
 
+    /// <summary>A walk to an edge two yalms high and on below it, just gone over it.</summary>
+    private static TripDriver AtAWalkOff(TripMisses? misses = null)
+    {
+        var driver = new TripDriver();
+        driver.Go(new TripRequest(Vector3.Zero, Goal, 1, false, true, false, false, false), Zone, 0, misses: misses);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, new(0, 0, 10), new(0, -2, 11.5f), new(0, -2, 40)], Drop: 1)], false, "", null), 0);
+        for (var i = 0; i <= 20; i++) driver.Tick(new NavWorld(Feet(i / 12d, i * .5f * Vector3.UnitZ), Zone));
+        driver.Tick(new NavWorld(Feet(1.75, new Vector3(0, -.1f, 10.4f)), Zone));
+        return driver;
+    }
+
+    [Fact]
+    public void The_minute_runs_after_a_missed_walk_off_too()
+    {
+        // Fifty seconds went on the ledges before.
+        var misses = new TripMisses { Recovering = true };
+        misses.Passed(50);
+        misses.Recovering = false;
+        var driver = AtAWalkOff(misses);
+        driver.Tick(new NavWorld(Feet(1.9, new Vector3(0, -1, 11), 4), Zone));
+        var t = 2.2;
+        for (; driver.Busy && t < 40; t += .1) driver.Tick(new NavWorld(Feet(t, new Vector3(0, -6, 12)), Zone));
+        Assert.InRange(t, 12, 12.6);
+        Assert.Contains("took over a minute", driver.Failure!.Text);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // a window holds it at the edge
+    public void A_walk_off_never_gone_over_is_a_miss_unless_a_window_was_open(bool occupied)
+    {
+        var driver = AtAWalkOff();
+        var trip = driver.Trip!;
+        for (var t = 1.8; t < 5 && trip.Phase == TripPhase.Walk; t += .1) driver.Tick(new NavWorld(Feet(t, new Vector3(0, 0, 10.4f)) with { Busy = occupied }, Zone));
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Equal(occupied ? (0, 1) : (1, 0), (trip.Misses.Seen, trip.Misses.Unseen));
+        Assert.Equal(!occupied, trip.Misses.LeftOut.Has(null, new(0, 0, 10), default));
+        // The player reads it, as for a jump.
+        Assert.Equal("The character did not leave the ledge.", trip.Note);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)] // a window holds it at the edge
