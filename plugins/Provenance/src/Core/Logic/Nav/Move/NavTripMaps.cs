@@ -17,8 +17,16 @@ public sealed class NavTripMaps : ITripMaps
 {
     /// <summary>A path waits this long at most for its ground tiles.</summary>
     public static readonly TimeSpan WalkWait = TimeSpan.FromSeconds(12);
-    /// <summary>A flight waits this long at most for the flight map (built after the tiles round the character).</summary>
-    public static readonly TimeSpan FlightWait = TimeSpan.FromSeconds(12);
+    /// <summary>
+    /// A flight waits this long at most for the flight map (built after the tiles round the character) while it is really being made: a
+    /// few seconds more are worth less than a whole way walked. As long as a plan's time (<see cref="Budget"/>) allows with
+    /// <see cref="FlightSearch"/> left after it.
+    /// </summary>
+    public static readonly TimeSpan FlightWait = TimeSpan.FromSeconds(23);
+    /// <summary>In a fight, or while nothing is being made, it waits this long at most.</summary>
+    private static readonly TimeSpan ShortFlightWait = TimeSpan.FromSeconds(12);
+    /// <summary>What a longer wait leaves of the plan's time for finding the flight.</summary>
+    private static readonly TimeSpan FlightSearch = TimeSpan.FromSeconds(8);
     /// <summary>
     /// All the waits of one plan together end after this, within <see cref="Trip.PlanLimit"/> and the 40 seconds a trip
     /// (Travel) gives a path being worked out.
@@ -51,6 +59,11 @@ public sealed class NavTripMaps : ITripMaps
 
     public bool Current => maps.Current(trip);
     internal bool WaitedForMap => trip.WaitedForMap;
+    /// <summary>Asked while the character fights: the flight map isn't waited for any longer than <see cref="ShortFlightWait"/>.</summary>
+    internal bool Fighting { get; init; }
+    /// <summary>The plan is waiting for the zone's flight map right now.</summary>
+    internal bool WaitingForFlight => waitingForFlight;
+    private volatile bool waitingForFlight;
 
     /// <summary>
     /// A pending search needs more tiles. A ready search with no point found has checked the whole area. A nearby goal standing on
@@ -181,10 +194,25 @@ public sealed class NavTripMaps : ITripMaps
     public Task<NavAnswer<GroundPath?>> WalkOnFloor(Vector3 from, Vector3 to, CancellationToken cancel)
         => Timed(() => maps.FindWalkingPath(from, to, Left(WalkWait), cancel, trip));
 
+    /// <summary>How long a plan with <paramref name="left"/> of its time waits for the flight map.</summary>
+    internal static TimeSpan FlightPatience(bool beingMade, bool fighting, TimeSpan left)
+    {
+        var least = left < ShortFlightWait ? left : ShortFlightWait;
+        if (!beingMade || fighting) return least;
+        var most = left - FlightSearch < FlightWait ? left - FlightSearch : FlightWait;
+        return most > least ? most : least;
+    }
+
     public async Task<NavStatus> FlightReady(CancellationToken cancel)
     {
+        try { return await AwaitFlight(cancel).ConfigureAwait(false); }
+        finally { waitingForFlight = false; }
+    }
+
+    private async Task<NavStatus> AwaitFlight(CancellationToken cancel)
+    {
         var wait = Stopwatch.StartNew();
-        var most = Left(FlightWait);
+        var time = Left(Budget);
         while (true)
         {
             var p = maps.Progress;
@@ -199,9 +227,9 @@ public sealed class NavTripMaps : ITripMaps
                 if (p.Flight == FlightState.Failed) return NavStatus.NoFlightMap;
                 if (p.Flight == FlightState.Ready && maps.AirFor(trip) != null) return NavStatus.Ready;
             }
-            var left = most - wait.Elapsed;
+            var left = FlightPatience(p.Phase is MapPhase.Reading or MapPhase.Building, Fighting, time) - wait.Elapsed;
             if (left <= TimeSpan.Zero || cancel.IsCancellationRequested) return NavStatus.NotReady;
-            trip.WaitedForMap = true;
+            trip.WaitedForMap = waitingForFlight = true;
             var from = wait.Elapsed;
             try { await Task.Delay(left < Poll ? left : Poll, cancel).ConfigureAwait(false); }
             catch (OperationCanceledException) { return NavStatus.NotReady; }

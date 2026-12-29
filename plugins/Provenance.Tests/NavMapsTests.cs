@@ -1479,6 +1479,55 @@ public class NavMapsTests
         Assert.True(maps.Air!.FineCount > 0);
     }
 
+    [Theory]
+    // Being made, with the time a plan's first search is given: about twice as long as before, and time left to find a flight on it.
+    [InlineData(true, false, 31.5, 23)]
+    // Its walk waited for tiles as long as it may: what is left but the search's share.
+    [InlineData(true, false, 21.5, 13.5)]
+    // Never less than before, but no more than the plan has.
+    [InlineData(true, false, 14, 12)]
+    [InlineData(true, false, 3, 3)]
+    [InlineData(true, false, 0, 0)]
+    // Nothing is being made, or a fight: as before.
+    [InlineData(false, false, 31.5, 12)]
+    [InlineData(true, true, 31.5, 12)]
+    public void AFlightWaitsForItsMapAsLongAsThePlanHasTimeToFlyOnIt(bool beingMade, bool fighting, double left, double wait)
+        => Assert.Equal(wait, NavTripMaps.FlightPatience(beingMade, fighting, TimeSpan.FromSeconds(left)).TotalSeconds);
+
+    [Fact]
+    public void APlansTimeHoldsTheWholeWaitForTheFlightMapAndASearchAfterIt()
+    {
+        var search = new RoutePlanWindow(0).QueryTime(0, retry: false);
+        Assert.Equal(NavTripMaps.FlightWait, NavTripMaps.FlightPatience(true, false, search));
+        Assert.True(search - NavTripMaps.FlightWait >= TimeSpan.FromSeconds(8));
+    }
+
+    [Fact]
+    public async Task APlanSaysThatItWaitsForTheFlightMapOnlyWhileItDoes()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        var setup = new Setup { Gate = gate };
+        using var maps = setup.Maps(workers: 1);
+        var at = new Vector3(8, 0, 8);
+        maps.Enter(Zone(flight: true), at);
+        var plan = new NavTripMaps(maps);
+        using var stop = new CancellationTokenSource();
+        var stopped = new NavTripMaps(maps);
+        Assert.False(plan.WaitingForFlight);
+        var ready = plan.FlightReady(default);
+        var dropped = stopped.FlightReady(stop.Token);
+        try
+        {
+            Assert.True(SpinWait.SpinUntil(() => plan.WaitingForFlight && stopped.WaitingForFlight, Long));
+            stop.Cancel();
+            Assert.Equal(NavStatus.NotReady, await dropped.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.False(stopped.WaitingForFlight);
+        }
+        finally { gate.Set(); }
+        Assert.Equal(NavStatus.Ready, await ready);
+        Assert.False(plan.WaitingForFlight);
+    }
+
     [Fact]
     public void AFlightBuildThatIsNoLongerWantedStops()
     {

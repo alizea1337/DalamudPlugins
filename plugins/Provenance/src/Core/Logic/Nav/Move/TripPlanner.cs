@@ -1038,7 +1038,8 @@ public static class TripPlanner
                 failure = L($"No way there: {why}, and {noFlight}.");
                 passing |= flight == NavStatus.NotReady;
             }
-            else note = flight == NavStatus.NoFlightMap ? L("This zone's flight map couldn't be made; going on the ground.") : "";
+            else note = flight == NavStatus.NoFlightMap ? L("This zone's flight map couldn't be made; going on the ground.")
+                : flight == NavStatus.NotReady ? L("This zone's flight map isn't ready yet; going on the ground.") : "";
         }
         // No flight that lands on the goal: the walk is no use to it (it never stands on a vista's plank).
         if (wantsAir && r.LandOnGoal)
