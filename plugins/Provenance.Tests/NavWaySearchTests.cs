@@ -53,6 +53,18 @@ public class NavWaySearchTests
         Assert.Equal(WaySearch.Detour, map.WaySearch);
     }
 
+    /// <summary>
+    /// A settings file that says nothing follows the version: what a version searches with can be turned for everybody by the next one, but for
+    /// those who chose by hand. A number that is no search says nothing either.
+    /// </summary>
+    [Fact]
+    public void WithNothingChosenTheVersionsOwnSearchIsUsed()
+    {
+        Assert.Equal(WaySearches.Default, WaySearches.For(null));
+        Assert.Equal(WaySearches.Default, WaySearches.For((WaySearch)77));
+        Assert.All(Enum.GetValues<WaySearch>(), chosen => Assert.Equal(chosen, WaySearches.For(chosen)));
+    }
+
     [Fact]
     public void BackOnDetourEveryAnswerIsTodaysToTheBit()
     {
