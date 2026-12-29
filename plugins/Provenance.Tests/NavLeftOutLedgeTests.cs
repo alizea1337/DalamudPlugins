@@ -125,6 +125,20 @@ public class NavLeftOutLedgeTests
         Assert.False(kept.ShutsWalkOff(new(1, 0, 10), new(true, false, false)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // a window holds it at the edge
+    public void An_edge_never_gone_over_is_left_out_unless_a_window_was_open(bool occupied)
+    {
+        var trip = new Trip(new TripRequest(Vector3.Zero, Goal, 1, false, true, false, false, false), 7, null);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, new(0, 0, 10), new(0, -2, 11.5f), new(0, -2, 40)], Drop: 1)], false, "", null), 0);
+        for (var i = 0; i <= 20; i++) trip.Tick(Feet(i / 12d, i * .5f * Vector3.UnitZ));
+        trip.Tick(Feet(1.75, new Vector3(0, -.1f, 10.4f)));
+        for (var t = 1.8; t < 5 && trip.Phase == TripPhase.Walk; t += .1) trip.Tick(Feet(t, new Vector3(0, 0, 10.4f)) with { Busy = occupied });
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
+        Assert.Equal(!occupied, trip.Misses.LeftOut.Has(null, new(0, 0, 10), OnFoot));
+    }
+
     [Fact]
     public void A_trip_left_without_a_way_says_that_a_ledge_was_missed_before()
     {
