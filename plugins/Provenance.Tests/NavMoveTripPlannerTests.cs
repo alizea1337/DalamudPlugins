@@ -2171,12 +2171,13 @@ public class NavMoveTripPlannerTests
         maps.WalkAnswer = (a, b) => a == Vector3.Zero && b == goal
             ? Ready(new GroundPath(PathEnd.Complete, [a, new(15.5f, 0, 0), new(15.5f, 0, 10), new(0, 0, 10), b]))
             : Ready(Straight(a, b));
-        var times = new TripTimeModel { RideSpeed = 6f, SprintSeconds = 20f };
+        var times = new TripTimeModel { RideSpeed = 6f, SprintSpeed = 9f, SprintSeconds = 20f };
         var lift = Lift(Vector3.Zero, new(0, 0, 31));
         var plan = await TripPlanner.Plan(maps, Request(goal, mayMount: false) with { Mounted = true }, CancellationToken.None, [lift], TripVariation.ExactMode, times);
 
         Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.Ground && MathF.Abs(c.Seconds - 41.5f) < 0.001f);
-        Assert.Contains(plan.Candidates, c => c is { Kind: RouteKind.Links, Dropped: false } && MathF.Abs(c.Seconds - 40.61f) < 0.01f);
+        Assert.Equal(RouteKind.Links, plan.Kind);
+        Assert.Equal(37.28f, plan.Seconds, 2);
     }
 
     [Fact]
