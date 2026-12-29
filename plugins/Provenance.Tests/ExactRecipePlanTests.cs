@@ -545,6 +545,36 @@ public sealed class ExactRecipePlanTests
         Assert.Equal(peak, stock.StacksOf(plan).Peak);
     }
 
+    /// <summary>Chance alone never makes a batch smaller than counting everything at once did.</summary>
+    [Fact]
+    public void A_part_that_may_come_out_in_high_quality_never_counts_above_all_at_once()
+    {
+        var catalog = new FakeCatalog();
+        catalog.AddRecipe(Rivet, Job.Armorer, 4, 1, (Ore, 1));
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Rivet, 2));
+        var stock = new RecipeStock(new Dictionary<uint, int> { [Ore] = 5, [Rivet] = 1 }, true, null);
+        var plan = Planner.CraftOnce(gorget, catalog, stock.Available, new PlannerOptions());
+
+        Assert.Equal(1, plan[Rivet]!.Crafts);
+        Assert.Single(stock.NewStacks(plan)); // the piece
+        Assert.Equal(1, stock.StacksOf(plan).Peak);
+    }
+
+    [Fact]
+    public void Both_stacks_of_a_part_leave_with_its_last_one()
+    {
+        var catalog = new FakeCatalog();
+        catalog.SetSources(Ore, new ItemSources(Obtain.Vendor, 5));
+        catalog.AddRecipe(Rivet, Job.Armorer, 4, 1, (Ore, 1));
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Rivet, 2));
+        var others = Enumerable.Range(0, 3).Select(i => catalog.AddRecipe((uint)(9001 + i), Job.Armorer, 6, 1, (Log, 1)));
+        var stock = new RecipeStock(new Dictionary<uint, int> { [Log] = 5 }, true, null);
+        var plan = Planner.CraftEachOnce([gorget, .. others], catalog, stock.Available, new PlannerOptions());
+
+        Assert.Equal([Rivet, Gorget, 9001u, 9002u, 9003u], plan.CraftSteps.Select(s => s.ItemId));
+        Assert.Equal(4, stock.StacksOf(plan).Peak); // the four pieces: the rivets of either quality are gone by then
+    }
+
     [Fact]
     public void A_bought_material_held_in_high_quality_only_takes_a_slot_from_the_start()
     {
