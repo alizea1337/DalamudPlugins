@@ -1611,6 +1611,19 @@ public class NavMoveTripTests
     }
 
     [Fact]
+    public void StraightDownAndBackAMountCarriedAlongItsNoseDoesntGoRoundTheSpot()
+    {
+        Vector3[] points = [new(-14, 110, 40), new(0, 110, 0), new(0, 105, 0), new(0, 104.5f, 2.8f)];
+        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 20f, Drifts = true };
+        var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = points[0], Flying = true },
+            new TripPlan([new TripLeg(LegKind.Fly, points) { Stands = new HashSet<int> { 2 } }], false, "", null));
+        sim.Run(trip, 12);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        // Told to go on at speed before it faced the way, it went round the spot once and took a second more.
+        Assert.InRange(sim.T, 0, 5);
+    }
+
+    [Fact]
     public void AMountCarriedAlongItsNoseNeverCirclesACorner()
     {
         // The next corner can lie inside the circle the mount turns in: beside where it sets off, after a sharp turn, or at the way's end.

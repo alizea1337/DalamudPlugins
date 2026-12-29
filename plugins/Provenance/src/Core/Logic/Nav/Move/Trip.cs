@@ -2531,7 +2531,8 @@ public sealed partial class Trip
             (MathF.Abs(Heading.Wrap(heading - wanted)) <= facing &&
              Vector3.Dot(Heading.Direction(heading, steeredPitch), to) >= to.Length() * (flightHeld ? MinResumeAlignment : MinFlightAlignment));
         flightHeld = path.Flying && !move;
-        standsToTurn &= !move;
+        // Off again, it is still carried carefully round until its body faces the way: one carried along its nose would swing wide after all.
+        standsToTurn &= !move || MathF.Abs(Heading.Wrap(wanted - s.Facing)) > FlightFacing;
         return new TripOrder(move, heading, steeredPitch, TripPress.None, false);
     }
 

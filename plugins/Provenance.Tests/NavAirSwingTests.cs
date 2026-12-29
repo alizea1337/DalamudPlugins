@@ -45,4 +45,11 @@ public class NavAirSwingTests
     [Fact]
     public void AStraightClimbSwingsNowhere()
         => Assert.Empty(AirSwing.Stands([new(0, 0, 0), new(0, 1, 0), new(0, 30, 0), new(0, 30.5f, 60)], (_, _) => false));
+
+    [Theory]
+    [InlineData(-4f, true)] // back under where it came from, and it stops there
+    [InlineData(4f, false)] // on the same way
+    [InlineData(-40f, false)] // room to come round on the way
+    public void StraightDownAndBackOverAShortWayAMountIsTurnedStanding(float back, bool stands)
+        => Assert.Equal(stands ? [2] : [], AirSwing.Stands([new(0, 10, -30), new(0, 10, 0), new(0, 5, 0), new(0, 5, back)], (_, _) => true));
 }

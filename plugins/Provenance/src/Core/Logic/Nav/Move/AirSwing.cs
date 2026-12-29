@@ -25,6 +25,8 @@ internal static class AirSwing
     public static IReadOnlySet<int> Stands(IReadOnlyList<Vector3> points, Func<Vector3, Vector3, bool> clear)
     {
         var stands = new HashSet<int>();
+        for (var i = 2; i < points.Count - 1; i++)
+            if (BackFromALift(points, i)) stands.Add(i);
         var follower = new PathFollower(points, flying: true, Trip.EndArrive);
         var at = points[0];
         float? nose = null;
@@ -39,7 +41,7 @@ internal static class AirSwing
             if (follower.SwungPast) (at, nose) = (follower.Target, null);
             var to = follower.Target - at;
             var before = at;
-            if (follower.CanPassVertically(at, lift: true)) at.Y = follower.Target.Y;
+            if (follower.CanPassVertically(at, lift: true)) (at.Y, running) = (follower.Target.Y, 0);
             else
             {
                 var wanted = Heading.Of(to);
@@ -51,7 +53,11 @@ internal static class AirSwing
             }
             var next = follower.Next;
             follower.Advance(before, at);
-            if (follower.Next != next) passed = (follower.Next - 1, at, nose, follower.Copy());
+            if (follower.Next != next)
+            {
+                if (stands.Contains(follower.Next - 1)) (nose, running) = (null, 0);
+                passed = (follower.Next - 1, at, nose, follower.Copy());
+            }
             else if (passed.Corner > 0 && !stands.Contains(passed.Corner) && OffTheLine(points, follower.Next, at) is { } on && !clear(on, at))
             {
                 stands.Add(passed.Corner);
@@ -60,6 +66,19 @@ internal static class AirSwing
         }
         return stands;
     }
+
+    /// <summary>
+    /// Straight up or down to this corner and then back, over less way than the circle a mount turns on is wide: at speed it could go round
+    /// the next point instead of to it.
+    /// </summary>
+    private static bool BackFromALift(IReadOnlyList<Vector3> points, int corner)
+    {
+        Vector3 to = Across(points[corner - 2], points[corner - 1]), lift = Across(points[corner - 1], points[corner]), on = Across(points[corner], points[corner + 1]);
+        return lift.Length() < OnTheLine && MathF.Abs(points[corner].Y - points[corner - 1].Y) > OnTheLine && Vector3.Dot(to, on) < 0
+            && on.Length() < 2 * Speed / TurnRate;
+    }
+
+    private static Vector3 Across(Vector3 from, Vector3 to) => (to - from) with { Y = 0 };
 
     /// <summary>The point of the line nearest <paramref name="at"/>, on the stretch flown or the one before it; null where the mount is on it.</summary>
     private static Vector3? OffTheLine(IReadOnlyList<Vector3> points, int next, Vector3 at)
