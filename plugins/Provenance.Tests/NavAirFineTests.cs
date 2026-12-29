@@ -131,6 +131,19 @@ public class NavAirFineTests
         Assert.True(map.Snap(under, AirMode.Dive, out var wet) && Vector3.Distance(wet, under) > 1, "nothing changes for a diver");
     }
 
+    [Fact]
+    public void WaterTooShallowToDiveIntoHasNoSurfaceBesideAPillarEither()
+    {
+        var scene = new ZoneScene.Builder().Floor(0, 0, 60, 60, 0).Floor(0, 0, 60, 60, 1.5f, DiveWater).Block(new(30, 0, 30), new(31, 20, 31)).Build();
+        var map = AirMapBuilder.Build(scene);
+        Vector3 open = new(10.5f, 3, 10.5f), beside = new(32.5f, 3, 30.5f);
+
+        Assert.Equal(-1, AirMapBuilder.Build(scene, MapAlone).RegionAt(beside));
+        Assert.True(map.RegionAt(open) >= 0 && map.RegionAt(beside) >= 0);
+        Assert.Null(map.DiveSurface(open));
+        Assert.Null(map.DiveSurface(beside));
+    }
+
     [Theory]
     [InlineData(42)]
     [InlineData(58)]

@@ -45,7 +45,7 @@ public sealed partial class AirMap
     /// What a saved map says it is: raised whenever <see cref="AirMapBuilder"/> builds differently from the same input or
     /// <see cref="Save"/> writes another form (up to 0.62.0 it told the form alone, 1).
     /// </summary>
-    public const ushort Version = 8;
+    public const ushort Version = 9;
 
     internal readonly int Width, Depth;
     internal readonly float OriginX, OriginZ, CellSize;
@@ -226,7 +226,7 @@ public sealed partial class AirMap
     {
         var here = Locate(free, AirMode.Either);
         if (here < 0) return null;
-        if (IsFine(here)) return Fine!.OverWater[here - Low.Length] ? free with { Y = LowOf(here) - Settings.FineMargin } : null;
+        if (IsFine(here)) return Fine!.OverDivable[here - Low.Length] ? free with { Y = LowOf(here) - Settings.FineMargin } : null;
         var other = Through(here, ColumnAt(free.X, free.Z));
         if (other < 0) return null;
         var y = (HighOf(Math.Min(here, other)) + LowOf(Math.Max(here, other))) / 2;

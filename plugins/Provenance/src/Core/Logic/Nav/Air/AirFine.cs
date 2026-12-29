@@ -22,13 +22,13 @@ internal sealed class AirFine
     public readonly byte[] Offset;
     /// <summary>The heights, stored as the map's own are; a <see cref="Low"/> of 0 is open below.</summary>
     public readonly ushort[] Low, High;
-    /// <summary>The floor under it is the top of water.</summary>
-    public readonly bool[] OverWater;
+    /// <summary>The floor under it is the top of water deep enough to dive into, as the map's own air over water is paired with it.</summary>
+    public readonly bool[] OverDivable;
     /// <summary>Per stretch the place of the map's own free space it hangs together with, over the fewest small columns; -1: with none.</summary>
     public int[] Home = [];
 
-    public AirFine(int side, int[] blockOf, int[] start, byte[] offset, ushort[] low, ushort[] high, bool[] overWater)
-        => (Side, BlockOf, Start, Offset, Low, High, OverWater) = (side, blockOf, start, offset, low, high, overWater);
+    public AirFine(int side, int[] blockOf, int[] start, byte[] offset, ushort[] low, ushort[] high, bool[] overDivable)
+        => (Side, BlockOf, Start, Offset, Low, High, OverDivable) = (side, blockOf, start, offset, low, high, overDivable);
 
     public int Count => Low.Length;
     public long Bytes => BlockOf.Length * 4L + Start.Length * 4L + Offset.Length + Low.Length * 9L;
@@ -155,7 +155,7 @@ internal sealed class AirFine
         List<byte> offset = new(Offset.Length);
         var low = new ushort[count];
         var high = new ushort[count];
-        var overWater = new bool[count];
+        var overDivable = new bool[count];
         var homes = new int[count];
         var at = 0;
         for (var column = 0; column < BlockOf.Length; column++)
@@ -170,7 +170,7 @@ internal sealed class AirFine
                 for (var i = first; i < end; i++)
                 {
                     if (Home[i] < 0) continue;
-                    (low[at], high[at], overWater[at], homes[at]) = (Low[i], High[i], OverWater[i], Home[i]);
+                    (low[at], high[at], overDivable[at], homes[at]) = (Low[i], High[i], OverDivable[i], Home[i]);
                     at++;
                 }
             }
@@ -182,7 +182,7 @@ internal sealed class AirFine
             }
         }
         start.Add(at);
-        return new AirFine(Side, blockOf, start.ToArray(), offset.ToArray(), low, high, overWater) { Home = homes };
+        return new AirFine(Side, blockOf, start.ToArray(), offset.ToArray(), low, high, overDivable) { Home = homes };
     }
 
     /// <summary>
@@ -193,7 +193,7 @@ internal sealed class AirFine
     {
         var blockOf = new int[kept.Width * kept.Depth];
         for (var column = 0; column < blockOf.Length; column++) blockOf[column] = BlockOf[(column / kept.Width + dz) * width + column % kept.Width + dx];
-        var cut = new AirFine(Side, blockOf, Start, Offset, Low, High, OverWater);
+        var cut = new AirFine(Side, blockOf, Start, Offset, Low, High, OverDivable);
         cut.Hang(kept, join, steps);
         return cut.Hung();
     }
@@ -219,7 +219,7 @@ internal sealed class AirFine
                 w.Write((byte)(end - first));
                 for (var i = first; i < end; i++)
                 {
-                    w.Write7BitEncodedInt(Zigzag(Low[i] - low) << 1 | (OverWater[i] ? 1 : 0));
+                    w.Write7BitEncodedInt(Zigzag(Low[i] - low) << 1 | (OverDivable[i] ? 1 : 0));
                     w.Write7BitEncodedInt(Zigzag(High[i] - high));
                     (low, high) = (Low[i], High[i]);
                 }
@@ -242,7 +242,7 @@ internal sealed class AirFine
         var offset = new byte[blocks * side * side];
         var low = new ushort[count];
         var high = new ushort[count];
-        var overWater = new bool[count];
+        var overDivable = new bool[count];
         int column = -1, at = 0, lastLow = 0, lastHigh = 0;
         for (var block = 0; block < blocks; block++)
         {
@@ -259,7 +259,7 @@ internal sealed class AirFine
                 for (; n > 0; n--, at++)
                 {
                     var bits = Number();
-                    overWater[at] = (bits & 1) != 0;
+                    overDivable[at] = (bits & 1) != 0;
                     low[at] = (ushort)(lastLow += Back(bits >> 1));
                     high[at] = (ushort)(lastHigh += Back(Number()));
                     if (low[at] != lastLow || high[at] != lastHigh || lastLow > lastHigh) throw Damaged();
@@ -268,7 +268,7 @@ internal sealed class AirFine
         }
         if (at != count) throw Damaged();
         start[blocks] = at;
-        return new AirFine(side, blockOf, start, offset, low, high, overWater);
+        return new AirFine(side, blockOf, start, offset, low, high, overDivable);
 
         static InvalidDataException Damaged() => new("The flight map is damaged (its small columns).");
         static int Back(int bits) => (int)((uint)bits >> 1) ^ -(bits & 1);

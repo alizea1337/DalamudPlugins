@@ -178,15 +178,15 @@ internal sealed class AirFineBuilder
             for (var i = byZ.First[grid]; i < byZ.First[grid + 1]; i++)
             {
                 float floor = byZ.Lo[i], ceiling = byZ.Hi[i];
-                var overWater = false;
-                if (water != null && !Dry(x, z, ref floor, ceiling, out overWater)) continue;
+                var overDivable = false;
+                if (water != null && !Dry(x, z, ref floor, ceiling, out overDivable)) continue;
                 int lo = 0, hi = top;
                 if (!float.IsNegativeInfinity(floor)) lo = Math.Max(0, (int)MathF.Ceiling((floor + settings.FineMargin - yLow) / step));
                 if (!float.IsPositiveInfinity(ceiling)) hi = Math.Min(top, (int)MathF.Floor((ceiling - settings.Margin - yLow) / step));
                 if (hi - lo < least || !Gains(cz * map.Width + cx, ref lo, ref hi)) continue;
                 low.Add((ushort)lo);
                 high.Add((ushort)hi);
-                wet.Add(overWater);
+                wet.Add(overDivable);
                 hangs.Add(Dropped);
             }
         }
@@ -255,9 +255,11 @@ internal sealed class AirFineBuilder
     /// Cuts a stretch back to the air over the highest water anywhere the small column looks at; false where the stretch lies under a water's
     /// top, as water or as something nobody can tell from it.
     /// </summary>
-    private bool Dry(int x, int z, ref float floor, float ceiling, out bool overWater)
+    /// <param name="overDivable">The water is as deep as the map itself wants it to dive into (<see cref="AirSettings.MinGap"/>): beside a pillar in a shallow one the answer is the same as in the open.</param>
+    private bool Dry(int x, int z, ref float floor, float ceiling, out bool overDivable)
     {
-        overWater = false;
+        overDivable = false;
+        var bed = floor;
         for (var rz = z; rz < z + window; rz++)
             for (var rx = x; rx < x + window; rx++)
                 for (var s = water!.Head[rz * across + rx]; s >= 0; s = water.Pool[s].Next)
@@ -265,7 +267,7 @@ internal sealed class AirFineBuilder
                     if (water.Pool[s].Hi <= floor) continue;
                     if (water.Pool[s].Hi >= ceiling) return false;
                     floor = water.Pool[s].Hi;
-                    overWater = true;
+                    overDivable = water.Pool[s].Lo - bed >= settings.MinGap;
                 }
         return true;
     }
