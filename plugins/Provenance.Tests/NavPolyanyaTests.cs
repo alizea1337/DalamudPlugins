@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using System.Threading;
@@ -277,6 +278,21 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         Assert.Equal(paper, map.FindPath(to, from).Length, 0.01);
     }
 
+    /// <summary>
+    /// The same at a corner the folded polygon shares with its neighbours, (37.4, 48): the edges round it no longer say where the open ground is, so it counts
+    /// as a corner to turn at. The way by the border, (32, 35) to (32, 53), is five yalms longer.
+    /// </summary>
+    [Fact]
+    public void AWayTurnsAtACornerThatAFoldedPolygonShares()
+    {
+        using var map = HandLaid.Map([(8.8f, 32), (32, 32), (32, 53), (8.8f, 54.8f)], [(32, 32), (37, 32), (38, 35), (32, 35)], [(32, 46.4f), (37.4f, 48), (39, 64)], [(32, 46.4f), (39, 64), (32, 64)],
+            [(37, 32), (64, 32), (64, 35.4f), (38, 35)], [(38, 35), (64, 35.4f), (64, 46.2f), (37.4f, 48)], [(37.4f, 48), (64, 46.2f), (64, 64), (39, 64)], [(37.4f, 48), (32, 46.4f), (36.2f, 52.8f)]);
+        Vector2 from = new(34.68695f, 32.47482f), to = new(35.57263f, 50.946022f);
+        var paper = Vector2.Distance(from, new(38, 35)) + Vector2.Distance(new(38, 35), new(37.4f, 48)) + Vector2.Distance(new(37.4f, 48), to);
+
+        Assert.Equal(paper, map.FindPath(new(from.X, 0, from.Y), new(to.X, 0, to.Y), 0.3f, 1f).Length, 0.01);
+    }
+
     /// <summary>The two ways between two points, held against Detour's: never dearer, whichever way round the polygons were given.</summary>
     private static void HoldsAgainstDetour(GroundMap map, Vector3 from, Vector3 to, float reach = 0.3f)
     {
@@ -334,6 +350,27 @@ public class NavPolyanyaTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Sheets on both sides of a border (x 32) that lie yalms apart at one end of what they share: there the search's own line can turn in the air. It is held against the ground and Detour
+    /// asked where it can't be walked; and where the corridor pulled tight cuts such a corner, so that it is the shorter of the two, the search's own is taken.
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { 34.520214f, 28.867086f, 24.616972f, 13.094913f, 30.015207f, 10.083403f }, false, new[] { "5.4 31.1 0 32 25.7 0 32 28.6 25.8", "0 30.9 9.2 32 29.1 9.2 32 27.8 17.4",
+        "32 25.7 0 49.2 31.4 25.8 32 28.1 24.4", "32 28 24 36.4 28.8 24 36.4 32.3 29", "32 28 24 36.4 32.3 29 32 31.4 29" })]
+    [InlineData(new[] { 26.101154f, 28.975916f, 14.047032f, 25.987223f, 28.511992f, 12.758243f }, true, new[] { "21.6 28.6 11 32 28.4 11.4 32 28.4 13.6", "21.6 28.6 11 32 28.4 13.6 23 28.6 13.6",
+        "18.6 30.7 12.2 32 28.4 12.2 32 27.5 16", "32 28.4 9.2 48.2 27.5 32 32 27.6 32", "32 28.4 12.4 46.4 34.5 15.6 32 30.2 15.6" })]
+    public void OverABorderWhereSheetsLieApartEveryStepCanBeWalked(float[] ends, bool searched, string[] polygons)
+    {
+        var rings = polygons.Select(p => p.Split(' ').Select(v => float.Parse(v, CultureInfo.InvariantCulture)).Chunk(3).ToArray()).ToArray();
+        using var map = HandLaid.Map((polygon, x, z) => rings[polygon].First(c => c[0] == x && c[2] == z)[1], rings.Select(r => r.Select(c => (c[0], c[2])).ToArray()).ToArray());
+
+        var path = map.FindPath(new(ends[0], ends[1], ends[2]), new(ends[3], ends[4], ends[5]), 0.1f, 0.5f);
+
+        Assert.True(path.IsComplete);
+        Assert.Equal(searched, path.SearchCost != null);
+        Assert.All(path.Corners.Zip(path.Corners.Skip(1)), step => Assert.True(map.GroundTurnClear(step.First, step.Second), $"{step} of {string.Join(" ", path.Corners)}"));
+    }
+
+    /// <summary>
     /// The same with a long way round on level ground from the one to the other. It costs just what it is long, so nothing but what the search knows it passed over says that Detour's, by the
     /// border, is the shorter: over one stretch where both hang on it, or round the point where they touch.
     /// </summary>
@@ -373,6 +410,25 @@ public class NavPolyanyaTests(ITestOutputHelper output)
             [(91.2f, 61.6f), (96, 61.4f), (96, 64), (90.2f, 64)]);
 
         HoldsAgainstDetour(map, new(93.19099f, 0, 62.938538f), new(40.355873f, 0, 43.519066f));
+    }
+
+    /// <summary>A way over the polygons a fold touches, (66.2, 16.6) to (94.6, 32) and its neighbours, need not be the shortest any more than one over the fold itself: Detour is asked there too.</summary>
+    [Fact]
+    public void PastAPolygonThatAFoldLiesOverTheWayIsNoDearerThanDetours()
+    {
+        using var map = HandLaid.Map([(0f, 0f), (24.8f, 0f), (25f, 3.6f), (0f, 3.6f)], [(0f, 3.6f), (25f, 3.6f), (24.4f, 4f), (0f, 4f)], [(0f, 4f), (24.4f, 4f), (25.2f, 21f), (0f, 18.2f)],
+            [(0f, 18.2f), (25.2f, 21f), (25.4f, 32f), (0f, 32f)], [(24.8f, 0f), (30.4f, 0f), (30.4f, 3.6f)], [(24.8f, 0f), (30.4f, 3.6f), (25f, 3.6f)],
+            [(25.2f, 21f), (30.4f, 16.2f), (30.6f, 32f), (25.4f, 32f)], [(30.4f, 0f), (32f, 0f), (32f, 3.6f), (30.4f, 3.6f)], [(29.8f, 4f), (32f, 4f), (32f, 16.6f)],
+            [(29.8f, 4f), (32f, 16.6f), (30.4f, 16.2f)], [(30.4f, 16.2f), (32f, 16.6f), (32f, 32f)], [(30.4f, 16.2f), (32f, 32f), (30.6f, 32f)],
+            [(11.8f, 32f), (21.2f, 32f), (20.4f, 45f)], [(32f, 0f), (38f, 0f), (39f, 15.2f), (32f, 16.2f)], [(38f, 0f), (43.2f, 0f), (42f, 14.8f), (39f, 15.2f)],
+            [(43.2f, 0f), (52f, 0f), (51f, 15.6f), (42f, 14.8f)], [(52f, 0f), (59f, 0f), (60f, 15.2f)], [(52f, 0f), (60f, 15.2f), (51f, 15.6f)],
+            [(59f, 0f), (64f, 0f), (64f, 12.8f)], [(59f, 0f), (64f, 12.8f), (60f, 15.2f)], [(64f, 0f), (66f, 0f), (66.6f, 11f)],
+            [(64f, 0f), (66.6f, 11f), (64f, 11.2f)], [(64f, 11.2f), (66.6f, 11f), (66.2f, 16.6f)], [(64f, 11.2f), (66.2f, 16.6f), (64f, 15.6f)],
+            [(66f, 0f), (94.2f, 0f), (94.2f, 11.6f), (66.6f, 11f)], [(66.2f, 16.6f), (94.4f, 16.2f), (94.6f, 32f)], [(66.2f, 16.6f), (94.6f, 32f), (66.4f, 32f)],
+            [(94.2f, 0f), (96f, 0f), (96f, 12.6f), (94.2f, 11.6f)], [(94.2f, 11.6f), (96f, 12.6f), (96f, 16.4f), (94.4f, 16.2f)], [(94.4f, 16.2f), (96f, 16.4f), (96f, 32f), (94.6f, 32f)],
+            [(66.2f, 16.6f), (66.4f, 32f), (75.8f, 26.8f)], [(88.4f, 32f), (91.4f, 32f), (91.6f, 52.8f), (88.4f, 54.4f)]);
+
+        HoldsAgainstDetour(map, new(91.42318f, 0, 34.410294f), new(20.07907f, 0, 35.11376f));
     }
 
     /// <summary>The start lies in the folded polygon itself, the one with the corner (15.4, 2.4); the polygons far from it only make the map take that one for the start's.</summary>
