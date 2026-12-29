@@ -207,7 +207,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         if (NextOfTour() is not { } entry)
         {
             tour = null;
-            return L("No vista is ready now or opens within the trip limit.");
+            return WithPuzzles(L("No vista is ready now or opens within the trip limit."));
         }
         log.Clear();
         Begin(entry);
@@ -224,6 +224,16 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     private bool Climbs => JumpRoutes.ClimbReady && core.Config.Sightseeing.ClimbJumpPuzzles;
 
     private bool LeftToPlayer(uint id) => JumpRoutes.NeedsPuzzle(id) && (!Climbs || JumpRoutes.For(id) == null);
+
+    /// <summary>What a tour has to say at its end, with the jump puzzles it left out by name.</summary>
+    private string WithPuzzles(string text)
+    {
+        if (journal.Fresh() is not { } book || VistaTour.LeftOut(book.Entries, LeftToPlayer) is not { Count: > 0 } puzzles) return text;
+        var names = string.Join(", ", puzzles);
+        return text + " " + (puzzles.Count == 1
+            ? L($"This vista sits at the top of a jump puzzle, so it's left to you: {names}.")
+            : L($"These vistas sit at the top of jump puzzles, so they're left to you: {names}."));
+    }
 
     /// <summary>The vista under way, or null.</summary>
     public Vista? Target => target;
@@ -750,7 +760,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             return;
         }
         var summary = L($"The sightseeing tour is over: {tourRecorded} recorded, {tourSkipped} skipped.");
-        Stop(blocked == null ? summary : summary + " " + blocked, blocked != null);
+        Stop(blocked == null ? WithPuzzles(summary) : summary + " " + blocked, blocked != null);
         if (blocked == null) Echo.Print(Status);
     }
 

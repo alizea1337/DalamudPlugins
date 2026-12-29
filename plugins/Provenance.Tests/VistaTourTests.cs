@@ -53,6 +53,19 @@ public class VistaTourTests
     }
 
     [Fact]
+    public void The_puzzles_a_tour_left_out_are_named_unless_recorded_or_still_locked()
+    {
+        var entries = new[]
+        {
+            Entry(1, VistaState.Ready), Entry(2, VistaState.Ready), Entry(3, VistaState.Later, minutes: 300), Entry(4, VistaState.NoForecast),
+            Entry(5, VistaState.Recorded), Entry(6, VistaState.NeedsQuest), Entry(7, VistaState.NeedsFirst), Entry(8, VistaState.NoRoute),
+        };
+        // All but the first are puzzles: three the player could climb to, one done, three not open to the character yet.
+        Assert.Equal(["Vista 2", "Vista 3", "Vista 4"], VistaTour.LeftOut(entries, id => id != 1));
+        Assert.Empty(VistaTour.LeftOut(entries, _ => false));
+    }
+
+    [Fact]
     public void Ties_go_by_area_then_log_order()
     {
         var entries = new[] { Entry(9, VistaState.Ready, territory: 300), Entry(4, VistaState.Ready, territory: 300), Entry(7, VistaState.Ready, territory: 200) };

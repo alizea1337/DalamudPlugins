@@ -24,4 +24,12 @@ internal static class VistaTour
             .ThenBy(e => e.Spot.Territory == here ? 0 : 1)
             .ThenBy(e => e.Spot.Territory)
             .ThenBy(e => e.Spot.Number);
+
+    /// <summary>
+    /// The names of the vistas no tour goes to because they are left to the player, in log order: those still missing that are open to
+    /// the character, whatever their window says now.
+    /// </summary>
+    public static IReadOnlyList<string> LeftOut(IReadOnlyList<VistaEntry> entries, Func<uint, bool> leftToPlayer)
+        => entries.Where(e => e.State is VistaState.Ready or VistaState.Later or VistaState.NoForecast && leftToPlayer(e.Spot.Id))
+            .Select(e => e.Spot.Name).ToList();
 }
