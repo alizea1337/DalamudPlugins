@@ -1981,6 +1981,8 @@ public sealed partial class GroundMap : IDisposable
         /// <summary>The corridor of the cheapest way it has so far, the same as a set, and the ground beside it with the list that is built from.</summary>
         public readonly List<long> Best = new(), Reached = new();
         public readonly HashSet<long> Open = new(), Beside = new();
+        /// <summary>The parts of a piece of a walk that lie on cheap ground, and on any (<see cref="Cheap"/>).</summary>
+        public readonly List<(double From, double To)> CheapParts = new(), Parts = new();
         public long[] Path = new long[MaxPathPolygons];
         /// <summary>A second corridor, built while <see cref="Repaired"/> tries one; swapped with <see cref="Path"/> when tried.</summary>
         public long[] Kept = new long[MaxPathPolygons];

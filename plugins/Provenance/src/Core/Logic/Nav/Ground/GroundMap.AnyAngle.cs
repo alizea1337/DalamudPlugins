@@ -236,9 +236,9 @@ public sealed partial class GroundMap
         if (rules?.Learned?.Crossings(way.Path).Count > 0) price += StuckAgain;
         if (rules?.Avoid is { } line)
             for (var i = 1; i < way.Path.Corners.Count; i++) price += line.Extra(way.Path.Corners[i - 1], way.Path.Corners[i]);
-        if (rules is { Avoid: not null } or { StepCosts: not null } or { Learned: not null } || Swims(s, way.Count))
+        if (rules is { Avoid: not null } or { StepCosts: not null } or { Learned: not null } || Swims(s, way.Count, beside: true))
         {
-            var first = 0;
+            var (first, wet) = (0, false);
             for (var i = 1; i < way.Count - 1; i++)
             {
                 mesh.GetTileAndPolyByRefUnsafe(s.Path[i], out var tile, out var poly);
@@ -246,31 +246,37 @@ public sealed partial class GroundMap
                 var entered = 0;
                 for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
                     if (tile.links[k].refs == s.Path[i - 1]) entered = tile.links[k].edge;
-                price += WeighWalk(s, first, i, start, Corner(tile.data, poly.verts[entered]), filter, rules, ref swims);
+                price += WeighWalk(s, first, i, start, Corner(tile.data, poly.verts[entered]), filter, rules, ref wet);
                 start = Corner(tile.data, poly.verts[1 - entered]);
                 first = i + 1;
             }
-            price += WeighWalk(s, first, way.Count, start, way.End, filter, rules, ref swims);
+            price += WeighWalk(s, first, way.Count, start, way.End, filter, rules, ref wet);
+            // Only a corridor with water in it can keep off it.
+            swims |= wet && Swims(s, way.Count);
         }
         return price;
     }
 
-    private bool Swims(Searcher s, int count)
+    /// <param name="beside">Also where it only comes past water: by Detour's rounding of a corner the line can lie a little beside its corridor.</param>
+    private bool Swims(Searcher s, int count, bool beside = false)
     {
         for (var i = 0; i < count; i++)
         {
-            mesh.GetTileAndPolyByRefUnsafe(s.Path[i], out _, out var poly);
+            mesh.GetTileAndPolyByRefUnsafe(s.Path[i], out var tile, out var poly);
             if (poly.GetArea() == GroundTileBuilder.DetourWater) return true;
+            for (var k = beside ? poly.firstLink : DtDetour.DT_NULL_LINK; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
+                if (tile.links[k].refs is not 0 and var beyond && mesh.GetPolyArea(beyond, out var area).Succeeded() && area == GroundTileBuilder.DetourWater) return true;
         }
         return false;
     }
 
-    /// <summary>What the polygons under a walk add to it, piece by piece, one to a polygon.</summary>
+    /// <summary>What the polygons under a walk add to it, piece by piece from one crossing Detour names to the next.</summary>
     private double WeighWalk(Searcher s, int begin, int past, Vector3 from, Vector3 to, NavFilter filter, NavRules? rules, ref bool swims)
     {
         var corridor = s.Path.AsSpan(begin, past - begin);
         s.Query.FindStraightPath(Rc(from), Rc(to), corridor, corridor.Length, s.Straight, out var n, MaxCorners, DtStraightPathOptions.DT_STRAIGHTPATH_ALL_CROSSINGS);
         var extra = 0.0;
+        var first = 0;
         for (var i = 0; i + 1 < n; i++)
         {
             var polygon = s.Straight[i].refs;
@@ -284,9 +290,12 @@ public sealed partial class GroundMap
             var b = V(s.Straight[i + 1].pos);
             var length = Vector3.Distance(a, b);
             if (length < 1e-4f || polygon == 0) continue;
-            mesh.GetTileAndPolyByRefUnsafe(polygon, out var tile, out var poly);
-            var swum = poly.GetArea() == GroundTileBuilder.DetourWater ? length * (1 - Beside(tile, poly, a, b, Dry)) : 0;
-            var avoided = filter.AvoidPolygons?.Contains(polygon) == true ? length * (1 - Beside(tile, poly, a, b, Kept)) : 0;
+            // Along an edge Detour names no crossing either, and the piece runs on past the polygon it is named for: all those up to the next crossing count.
+            first += Math.Max(0, corridor[first..].IndexOf(polygon));
+            var next = s.Straight[i + 1].refs is not 0 and var there ? corridor[first..].IndexOf(there) : -1;
+            var under = next < 0 ? corridor[first..] : corridor.Slice(first, next + 1);
+            var swum = length * (1 - Cheap(s, under, a, b, NoWater, Dry));
+            var avoided = filter.AvoidPolygons == null ? 0 : length * (1 - Cheap(s, under, a, b, OffLine, Kept));
             extra += (Settings.SwimCost - 1) * swum + AvoidLine.Factor * avoided;
             swims |= swum > 0;
             if (avoided > 0 || rules?.Extra(a, b) > 0) s.Dear.Add(polygon);
@@ -300,32 +309,111 @@ public sealed partial class GroundMap
         }
 
         bool Dry(long beyond) => mesh.GetPolyArea(beyond, out var area).Succeeded() && area == GroundTileBuilder.DetourGround;
-        bool Kept(long beyond) => Dry(beyond) && !filter.AvoidPolygons!.Contains(beyond);
+        bool NoWater(long under) => !(mesh.GetPolyArea(under, out var area).Succeeded() && area == GroundTileBuilder.DetourWater);
+        bool OffLine(long under) => !filter.AvoidPolygons!.Contains(under);
+        bool Kept(long beyond) => Dry(beyond) && OffLine(beyond);
     }
 
     /// <summary>
-    /// How much of a piece of a walk through a dear polygon, from 0 to 1, runs along an edge with cheap ground beyond: along a shore one walks,
-    /// and beside the line to keep away from one is off it, whichever of the two polygons the corridor goes through.
+    /// How much of a piece of a walk, from 0 to 1, has cheap ground under it or right beside it: along a shore one walks, and beside the line to keep away from one is off it,
+    /// whichever of the polygons there the corridor goes through. So the same line has one price in every corridor.
     /// </summary>
-    private double Beside(DtMeshTile tile, DtPoly dear, Vector3 a, Vector3 b, Func<long, bool> cheap)
+    /// <param name="under">The corridor's polygons the piece runs through or past. By Detour's rounding it can also run beside them.</param>
+    /// <param name="cheap">Whether a polygon is cheap to be on.</param>
+    /// <param name="beside">Whether one next to the corridor is cheap to walk along.</param>
+    private double Cheap(Searcher s, ReadOnlySpan<long> under, Vector3 a, Vector3 b, Func<long, bool> cheap, Func<long, bool> beside)
     {
-        const float on = 0.001f;
-        var share = 0.0;
-        for (var k = dear.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
+        var (low, all) = (s.CheapParts, s.Parts);
+        low.Clear();
+        all.Clear();
+        var dear = false;
+        foreach (var polygon in under)
         {
-            var link = tile.links[k];
-            if (link.edge >= dear.vertCount) continue;
-            Vector3 p = Corner(tile.data, dear.verts[link.edge]), q = Corner(tile.data, dear.verts[(link.edge + 1) % dear.vertCount]);
-            if (Off(a) > on || Off(b) > on || !cheap(link.refs)) continue;
-            // Across a tile's border several polygons can share one edge, each its own stretch of it, in 255ths.
-            var (low, high) = link.side == 0xff ? (0, 1) : (link.bmin / 255.0, link.bmax / 255.0);
-            var (from, to) = (At(a), At(b));
-            if (from > to) (from, to) = (to, from);
-            share += Math.Max(0, Math.Min(high, to) - Math.Max(low, from)) / Math.Max(1e-9, to - from);
-
-            float Off(Vector3 v) => MathF.Abs((q.X - p.X) * (v.Z - p.Z) - (q.Z - p.Z) * (v.X - p.X)) / MathF.Max(1e-6f, Vector2.Distance(new(p.X, p.Z), new(q.X, q.Z)));
-            double At(Vector3 v) => (((double)v.X - p.X) * (q.X - p.X) + ((double)v.Z - p.Z) * (q.Z - p.Z)) / Math.Max(1e-12, ((double)q.X - p.X) * (q.X - p.X) + ((double)q.Z - p.Z) * (q.Z - p.Z));
+            var own = cheap(polygon);
+            dear |= !own;
+            AddParts(own ? low : all, polygon, a, b);
+            mesh.GetTileAndPolyByRefUnsafe(polygon, out var tile, out var poly);
+            for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
+            {
+                if (tile.links[k].refs is not (not 0 and var beyond) || tile.links[k].edge >= poly.vertCount) continue;
+                if (beside(beyond)) AddParts(low, beyond, a, b);
+                else if (!cheap(beyond))
+                {
+                    dear = true;
+                    AddParts(all, beyond, a, b);
+                }
+            }
         }
+        if (!dear) return 1;
+        all.AddRange(low);
+        // Where no polygon is found, the one the piece is named for counts.
+        var share = cheap(under[0]) ? 1 - Length(all) + Length(low) : Length(low);
         return share > 0.999 ? 1 : share;
+
+        static double Length(List<(double From, double To)> parts)
+        {
+            parts.Sort();
+            double sum = 0, upTo = 0;
+            foreach (var (from, to) in parts)
+            {
+                sum += Math.Max(0, to - Math.Max(from, upTo));
+                upTo = Math.Max(upTo, to);
+            }
+            return sum;
+        }
+    }
+
+    /// <summary>
+    /// The parts of a line from a to b (0 to 1) that run along an edge of a polygon, just inside it, the line taken as it is and a hair to either side: Detour's rounding of a shared stretch
+    /// puts a corner beside the shore it lies on, and the line on from there runs a few thousandths of a yalm off it. Farther inside, the polygon can as well lie over or under the line, on
+    /// another storey.
+    /// </summary>
+    private void AddParts(List<(double From, double To)> parts, long reference, Vector3 a, Vector3 b)
+    {
+        const double hair = 0.004, slack = 0.001, rim = 0.07; // The rim: half a 255th of the longest edge there is, a tile's.
+        mesh.GetTileAndPolyByRefUnsafe(reference, out var tile, out var poly);
+        double alongX = (double)b.X - a.X, alongZ = (double)b.Z - a.Z;
+        var across = Math.Max(1e-9, Math.Sqrt(alongX * alongX + alongZ * alongZ));
+        // Which way round its corners go: a polygon folded over its neighbour goes the other way.
+        double round = 0;
+        for (int j = 0, k = poly.vertCount - 1; j < poly.vertCount; k = j++)
+        {
+            Vector3 p = Corner(tile.data, poly.verts[k]), q = Corner(tile.data, poly.verts[j]);
+            round += ((double)q.X - a.X) * (p.Z - a.Z) - ((double)p.X - a.X) * (q.Z - a.Z);
+        }
+        for (var side = -1; side <= 1; side++)
+        {
+            double x = a.X - alongZ / across * hair * side, z = a.Z + alongX / across * hair * side;
+            double from = 0, to = 1;
+            for (var j = 0; j < poly.vertCount && from < to; j++)
+            {
+                var (inside, turn) = Off(j);
+                Cut(inside + slack, turn, ref from, ref to);
+            }
+            for (var j = 0; j < poly.vertCount && from < to; j++)
+            {
+                var (inside, turn) = Off(j);
+                var (begin, end) = (from, to);
+                Cut(rim - inside, -turn, ref begin, ref end);
+                if (begin < end) parts.Add((begin, end));
+            }
+
+            // How far inside an edge the line begins, and how much farther inside it ends.
+            (double Inside, double Turn) Off(int j)
+            {
+                Vector3 p = Corner(tile.data, poly.verts[j]), q = Corner(tile.data, poly.verts[(j + 1) % poly.vertCount]);
+                if (round < 0) (p, q) = (q, p);
+                double edgeX = (double)q.X - p.X, edgeZ = (double)q.Z - p.Z, edge = Math.Max(1e-9, Math.Sqrt(edgeX * edgeX + edgeZ * edgeZ));
+                return ((edgeZ * (x - p.X) - edgeX * (z - p.Z)) / edge, (edgeZ * alongX - edgeX * alongZ) / edge);
+            }
+        }
+
+        // Leaves of from..to what lies on the right side: where off + t * turn is over 0.
+        static void Cut(double off, double turn, ref double from, ref double to)
+        {
+            if (Math.Abs(turn) < 1e-9) to = off < 0 ? 0 : to;
+            else if (turn > 0) from = Math.Max(from, -off / turn);
+            else to = Math.Min(to, -off / turn);
+        }
     }
 }

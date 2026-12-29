@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Nav;
@@ -141,6 +142,83 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
         var swims = 0;
         Compare(map, (_, _) => null, seed, counts: p => { if (prices.Swum(p) > 1) swims++; return true; });
         Assert.True(swims > 5, $"{swims}");
+    }
+
+    /// <summary>
+    /// Along a shore one walks, whichever polygons the corridor goes through: past several of them along a tile's border, between which Detour names no crossing, and a hair
+    /// beside the shore, where Detour's rounding put the corner before.
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { 64, 0, 25.453812f, 41.13453f },
+        new[] { "59.2 26 64 25.6 64 32", "59.2 26 64 32 57.6 32", "32 32 42.8 32 42 47 32 47.2", "32 47.2 42 47 42.2 49 32 49.4", "32 49.4 42.2 49 42 50.6 32 50.4", "42.2 49 44.4 49.2 44.4 50.6 42 50.6",
+            "44.4 49.2 56 49.2 56 50.6", "44.4 49.2 56 50.6 44.4 50.6", "56 49.2 62.6 49.2 62.6 50.8 56 50.6", "62.4 32 64 32 64 47.4 62.4 47.2", "62.4 47.2 64 47.4 64 49.2", "62.4 47.2 64 49.2 62.6 49.2", "64 0 73.4 28.4 64 29.2" },
+        new[] { "19.4 41 28.4 41.2 26.8 51.6 20 50.4", "28.4 41.2 32 43 32 52.8 26.8 51.6", "59.2 0 64 0 64 5.8 57.6 6.6", "57.6 6.6 64 5.8 64 25.6 59.2 26", "57.4 47.4 62.4 47.2 62.6 49.2 56 49.2" })]
+    [InlineData(new[] { 24.491072f, 31.464636f, 95.04833f, 30.446373f },
+        new[] { "21.8 30.8 30 30.6 30.4 32", "21.8 30.8 30.4 32 20 32", "30 30.6 32 32 30.4 32", "39.8 32 42.6 32 43 34.4 39.6 33.8", "43 34.4 48.6 34.4 47.6 39.6 43.2 38.4", "48.6 34.4 64 34.2 64 39 47.6 39.6",
+            "64 21.8 88.4 21 89.6 32 64 32", "64 32 66.6 32 67 49.8 64 50.6" },
+        new[] { "27 32 32 32 32 38.2 27.6 40.2", "32 32 39.8 32 39.6 33.8 32 34.4", "39.6 33.8 43 34.4 43.2 38.4 40.2 39.2", "88.4 21 96 23.4 96 32 89.6 32", "84.2 32 93.4 32 93 49.8 83.8 51.2" })]
+    [InlineData(new[] { 31.600403f, 15.929449f, 75.592896f, 36.16991f },
+        new[] { "30 5.2 32 3.6 32 32", "32 19.4 57.8 19.4 54.6 21.6", "32 19.4 54.6 21.6 32 21.4", "55.4 0 64 0 64 19.4 57.8 19.4", "64 11.8 83.8 24.8 64 25.6", "64 25.6 83.8 24.8 85.8 32 64 32",
+            "74.6 32 89.8 32 89.6 35.2 73.8 35.2", "73.8 35.2 89.6 35.2 90 37", "73.8 35.2 90 37 74.4 36.6" },
+        new[] { "57.8 19.4 64 19.4 64 21.6 54.6 21.6" })]
+    [InlineData(new[] { 30.098785f, 35.345097f, 85.22004f, 24.104305f },
+        new[] { "31 32 32 32 32 37.4 30.6 37.4", "38.6 11 64 10.4 64 32 41.4 32", "62.4 32 64 32 64 42.8", "84.4 15.4 85.8 18.2 85.8 30 84.8 29.8", "84.8 29.8 85.8 30 86 32 84.6 32", "64 32 78.6 32 78.2 39 64 37.6" },
+        new[] { "29.8 32 31 32 30.6 37.4 29.4 37.4", "32 14.8 38.6 11 41.4 32 32 32", "32 32 35.8 32 35.6 41.6 32 40.2", "35.8 32 55.2 32 54.4 41.6 35.6 41.6", "64 30 84.8 29.8 84.6 32 64 32" })]
+    // Beside its corridor of dry polygons, over a polygon folded over the water, and where the line runs a little beside all the polygons there are.
+    [InlineData(new[] { 76.705795f, 17.2f, 61.497364f, 16.869993f },
+        new[] { "48.6 16.2 64 17 64 19.6 46.6 19.6", "64 6.6 66.8 6.6 66.8 18.2 64 16.2", "64 16.2 66.8 18.2 66.2 23.2 64 21.8", "66.8 6.6 76.8 7 76.6 17.2 66.8 18.2", "66.8 18.2 76.6 17.2 76.8 24 66.2 23.2" },
+        new[] { "46.8 2.8 64 3.2 64 17 48.6 16.2" })]
+    [InlineData(new[] { 18.470533f, 40.745068f, 51.18491f, 33.11946f },
+        new[] { "13 32 32 32 32 41 15.2 41.6", "61.8 35.2 61.4 32 46.8 33.6" },
+        new[] { "32 32 61.4 32 61.8 35.2 32 35.4", "32 35.4 61.8 35.2 62 36.2 32 36.4" })]
+    [InlineData(new[] { 33.186245f, 10.168104f, 11.958509f, 5.6661863f },
+        new[] { "0 0 14.8 0 15.6 5.2 0 5", "0 5 15.6 5.2 17.8 6.8", "14.8 0 32 0 32 5.2 15.6 5.2", "32 0 33.8 0 34 23.4", "32 0 34 23.4 32 22.2" },
+        new[] { "15.6 5.2 32 5.2 32 6.6", "15.6 5.2 32 6.6 17.8 6.8" })]
+    [InlineData(new[] { 91.812965f, 46.2f, 37.87264f, 0.92931205f },
+        new[] { "28.2 0 32 0 32 24.6 27.2 24.6", "27.2 24.6 32 24.6 32 28 27 28.2", "32 0 34.8 0 34.4 5.8 32 4.4", "34.8 0 40.6 0 40.6 5.4 34.4 5.8", "52.8 4.8 64 4.6 64 32 52.2 32", "32 32 57.6 32 57.4 50 32 50.8", "58.4 32 64 32 64 51 58.4 50.4", "64 45.2 77.8 45.2 79.2 46.2 64 46.4", "77.8 45.2 83.8 45.4 84.8 46.2 79.2 46.2", "83.8 45.4 96 45.6 96 46.2 84.8 46.2" },
+        new[] { "32 4.4 34.4 5.8 34.6 32 32 32" })]
+    [InlineData(new[] { 14.099515f, 53.63995f, 38.31787f, 62.873966f },
+        new[] { "13.6 44.4 14.8 44.4 14.6 62.8 13.2 63", "32 61.2 44.2 61.6 44 64 32 64" },
+        new[] { "14.8 44.4 32 44.2 32 63.2 14.6 62.8", "32 51.8 44.6 51.8 44.2 61.6 32 61.2" })]
+    [InlineData(new[] { 64f, 15.432496f, 77.8959f, 23.89137f },
+        new[] { "54.2 0 64 0 64 21.6 54.6 22.2", "64 17.2 67.2 18.8 68 27.2 64 28", "67.6 6.2 96 16.8 67.2 18.8", "67.2 18.8 96 16.8 96 27", "67.2 18.8 96 27 68 27.2" },
+        new[] { "64 6.2 67.6 6.2 67.2 18.8 64 17.2" })]
+    [InlineData(new[] { 6.0229807f, 63.81341f, 68.97601f, 61.41996f },
+        new[] { "19.4 14.4 21.8 32 19.4 32", "21.2 14.6 32 14.4 32 32 21.8 32", "0 32 10 32 10 60.8 0 61", "0 61 10 60.8 10.6 62.2 0 62.2",
+            "10 32 21.2 32 21.6 61.2 10 60.8", "54.2 59.2 55 59.6 55.2 64 54.2 64", "55 59.6 64 59 64 64 55.2 64", "64 59.4 70.8 59.4 71 64",
+            "64 59.4 71 64 64 64" },
+        new[] { "0 62.2 10.6 62.2 11.2 62.4", "0 62.2 11.2 62.4 0 62.4", "0 62.4 11.2 62.4 11.4 64", "0 62.4 11.4 64 0 64", "21.2 32 27.2 32 26.6 61.2 21.6 61.2",
+            "29.2 32 32 32 32 61", "32 59 54.2 59.2 54.2 64 32 64" })]
+    public void AlongAShoreItIsNeverDearerThanDetours(float[] ends, string[] dry, string[] water)
+    {
+        using var map = HandLaid.Map(Rings(dry), Rings(water));
+        var prices = new Prices(map, null);
+        Vector3 one = new(ends[0], 0, ends[1]), other = new(ends[2], 0, ends[3]);
+
+        foreach (var (from, to) in new[] { (one, other), (other, one) })
+        {
+            map.WaySearch = WaySearch.Detour;
+            var before = map.FindPath(from, to, 0.3f, 1);
+            map.WaySearch = WaySearch.Polyanya;
+            var now = map.FindPath(from, to, 0.3f, 1);
+
+            Assert.True(now.IsComplete);
+            Assert.True(prices.Of(now) <= prices.Of(before) + 0.02, $"{from} to {to}: {prices.Of(now):0.000} where Detour's costs {prices.Of(before):0.000}");
+        }
+    }
+
+    private static (float, float)[][] Rings(string[] polygons) => polygons.Select(p => p.Split(' ').Select(v => float.Parse(v, CultureInfo.InvariantCulture)).Chunk(2).Select(c => (c[0], c[1])).ToArray()).ToArray();
+
+    /// <summary>Where a way touches water and the corridor pulled tight strays from the search's line, the pulled one stays: its price is counted from its own corners.</summary>
+    [Fact]
+    public void PastWaterTheCorridorPulledTightStaysTheWay()
+    {
+        using var map = HandLaid.Map(Rings(["55.2 18 64 17.6 64 32", "64 23.6 88.2 23.8 64 23.8", "64 23.8 88.2 23.8 88.2 32 64 32", "87.8 32 94.2 32 94 33.4"]), Rings(["89 23.8 96 32 89.2 32"]));
+
+        var path = map.FindPath(new(64, 0, 18.920174f), new(92.62973f, 0, 32), 0.3f, 1);
+
+        Assert.NotNull(path.SearchCost);
+        Assert.InRange(new Prices(map, null).Of(path), 37, 37.88);
     }
 
     [Fact]
