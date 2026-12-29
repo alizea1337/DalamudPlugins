@@ -243,6 +243,8 @@ internal sealed unsafe partial class Travel
     private uint hopZone;
     /// <summary>The windows the hop under way opened (its crystal's menu, the aethernet's list): the only ones closed when it is given up.</summary>
     private readonly HashSet<string> hopWindows = new();
+    /// <summary>The wait after a word with a crystal or a pick in its menu: over as soon as the window that comes next is up.</summary>
+    private readonly ReadyWait menuWait = new();
     /// <summary>
     /// The trip goes to a main aetheryte's crystal (an aethernet hop, Foundation's aetheryte): its base is wide, so the walk is asked for
     /// the whole range, not a yalm less (the plaza can start further out than that: Foundation's at about 5.8), and the trip counts as there
@@ -817,6 +819,8 @@ internal sealed unsafe partial class Travel
     private void StartFirmament()
     {
         viaFoundation = true;
+        hopTalkAt = double.NaN;
+        hopWindows.Clear();
         var crystal = Teleporter.Position(FoundationAetheryte) ?? Vector3.Zero;
         Note($"{what}: to the Firmament through Foundation's aetheryte");
         crystalTrip = CrystalWalk();
@@ -1103,9 +1107,10 @@ internal sealed unsafe partial class Travel
             case State.FirmamentMenu:
             {
                 Status = L("Travelling to the Firmament");
-                if (DateTime.UtcNow < nextTry) return;
+                if (DateTime.UtcNow < nextTry || !menuWait.Over(DateTime.UtcNow)) return;
                 if (Interact.Menu() is { Count: > 0 } options)
                 {
+                    NoteHopWindows();
                     // A menu entry is a callback: never while the game has scene tasks pending.
                     if (Scene.Busy)
                     {
@@ -1115,10 +1120,17 @@ internal sealed unsafe partial class Travel
                     }
                     var name = FirmamentName;
                     var entry = options.FindIndex(e => e.Text.Contains(name, StringComparison.CurrentCultureIgnoreCase));
+                    if (entry < 0 && hopWindows.Count == 0)
+                    {
+                        // Up before the first word with the aetheryte: the player's or another's, waited on and never closed.
+                        if (DateTime.UtcNow > deadline) { Fail(L("Foundation's aetheryte didn't open its menu.")); return; }
+                        nextTry = DateTime.UtcNow.AddSeconds(1);
+                        return;
+                    }
                     if (entry < 0)
                     {
                         Note($"{what}: Foundation's aetheryte menu has no Firmament entry: {string.Join(" / ", options.Select(e => e.Text.Trim()))}");
-                        Interact.Close("SelectString");
+                        CloseHopWindows();
                         Fail(L("Foundation's aetheryte doesn't offer the Firmament (it opens once Ishgard's restoration has begun)."));
                         return;
                     }
@@ -1140,12 +1152,15 @@ internal sealed unsafe partial class Travel
                     Fail(L("Foundation's aetheryte didn't open its menu."));
                     return;
                 }
+                var started = false;
                 if (crystal != null)
                 {
                     NoteCrystalReach(crystal);
-                    if (Interact.TryStart(crystal, travels: true, rules: new LinkRules(NoPaid: NoPaidLinks)).HasValue) tries++;
+                    var sent = Interact.TryStart(crystal, travels: true, rules: new LinkRules(NoPaid: NoPaidLinks));
+                    if (sent.HasValue) tries++;
+                    started = Talked(sent);
                 }
-                nextTry = DateTime.UtcNow.AddSeconds(1.5);
+                AwaitWindow(1.5, started ? () => MenuOffers([FirmamentName]) : null);
                 return;
             }
 
@@ -1155,10 +1170,10 @@ internal sealed unsafe partial class Travel
 
             case State.Aethernet:
                 Status = L("Taking the aethernet");
-                if (DateTime.UtcNow < nextTry) return;
+                if (DateTime.UtcNow < nextTry || !menuWait.Over(DateTime.UtcNow)) return;
                 if (Interact.Ready("TelepotTown") != null)
                 {
-                    if (!double.IsNaN(hopTalkAt)) hopWindows.Add("TelepotTown");
+                    NoteHopWindows();
                     // The pick is an agent event: never while the game has scene tasks pending. The list can't be closed
                     // while busy either, so past the wait's own limit the trip stops with the reason, the list left open.
                     if (Scene.Busy)
@@ -1174,12 +1189,12 @@ internal sealed unsafe partial class Travel
                     }
                     pickBusySince = default;
                     if (listSince == default) listSince = DateTime.UtcNow;
+                    hopWindows.Add("TelepotTown"); // picked from here on: the trip's to close, whoever opened it, as the walk can't go on under it
                     var pick = Teleporter.TakeAethernet(hopTo);
                     if (pick == Teleporter.AethernetPick.Taken) { Enter(State.Arriving, 40); return; }
                     if (DateTime.UtcNow - listSince > ListPatienceFor(pick))
                     {
-                        // The window is open but can't take us there: close it, so the character isn't left in it.
-                        Interact.Close("TelepotTown");
+                        // The window is open but can't take us there: HopFailed closes it, so the character isn't left in it.
                         var stop = Teleporter.AethernetName(hopTo);
                         HopFailed(pick switch
                         {
@@ -1189,17 +1204,14 @@ internal sealed unsafe partial class Travel
                         });
                         return;
                     }
-                    nextTry = DateTime.UtcNow.AddSeconds(0.5);
+                    AwaitWindow(0.5, pick == Teleporter.AethernetPick.Locked ? null : () => ListOffers(hopTo, byPlace: false));
                     return;
                 }
                 listSince = default;
                 pickBusySince = default;
                 if (Interact.Menu() is { Count: > 0 } menu)
                 {
-                    // Up after the talk to the crystal: its menu, the hop's to close if it is given up.
-                    if (!double.IsNaN(hopTalkAt))
-                        foreach (var name in new[] { "SelectString", "SelectIconString" })
-                            if (Interact.VisibleWindow(name) != 0) hopWindows.Add(name);
+                    NoteHopWindows();
                     // A menu entry is a callback: never while the game has scene tasks pending.
                     if (Scene.Busy)
                     {
@@ -1212,10 +1224,12 @@ internal sealed unsafe partial class Travel
                     tries++;
                     // Another menu than the crystal's (the player's, or one left up before the hop) is waited on, never picked from.
                     ChooseAethernet(menu);
-                    nextTry = DateTime.UtcNow.AddSeconds(1);
+                    // Only the list ends the wait: the menu just answered can still be up.
+                    AwaitWindow(1, () => ListOffers(hopTo, byPlace: false));
                     return;
                 }
                 if (AethernetGivenUp()) return;
+                var talked = false;
                 if (Interact.Crystal(hopFrom) is { } crystalObj)
                 {
                     var away = Interact.Distance(crystalObj);
@@ -1229,14 +1243,13 @@ internal sealed unsafe partial class Travel
                     NoteCrystalReach(crystalObj);
                     var sent = Interact.TryStart(crystalObj, travels: true, rules: new LinkRules(NoPaid: NoPaidLinks));
                     if (sent.HasValue) tries++;
-                    var talked = sent == true;
-                    if (talked && double.IsNaN(hopTalkAt)) (hopTalkAt, hopZone) = (Seconds, Services.ClientState.TerritoryType);
+                    talked = Talked(sent);
                     aethernetSaw = talked
                         ? L($"talking to the crystal ({away:0.0} yalms away) opened nothing")
                         : L($"the crystal ({away:0.0} yalms away) couldn't be talked to");
                 }
                 else aethernetSaw = L("no aetheryte or aethernet shard was found there");
-                nextTry = DateTime.UtcNow.AddSeconds(1.5);
+                AwaitWindow(1.5, talked ? () => ListOffers(hopTo, byPlace: false) || MenuOffers(AethernetLabels()) : null);
                 return;
 
             case State.Arriving:
@@ -2232,8 +2245,7 @@ internal sealed unsafe partial class Travel
     {
         // A menu or the aethernet's list the hop opened and left up would hold the walk, or whatever comes after the trip (closed only while
         // the game has no scene step pending); a window the hop didn't open is the player's or another's, left alone.
-        foreach (var name in hopWindows) Interact.Close(name);
-        hopWindows.Clear();
+        CloseHopWindows();
         // The player stopped the walk to the crystal, or kept breaking off the teleport there: the trip stops with it, never goes on.
         if (crystalTrip?.StoppedByPlayer == true) StoppedByPlayer = true;
         // Refused only because an earlier teleport's ticket question is still open, the walk across the zone line needs none.
@@ -2265,6 +2277,41 @@ internal sealed unsafe partial class Travel
         }
         Enter(State.WaitingForMap, 90);
     }
+
+    private static readonly string[] CrystalWindows = ["TelepotTown", "SelectString", "SelectIconString"];
+
+    /// <summary>The windows up now came after the hop's own word with its crystal: they are the hop's, to close if it is given up.</summary>
+    private void NoteHopWindows()
+    {
+        if (double.IsNaN(hopTalkAt)) return;
+        foreach (var name in CrystalWindows)
+            if (Interact.VisibleWindow(name) != 0) hopWindows.Add(name);
+    }
+
+    private void CloseHopWindows()
+    {
+        foreach (var name in hopWindows) Interact.Close(name);
+        hopWindows.Clear();
+    }
+
+    /// <summary>The first word with the crystal that the game took: the hop's time runs from there, and what comes up after it is the hop's.</summary>
+    private bool Talked(bool? sent)
+    {
+        if (sent == true && double.IsNaN(hopTalkAt)) (hopTalkAt, hopZone) = (Seconds, Services.ClientState.TerritoryType);
+        return sent == true;
+    }
+
+    /// <summary>
+    /// The full time, or until the window that comes next is up and the game has no scene step pending. The full time each once a try
+    /// brought no loading screen: that may have been too soon.
+    /// </summary>
+    private void AwaitWindow(double seconds, Func<bool>? up)
+        => menuWait.Begin(DateTime.UtcNow, seconds, up == null || noLoadRetries > 0 ? null : () => !Scene.Busy && up());
+
+    private static bool ListOffers(uint stop, bool byPlace) => Interact.Ready("TelepotTown") != null && Teleporter.AethernetLists(stop, byPlace);
+
+    private static bool MenuOffers(IReadOnlyList<string> labels)
+        => Interact.Menu() is { } menu && menu.Any(e => labels.Any(l => l.Length > 0 && e.Text.Contains(l, StringComparison.CurrentCultureIgnoreCase)));
 
     /// <summary>Clicks sent to a crystal before it counts as not answering. Looks while the talk guard steps nearer send none.</summary>
     private const int CrystalClicks = 6;
@@ -2490,6 +2537,8 @@ internal sealed unsafe partial class Travel
     private void StartFirmamentHop(Vector2 from, uint to)
     {
         firmamentHop = hopOptional = true; // a shortcut: when the shard can't be reached, the rest is walked
+        hopTalkAt = double.NaN;
+        hopWindows.Clear();
         firmamentFrom = from;
         firmamentTo = to;
         hopTo = to;
@@ -2516,7 +2565,9 @@ internal sealed unsafe partial class Travel
     private void TickFirmamentAethernet()
     {
         Status = L("Taking the Firmament's aethernet");
-        if (DateTime.UtcNow < nextTry) return;
+        if (DateTime.UtcNow < nextTry || !menuWait.Over(DateTime.UtcNow)) return;
+        // Only what came up after the hop's own word with the shard is closed below.
+        NoteHopWindows();
         if (Interact.Ready("TelepotTown") != null)
         {
             // The pick is an agent event: never while the game has scene tasks pending. The list can't be closed while busy
@@ -2530,19 +2581,20 @@ internal sealed unsafe partial class Travel
             }
             pickBusySince = default;
             if (listSince == default) listSince = DateTime.UtcNow;
+            hopWindows.Add("TelepotTown"); // picked from here on: the trip's to close, whoever opened it, as the walk can't go on under it
             var pick = Teleporter.TakeAethernetPlace(firmamentTo);
             if (pick == Teleporter.AethernetPick.Taken) { Enter(State.Arriving, 40); return; }
             if (DateTime.UtcNow - listSince > ListPatienceFor(pick))
             {
                 Note($"{what}: the aethernet list {pick switch { Teleporter.AethernetPick.Locked => "has " + PlaceText(firmamentTo) + " locked (not attuned yet)", Teleporter.AethernetPick.NotReady => "stayed empty", _ => "doesn't list " + PlaceText(firmamentTo) }}; walking");
-                Interact.Close("TelepotTown");
+                CloseHopWindows();
                 firmamentHop = false;
                 hopTo = 0;
                 nextTry = DateTime.UtcNow.AddSeconds(1);
                 Enter(State.Walking);
                 return;
             }
-            nextTry = DateTime.UtcNow.AddSeconds(0.5);
+            AwaitWindow(0.5, pick == Teleporter.AethernetPick.Locked ? null : () => ListOffers(firmamentTo, byPlace: true));
             return;
         }
         pickBusySince = default;
@@ -2556,7 +2608,8 @@ internal sealed unsafe partial class Travel
             if (waited > ListPatience * 3 && !Scene.Busy)
             {
                 Note($"{what}: the aethernet list never got ready; walking");
-                Interact.Close("TelepotTown");
+                hopWindows.Add("TelepotTown");
+                CloseHopWindows();
                 firmamentHop = false;
                 hopTo = 0;
                 nextTry = DateTime.UtcNow.AddSeconds(1);
@@ -2580,10 +2633,16 @@ internal sealed unsafe partial class Travel
             }
             var name = PlaceText(firmamentTo);
             var entry = name.Length == 0 ? -1 : options.FindIndex(e => e.Text.Contains(name, StringComparison.CurrentCultureIgnoreCase));
+            if (entry < 0 && hopWindows.Count == 0 && DateTime.UtcNow <= deadline)
+            {
+                // Up before the first word with the shard: the player's or another's, waited on and never closed.
+                nextTry = DateTime.UtcNow.AddSeconds(1);
+                return;
+            }
             if (entry < 0)
             {
                 Note($"{what}: the shard's menu has no {name} (not attuned yet?): {string.Join(" / ", options.Select(e => e.Text.Trim()))}; walking");
-                Interact.Close("SelectString");
+                CloseHopWindows();
                 firmamentHop = false;
                 hopTo = 0;
                 Enter(State.Walking);
@@ -2600,16 +2659,16 @@ internal sealed unsafe partial class Travel
         if (DateTime.UtcNow > deadline || tries >= CrystalClicks || shard != null && Interact.Refusal(shard) != null)
         {
             Note($"{what}: the Firmament shard didn't open its menu; walking");
-            Interact.Close("TelepotTown");
-            Interact.Close("SelectString");
+            CloseHopWindows();
             firmamentHop = false;
             hopTo = 0;
             Enter(State.Walking);
             return;
         }
-        if (shard != null && Interact.TryStart(shard, travels: true, rules: new LinkRules(NoPaid: NoPaidLinks)).HasValue) tries++;
+        var sent = shard == null ? null : Interact.TryStart(shard, travels: true, rules: new LinkRules(NoPaid: NoPaidLinks));
+        if (sent.HasValue) tries++;
         listSince = default;
-        nextTry = DateTime.UtcNow.AddSeconds(2);
+        AwaitWindow(2, Talked(sent) ? () => ListOffers(firmamentTo, byPlace: true) || MenuOffers([PlaceText(firmamentTo)]) : null);
     }
 
     /// <summary>
@@ -2638,12 +2697,14 @@ internal sealed unsafe partial class Travel
     /// </summary>
     private static bool ChooseAethernet(List<(string Text, Action Select)> menu)
     {
-        var labels = AethernetEntry.Prepend(Teleporter.AethernetMenuText).Where(l => l.Length > 0).ToList();
+        var labels = AethernetLabels();
         var hits = menu.Where(e => labels.Any(l => e.Text.Contains(l, StringComparison.OrdinalIgnoreCase))).OrderBy(e => e.Text.Trim().Length).ToList();
         if (hits.Count == 0) return false;
         hits[0].Select();
         return true;
     }
+
+    private static List<string> AethernetLabels() => AethernetEntry.Prepend(Teleporter.AethernetMenuText).Where(l => l.Length > 0).ToList();
 
     /// <summary>Asks for the move again from its first step (a cast cut short, a refusal under server load).</summary>
     private void AskAgain()
@@ -2689,6 +2750,7 @@ internal sealed unsafe partial class Travel
         if (next is State.Arriving or State.WaitingForMap) seconds *= waitFactor;
         deadline = DateTime.UtcNow.AddSeconds(seconds);
         nextTry = default;
+        menuWait.Clear();
     }
 
     /// <summary>A failure that belongs to the spot itself (<see cref="SpotOutOfReach"/>).</summary>
