@@ -1799,7 +1799,7 @@ internal sealed unsafe partial class Travel
             // Let the driver replace our own route without losing the pursuit's shortcut block.
             if (retarget && !walkLeg.Owns(active)) Navigator.Stop();
             flying = MayFlyTrip;
-            var redirect = redirectPending && walkLeg.Owns(active);
+            var redirect = walkLeg.Owns(active) && (redirectPending || retarget && follow && seen.HasValue && Logic.Run.TripRedirect.AnotherGoal(walkingTo!.Value, dest));
             redirectPending = false;
             if (MoveTo(dest, flying, MayMount, outSpot != null ? 1f : WalkWithin,
                 floor: routeFloor, followTarget: follow,

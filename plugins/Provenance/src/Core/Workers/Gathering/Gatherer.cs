@@ -92,6 +92,12 @@ internal sealed unsafe class Gatherer
     private HashSet<uint> nodePoints = new();
     private Dictionary<uint, int> sharedPoints = [];
     private NodeTourAsk? nodeTimes;
+    /// <summary>The spot flown to turned out empty in the air: the trip goes on that way until it is given the next one (<see cref="NextSpotInFlight"/>).</summary>
+    private bool flyingOn;
+    /// <summary>Where the character was as the spots began to be compared in flight: at that speed it is long past there once they are.</summary>
+    private Vector3? comparedFrom;
+    /// <summary>The trip under way ends at a varied spot beside its node, not at a recorded stand.</summary>
+    private bool endsBeside;
     private readonly GatheringSpotSearch spotSearch = new();
     /// <summary>Node groups (bases) given up on for a while: no landing next to the node, or it won't open.</summary>
     private readonly Dictionary<uint, DateTime> givenUp = new();
@@ -536,7 +542,13 @@ internal sealed unsafe class Gatherer
             case Step.Gear: Gear(); return;
             case Step.Buffs: Buffs(); return;
             case Step.CompareSpots:
-                if (nodeTimes?.Waiting(DateTime.UtcNow) != true) NextSpot();
+                // The mount flies on meanwhile (half a second at most, NodeTourAsk's own limit).
+                if (flyingOn) travel.Tick();
+                // Stopped meanwhile (the player steers, say): chosen again after a moment, as after any trip that fails.
+                if (flyingOn && travel.Current == Travel.State.Failed) { Go(Step.Choose, 2); return; }
+                if (nodeTimes?.Waiting(DateTime.UtcNow) == true) return;
+                if (flyingOn) NextSpotInFlight();
+                else NextSpot();
                 return;
             case Step.Travel: TravelTick(me); return;
             case Step.Approach: ApproachTick(me); return;
@@ -821,6 +833,39 @@ internal sealed unsafe class Gatherer
         Go(Step.Choose);
     }
 
+    /// <summary>
+    /// <see cref="NextSpot"/> with the trip to the spot before still under way: a mount in the air takes the new goal as it flies
+    /// (<see cref="TripRedirect.WhyNotNextSpot"/>) instead of standing there until the way is worked out. Where the run does something else
+    /// first, or the trip can't take it, the trip is stopped as ever.
+    /// </summary>
+    private void NextSpotInFlight()
+    {
+        flyingOn = true;
+        NextSpot();
+        if (step == Step.CompareSpots) return;
+        if (step != Step.Travel) StopTrip();
+    }
+
+    private void StopTrip()
+    {
+        travel.Cancel();
+        Navigator.Stop();
+    }
+
+    /// <summary>Hands the trip under way its next spot; false, with nothing changed, when it needs a trip of its own.</summary>
+    private bool FlyOnTo(string what, Vector3 me, Vector3 stand, float range, bool beside)
+    {
+        var here = Services.ClientState.TerritoryType;
+        var (walking, manoeuvre, transport, moving) = travel.RedirectState;
+        var why = TripRedirect.WhyNotNextSpot(new RedirectCheck(here, here, node!.TerritoryId, OrdinaryLeg: !travel.Done, PortalAhead: false, Giver: false,
+                ModeChanged: false, walking, manoeuvre, transport, moving),
+            Services.Condition[ConditionFlag.InFlight], Across(me, stand), beside == endsBeside);
+        if (why == null && !travel.Redirect(what, new Vector2(stand.X, stand.Z), range, VisibleStand, spot.ApproachHeight(stand)))
+            why = "a saved landing for the next spot";
+        DebugLog.Write("gather", why == null ? "flying on to the next spot" : $"not flying on to the next spot ({why}); starting again");
+        return why == null;
+    }
+
     /// <summary>Travels to a visible node, else a recorded spawn, then the quest's suggested search area.</summary>
     private void NextSpot()
     {
@@ -896,7 +941,8 @@ internal sealed unsafe class Gatherer
             {
                 var stands = open.Select(s => Catalog.Gather.StandFor(s.Point, s.At)).ToArray();
                 var handoff = open.Any(s => AntEggLedge.IsNode(s.Point, s.At)) ? AntEggLedge.HandoffRange : 2.8f;
-                if (!Navigator.TryNodeOrder(ref nodeTimes, me, stands, handoff, out var order))
+                if (flyingOn) comparedFrom ??= me;
+                if (!Navigator.TryNodeOrder(ref nodeTimes, comparedFrom ?? me, stands, handoff, out var order))
                 {
                     if (step != Step.CompareSpots) Go(Step.CompareSpots);
                     return;
@@ -914,8 +960,15 @@ internal sealed unsafe class Gatherer
             DebugLog.Write("gather", $"spot chosen again on arrival in zone {node.TerritoryId}: "
                 + (sent.Key == spot.Key ? $"the same one, {Across(me, spot.At):0} yalms away"
                     : $"point {spot.Point}, {Across(me, spot.At):0} yalms away, instead of point {sent.Point}, {Across(me, sent.At):0} yalms away"));
-        travel.GoTo(reviving ? L($"a node near the {item} node") : L($"the {item} node"), node.TerritoryId, new Vector2(stand.X, stand.Z), range,
-            VisibleStand, spot.ApproachHeight(stand), variedEnd: stand == spot.At, fromArrival: onArrival.FromArrival);
+        var what = reviving ? L($"a node near the {item} node") : L($"the {item} node");
+        var beside = stand == spot.At;
+        if (!flyingOn || !FlyOnTo(what, me, stand, range, beside))
+        {
+            if (flyingOn) StopTrip();
+            travel.GoTo(what, node.TerritoryId, new Vector2(stand.X, stand.Z), range,
+                VisibleStand, spot.ApproachHeight(stand), variedEnd: beside, fromArrival: onArrival.FromArrival);
+            endsBeside = beside;
+        }
         onArrival.TripBegan(!inZone, ownOrder: ConfirmEmptySite || area != null || AntEggLedge.IsNode(spot.Point, spot.At));
         Go(Step.Travel);
     }
@@ -1075,15 +1128,13 @@ internal sealed unsafe class Gatherer
         DebugLog.Write("gather", $"air check: no node of group {node.BaseId} in the object table, {Across(me.Position, spot.At):0} yalms from its spot "
             + $"(item {current!.Value.ItemId}, timed {node.Timed}, window open {age?.TotalSeconds:0} s); calling the spot empty without landing");
         RecordEmpty(EmptyHow.Air);
-        travel.Cancel();
-        Navigator.Stop();
         if (ConfirmEmptySite)
         {
             TimedWindows.ObserveEmpty(node, spot, GameState.ScheduleNow, true, false);
             spotSearch.TripArrived();
         }
         else MarkTravelledSpot();
-        NextSpot();
+        NextSpotInFlight();
     }
 
     /// <summary>Keeps what the game showed when a spot was called empty, for the bug report.</summary>
@@ -1868,6 +1919,8 @@ internal sealed unsafe class Gatherer
     {
         nodeTimes?.Cancel();
         nodeTimes = null;
+        comparedFrom = null;
+        flyingOn = false;
     }
 
     private void Go(Step next, double wait = 0)

@@ -122,7 +122,7 @@ public sealed class TripDriver
     internal const float SameLeast = 0.75f;
     private const float SameMost = 3f;
     /// <summary>A new goal this near the old one re-aims the trip going on instead of starting a new one.</summary>
-    private const float RetargetReach = 15f;
+    internal const float RetargetReach = 15f;
     /// <summary>The character moved at least this since the last frame.</summary>
     private const float Moved = 0.02f;
     /// <summary>

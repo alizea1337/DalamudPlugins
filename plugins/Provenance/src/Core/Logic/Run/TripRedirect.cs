@@ -1,3 +1,6 @@
+using System.Numerics;
+using Provenance.Core.Logic.Nav.Move;
+
 namespace Provenance.Core.Logic.Run;
 
 /// <summary>What the trip under way is doing, read when a new goal is to be handed to it (<see cref="TripRedirect"/>).</summary>
@@ -36,4 +39,30 @@ internal static class TripRedirect
         if (!c.NavMoving) return "the navigation isn't walking or flying along its way";
         return null;
     }
+
+    /// <summary>
+    /// A next gathering spot further off than this gets a trip of its own, which weighs a teleport within the zone first. One has to save
+    /// <see cref="TeleportChoice.InZoneSaving"/> seconds on top of its own time: no flight this short takes that long.
+    /// </summary>
+    internal const float NextSpotReach = 300f;
+
+    /// <summary>
+    /// Why a mount in the air can't fly on to the next gathering spot once the one it was sent to is seen to be empty (for the debug log),
+    /// or null when it can: it then never stands in the air between the two.
+    /// </summary>
+    /// <param name="away">Yalms to the next spot, across.</param>
+    /// <param name="sameEnd">Both spots are stood at in the same way: beside the node, or at a recorded stand.</param>
+    public static string? WhyNotNextSpot(RedirectCheck c, bool inFlight, float away, bool sameEnd)
+    {
+        if (!inFlight) return "not in the air";
+        if (away > NextSpotReach) return "so far that a teleport may be quicker";
+        if (!sameEnd) return "the next spot is stood at otherwise";
+        return WhyNot(c);
+    }
+
+    /// <summary>
+    /// A target seen this far from where the trip goes is another goal (a node up at another of its spots, an NPC far from its marker): the
+    /// trip takes it while it keeps moving. A nearer one the trip follows anyway, its way and landing kept where they still do.
+    /// </summary>
+    public static bool AnotherGoal(Vector3 sentTo, Vector3 seen) => Vector3.Distance(sentTo, seen) > TripDriver.RetargetReach;
 }

@@ -1,3 +1,4 @@
+using System.Numerics;
 using Provenance.Core.Logic.Run;
 using Xunit;
 
@@ -45,4 +46,29 @@ public class TripRedirectTests
 
     [Fact]
     public void ANavigationTripThatIsntWalkingOrCruisingStartsAgain() => Assert.NotNull(TripRedirect.WhyNot(Moving with { NavMoving = false }));
+
+    [Fact]
+    public void AMountInTheAirFliesOnToTheNextGatheringSpot() => Assert.Null(TripRedirect.WhyNotNextSpot(Moving, inFlight: true, away: 120, sameEnd: true));
+
+    [Fact]
+    public void OnTheGroundTheTripToTheNextGatheringSpotStartsAgain()
+        => Assert.NotNull(TripRedirect.WhyNotNextSpot(Moving, inFlight: false, away: 120, sameEnd: true));
+
+    [Fact]
+    public void AGatheringSpotATeleportCouldBeQuickerToStartsAgain()
+        => Assert.NotNull(TripRedirect.WhyNotNextSpot(Moving, inFlight: true, away: 500, sameEnd: true));
+
+    [Fact]
+    public void AGatheringSpotStoodAtOtherwiseStartsAgain()
+        => Assert.NotNull(TripRedirect.WhyNotNextSpot(Moving, inFlight: true, away: 120, sameEnd: false));
+
+    [Fact]
+    public void AFlightComingDownStartsAgainForTheNextGatheringSpotToo()
+        => Assert.NotNull(TripRedirect.WhyNotNextSpot(Moving with { NavMoving = false }, inFlight: true, away: 120, sameEnd: true));
+
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(40, true)]
+    public void OnlyATargetSeenFarFromWhereTheTripGoesIsAnotherGoal(float off, bool other)
+        => Assert.Equal(other, TripRedirect.AnotherGoal(new Vector3(100, 10, 0), new Vector3(100 + off, 10, 0)));
 }
