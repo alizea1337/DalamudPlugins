@@ -115,7 +115,7 @@ public sealed partial class GroundMap : IDisposable
 
     public GroundSettings Settings { get; }
 
-    private volatile WaySearch waySearch;
+    private volatile WaySearch waySearch = WaySearches.Default;
 
     /// <summary>Which search answers <see cref="FindPath"/> from the next question on. Any thread may change it while others ask.</summary>
     public WaySearch WaySearch

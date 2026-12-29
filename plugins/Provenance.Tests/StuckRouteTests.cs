@@ -12,6 +12,8 @@ namespace Provenance.Tests;
 
 public class StuckRouteTests
 {
+    protected virtual WaySearch Search => WaySearches.Default;
+
     private static StuckRouteCosts Evidence(Vector3 position, float heading, int failures)
     {
         var store = new LearnedStuck();
@@ -33,10 +35,10 @@ public class StuckRouteTests
         Assert.Equal(150, Evidence(new(18, 0, 6), MathF.PI / 2, 34).Extra(a, b));
     }
 
-    private static GroundMap Build(ZoneScene scene, params GroundLink[] links)
+    private GroundMap Build(ZoneScene scene, params GroundLink[] links)
     {
         var settings = GroundSettings.Game with { TileCells = 100, MaxEdgeLength = 0 };
-        var map = new GroundMap(settings);
+        var map = new GroundMap(settings) { WaySearch = Search };
         var builder = new GroundTileBuilder(settings);
         foreach (var tile in GroundTileBuilder.TilesToBuild(scene, settings)) map.Add(builder.Build(scene, tile, links));
         return map;
@@ -224,4 +226,10 @@ public class StuckRouteTests
         Assert.True(map.FindPath(from + 7 * Vector3.UnitY, to + 7 * Vector3.UnitY, rules: rules).IsComplete);
         Assert.Empty(messages);
     }
+}
+
+/// <summary>The same with Detour's search, which answers where the any-angle one has no way.</summary>
+public class StuckRouteByDetourTests : StuckRouteTests
+{
+    protected override WaySearch Search => WaySearch.Detour;
 }

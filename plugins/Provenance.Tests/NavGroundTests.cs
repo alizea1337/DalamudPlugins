@@ -63,8 +63,9 @@ public class NavGroundTests
         Assert.True(Vector3.Distance(path.Corners[^1], new Vector3(20, 0, 25)) < 0.3f);
     }
 
-    [Fact]
-    public void BetweenScatteredBoxesThePathTakesTheClearSideNotTheCorridorRoundTheFarSide()
+    [Theory]
+    [InlineData(WaySearch.Detour), InlineData(WaySearch.Polyanya)]
+    public void BetweenScatteredBoxesThePathTakesTheClearSideNotTheCorridorRoundTheFarSide(WaySearch search)
     {
         // Detour's search measures its steps between the middles of big polygons' edges; with these exact boxes and points it
         // went round their far side, 44.6 yalms for a clear way of 38.1 (the pillar by the personnel officer in Ul'dah: 29.4 for 25.1).
@@ -75,6 +76,7 @@ public class NavGroundTests
             .Block(new(41.374355f, 0, 32.60784f), new(44.86806f, 3, 35.73318f))
             .Build();
         using var map = BuildAll(scene);
+        map.WaySearch = search;
         var from = new Vector3(43.239597f, 0, 42.037136f);
         var to = new Vector3(33.526855f, 0, 5.178754f);
 
@@ -84,8 +86,9 @@ public class NavGroundTests
         Assert.InRange(path.Length, 38f, 39.5f);
     }
 
-    [Fact]
-    public void AShorterWayBetweenTheBoxesThatCostsMoreIsNotTaken()
+    [Theory]
+    [InlineData(WaySearch.Detour), InlineData(WaySearch.Polyanya)]
+    public void AShorterWayBetweenTheBoxesThatCostsMoreIsNotTaken(WaySearch search)
     {
         // The same boxes, with the gap between them priced: the repaired way through the gap must not beat a dearer walk on price.
         var scene = new ZoneScene.Builder().Floor(0, 0, 48, 48, 0)
@@ -95,6 +98,7 @@ public class NavGroundTests
             .Block(new(41.374355f, 0, 32.60784f), new(44.86806f, 3, 35.73318f))
             .Build();
         using var map = BuildAll(scene);
+        map.WaySearch = search;
         var gap = new GapCost(new Vector3(39f, 0, 33f), 2f, 50f);
 
         var path = map.FindPath(new Vector3(43.239597f, 0, 42.037136f), new Vector3(33.526855f, 0, 5.178754f),

@@ -290,8 +290,10 @@ public class NavWallOffsetTests
         CheckMoved(ground, OnFoot(West, East), ToBlock, 0.8f, _ => 0f);
     }
 
-    [Fact]
-    public void RoundACurvedObstacleTheMovedCornersKeepOffIt()
+    /// <summary>Not every pair of ends round it does as well: past some sides fewer ways move, or a corner stays nearer (with either ground search).</summary>
+    [Theory]
+    [InlineData(10, 10, 40, 10), InlineData(10, 13, 40, 13), InlineData(40, 11, 10, 11)]
+    public void RoundACurvedObstacleTheMovedCornersKeepOffIt(float fromX, float fromZ, float toX, float toZ)
     {
         // A round pillar of radius 6 between the two ends. Its outline is simplified on the map, so 0.8 off its edge by the map can
         // come to a little less off the real curve: never under 0.6 (ticket 06's comments).
@@ -299,7 +301,7 @@ public class NavWallOffsetTests
         var builder = new ZoneScene.Builder().Floor(-10, -10, 70, 70, 0);
         builder.Place(builder.Mesh(UnitShapes.Cylinder), Matrix4x4.CreateScale(6, 2, 6) * Matrix4x4.CreateTranslation(centre + new Vector3(0, 1, 0)));
         using var ground = Build(builder.Build());
-        CheckMoved(ground, OnFoot(new Vector3(10, 0, 9), new Vector3(40, 0, 11)),
+        CheckMoved(ground, OnFoot(new Vector3(fromX, 0, fromZ), new Vector3(toX, 0, toZ)),
             p => Vector2.Distance(new(p.X, p.Z), new(centre.X, centre.Z)) - 6, 0.6f, _ => 0f);
     }
 

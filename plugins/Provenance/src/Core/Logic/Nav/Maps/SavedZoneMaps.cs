@@ -67,7 +67,7 @@ public sealed class SavedZoneMaps : IDisposable
         this.log = log;
     }
 
-    private WaySearch waySearch;
+    private WaySearch waySearch = WaySearches.Default;
 
     /// <summary>Which search finds the ways over the ground, on the zones loaded and on those still to come.</summary>
     public WaySearch WaySearch

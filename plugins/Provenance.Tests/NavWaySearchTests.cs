@@ -25,7 +25,7 @@ public class NavWaySearchTests
 
     private static GroundMap Build(ZoneScene scene)
     {
-        var map = new GroundMap(Small);
+        var map = new GroundMap(Small) { WaySearch = WaySearch.Detour };
         var builder = new GroundTileBuilder(Small);
         var drop = new GroundLink(new(59, 0, 12), new(71, 0, 12), LinkKind.Drop, BothWays: false, 5);
         foreach (var tile in GroundTileBuilder.TilesToBuild(scene, Small))
@@ -46,11 +46,11 @@ public class NavWaySearchTests
         string.Join(",", p.Needed), string.Join(",", p.Links));
 
     [Fact]
-    public void AMapAsksDetourUnlessToldOtherwise()
+    public void AMapAsksWithTheVersionsSearchUnlessToldOtherwise()
     {
         using var map = new GroundMap(Small);
 
-        Assert.Equal(WaySearch.Detour, map.WaySearch);
+        Assert.Equal(WaySearches.Default, map.WaySearch);
     }
 
     /// <summary>

@@ -17,6 +17,8 @@ namespace Provenance.Tests;
 /// </summary>
 public class NavFilterTests
 {
+    protected virtual WaySearch Search => WaySearches.Default;
+
     // These fixtures supply exactly the links whose costs and filters are under test.
     private static readonly GroundSettings Small = GroundSettings.Game with { TileCells = 80, Jumps = new() { JumpAcross = 0, MaxDrop = 0 } };
 
@@ -34,9 +36,9 @@ public class NavFilterTests
     /// <summary>A link across the gap between the arms (15 yalms).</summary>
     private static GroundLink Over(LinkKind kind, uint id = 1) => new(new Vector3(2, 0, 1.5f), new Vector3(17.5f, 0, 1.5f), kind, BothWays: false, id);
 
-    private static GroundMap Build(ZoneScene scene, params GroundLink[] links)
+    private GroundMap Build(ZoneScene scene, params GroundLink[] links)
     {
-        var map = new GroundMap(Small);
+        var map = new GroundMap(Small) { WaySearch = Search };
         var builder = new GroundTileBuilder(Small);
         foreach (var tile in GroundTileBuilder.TilesToBuild(scene, Small)) map.Add(builder.Build(scene, tile, links));
         return map;
@@ -68,9 +70,9 @@ public class NavFilterTests
     [Fact]
     public void ADropCostsFiveYalmsMoreThanItsLength()
     {
-        // About 27 yalms on foot, 15 + 5 across: taken. A jump the same way (15 + 15) is not.
-        using var drop = Build(U(6.5f), Over(LinkKind.Drop));
-        using var jump = Build(U(6.5f), Over(LinkKind.Jump));
+        // About 25 yalms on foot (31 by Detour's measure, from the middle of one edge to the next), 15 + 5 across: taken. A jump the same way (15 + 15) is not.
+        using var drop = Build(U(8.5f), Over(LinkKind.Drop));
+        using var jump = Build(U(8.5f), Over(LinkKind.Jump));
 
         Assert.True(Took(drop.FindPath(Start, Goal), 1));
         Assert.False(Took(jump.FindPath(Start, Goal), 1));
@@ -196,4 +198,10 @@ public class NavFilterTests
         // And whole paths: round the pool on foot, as the water test has always found.
         Assert.True(map.FindPath(new Vector3(5, 4, 8), new Vector3(27, 4, 8)).Length > 24);
     }
+}
+
+/// <summary>The same with Detour's search, which answers where the any-angle one has no way.</summary>
+public class NavFilterByDetourTests : NavFilterTests
+{
+    protected override WaySearch Search => WaySearch.Detour;
 }
