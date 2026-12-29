@@ -20,6 +20,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <item>The room to turn in at the sharp corners left on a ridden walk, and to swing out where there is too little inside
 /// (<see cref="RiddenTurn.Room"/>; behaviour, also in exact mode): nothing moves, the trip cuts those corners on its eased curve no
 /// deeper (or swings out no further) than the map shows room for. Last, because it measures the corners as they finally are.</item>
+/// <item>A flight close under something let down a little where there is room (<see cref="AirLine.UnderCeilings"/>; behaviour, also in exact mode).</item>
 /// <item>The corners of a flight the mount is turned at standing (<see cref="AirSwing"/>; behaviour, also in exact mode): nothing moves.</item>
 /// </list>
 /// The way's time is estimated again when anything changed (the candidates keep the seconds they were scored with). Nothing
@@ -92,7 +93,10 @@ internal static class HumanisingPass
             // 5. Room to turn in (or swing out) at the sharp corners left, on a ridden walk.
             var (room, swing) = !flying && ridden[i] ? RiddenTurn.Room(maps, points, pinned, rideSpeed, ref corners, cancel) : (null, null);
 
-            // 6. The corners of a flight without room to swing wide.
+            // 6. A flight close under something keeps a little lower.
+            if (flying && leg.Mode == AirMode.Fly) points = AirLine.UnderCeilings(points, pinned, maps.FreeHeight, maps.AirTurnClear);
+
+            // 7. The corners of a flight without room to swing wide.
             var stands = flying && leg.Mode == AirMode.Fly ? AirSwing.Stands(points, maps.AirTurnClear) : TripLeg.NoPins;
 
             if (ReferenceEquals(points, leg.Points) && room == null && swing == null && leg.ShortcutStarts == null && stands.Count == 0) continue;
