@@ -275,8 +275,8 @@ internal sealed unsafe partial class Travel
     private bool fromOutside;
     /// <summary>The ways in from outside the zone aren't weighed (again) on this trip.</summary>
     private bool outsideShut;
-    /// <summary>The ways in from outside, once the shipped table has said how long the walks to the zone lines take.</summary>
-    private System.Threading.Tasks.Task<List<TeleportOption>>? waysIn;
+    /// <summary>The ways in from outside: the hops, and all of them once the shipped table has said how long the walks to the zone lines take.</summary>
+    private (List<TeleportOption> Hops, System.Threading.Tasks.Task<List<TeleportOption>> All)? waysIn;
     private double waysInUntil;
     private int tries;
     /// <summary>When the aethernet window was first seen open on this try.</summary>
@@ -764,7 +764,7 @@ internal sealed unsafe partial class Travel
     /// The ways into the zone from outside it (<see cref="WaysIn"/>): by every attuned stop of a town's aethernet in it, and over every zone
     /// line from an area next door with an unlocked aetheryte, each at what its teleport costs. The game is read here, the table off the frame.
     /// </summary>
-    private System.Threading.Tasks.Task<List<TeleportOption>> AskWaysIn()
+    private (List<TeleportOption> Hops, System.Threading.Tasks.Task<List<TeleportOption>> All) AskWaysIn()
     {
         var me = Services.Objects.LocalPlayer?.Position;
         var here = Services.ClientState.TerritoryType;
@@ -788,7 +788,7 @@ internal sealed unsafe partial class Travel
             if (MayMount && Nav.OwnNavigator.MayRideIn(line.Territory) && Options(Aetherytes(line.Territory)) is { Count: > 0 } nextDoor)
                 walks.Add((line, nextDoor.Select(o => o with { Name = $"{o.Name} > zone line" }).ToList(),
                     Nav.ShippedTravelTimes.To(line.Territory, line.At, !NoFly && MayFlyIn(line.Territory))));
-        return WaysIn.WithLines(found, walks);
+        return (found, WaysIn.WithLines(found, walks));
     }
 
     /// <summary>Into the zone from outside it, the quickest way there is.</summary>
@@ -2391,10 +2391,13 @@ internal sealed unsafe partial class Travel
             if (MayComeFromOutside)
             {
                 if (waysIn == null) (waysIn, waysInUntil) = (AskWaysIn(), Seconds + TeleportAsk.MapWait);
-                if (!waysIn.IsCompleted && Seconds < waysInUntil) return null;
-                if (waysIn.IsCompletedSuccessfully) outside = waysIn.Result;
+                var (hops, all) = waysIn.Value;
+                if (!all.IsCompleted && Seconds < waysInUntil) return null;
+                outside = all.IsCompletedSuccessfully ? all.Result : hops;
             }
             waysIn = null;
+            // One way in, or none known: nothing to weigh, and nothing to wait for.
+            if (unlocked.Count == 0 && outside is [] or [{ Then.Line: null }] && StartNearestHop()) return null;
             var mayFly = !NoFly && !OnFoot && MayFlyIn(territory);
             // The shipped table's times are ridden: left out where the trip won't ride (a town), its straight lines walked there.
             var mayRide = MayMount && Nav.OwnNavigator.MayRideIn(territory);

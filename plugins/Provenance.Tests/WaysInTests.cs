@@ -48,6 +48,14 @@ public class WaysInTests
     }
 
     [Fact]
+    public void WithNoWayInAtAllTheChoiceIsNoneAndSaysSo()
+    {
+        var ask = TeleportAsk.ToAnotherZone([], Vector3.Zero, TripTimeModel.Starting, mayFly: false, null, null, now: 0);
+        Assert.Null(ask.Tick(0)!.Chosen);
+        Assert.EndsWith("-> none", ask.Line);
+    }
+
+    [Fact]
     public void WithNoTimeKnownFromAnAetheryteOfItsOwnTheUsualTeleportIsTaken()
     {
         Assert.Equal(1u, Choose([Own(1, gil: 500), Gate(9), OverLine(8)], (9, 10), (8, 1)).Chosen!.Id);
