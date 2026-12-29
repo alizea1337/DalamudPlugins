@@ -417,7 +417,10 @@ internal sealed unsafe partial class Travel
     /// </summary>
     public bool KeepMount { get; set; }
 
-    /// <summary>How often Provenance has pressed Dismount, for <see cref="NoteQuestMountDismount"/>.</summary>
+    /// <summary>
+    /// How often a trip, the navigator or <see cref="GetOff"/> has pressed Dismount, for <see cref="NoteQuestMountDismount"/>.
+    /// Quest steps and spearfishing press it on their own, uncounted.
+    /// </summary>
     internal static int DismountsPressed;
     private int dismountsSeen;
 
