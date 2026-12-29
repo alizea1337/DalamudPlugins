@@ -401,7 +401,8 @@ stays grey. It crafts where you stand, with repairs, materia extraction, food an
 
 With *Extract materia* on, Provenance extracts materia when the recipe changes or crafting ends.
 It skips extraction between repeats, even when the same recipe has both HQ and ordinary items to make.
-Gear at 100% spiritbond gains no further spiritbond while it waits for extraction.
+Gear at 100% spiritbond gains no further spiritbond while it waits for extraction. A Crafting Log batch keeps free
+the bag slots it still needs, so extraction can wait until there is room.
 
 ## Scrips
 
