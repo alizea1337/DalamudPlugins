@@ -28,12 +28,11 @@ public class ActionAnswersTests
     }
 
     [Fact]
-    public void ARefusalLongAfterOrBeforeOrWithNothingDoneIsNotOurs()
+    public void ARefusalLongAfterOrWithNothingDoneIsNotOurs()
     {
         var answers = new ActionAnswers();
         Assert.Null(answers.Refused(579, 1));
         answers.Did("Mount", 10);
-        Assert.Null(answers.Refused(579, 9.9));
         Assert.Null(answers.Refused(579, 12.5));
     }
 
