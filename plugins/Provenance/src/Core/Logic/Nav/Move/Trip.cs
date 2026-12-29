@@ -1804,15 +1804,15 @@ public sealed partial class Trip
 
     internal bool OnPad(Vector3 here, Vector3? before = null)
     {
-        // Solution Nine's pads fire within 3.9 yalms, before the follower reaches the centre.
+        // Solution Nine's pads fire within 3.9 yalms (the small pair in the west within 1.9), before the follower reaches the centre.
         // Yield to the ride even if a busy frame took us straight to the landing.
-        // In game, only the east outbound pad (10611851) is confirmed to fire this early; the other three lanes are derived, and 3.2 yalms
-        // is a guess for them. If one fires later, the character waits short of it until the link's own wait runs out (the link is then
+        // In game, only the east outbound pad (10611851) is confirmed to fire this early; the other five lanes are derived, and their
+        // PadStop is a guess. If one fires later, the character waits short of it until the link's own wait runs out (the link is then
         // marked unusable for the session). Not measured on those lanes yet.
         var link = ApproachingPad ? legs[leg + 1].Link : Phase == TripPhase.Link ? legs[leg].Link : null;
         var from = before ?? (hasPrevious ? previous : here);
         return link is { Holder.Type: LinkTrigger.Pad } pad
-            && (Vector3.Distance(here, pad.From) <= 3.2f || pad.NearPadLanding(here)
+            && (Vector3.Distance(here, pad.From) <= pad.PadStop || pad.NearPadLanding(here)
                 || Vector3.Distance(from, pad.From) <= EntranceApproach && MathF.Abs(here.Y - pad.From.Y) > 2);
     }
 
