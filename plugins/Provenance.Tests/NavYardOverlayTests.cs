@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using Provenance.Core.Logic.Nav;
@@ -119,6 +120,77 @@ public class NavYardOverlayTests
         Assert.Same(full, At(4, full));
         Assert.False(changes.Pending);
         Assert.True(changes.Settled);
+    }
+
+    [Fact]
+    public void AYardExactlyAsOnTheLastVisitCountsAtOnce()
+    {
+        var last = new Dictionary<YardVisit, IReadOnlyList<YardRecord>>();
+        YardRecord lamp = new(218, Spot, 0), hedge = new(286, Spot + Vector3.UnitX, 1), seat = new(287, Spot, 2);
+        YardChanges Seen(params YardRecord[] records)
+        {
+            var visit = new YardChanges(last);
+            visit.Observe(Yard(Visit, records), TimeSpan.Zero);
+            return visit;
+        }
+        var before = Seen(lamp, hedge);
+        Assert.True(before.Pending);
+        before.Observe(Yard(Visit, lamp, hedge), TimeSpan.FromSeconds(3));
+        Assert.True(before.Settled);
+
+        // The game lists them by distance from the character.
+        var again = Seen(hedge, lamp);
+        Assert.False(again.Pending);
+        Assert.True(again.Settled);
+        // One thing less, one more, another thing or one moved: the full wait.
+        Assert.True(Seen(lamp).Pending);
+        Assert.True(Seen(lamp, hedge, seat).Pending);
+        Assert.True(Seen(lamp, lamp).Pending);
+        Assert.True(Seen(lamp, hedge with { Position = Spot }).Pending);
+        // Another ward is not that one.
+        var elsewhere = new YardChanges(last);
+        elsewhere.Observe(Yard(Visit with { Ward = 5 }, lamp, hedge), TimeSpan.Zero);
+        Assert.True(elsewhere.Pending);
+    }
+
+    [Fact]
+    public void AnEmptyYardTakesTheFullWaitOnEveryVisit()
+    {
+        var last = new Dictionary<YardVisit, IReadOnlyList<YardRecord>>();
+        for (var visit = 0; visit < 2; visit++)
+        {
+            var changes = new YardChanges(last);
+            changes.Observe(Yard(Visit), TimeSpan.Zero);
+            Assert.True(changes.Pending);
+            changes.Observe(Yard(Visit), TimeSpan.FromSeconds(3));
+            Assert.False(changes.Pending);
+        }
+    }
+
+    [Fact]
+    public void AListThatGrowsPastTheLastVisitsIsBuiltAgain()
+    {
+        YardRecord lamp = new(218, Spot, 0), hedge = new(286, Spot, 0), added = new(287, Spot, 0);
+        var last = new Dictionary<YardVisit, IReadOnlyList<YardRecord>> { [Visit] = [lamp, hedge] };
+        var changes = new YardChanges(last);
+        YardSnapshot? At(double seconds, YardSnapshot? snapshot) => changes.Observe(snapshot, TimeSpan.FromSeconds(seconds));
+
+        var part = Yard(Visit, lamp);
+        var known = Yard(Visit, lamp, hedge);
+        var grown = Yard(Visit, lamp, hedge, added);
+        Assert.Same(part, At(0, part));
+        Assert.True(changes.Pending);
+        Assert.Same(known, At(0.2, known));
+        Assert.False(changes.Pending);
+        Assert.Null(At(0.4, grown));
+        Assert.True(changes.Pending);
+        Assert.Same(grown, At(3.4, grown));
+        // The next visit compares with what stood last.
+        Assert.Equal(3, last[Visit].Count);
+        // Out of sight for a moment within the visit: the full wait, as ever.
+        At(5, null);
+        At(6, grown);
+        Assert.True(changes.Pending);
     }
 
     [Fact]

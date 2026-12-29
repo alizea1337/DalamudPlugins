@@ -48,7 +48,9 @@ internal sealed class MapWatch : IDisposable, IReportSection
     private readonly ActiveWalk walk = new();
     private readonly SteadyChange layoutWait = new(TimeSpan.FromSeconds(5));
     private readonly YardReader yardReader = new();
-    private YardChanges yard = new();
+    /// <summary>What stood in the wards visited since Provenance was loaded; never saved.</summary>
+    private readonly Dictionary<YardVisit, IReadOnlyList<YardRecord>> lastYards = new();
+    private YardChanges yard;
     private WardGateReads wardGates = new();
     private readonly Dictionary<PlotGateSource, ulong> boxCursors = new();
     private uint intendedUse;
@@ -65,6 +67,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
     {
         this.config = config;
         layoutWait.Reset(0);
+        yard = new(lastYards);
         Experience = new NavigationExperience();
         Maps = new NavMaps(new MapEnvironment
         {
@@ -175,7 +178,10 @@ internal sealed class MapWatch : IDisposable, IReportSection
         {
             var territory = Maps.Territory;
             var snapshot = yardReader.Read(territory, intendedUse);
+            var waited = !yard.Settled;
             var accepted = yard.Observe(snapshot, clock.Elapsed);
+            if (waited && yard.Settled)
+                DebugLog.Write("map", $"zone {territory}: the ward's {snapshot!.Records.Count} furnishings {(yard.AsLastVisit ? "are the last visit's, no wait" : "have stood still for the full wait")}");
             Maps.YardPending(yard.Pending, visitKnown: snapshot != null && yard.Settled);
             if (accepted != null) Maps.RefreshYard(accepted, resident.Position);
         }
@@ -224,7 +230,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
     {
         if (!Maps.ObserveWard(wardGates, current)) return false;
         GateReader.Leave();
-        yard = new();
+        yard = new(lastYards);
         pendingKey ??= zoneKey;
         zoneKey = null;
         lastProblem = null;
@@ -246,7 +252,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
         Maps.Leave(unavailable ? Maps.Territory : 0);
         GateReader.Leave();
         zoneKey = pendingKey = null;
-        yard = new();
+        yard = new(lastYards);
         wardGates.LayoutGap();
         StartWatch();
     }
@@ -259,7 +265,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
         layoutWait.Reset(0);
         lastProblem = null;
         houseClock = null;
-        if (intendedUse == HousingOutdoor) yard = new YardChanges();
+        if (intendedUse == HousingOutdoor) yard = new(lastYards);
         intendedUse = 0;
         StartWatch();
     }
@@ -287,7 +293,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
         {
             if (zoneKey != null) Maps.Leave();
             StartWatch();
-            if (intendedUse == HousingOutdoor) yard = new YardChanges();
+            if (intendedUse == HousingOutdoor) yard = new(lastYards);
             intendedUse = 0;
             zoneKey = null;
             pendingKey = key;
