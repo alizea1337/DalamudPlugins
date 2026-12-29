@@ -265,7 +265,7 @@ public class NavWalkShortcutTests
         Assert.False(trip.SteppingOffShortcut);
         if (waitingForMap)
         {
-            var pending = moved with { WalkOff = false };
+            var pending = moved with { WalkOff = false, WalkOffMissed = true };
             moved = moved with { To = moved.To + 4 * Vector3.UnitX };
             var change = driver.Go(moved, 133, 9.92, waitingForMap: true, character: 1);
             Assert.Equal(GoResult.Retargeted, change.Result);
@@ -273,6 +273,7 @@ public class NavWalkShortcutTests
             var refreshed = trip.MapDestination(pending);
             Assert.Equal(moved.To, refreshed.To);
             Assert.False(refreshed.WalkOff);
+            Assert.True(refreshed.WalkOffMissed);
             query = trip.ReleaseQuery(9.97);
         }
         Assert.NotNull(query);
@@ -1701,7 +1702,7 @@ public class NavWalkShortcutTests
     {
         var (driver, request, _) = WalkIntoPost(222, mayFly: true);
         var trip = driver.Trip!;
-        var pending = driver.Tick(AtPost(5)).Plan! with { MayFly = false, WalkOff = false };
+        var pending = driver.Tick(AtPost(5)).Plan! with { MayFly = false, WalkOff = false, WalkOffMissed = true };
         var latest = request with { To = request.To + 4 * Vector3.UnitX };
         var change = driver.Go(latest, 133, 6, waitingForMap: true, character: 1);
         Assert.Equal(GoResult.Retargeted, change.Result);
@@ -1710,6 +1711,7 @@ public class NavWalkShortcutTests
         Assert.Equal(latest.To, refreshed.To);
         Assert.False(refreshed.MayFly);
         Assert.False(refreshed.WalkOff);
+        Assert.True(refreshed.WalkOffMissed);
         Assert.Equal(latest.To, trip.ReleaseQuery(7).To);
         Assert.False(trip.WaitingForReplanMap);
         Assert.Null(driver.Tick(AtPost(7.1)).Plan);
