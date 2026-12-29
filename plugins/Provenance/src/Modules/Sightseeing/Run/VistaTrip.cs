@@ -46,6 +46,10 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     private bool landOnSpot;
     /// <summary>Emote presses the visit before a landing on the spot spent: the public allowance holds across both tries.</summary>
     private int pressedBeforeLanding;
+    /// <summary>This vista's trip dives to its Level point (<see cref="VistaDive"/>); off once that failed, then it goes to the water over it.</summary>
+    private bool dives;
+    private int swims;
+    private const int MostSwims = 2;
     // A tour through the log: the vistas already tried, and how the tour went so far. Null on a single trip.
     private HashSet<uint>? tour;
     private int tourRecorded, tourSkipped;
@@ -283,6 +287,8 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         climbed = false;
         landOnSpot = false;
         pressedBeforeLanding = 0;
+        dives = VistaDive.UnderWater(spot.Id) && Travel.MayFlyIn(spot.Territory);
+        swims = 0;
         Failed = false;
         Status = tour != null ? L($"Tour: on the way to {spot.Name}") : L($"On the way to {spot.Name}");
         log.Add(Status);
@@ -354,12 +360,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
                 var e = climbing.Entrance;
                 trip.GoTo(spot.Name, spot.Territory, new Vector2(e.X, e.Z), 2, null, e.Y, useSavedLanding: false);
             }
-            else
-            {
-                // Aim for the game's Level point with a little room to stop, never a guessed landing or a jump.
-                var p = spot.Position;
-                trip.GoTo(spot.Name, spot.Territory, new Vector2(p.X, p.Z), 5, null, p.Y, useSavedLanding: false);
-            }
+            else SetOut(spot);
         }
         trip.Tick();
         if (!trip.Done)
@@ -369,6 +370,14 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         }
         if (trip.Current == Travel.State.Failed)
         {
+            // The dive failed (diving not unlocked, no way down): to the water over the vista, for the player to go on from.
+            if (dives && !trip.StoppedByPlayer && !trip.SteeringConflict && Services.ClientState.TerritoryType == spot.Territory)
+            {
+                Note($"vista {spot.Id}: the dive failed: {trip.Failure}; going to the water over it");
+                dives = false;
+                SetOut(spot);
+                return;
+            }
             // A trip within the vista's own zone that failed: the stall rule counts these (a take-off that can't start here). The landing on
             // the spot set out (it is a second try from where the first one ended).
             setOutFailed = !landOnSpot && Services.ClientState.TerritoryType == spot.Territory && setOutZone == spot.Territory;
@@ -389,7 +398,38 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             BeginClimb(spot, up, 0);
             return;
         }
+        if (dives && visit == null && SwimIn(spot)) return;
         Visit(spot);
+    }
+
+    /// <summary>The trip to the vista: the game's Level point with a little room to stop, never a guessed landing or a jump.</summary>
+    private void SetOut(Vista spot)
+    {
+        var p = spot.Position;
+        var at = new Vector2(p.X, p.Z);
+        if (dives) trip.GoTo(spot.Name, spot.Territory, at, VistaDive.Within(spot.Volume, p), () => p, p.Y, useSavedLanding: false, variedEnd: true);
+        else trip.GoTo(spot.Name, spot.Territory, at, 5, null, p.Y, useSavedLanding: false);
+    }
+
+    /// <summary>
+    /// The last yalms of a dive, while the mount can still swim them: Travel counts a point in view as reached up to three yalms under the
+    /// character, which is outside the smallest spots. True while it swims; false once inside, or when it can't get nearer.
+    /// </summary>
+    private bool SwimIn(Vista spot)
+    {
+        if (swims > 0 && Navigator.Busy) return true;
+        if (swims > 0 && Navigator.Failure is { ByPlayer: true } stopped)
+        {
+            Stop(L($"Stopped by you: {stopped.Text}"), true);
+            return true;
+        }
+        var c = Services.Condition;
+        if (swims >= MostSwims || Services.ClientState.TerritoryType != spot.Territory || !c[ConditionFlag.Diving] || !c[ConditionFlag.Mounted]
+            || Services.Objects.LocalPlayer is not { } me || spot.Volume.Contains(me.Position)) return false;
+        swims++;
+        var started = Navigator.MoveCloseTo(spot.Position, fly: true, VistaVolume.NearestStop, variedWithin: VistaDive.Within(spot.Volume, spot.Position));
+        Note($"vista {spot.Id}: swimming the last {Vector3.Distance(me.Position, spot.Position):0.0} yalms into the spot (started {started})");
+        return true;
     }
 
     private static double Seconds => Clock.Elapsed.TotalSeconds;
@@ -577,7 +617,9 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
                 && Vector3.Distance(me.Position, spot.Position) > OffMapAfter && MathF.Abs(me.Position.Y - spot.Position.Y) > Landing.MaxHeightOff)
             {
                 if (TryLandingOnSpot(spot, "ended on other ground")) return;
-                Done(L($"{spot.Name} stands on a ledge Provenance's ground map doesn't have. Get onto it yourself and use {spot.Emote}."), true);
+                Done(VistaDive.UnderWater(spot.Id)
+                    ? L($"{spot.Name} is under water, and Provenance couldn't dive to it. Dive down yourself and use {spot.Emote}.")
+                    : L($"{spot.Name} stands on a ledge Provenance's ground map doesn't have. Get onto it yourself and use {spot.Emote}."), true);
                 return;
             }
             WaitForWindow(spot);
@@ -672,8 +714,8 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     /// </summary>
     private bool TryLandingOnSpot(Vista spot, string why)
     {
-        // Not for a jump puzzle (climbed, or left to the player), and only where the character may fly.
-        if (landOnSpot || route != null || JumpRoutes.For(spot.Id) != null || JumpRoutes.NeedsPuzzle(spot.Id)
+        // Not for a jump puzzle (climbed, or left to the player) or a vista under water, and only where the character may fly.
+        if (landOnSpot || VistaDive.UnderWater(spot.Id) || route != null || JumpRoutes.For(spot.Id) != null || JumpRoutes.NeedsPuzzle(spot.Id)
             || Services.ClientState.TerritoryType != spot.Territory || trip.NoFly || !Travel.MayFlyIn(spot.Territory)) return false;
         landOnSpot = true;
         pressedBeforeLanding = visit?.Presses ?? 0;

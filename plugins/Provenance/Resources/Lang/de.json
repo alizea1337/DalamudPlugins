@@ -5137,6 +5137,7 @@
  "Tour: on the way to {0}": "Rundgang: auf dem Weg zu {0}",
  "Tour: choosing the next vista": "Rundgang: nächster Aussichtspunkt wird gewählt",
  "The sightseeing tour is over: {0} recorded, {1} skipped.": "Der Rundgang ist vorbei: {0} eingetragen, {1} übersprungen.",
+ "{0} is under water, and Provenance couldn't dive to it. Dive down yourself and use {1}.": "{0} liegt unter Wasser, und Provenance konnte nicht dorthin tauchen. Tauche selbst hinab und nutze {1}.",
  "{0} stands on a ledge Provenance's ground map doesn't have. Get onto it yourself and use {1}.": "{0} liegt auf einem Vorsprung, den Provenances Bodenkarte nicht kennt. Geh selbst hinauf und nutze {1}.",
  "This vista sits at the top of a jump puzzle, so it's left to you: {0}.": "Dieser Aussichtspunkt liegt oben auf einem Sprungrätsel und bleibt dir überlassen: {0}.",
  "These vistas sit at the top of jump puzzles, so they're left to you: {0}.": "Diese Aussichtspunkte liegen oben auf Sprungrätseln und bleiben dir überlassen: {0}.",
