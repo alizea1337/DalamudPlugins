@@ -144,7 +144,7 @@ public sealed class SavedZoneMaps : IDisposable
             return null;
         }
         MakeRoom(size);
-        var ground = new GroundMap(settings);
+        var ground = new GroundMap(settings) { Report = line => log($"zone {territory}: {line}") };
         var skipped = 0;
         AirMap? air = null;
         try
