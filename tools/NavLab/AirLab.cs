@@ -36,6 +36,11 @@ public static class AirLab
             Widen = (int)Number(args, "--widen", standard.Widen),
             Margin = Number(args, "--margin", standard.Margin),
             MinGap = Number(args, "--gap", standard.MinGap),
+            Fine = Number(args, "--fine", standard.Fine),
+            FineMargin = Number(args, "--fine-margin", standard.FineMargin),
+            FineGap = Number(args, "--fine-gap", standard.FineGap),
+            FineGain = Number(args, "--fine-gain", standard.FineGain),
+            FineReach = Number(args, "--fine-reach", standard.FineReach),
             SearchLimit = (int)Number(args, "--limit", standard.SearchLimit),
         };
     }

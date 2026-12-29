@@ -81,6 +81,9 @@ internal sealed class AirSearch
     private float[] planCost = Array.Empty<float>(), planHeight = Array.Empty<float>();
     private int[] planNext = Array.Empty<int>();
     private int goalPart;
+    /// <summary>Where this search may use the map's small columns, and the steps into and out of them from the place it is at.</summary>
+    private FineUse use;
+    private readonly List<AirMap.FineStep> fineSteps = new();
 
     // The places still to settle, the most promising first.
     private int waiting;
@@ -97,18 +100,30 @@ internal sealed class AirSearch
         if (goal < 0) return AirPath.None(AirReason.GoalNotFree);
         if (!map.Joined(map.RegionOf(start), map.RegionOf(goal), mode)) return AirPath.None(AirReason.DifferentRegions);
 
-        if (map.IsWater(start) == map.IsWater(goal) && map.Sight(from, to, map.IsWater(start)))
+        // The small columns first only near the two ends: a long way is then found as quickly as on the map alone, and keeps the map's
+        // wider distance from walls where it is flown at full speed. Everywhere only where the map alone is shut between the two.
+        use = map.Fine != null ? FineUse.Near(from, to) : default;
+        var path = Find(start, goal, from, to, mode, cancel);
+        if (path.Complete || map.Fine == null || cancel.IsCancellationRequested) return path;
+        use = FineUse.All;
+        return Find(start, goal, from, to, mode, cancel);
+    }
+
+    private AirPath Find(int start, int goal, Vector3 from, Vector3 to, AirMode mode, CancellationToken cancel)
+    {
+        if (map.IsWater(start) == map.IsWater(goal) && Sight(from, to, map.IsWater(start)))
         {
             var straight = new List<AirPoint> { new(from, Medium(start)), new(to, Medium(goal)) };
             return new AirPath(AirEnd.Complete, AirReason.None, straight, Vector3.Distance(from, to), 0);
         }
 
         Plan(goal, to, mode);
+        if (!use.Everywhere && map.Fine != null && float.IsPositiveInfinity(planCost[map.PartAtPlace(start)])) return AirPath.None(AirReason.DifferentRegions);
         stamp++;
         slots = 0;
         corners = 0;
         waiting = 0;
-        var first = Slot(start, map.ColumnAt(from.X, from.Z));
+        var first = Slot(start, map.ColumnOf(start, from));
         position[first] = from;
         cost[first] = 0;
         anchor[first] = Corner(from, 0, -1, map.IsWater(start));
@@ -134,6 +149,8 @@ internal sealed class AirSearch
         return AirPath.None(AirReason.SearchLimit, settled);
     }
 
+    private bool Sight(in Vector3 from, in Vector3 to, bool water) => map.Sight(from, to, water, use);
+
     private AirMedium Medium(int placeInMap) => map.IsWater(placeInMap) ? AirMedium.Water : AirMedium.Air;
 
     /// <summary>
@@ -152,14 +169,14 @@ internal sealed class AirSearch
             anchor[at] = Corner(position[at], cost[at], leave, water);
             return true;
         }
-        if (map.Sight(cornerAt[anchor[at]], position[at], water)) return true;
+        if (Sight(cornerAt[anchor[at]], position[at], water)) return true;
 
         int here = place[at], col = column[at], cx = col % map.Width, cz = col / map.Width;
         var wish = position[at];
         var best = float.PositiveInfinity;
         var bestSlot = -1;
         float bestHeight = 0;
-        for (var d = 0; d < 8; d++)
+        for (var d = 0; d < 8 && !map.IsFine(here); d++)
         {
             int nx = cx + StepX[d], nz = cz + StepZ[d];
             if ((uint)nx >= (uint)map.Width || (uint)nz >= (uint)map.Depth) continue;
@@ -171,13 +188,26 @@ internal sealed class AirSearch
                 if (other < 0 || (state[other] & Closed) == 0) continue;
                 var y = Math.Clamp(wish.Y, shareLow, shareHigh);
                 if (d >= 4 && !map.CornerFree(cx, cz, nx, nz, y, water)) continue;
-                float dx = wish.X - position[other].X, dz = wish.Z - position[other].Z;
-                var total = cost[other] + MathF.Abs(position[other].Y - y) + MathF.Sqrt(dx * dx + dz * dz);
-                if (total >= best) continue;
-                best = total;
-                bestSlot = other;
-                bestHeight = y;
+                Better(other, y);
             }
+        }
+        if (FineSteps(here, col))
+            foreach (var step in fineSteps)
+            {
+                if (Lookup(step.Place) is var other && (other < 0 || (state[other] & Closed) == 0)) continue;
+                var y = Math.Clamp(wish.Y, step.Low, step.High);
+                // Between columns of two sizes the straight step across may brush a third.
+                if (Sight(position[other] with { Y = y }, wish with { Y = y }, water)) Better(other, y);
+            }
+
+        void Better(int other, float y)
+        {
+            float dx = wish.X - position[other].X, dz = wish.Z - position[other].Z;
+            var total = cost[other] + MathF.Abs(position[other].Y - y) + MathF.Sqrt(dx * dx + dz * dz);
+            if (total >= best) return;
+            best = total;
+            bestSlot = other;
+            bestHeight = y;
         }
         if (bestSlot < 0) return false;
 
@@ -186,7 +216,7 @@ internal sealed class AirSearch
         var up = new Vector3(from.X, bestHeight, from.Z);
         int turn;
         var seenFrom = anchor[bestSlot];
-        if (up != from && map.Sight(cornerAt[seenFrom], up, water))
+        if (up != from && Sight(cornerAt[seenFrom], up, water))
             // The spot above (or below) the neighbour can be seen from the neighbour's own corner: straight there.
             turn = Corner(up, cornerCost[seenFrom] + Vector3.Distance(cornerAt[seenFrom], up), seenFrom, water);
         else
@@ -209,7 +239,8 @@ internal sealed class AirSearch
         var seenFrom = anchor[at];
         var seenAt = cornerAt[seenFrom];
         var seenCost = cornerCost[seenFrom];
-        for (var d = 0; d < 8; d++)
+        var goalAt = to;
+        for (var d = 0; d < 8 && !map.IsFine(here); d++)
         {
             int nx = cx + StepX[d], nz = cz + StepZ[d];
             if ((uint)nx >= (uint)map.Width || (uint)nz >= (uint)map.Depth) continue;
@@ -217,33 +248,44 @@ internal sealed class AirSearch
             for (var i = map.FirstOf(beside); i < map.EndOf(beside); i++)
             {
                 if (!map.Share(here, i, out var shareLow, out var shareHigh)) continue;
-                float tx = i == goal ? to.X : map.CentreX(nx), tz = i == goal ? to.Z : map.CentreZ(nz);
-                // The height of the straight line from the last corner to the goal over this spot, as far as the two
-                // places allow it; where the rough plan has to pass at another height than the goal's (over a ridge
-                // that shuts the goal in, say), the line leads to that height over the goal instead, so that the
-                // climb is spread over the whole way and not left to the foot of the ridge.
-                float behind = MathF.Sqrt((tx - seenAt.X) * (tx - seenAt.X) + (tz - seenAt.Z) * (tz - seenAt.Z));
-                float ahead = MathF.Sqrt((to.X - tx) * (to.X - tx) + (to.Z - tz) * (to.Z - tz));
-                var part = map.PartOf[i];
-                var wanted = part == goalPart || float.IsPositiveInfinity(planCost[part]) ? to.Y : planHeight[part];
-                var aim = i != goal && behind + ahead > 1e-3f ? seenAt.Y + (wanted - seenAt.Y) * (behind / (behind + ahead)) : to.Y;
-                var y = Math.Clamp(aim, shareLow, shareHigh);
-                if (d >= 4 && !map.CornerFree(cx, cz, nx, nz, y, water)) continue;
-                var next = Slot(i, beside);
-                if ((state[next] & Closed) != 0) continue;
-                var target = new Vector3(tx, y, tz);
-                var total = seenCost + Vector3.Distance(seenAt, target);
-                if (!(total + 1e-5f < cost[next])) continue;
-                cost[next] = total;
-                position[next] = target;
-                anchor[next] = seenFrom;
-                cameFrom[next] = at;
-                state[next] = 0;
-                Push(total + Greed * Remaining(i, target, to), total, next);
+                Offer(i, beside, map.CentreX(nx), map.CentreZ(nz), shareLow, shareHigh, d >= 4);
             }
         }
+        if (FineSteps(here, col))
+            foreach (var step in fineSteps)
+            {
+                var centre = map.CentreOf(step.Place, step.Column);
+                Offer(step.Place, step.Column, centre.X, centre.Y, step.Low, step.High, false);
+            }
 
-        if (mode != AirMode.Either) return;
+        void Offer(int i, int beside, float tx, float tz, float shareLow, float shareHigh, bool corner)
+        {
+            if (i == goal) (tx, tz) = (goalAt.X, goalAt.Z);
+            // The height of the straight line from the last corner to the goal over this spot, as far as the two
+            // places allow it; where the rough plan has to pass at another height than the goal's (over a ridge
+            // that shuts the goal in, say), the line leads to that height over the goal instead, so that the
+            // climb is spread over the whole way and not left to the foot of the ridge.
+            float behind = MathF.Sqrt((tx - seenAt.X) * (tx - seenAt.X) + (tz - seenAt.Z) * (tz - seenAt.Z));
+            float ahead = MathF.Sqrt((goalAt.X - tx) * (goalAt.X - tx) + (goalAt.Z - tz) * (goalAt.Z - tz));
+            var part = map.PartAtPlace(i);
+            var wanted = part == goalPart || float.IsPositiveInfinity(planCost[part]) ? goalAt.Y : planHeight[part];
+            var aim = i != goal && behind + ahead > 1e-3f ? seenAt.Y + (wanted - seenAt.Y) * (behind / (behind + ahead)) : goalAt.Y;
+            var y = Math.Clamp(aim, shareLow, shareHigh);
+            if (corner && !map.CornerFree(cx, cz, beside % map.Width, beside / map.Width, y, water)) return;
+            var next = Slot(i, beside);
+            if ((state[next] & Closed) != 0) return;
+            var target = new Vector3(tx, y, tz);
+            var total = seenCost + Vector3.Distance(seenAt, target);
+            if (!(total + 1e-5f < cost[next])) return;
+            cost[next] = total;
+            position[next] = target;
+            anchor[next] = seenFrom;
+            cameFrom[next] = at;
+            state[next] = 0;
+            Push(total + Greed * Remaining(i, target, goalAt), total, next);
+        }
+
+        if (mode != AirMode.Either || map.IsFine(here)) return;
         var through = map.Through(here, col);
         if (through < 0) return;
         var height = water ? map.LowOf(through) : map.HighOf(through);
@@ -275,7 +317,7 @@ internal sealed class AirSearch
             planHeight = new float[parts];
         }
         Array.Fill(planCost, float.PositiveInfinity, 0, parts);
-        goalPart = map.PartOf[goal];
+        goalPart = map.PartAtPlace(goal);
         planCost[goalPart] = 0;
         planNext[goalPart] = -1;
         planHeight[goalPart] = to.Y;
@@ -288,6 +330,11 @@ internal sealed class AirSearch
             for (var e = map.PartFirst[part]; e < map.PartFirst[part + 1]; e++)
             {
                 var beside = map.PartBeside[e];
+                if (beside < 0)
+                {
+                    if (!use.Everywhere) continue;
+                    beside = (int)((uint)beside & ~AirMap.FineEdge);
+                }
                 if (mode != AirMode.Either && map.PartWater[beside] != (mode == AirMode.Dive)) continue;
                 var height = Math.Clamp(planHeight[part], map.PartPassLow[e], MathF.Max(map.PartPassLow[e], map.PartPassHigh[e]));
                 var flat = Flat(here, map.PartAt[beside]);
@@ -313,7 +360,7 @@ internal sealed class AirSearch
         slots = 0;
         waiting = 0;
         var found = new List<int>();
-        var first = Slot(goal, map.ColumnAt(to.X, to.Z));
+        var first = Slot(goal, map.ColumnOf(goal, to));
         cost[first] = 0;
         position[first] = to;
         Push(0, 0, first);
@@ -326,7 +373,7 @@ internal sealed class AirSearch
             var water = map.IsWater(here);
             void Offer(int other, int inColumn, float height, float total)
             {
-                var part = map.PartOf[other];
+                var part = map.PartAtPlace(other);
                 if (part != goalPart)
                 {
                     if (!(total < planCost[part])) return;
@@ -342,6 +389,13 @@ internal sealed class AirSearch
                 position[next] = new Vector3(0, height, 0);
                 Push(total, total, next);
             }
+            if (FineSteps(here, col))
+                foreach (var step in fineSteps)
+                {
+                    var height = Math.Clamp(y, step.Low, step.High);
+                    Offer(step.Place, step.Column, height, reached + Vector2.Distance(map.CentreOf(here, col), map.CentreOf(step.Place, step.Column)) + MathF.Abs(height - y));
+                }
+            if (map.IsFine(here)) continue;
             for (var d = 0; d < 4; d++)
             {
                 int nx = cx + StepX[d], nz = cz + StepZ[d];
@@ -365,6 +419,15 @@ internal sealed class AirSearch
         foreach (var part in found) Push(planCost[part], planCost[part], part);
     }
 
+    /// <summary>Puts the steps from a place into small columns, or out of one, into <see cref="fineSteps"/>, those this search may use; false when there are none.</summary>
+    private bool FineSteps(int placeInMap, int inColumn)
+    {
+        if (!use.Everywhere && !use.AtEnds) return false;
+        map.FineSteps(placeInMap, inColumn, fineSteps);
+        if (!use.Everywhere) fineSteps.RemoveAll(step => !map.Allows(use, step.Place, step.Column));
+        return fineSteps.Count > 0;
+    }
+
     private static float Flat(in Vector3 a, in Vector3 b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
 
     /// <summary>
@@ -374,7 +437,7 @@ internal sealed class AirSearch
     /// </summary>
     private float Remaining(int placeInMap, in Vector3 at, in Vector3 to)
     {
-        var part = map.PartOf[placeInMap];
+        var part = map.PartAtPlace(placeInMap);
         if (part == goalPart || planNext[part] == goalPart || float.IsPositiveInfinity(planCost[part])) return Vector3.Distance(at, to);
         var next = planNext[part];
         var flat = Flat(at, map.PartAt[next]);
@@ -426,7 +489,7 @@ internal sealed class AirSearch
     private bool Free(List<AirPoint> points)
     {
         for (var i = 1; i < points.Count; i++)
-            if (points[i - 1].Medium == points[i].Medium && !map.Sight(points[i - 1].Position, points[i].Position, points[i].Medium == AirMedium.Water)) return false;
+            if (points[i - 1].Medium == points[i].Medium && !Sight(points[i - 1].Position, points[i].Position, points[i].Medium == AirMedium.Water)) return false;
         return true;
     }
 
@@ -441,7 +504,7 @@ internal sealed class AirSearch
             for (var j = Math.Min(points.Count - 1, i + Ahead); j > i + 1; j--)
             {
                 if (!SameMedium(points, i, j)) continue;
-                if (!map.Sight(points[i].Position, points[j].Position, points[i].Medium == AirMedium.Water)) continue;
+                if (!Sight(points[i].Position, points[j].Position, points[i].Medium == AirMedium.Water)) continue;
                 next = j;
                 break;
             }
@@ -540,7 +603,7 @@ internal sealed class AirSearch
             var sharp = false;
             for (var k = 1; k < corners.Length - 1; k++) sharp |= Turn(corners[k] - corners[k - 1], corners[k + 1] - corners[k]) > OverKink;
             if (sharp) continue;
-            if (map.Sight(a, p, false) && (single || map.Sight(p, q, false)) && map.Sight(single ? p : q, b, false))
+            if (Sight(a, p, false) && (single || Sight(p, q, false)) && Sight(single ? p : q, b, false))
                 return single ? [new AirPoint(p, AirMedium.Air)] : [new AirPoint(p, AirMedium.Air), new AirPoint(q, AirMedium.Air)];
         }
         return null;
@@ -640,7 +703,7 @@ internal sealed class AirSearch
             for (var k = 1; k < way.Count - 1 && !sharp; k++) sharp = Turn(way[k] - way[k - 1], way[k + 1] - way[k]) > OverKink;
             if (sharp) continue;
             var free = true;
-            for (var k = 1; k < way.Count && free; k++) free = map.Sight(way[k - 1], way[k], false);
+            for (var k = 1; k < way.Count && free; k++) free = Sight(way[k - 1], way[k], false);
             if (!free) continue;
             var corners = new AirPoint[way.Count - 2];
             for (var k = 1; k < way.Count - 1; k++) corners[k - 1] = new AirPoint(way[k], AirMedium.Air);
@@ -703,7 +766,7 @@ internal sealed class AirSearch
         {
             var t = (good + bad) * 0.5f;
             var probe = Vector3.Lerp(corner, along, t);
-            if (map.Sight(before, probe, water) && map.Sight(probe, after, water))
+            if (Sight(before, probe, water) && Sight(probe, after, water))
             {
                 good = t;
                 best = probe;

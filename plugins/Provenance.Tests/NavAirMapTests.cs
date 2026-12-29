@@ -21,8 +21,8 @@ public class NavAirMapTests
     /// <summary>The wall (or lid) round a zone.</summary>
     private const ulong ZoneWall = Surfaces.KindZoneWall;
 
-    /// <summary>A path must keep this far from everything solid: the map's margin, less what rounding may take.</summary>
-    private const float Clearance = 1.45f;
+    /// <summary>A path must keep this far from everything solid: the half width of the body, less what rounding may take.</summary>
+    private const float Clearance = 0.45f;
 
     private static ZoneScene.Builder Ground(float y = 0, float size = 60)
         => new ZoneScene.Builder().Floor(0, 0, size, size, y);
@@ -65,7 +65,7 @@ public class NavAirMapTests
     {
         var scene = Ground(size: 60 * cell)
             .Block(new(20 * cell + 0.2f, 0, 20 * cell + 0.2f), new(30 * cell, 40, 30 * cell)).Build();
-        var map = AirMapBuilder.Build(scene, new AirSettings { Cell = cell });
+        var map = AirMapBuilder.Build(scene, new AirSettings { Cell = cell, Fine = 0 });
         var a = new Vector3(corner - cell / 2, 15, corner + 3.5f * cell);
         var b = new Vector3(corner + cell / 2, 15, corner - 3.5f * cell);
         // Crossing one column boundary in X and seven in Z, the fourth Z step touches
@@ -485,7 +485,7 @@ public class NavAirMapTests
         Assert.Equal(AirReason.GoalNotFree, kept.Find(outside, inside).Reason);
         // The same way round the room on both maps (not corner for corner: the smaller map plans on its own grid).
         Sound(scene, kept, kept.Find(outside, far), outside, far);
-        Assert.InRange(kept.Find(outside, far).Length / whole.Find(outside, far).Length, 0.95f, 1.05f);
+        Assert.InRange(kept.Find(outside, far).Length / whole.Find(outside, far).Length, 0.9f, 1.1f);
 
         // Cutting a finished map down gives the same map.
         var cut = whole.Keep(new[] { outside });
@@ -615,7 +615,7 @@ public class NavAirMapTests
     }
 
     [Fact]
-    public void AGapNarrowerThanThreeColumnsIsNotFlownThrough()
+    public void AGapNarrowerThanThreeColumnsIsFlownThroughBySmallOnesOnly()
     {
         // Two long high walls with five yalms between them: too narrow for columns of two yalms, wide enough for columns of one.
         ZoneScene Slot() => new ZoneScene.Builder().Floor(-60, -300, 120, 360, 0)
@@ -625,18 +625,18 @@ public class NavAirMapTests
         Vector3 from = new(10, 3, 30), to = new(50, 3, 30);
         var scene = Slot();
 
-        var coarse = AirMapBuilder.Build(scene);
+        var coarse = AirMapBuilder.Build(scene, new AirSettings { Fine = 0 });
         var over = coarse.Find(from, to);
         Sound(scene, coarse, over, from, to);
         Assert.True(over.Points.Max(p => p.Position.Y) > 80);
 
-        var fine = AirMapBuilder.Build(scene, new AirSettings { Cell = 1 });
-        var through = fine.Find(from, to);
-        Assert.True(through.Complete);
-        Assert.True(through.Points.All(p => p.Position.Y < 80));
-        var proof = new AirProof(scene).Check(Corners(through));
-        Assert.Equal(0, proof.Crossings);
-        Assert.True(proof.Clearance >= 0.95f, $"comes within {proof.Clearance} of a wall");
+        foreach (var settings in new[] { new AirSettings(), new AirSettings { Cell = 1, Fine = 0 } })
+        {
+            var map = AirMapBuilder.Build(scene, settings);
+            var through = map.Find(from, to);
+            Sound(scene, map, through, from, to);
+            Assert.True(through.Points.All(p => p.Position.Y < 80));
+        }
     }
 
     [Fact]

@@ -849,7 +849,7 @@ internal sealed class MapSession
             flightVisited = true;
             flight = FlightState.Ready;
             Volatile.Write(ref dirty, 1);
-            Log($"flight map made in {clock.ElapsedMilliseconds} ms ({map.PlaceCount} places)");
+            Log($"flight map made in {clock.ElapsedMilliseconds} ms ({map.PlaceCount} places, {map.FineCount} in small columns)");
         }
         catch (OperationCanceledException)
         {

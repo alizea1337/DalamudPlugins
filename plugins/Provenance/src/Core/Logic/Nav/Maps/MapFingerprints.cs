@@ -32,6 +32,12 @@ public static class MapFingerprints
         hash.Add(settings.MinGap);
         hash.Add(settings.Headroom);
         hash.Add(settings.HeightStep);
+        hash.Add(settings.Fine);
+        hash.Add(settings.HalfWidth);
+        hash.Add(settings.FineMargin);
+        hash.Add(settings.FineGap);
+        hash.Add(settings.FineGain);
+        hash.Add(settings.FineReach);
         hash.Add(settings.SearchLimit);
         hash.Add(settings.SnapReach);
         hash.Add(settings.SnapRegion);
