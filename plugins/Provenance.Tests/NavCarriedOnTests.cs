@@ -9,9 +9,10 @@ namespace Provenance.Tests;
 public class NavCarriedOnTests
 {
     /// <summary>A way that turns off sharply under the edge; the character goes straight on over it at this speed and comes down at <paramref name="landing"/>.</summary>
-    private static (Trip Trip, TripOrder Landed) OverTheEdge(float speed, float depth, Vector3 landing, GroundTo? groundTo)
+    /// <param name="foot">How far beside the walk's own line the foot of the edge lies.</param>
+    private static (Trip Trip, TripOrder Landed) OverTheEdge(float speed, float depth, Vector3 landing, GroundTo? groundTo, float foot = 0, bool mapChanges = false)
     {
-        var below = new Vector3(0, -depth, 11.5f);
+        var below = new Vector3(foot, -depth, 11.5f);
         var trip = new Trip(new TripRequest(Vector3.Zero, new(12, -depth, 40), 1, false, true, speed > 8, false, false), 7, null, groundTo: groundTo);
         trip.Planned(new TripPlan([new TripLeg(LegKind.Walk, [Vector3.Zero, new(0, 0, 10), below, below + 12 * Vector3.UnitX, new(12, -depth, 40)], Drop: 1)], false, "", null), 0);
         var t = 0.0;
@@ -20,6 +21,7 @@ public class NavCarriedOnTests
         trip.Tick(Going(new Vector3(0, -.1f, 10.6f), 2));
         t += .2;
         trip.Tick(Going(new Vector3(0, -.5f, 12f), 4));
+        if (mapChanges) trip.MapChanged(t);
         t += .2;
         return (trip, trip.Tick(Going(landing)));
     }
@@ -58,5 +60,22 @@ public class NavCarriedOnTests
         var (trip, landed) = OverTheEdge(12, 2, at, (from, _) => from != at);
         Assert.Equal((false, true), (landed.Move, landed.Replan));
         Assert.Equal(0, trip.Misses.Seen);
+    }
+
+    [Fact]
+    public void The_fall_leads_the_way_the_character_was_going_not_the_way_the_route_steps_down()
+    {
+        // The foot of the edge lies two yalms to the side; the mount goes straight on.
+        var (trip, landed) = OverTheEdge(12, 2, new Vector3(0, -2, 15.4f), (_, _) => true, foot: 2);
+        Assert.Equal(0, trip.Misses.Seen);
+        Assert.True(landed.Move);
+    }
+
+    [Fact]
+    public void A_map_that_changed_in_the_air_is_asked_anew_after_being_carried_on_too()
+    {
+        var (trip, landed) = OverTheEdge(12, 2, new Vector3(0, -2, 15.4f), (_, _) => true, mapChanges: true);
+        Assert.Equal((false, 0), (landed.Move, trip.Misses.Seen));
+        Assert.Equal(TripPhase.Replanning, trip.Phase);
     }
 }
