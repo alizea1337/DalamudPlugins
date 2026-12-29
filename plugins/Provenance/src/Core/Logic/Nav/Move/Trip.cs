@@ -487,8 +487,8 @@ public sealed partial class Trip
     public TripVariation Variation => variation with
     {
         Keep = stuckReplan ? null : PassedThrough() ? Plain(Chosen) : Chosen, Through = stuckReplan || PassedThrough() ? null : through,
-        TakeBest = stuckReplan, SkipShortcuts = HasOwnSnag || ZoneSnagAt.HasValue, BowSide = bowSide, Raise = raise,
-        RaisedBy = RaisedNow(), EndSpot = endSpot, BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
+        TakeBest = stuckReplan, SkipShortcuts = HasOwnSnag || ZoneSnagAt.HasValue, BowSide = bowSide,
+        EndSpot = endSpot, BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
         RefusedLanding = refusedLanding, RefusedBefore = refusedBefore, RefusedKnown = refusedKnown,
     };
 
@@ -532,20 +532,6 @@ public sealed partial class Trip
         return best;
     }
 
-    /// <summary>
-    /// How far the mount cruises above the flight map's line where it is now (the raise of the flight being flown there, null when
-    /// not cruising a raised flight): a re-plan from here starts its own raise at that height.
-    /// </summary>
-    private float? RaisedNow()
-    {
-        if (Phase != TripPhase.Cruise || !hasPrevious || follower is not { Flying: true } f || leg >= legs.Count || legs[leg].Raised is not { } lifts
-            || lifts.Count != f.Points.Count) return null;
-        var i = Math.Clamp(f.Next, 1, f.Points.Count - 1);
-        var (a, b) = (f.Points[i - 1], f.Points[i]);
-        var ab = b - a;
-        var t = ab.LengthSquared() < 1e-6f ? 1 : Math.Clamp(Vector3.Dot(previous - a, ab) / ab.LengthSquared(), 0f, 1f);
-        return lifts[i - 1] + (lifts[i] - lifts[i - 1]) * t;
-    }
     /// <summary>The varied spot the trip's way ends at (null: none), kept for re-plans while it lies inside the goal's range.</summary>
     private Vector3? endSpot;
     /// <summary>The point the second way the trip chose passes through (null: none), kept for re-plans that keep it.</summary>
@@ -564,8 +550,6 @@ public sealed partial class Trip
     private TripRequest? endSpotFor;
     /// <summary>The side the trip's first bowed plan bowed to (null before): the line doesn't switch sides on a re-plan.</summary>
     private int? bowSide;
-    /// <summary>How much higher the trip's first plan with a long flight cruises (null before): kept for every re-plan.</summary>
-    private float? raise;
     private readonly TripVariation variation;
     /// <summary>The re-plan under way follows getting stuck, with or without a step aside.</summary>
     private bool stuckReplan;
@@ -823,7 +807,6 @@ public sealed partial class Trip
         }
         else if (Chosen is { } kept && RouteChoice.IsSecond(kept) && plan.Kind == Plain(kept)) throughPassed = true;
         if (plan.BowSide != 0) bowSide ??= plan.BowSide;
-        raise ??= plan.Raise;
         // Every plan says where it ends: a re-plan keeps the spot while it still fits, a new goal may need another or none.
         // (A spot outside the range now asked, the request having changed while the plan was made, isn't one.)
         endSpot = plan.EndSpot is { } spot && Across(spot, request.To) < request.SpotRange ? spot : null;

@@ -413,9 +413,9 @@ public class NavLandingSpotTests
     }
 
     [Fact]
-    public void AReplayLoggedWhenLandingsWereStillDrawnIsRead()
+    public void AReplayLoggedWhenLandingsAndHeightsWereStillDrawnIsRead()
     {
-        var read = TripReplay.Read("132 0 0 -150 0 0 0 --range 1 --landing 1.5/0/-2.25 --exact-landing --seed 5".Split(' '));
+        var read = TripReplay.Read("132 0 0 -150 0 0 0 --range 1 --landing 1.5/0/-2.25 --raise 7.5 --raised-by 3 --exact-landing --seed 5".Split(' '));
         Assert.Equal(new TripVariation(5), read.Variation);
         Assert.True(read.Request.ExactLanding);
     }

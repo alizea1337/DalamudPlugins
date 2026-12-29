@@ -655,7 +655,7 @@ public class NavMoveTripPlannerTests
         var request = new TripRequest(new(-123.456f, 7.5f, 0.1f), new(1234.5f, -0.25f, 98.765f), 2.8f, MayFly: true, MayMount: true,
             Mounted: false, Flying: false, Diving: false) { PreciseEnd = true, VariedEnd = true, EndRange = 3.8f, RideFollows = true, Floor = RouteFloor.Nearby };
         var variation = new TripVariation(-42, Exact: true)
-            { BowSide = 1, Raise = 12.375f, EndSpot = new Vector3(1233.875f, -0.5f, 97.25f), BlockedEnd = new Vector3(1232.5f, -0.75f, 96.125f),
+            { BowSide = 1, EndSpot = new Vector3(1233.875f, -0.5f, 97.25f), BlockedEnd = new Vector3(1232.5f, -0.75f, 96.125f),
               Keep = RouteKind.SecondGround, Through = new Vector3(600.125f, 3.5f, -48.75f) };
         var before = System.Globalization.CultureInfo.CurrentCulture;
         System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
@@ -1415,14 +1415,13 @@ public class NavMoveTripPlannerTests
         var first = new Vector3(0, 20, 15);
         var goal = new Vector3(0, 20, 40);
         var flight = new TripLeg(LegKind.Fly, [start, start, first, goal])
-            { Pinned = new HashSet<int> { 1, 2 }, FirstDirection = first, Raised = [0, 0, 0, 0] };
+            { Pinned = new HashSet<int> { 1, 2 }, FirstDirection = first };
         var plan = new TripPlan([flight], false, "", null);
         var request = Request(goal, mayFly: true, mounted: true) with { From = here, Flying = true };
         var clear = plan.CheckDeparture(request, (_, _) => false, out _, (_, _) => true);
         var leg = Assert.Single(clear.Legs);
         Assert.Equal(here, leg.Points[0]);
         Assert.Equal(expectedZ, leg.Points[1].Z);
-        Assert.Equal(leg.Points.Count, leg.Raised!.Count);
         Assert.Equal(moved < 15 ? new[] { 1 } : [], leg.Pinned);
         Assert.Null(leg.FirstDirection);
         Assert.NotNull(plan.CheckDeparture(request, (_, _) => true, out _, (_, _) => true).Failure);
@@ -1443,14 +1442,13 @@ public class NavMoveTripPlannerTests
         var goal = new Vector3(20, 18, 30);
         var here = turns ? new Vector3(3, 20, 15.7f) : new Vector3(0.7f, 20, 18);
         var flight = new TripLeg(LegKind.Fly, [start, start, bend, next, goal])
-            { Pinned = pinned ? new HashSet<int> { 1, 2, 3 } : new HashSet<int> { 1, 3 }, Raised = [0, 0, 0, 0, 0] };
+            { Pinned = pinned ? new HashSet<int> { 1, 2, 3 } : new HashSet<int> { 1, 3 } };
         var plan = new TripPlan([flight], false, "", null);
         var target = pinned ? bend : next;
         var clear = plan.CheckFlightStart(here, (_, _) => false, (a, b) => a == here && b == target);
         var leg = Assert.Single(clear.Legs);
         Assert.Equal(pinned ? new[] { here, bend, next, goal } : [here, next, goal], leg.Points);
         Assert.Equal(pinned ? new[] { 1, 2 } : [1], leg.Pinned);
-        Assert.Equal(leg.Points.Count, leg.Raised!.Count);
         Assert.NotNull(plan.CheckFlightStart(here, (_, b) => b == target, (_, _) => true).Failure);
         Assert.Equal(start, plan.CheckFlightStart(here, (_, _) => false, (_, _) => false).Legs[0].Points[1]);
     }

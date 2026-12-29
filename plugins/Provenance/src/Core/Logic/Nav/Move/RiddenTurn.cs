@@ -20,8 +20,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// </summary>
 /// <remarks>
 /// The curve's shape depends on the turn only and scales with its length, so every number here is the unit curve's, times a
-/// length. Built from these values, never copied from elsewhere: the profile is the same sin^2 easing the cruise ramps use
-/// (<see cref="CruiseHeight"/>).
+/// length. Built from these values, never copied from elsewhere: the profile is a sin^2 easing.
 /// </remarks>
 public static class RiddenTurn
 {

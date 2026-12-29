@@ -73,8 +73,8 @@ public sealed record TripTimeModel
     /// </summary>
     public const float StartingGateSeconds = 1f;
     /// <summary>
-    /// The steepest climb the mount keeps its full speed on, in degrees (not a time: the cruise's ramps are held to it,
-    /// <see cref="CruiseHeight"/>). The expected value until measured (<see cref="MoveMeasures.ExpectedClimbDegrees"/>).
+    /// The steepest climb the mount keeps its full speed on, in degrees (not a time: a forward take-off's ramp is held to it,
+    /// <see cref="ForwardTakeOff"/>). The expected value until measured (<see cref="MoveMeasures.ExpectedClimbDegrees"/>).
     /// </summary>
     public const float StartingClimbDegrees = MoveMeasures.ExpectedClimbDegrees;
     /// <summary>A climb handed in is held between these (degrees): a broken measurement never makes the ramps flat or a wall.</summary>

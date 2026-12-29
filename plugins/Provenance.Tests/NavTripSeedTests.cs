@@ -25,7 +25,7 @@ public class NavTripSeedTests
     public void EachKindOfVariationDrawsItsOwnValues()
     {
         var trip = new TripVariation(7);
-        var kinds = new[] { TripStream.Draw, TripStream.WallOffsets, TripStream.Bows, TripStream.CruiseHeight, TripStream.EndSpot, TripStream.GroundRun };
+        var kinds = new[] { TripStream.Draw, TripStream.WallOffsets, TripStream.Bows, TripStream.EndSpot, TripStream.GroundRun };
         var firsts = kinds.Select(k => trip.Stream(k).NextDouble()).ToArray();
         Assert.Equal(kinds.Length, firsts.Distinct().Count());
     }

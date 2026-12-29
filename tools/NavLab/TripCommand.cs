@@ -27,8 +27,6 @@ public sealed class TripCommand : ICommand
         + "way it keeps passes through), --best (a re-plan after getting stuck: the best way),\n"
         + "--no-shortcuts (keep the original ground route after a mount got stuck at a shortcut),\n"
         + "--bow-side left|right (the side the trip's first bows took; its re-plans keep it),\n"
-        + "--raise N (how many yalms higher the trip's long flights cruise, from its first plan with one; its re-plans keep it),\n"
-        + "--raised-by N (a re-plan in the air: how far the mount already cruised above the lowest line),\n"
         + "--exact-landing (a saved landing:\n"
         + "the first landing that works), --land-on-goal (a vista on a plank: a flight lands on the goal itself), --refused-landing x/y/z (a landing the game wouldn't set the mount down on: no landing near it),\n"
         + "--refused-before x/y/z (one refused on an earlier trip to the same place: no landing near it either),\n"
@@ -93,7 +91,6 @@ public sealed class TripCommand : ICommand
             + $", times: {(TripReplay.TimesText(asked.Times) is { Length: > 0 } measured ? measured : "the starting values")}"
             + (asked.Dropped.Count > 0 ? $", dropped as in game: {string.Join(", ", asked.Dropped.Select(RouteChoice.Name))}" : "")
             + (asked.Variation.BowSide is { } side ? $", bows kept {(side > 0 ? "left" : "right")}" : "")
-            + (asked.Variation.Raise is { } kept ? $", cruise raise kept at {kept.ToString(CultureInfo.InvariantCulture)} yalms" : "")
             + (asked.Variation.EndSpot is { } keptSpot ? $", end spot kept at {Text.Show(keptSpot)}" : ""));
         var maps = new LoadedTripMaps(ground, air, fixes) { Dropped = asked.Dropped };
         var plan = TripPlanner.Plan(maps, request, CancellationToken.None, links, asked.Variation, asked.Times).GetAwaiter().GetResult();
@@ -157,8 +154,7 @@ public sealed class TripCommand : ICommand
         if (plan.Note.Length > 0) Console.WriteLine($"  note: {plan.Note}");
         if (RouteChoice.Line(plan) is { Length: > 0 } candidates) Console.WriteLine($"  {candidates}");
         Console.WriteLine($"  about {plan.Seconds.ToString("0.0", CultureInfo.InvariantCulture)} s{(plan.MountFirst ? ", mounting first" : "")}"
-            + (plan.BowSide != 0 ? $", bows {(plan.BowSide > 0 ? "left" : "right")}" : "")
-            + (plan.Raise is { } raise ? $", long flight raised up to {raise.ToString("0.00", CultureInfo.InvariantCulture)} yalms" : ""));
+            + (plan.BowSide != 0 ? $", bows {(plan.BowSide > 0 ? "left" : "right")}" : ""));
         foreach (var leg in plan.Legs)
         {
             var action = leg.Crossing is { } crossing ? $"{crossing.Kind} {crossing.Id}" : leg.Kind.ToString();

@@ -343,12 +343,6 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     /// </summary>
     internal TakeOffRamp? Ramp { get; init; }
 
-    /// <summary>
-    /// How far each point of a raised flight was lifted above the line the flight map found (<see cref="CruiseHeight"/>; null: not
-    /// raised): a re-plan in the air hands on how high above that line the mount is (<see cref="TripVariation.RaisedBy"/>).
-    /// </summary>
-    internal IReadOnlyList<float>? Raised { get; init; }
-
     /// <summary>Along its corners, in yalms (a link: none, nothing is moved along).</summary>
     public float Length
     {
@@ -437,12 +431,6 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     /// a bow chose (<see cref="TripVariation.BowSide"/>).
     /// </summary>
     public int BowSide { get; init; }
-
-    /// <summary>
-    /// How much higher its long flight was raised to cruise, at most (null: it has none, or exact mode): a trip keeps the amount
-    /// its first such plan drew (<see cref="TripVariation.Raise"/>).
-    /// </summary>
-    public float? Raise { get; init; }
 
     /// <summary>
     /// The varied spot its last stretch ends at, inside the range of the goal (null: the end is as asked): a trip keeps it for its
@@ -542,18 +530,10 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
         if (flight.Points[0] == position) return this;
         var points = new List<Vector3>(flight.Points.Count) { position };
         for (var i = first; i < flight.Points.Count; i++) points.Add(flight.Points[i]);
-        // Keep the lift of each remaining point. The new start is the character's actual position.
-        IReadOnlyList<float>? raised = null;
-        if (flight.Raised is { } lifts)
-        {
-            var kept = new List<float>(points.Count) { 0f };
-            for (var i = first; i < lifts.Count; i++) kept.Add(lifts[i]);
-            raised = kept;
-        }
         var pinned = first == 1 ? flight.Pinned : flight.Pinned.Where(i => i >= first).Select(i => i - first + 1).ToHashSet();
         var legs = new List<TripLeg>(Legs)
         {
-            [0] = flight with { Points = points, Pinned = pinned, Raised = raised, FirstDirection = first == 1 ? flight.FirstDirection : null },
+            [0] = flight with { Points = points, Pinned = pinned, FirstDirection = first == 1 ? flight.FirstDirection : null },
         };
         // The first leg's length changed: its time and the estimate with it, and the candidate it was chosen as.
         return Reestimated(legs, candidateFollows: true);
@@ -605,8 +585,8 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
 
     /// <summary>
     /// The plan with its first flight's take-off (every corner up to the ramp's end) given way to <paramref name="head"/>, which ends at the
-    /// ramp's end: the corners of the head after the first are pinned, as are the flight's own pinned corners after the ramp; the head
-    /// carries no cruise raise; the leg takes off as <paramref name="taking"/> says (null: not forward).
+    /// ramp's end: the corners of the head after the first are pinned, as are the flight's own pinned corners after the ramp;
+    /// the leg takes off as <paramref name="taking"/> says (null: not forward).
     /// </summary>
     private TripPlan TakingOffFrom(TripLeg flight, TakeOffRamp ramp, IReadOnlyList<Vector3> head, TakeOffRamp? taking)
     {
@@ -619,15 +599,7 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
         for (var i = 1; i < head.Count; i++) pinned.Add(i);
         foreach (var p in flight.Pinned)
             if (p > ramp.End) pinned.Add(p + shift);
-        IReadOnlyList<float>? raised = null;
-        if (flight.Raised is { } lifts)
-        {
-            var lifted = new List<float>(kept.Count);
-            for (var i = 0; i < head.Count; i++) lifted.Add(0f);
-            for (var i = ramp.End + 1; i < lifts.Count; i++) lifted.Add(lifts[i]);
-            raised = lifted;
-        }
-        var taken = flight with { Points = kept, Pinned = pinned, Raised = raised, Ramp = taking };
+        var taken = flight with { Points = kept, Pinned = pinned, Ramp = taking };
         return Reestimated(new List<TripLeg>(Legs) { [0] = taken }, candidateFollows: true);
     }
 

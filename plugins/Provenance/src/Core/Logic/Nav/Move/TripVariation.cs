@@ -16,8 +16,7 @@ public enum TripStream : uint
     WallOffsets = 2,
     /// <summary>The gentle bows in long straight stretches.</summary>
     Bows = 3,
-    /// <summary>How high above the lowest line a long flight cruises.</summary>
-    CruiseHeight = 4,
+    // 4 chose how high a long flight cruised until 0.62.
     // 5 chose among landing spots until 0.62.
     /// <summary>Where inside the allowed range the character stops.</summary>
     EndSpot = 6,
@@ -64,19 +63,6 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     /// re-plan bows to that side too, so the line doesn't switch sides on the way (<see cref="Bows"/>).
     /// </summary>
     public int? BowSide { get; init; }
-
-    /// <summary>
-    /// How much higher the trip's long flights cruise, from its first plan with one (null before): every re-plan raises by the
-    /// same, so the mount doesn't change height on the way for no reason (<see cref="CruiseHeight"/>).
-    /// </summary>
-    public float? Raise { get; init; }
-
-    /// <summary>
-    /// How far the mount already cruises above the lowest line where a re-plan in the air starts (null: not in the air on a raised
-    /// flight): the new flight starts at the mount, so its line is that much too high at first, and its raise starts from there
-    /// instead of climbing another raise on top (<see cref="CruiseHeight"/>).
-    /// </summary>
-    public float? RaisedBy { get; init; }
 
     /// <summary>
     /// The varied spot the trip's way ends at, from the last plan that took one (null: none): a re-plan walks to it again while it
