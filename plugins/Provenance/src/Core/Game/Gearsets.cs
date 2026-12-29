@@ -89,14 +89,14 @@ internal static unsafe class Gearsets
     }
 
     /// <summary>The gearset now chosen is on, or was given long enough to be (<see cref="GearChange.Settled"/>).</summary>
-    public static bool Settled(TimeSpan sinceClassChange)
+    public static bool Settled(TimeSpan sinceClassChange, out bool allOn)
     {
         var sets = RaptureGearsetModule.Instance();
         var inventory = InventoryManager.Instance();
         var gear = inventory == null ? null : inventory->GetInventoryContainer(InventoryType.EquippedItems);
         var index = GameState.CurrentGearset;
         if (sets == null || index < 0 || gear == null || !gear->IsLoaded || gear->Items == null || gear->Size < 14)
-            return GearChange.Settled([], [], sinceClassChange);
+            return GearChange.Settled([], [], sinceClassChange, out allOn);
         var items = sets->Entries[index].Items;
         Span<uint> saved = stackalloc uint[14];
         Span<uint> worn = stackalloc uint[14];
@@ -106,7 +106,7 @@ internal static unsafe class Gearsets
             var slot = gear->GetInventorySlot(i);
             worn[i] = slot == null ? 0 : slot->GetBaseItemId() + (slot->IsHighQuality() ? 1_000_000u : 0);
         }
-        return GearChange.Settled(saved, worn, sinceClassChange);
+        return GearChange.Settled(saved, worn, sinceClassChange, out allOn);
     }
 
     /// <summary>The main hand saved in the set (an HQ item as its id plus 1,000,000), or 0.</summary>

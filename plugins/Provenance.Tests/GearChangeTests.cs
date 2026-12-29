@@ -12,11 +12,17 @@ public sealed class GearChangeTests
 
     [Fact]
     public void Goes_on_at_once_when_all_of_the_new_gear_is_on()
-        => Assert.True(GearChange.Settled(Saved, [100, 1_000_200, 300, 0], TimeSpan.Zero));
+    {
+        Assert.True(GearChange.Settled(Saved, [100, 1_000_200, 300, 0], TimeSpan.Zero, out var allOn));
+        Assert.True(allOn);
+        // On at the last look, too.
+        Assert.True(GearChange.Settled(Saved, [100, 1_000_200, 300, 0], TimeSpan.FromSeconds(0.8), out allOn));
+        Assert.True(allOn);
+    }
 
     [Fact]
     public void Gear_without_a_tool_isnt_the_new_gear()
-        => Assert.False(GearChange.Settled([0, 200, 300, 0], [0, 200, 300, 0], TimeSpan.Zero));
+        => Assert.False(GearChange.Settled([0, 200, 300, 0], [0, 200, 300, 0], TimeSpan.Zero, out _));
 
     [Theory]
     [InlineData(99u, 1_000_200u, 300u, 0u)]    // the old class's tool
@@ -26,16 +32,18 @@ public sealed class GearChangeTests
     public void Gear_of_the_class_before_is_waited_out_for_eight_tenths_of_a_second(uint mainHand, uint offHand, uint head, uint last)
     {
         uint[] worn = [mainHand, offHand, head, last];
-        Assert.False(GearChange.Settled(Saved, worn, TimeSpan.Zero));
-        Assert.False(GearChange.Settled(Saved, worn, TimeSpan.FromSeconds(0.7)));
-        Assert.True(GearChange.Settled(Saved, worn, TimeSpan.FromSeconds(0.8)));
+        Assert.False(GearChange.Settled(Saved, worn, TimeSpan.Zero, out _));
+        Assert.False(GearChange.Settled(Saved, worn, TimeSpan.FromSeconds(0.7), out _));
+        Assert.True(GearChange.Settled(Saved, worn, TimeSpan.FromSeconds(0.8), out var allOn));
+        Assert.False(allOn);
     }
 
     [Fact]
     public void Gear_that_cant_be_compared_waits_the_whole_time()
     {
-        Assert.False(GearChange.Settled([], [], TimeSpan.FromSeconds(0.7)));
-        Assert.False(GearChange.Settled([0, 0, 0, 0], [100, 0, 0, 0], TimeSpan.FromSeconds(0.7)));
-        Assert.True(GearChange.Settled([], [], TimeSpan.FromSeconds(0.8)));
+        Assert.False(GearChange.Settled([], [], TimeSpan.FromSeconds(0.7), out _));
+        Assert.False(GearChange.Settled([0, 0, 0, 0], [100, 0, 0, 0], TimeSpan.FromSeconds(0.7), out _));
+        Assert.True(GearChange.Settled([], [], TimeSpan.FromSeconds(0.8), out var allOn));
+        Assert.False(allOn);
     }
 }

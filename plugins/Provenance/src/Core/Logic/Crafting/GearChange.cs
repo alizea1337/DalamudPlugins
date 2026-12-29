@@ -14,9 +14,10 @@ internal static class GearChange
     /// <param name="saved">The gearset's items by slot, 0 for a slot it leaves empty; none when it can't be read.</param>
     /// <param name="worn">The items worn, by slot, an HQ one as the gearset saves it.</param>
     /// <param name="sinceClassChange">Since the new class was first seen.</param>
-    public static bool Settled(ReadOnlySpan<uint> saved, ReadOnlySpan<uint> worn, TimeSpan sinceClassChange)
+    /// <param name="allOn">All of the gearset is worn; false when only the time ran out.</param>
+    public static bool Settled(ReadOnlySpan<uint> saved, ReadOnlySpan<uint> worn, TimeSpan sinceClassChange, out bool allOn)
     {
-        if (sinceClassChange >= Latest) return true;
-        return !saved.IsEmpty && saved[0] != 0 && saved.SequenceEqual(worn);
+        allOn = !saved.IsEmpty && saved[0] != 0 && saved.SequenceEqual(worn);
+        return allOn || sinceClassChange >= Latest;
     }
 }

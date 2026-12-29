@@ -735,8 +735,8 @@ internal sealed unsafe class Crafter
             {
                 classSeen ??= DateTime.UtcNow;
                 var since = DateTime.UtcNow - classSeen.Value;
-                if (!Gearsets.Settled(since)) { Wait(0.1); return; }
-                DebugLog.Write("crafter", string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the new class's gear: went on {since.TotalSeconds:0.0} s after the class changed"));
+                if (!Gearsets.Settled(since, out var allOn)) { Wait(0.1); return; }
+                DebugLog.Write("crafter", string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the new class's gear: {(allOn ? "went on" : "the whole gearset wasn't seen on, going on")} {since.TotalSeconds:0.0} s after the class changed"));
             }
             Go(!Current.Cosmic && materia.Equipped(equipped) ? Step.Materia : Step.Repair);
             return;
