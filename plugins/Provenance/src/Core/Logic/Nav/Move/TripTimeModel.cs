@@ -177,7 +177,8 @@ public sealed record TripTimeModel
 
     /// <summary>
     /// Whether the character is on its mount along each leg of a plan, by the rules <see cref="Estimate"/> prices it by: mounted at
-    /// the start or mounting first, on for every flight except a swim, off after a link and after a jump or a drop that isn't safe mounted.
+    /// the start or mounting first, on for every flight except a swim, off after a link and after a jump or a drop that isn't safe mounted,
+    /// and on again after a link where the rest is worth it (<see cref="RidesAgain"/>).
     /// </summary>
     internal static bool[] MountedOn(TripPlan plan, TripRequest request)
     {
@@ -186,7 +187,7 @@ public sealed record TripTimeModel
         for (var i = 0; i < on.Length; i++)
         {
             var leg = plan.Legs[i];
-            if (leg.RequiresMount) mounted = true;
+            if (leg.RequiresMount || !mounted && i > 0 && plan.Legs[i - 1].Kind == LegKind.Link && RidesAgain(plan.Legs, i, request)) mounted = true;
             on[i] = mounted;
             if (leg.Kind == LegKind.Link) mounted = false;
             else if (leg is { Kind: LegKind.Crossing, Crossing: { } crossing } && !crossing.MountedSafe && crossing.Kind is LinkKind.Jump or LinkKind.Drop)
@@ -196,9 +197,28 @@ public sealed record TripTimeModel
     }
 
     /// <summary>
+    /// Whether a trip put down by a link (a lift, a ferry, a door) in front of leg <paramref name="from"/> mounts again there: it may mount,
+    /// and what it goes on the ground up to the next link, flight or ledge the mount doesn't take is as long as a trip mounts for at its
+    /// start (<see cref="TripPlanner.RideFrom"/>). The estimate asks it, and the trip once more at the landing (<see cref="TripDriver.LinkTaken"/>).
+    /// </summary>
+    internal static bool RidesAgain(IReadOnlyList<TripLeg> legs, int from, TripRequest request)
+    {
+        if (!request.MayMount) return false;
+        var yalms = 0f;
+        for (var i = from; i < legs.Count && yalms < TripPlanner.RideFrom; i++)
+        {
+            var leg = legs[i];
+            if (leg.Kind is LegKind.Link or LegKind.Fly
+                || leg is { Kind: LegKind.Crossing, Crossing: { MountedSafe: false, Kind: LinkKind.Jump or LinkKind.Drop } }) break;
+            yalms += leg.Length;
+        }
+        return yalms >= TripPlanner.RideFrom;
+    }
+
+    /// <summary>
     /// The plan with each leg's time and the plan's estimate: walked at running speed (sprinted while Sprint lasts, jogged once Jog is on:
     /// <see cref="Jogging"/>, or after Sprint has run out), ridden at riding speed (while the
-    /// character is on its mount: mounted at the start or mounting first, until a link or a crossing that isn't safe
+    /// character is on its mount: mounted at the start, mounting first or again after a link, until a link or a crossing that isn't safe
     /// mounted gets it off), flown at flying speed; plus mounting first, the take-off of a flight from the ground (a forward one: its ground
     /// run ridden and the moving take-off, which covers the way to the lift-off) and the
     /// landing of a flight that lands. A failed plan takes no time. The plan keeps the model and the request, so a plan whose
@@ -225,6 +245,12 @@ public sealed record TripTimeModel
         {
             var leg = plan.Legs[i];
             float seconds;
+            // Mounting again after a link.
+            if (ridden[i] && !mounted && leg.Kind is LegKind.Walk or LegKind.Crossing)
+            {
+                times.Add(TripTimeKind.Mount, MountSeconds);
+                mounted = true;
+            }
             switch (leg.Kind)
             {
                 case LegKind.Fly:
@@ -253,7 +279,7 @@ public sealed record TripTimeModel
                 case LegKind.Link:
                     seconds = leg.Link is { } link ? Link(LinkTable.GroundKind(link.Kind)) : 0f;
                     times.Add(TripTimeKind.Link, seconds);
-                    // The trip gets off the mount to take a link, and doesn't mount again after it.
+                    // The trip gets off the mount to take a link.
                     mounted = false;
                     break;
                 case LegKind.Crossing when leg.Crossing is { } crossing:

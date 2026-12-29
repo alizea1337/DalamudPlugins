@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
@@ -601,8 +602,24 @@ public sealed class TripDriver
         return step;
     }
 
-    /// <summary>The link handed over (<see cref="DriverOrder.Take"/>) was taken, the character now at <paramref name="at"/>: see <see cref="Trip.LinkTaken"/>.</summary>
-    public void LinkTaken(double now, Vector3? at = null) => trip?.LinkTaken(now, at);
+    /// <summary>
+    /// The link handed over (<see cref="DriverOrder.Take"/>) was taken, the character now at <paramref name="at"/>: see
+    /// <see cref="Trip.LinkTaken"/>. Where the rest of its way is worth it (<see cref="TripTimeModel.RidesAgain"/>) and the game takes the
+    /// mount right there (<paramref name="mayMount"/>), the trip mounts first and rides it: the way it has, handed to it again, so nothing
+    /// is searched for and a refused mount leaves the walk. True when it does.
+    /// </summary>
+    public bool LinkTaken(double now, Vector3? at = null, bool mayMount = false)
+    {
+        if (trip is not { } t) return false;
+        t.LinkTaken(now, at);
+        // Waiting for a new way, or after a snag at a shortcut, it goes on as it is.
+        if (!mayMount || t.Phase != TripPhase.Walk || t.HasOwnSnag || t.FollowingPreviousRoute || t.QueryPending
+            || !TripTimeModel.RidesAgain(t.Legs, t.Leg, t.Departing(t.Request, at ?? t.Request.From, false, false, false))) return false;
+        var rest = new TripPlan([.. t.Legs.Skip(t.Leg)], MountFirst: true, "", null) { EndSpot = t.ToEndSpot ? t.WayEnd : null };
+        t.WaitForNewStart(now);
+        t.Planned(rest, now);
+        return t.Phase == TripPhase.Mount;
+    }
 
     /// <summary>The link handed over couldn't be taken (<paramref name="bad"/>: its own failure, marked bad for the session by the caller): see <see cref="Trip.LinkFailed"/>.</summary>
     public void LinkFailed(string why, double now, bool bad = true, bool retryable = false, bool leftForPlayer = false)

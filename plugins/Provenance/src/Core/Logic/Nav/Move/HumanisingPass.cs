@@ -55,15 +55,17 @@ internal static class HumanisingPass
             // Keep the checked lines so a snag on a straight shortcut is recognised too.
             var lines = leg.ShortcutStarts is { } starts ? WalkShortcuts.FollowFloor(maps, points, starts, cancel) : null;
 
-            // 2. Corner arcs that fit the speed.
-            if (leg.Turn > 0)
+            // 2. Corner arcs that fit the speed (the planner's are for on foot where the trip mounts only after a link).
+            var turn = leg.Turn;
+            if (turn > 0)
             {
+                if (!flying && ridden[i] && AfterLink(plan.Legs, i)) turn = MathF.Max(turn, WaypointTurns.Radius(rideSpeed, flying: false));
                 var given = points;
                 var joined = leg.ShortcutStarts != null && ridden[i] ? WalkShortcuts.RiddenBends(given, pinned) : TripLeg.NoPins;
                 var where = new int[given.Count];
                 var rounded = flying
-                    ? WaypointTurns.Round(given, flying: true, leg.Turn, maps.AirTurnClear, c => !pinned.Contains(c), where: where)
-                    : WaypointTurns.Round(given, flying: false, leg.Turn, maps.GroundTurnClear,
+                    ? WaypointTurns.Round(given, flying: true, turn, maps.AirTurnClear, c => !pinned.Contains(c), where: where)
+                    : WaypointTurns.Round(given, flying: false, turn, maps.GroundTurnClear,
                         c => !pinned.Contains(c) && !WalkShortcuts.AtBend(joined, c),
                         Exempt(maps, given, leg.Points), where);
                 pinned = Kept(where, pinned);
@@ -86,7 +88,7 @@ internal static class HumanisingPass
             if (lines != null)
             {
                 var where = ridden[i] ? new int[points.Count] : null;
-                points = WalkShortcuts.RoundJoins(maps, points, pinned, leg.Turn, cancel, where, lines);
+                points = WalkShortcuts.RoundJoins(maps, points, pinned, turn, cancel, where, lines);
                 if (where != null) bends = WalkShortcuts.RiddenBends(points, Kept(where, pinned));
                 pinned = TripLeg.NoPins;
             }
@@ -126,6 +128,13 @@ internal static class HumanisingPass
                 Stands = leg is { Kind: LegKind.Fly, Mode: AirMode.Fly } ? AirSwing.Stands(leg.Points, maps.AirTurnClear) : TripLeg.NoPins,
             })],
         };
+
+    /// <summary>A leg on the ground after a link, with no flight between.</summary>
+    private static bool AfterLink(IReadOnlyList<TripLeg> legs, int i)
+    {
+        while (--i >= 0 && legs[i].Kind is LegKind.Walk or LegKind.Crossing) { }
+        return i >= 0 && legs[i].Kind == LegKind.Link;
+    }
 
     /// <summary>
     /// A walk off a ledge's edge corner (<see cref="TripLeg.Drop"/>) at its index in the shaped points: the edge is pinned, so it is the

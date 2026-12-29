@@ -629,7 +629,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
             // Taken: a refusal or a missing entry before was passing, so the counts start afresh.
             holderRefusals.Forget(link.Id);
             menuMisses.Forget(link.Id);
-            driver.LinkTaken(Now, Services.Objects.LocalPlayer?.Position);
+            var mount = Travel.MountStatus;
+            if (driver.LinkTaken(Now, Services.Objects.LocalPlayer?.Position, mayMount: mount == 0)) Note("mounting again for the rest of the way");
+            else if (mount != 0 && driver.Trip?.Request.MayMount == true) Note($"no mount for the rest of the way: the game takes none here now ({mount})");
         }
         else if (step.Failure != null)
         {

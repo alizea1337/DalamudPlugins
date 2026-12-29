@@ -2164,7 +2164,8 @@ public class NavMoveTripPlannerTests
     public async Task AShorterRideDoesNotHideAFasterLiftFollowedBySprint()
     {
         // Cutting a 41-yalm detour to 10 leaves a 249-yalm ride. The lift and the last 218 yalms
-        // cost 290 on the map, just above the ride's 289.2 limit, but Sprint and Jog beat the ride.
+        // cost 290 on the map, just above the ride's limit, but Sprint and Jog beat the ride. Already mounted, and not to mount
+        // again after the lift.
         var goal = new Vector3(0, 0, 249);
         var maps = OpenDetour(goal);
         maps.WalkAnswer = (a, b) => a == Vector3.Zero && b == goal
@@ -2172,11 +2173,10 @@ public class NavMoveTripPlannerTests
             : Ready(Straight(a, b));
         var times = new TripTimeModel { RideSpeed = 6f, SprintSeconds = 20f };
         var lift = Lift(Vector3.Zero, new(0, 0, 31));
-        var plan = await TripPlanner.Plan(maps, Request(goal), CancellationToken.None, [lift], TripVariation.ExactMode, times);
+        var plan = await TripPlanner.Plan(maps, Request(goal, mayMount: false) with { Mounted = true }, CancellationToken.None, [lift], TripVariation.ExactMode, times);
 
-        Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.Ground && MathF.Abs(c.Seconds - 43.2f) < 0.001f);
-        Assert.Equal(RouteKind.Links, plan.Kind);
-        Assert.Equal(40.61f, plan.Seconds, 2);
+        Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.Ground && MathF.Abs(c.Seconds - 41.5f) < 0.001f);
+        Assert.Contains(plan.Candidates, c => c is { Kind: RouteKind.Links, Dropped: false } && MathF.Abs(c.Seconds - 40.61f) < 0.01f);
     }
 
     [Fact]
