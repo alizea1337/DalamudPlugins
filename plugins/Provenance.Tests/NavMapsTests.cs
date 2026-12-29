@@ -1561,6 +1561,27 @@ public class NavMapsTests
         Assert.NotNull(height.Value);
         Assert.InRange(height.Value!.Value, -0.3f, 0.3f);
     }
+
+    [Fact]
+    public void TheChosenGroundSearchIsUsedByTheZoneEnteredTheOneAtHandAndSavedOnes()
+    {
+        var setup = new Setup();
+        using var maps = setup.Maps();
+        maps.Enter(Zone(territory: 501), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal(WaySearch.Polyanya, maps.Ground!.WaySearch);
+        maps.WaySearch = WaySearch.Detour;
+        Assert.Equal(WaySearch.Detour, maps.Ground!.WaySearch);
+
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        var saved = maps.SavedMaps.Get(501)!;
+
+        Assert.Equal(WaySearch.Detour, maps.Ground!.WaySearch);
+        Assert.Equal(WaySearch.Detour, saved.Ground.WaySearch);
+        maps.WaySearch = WaySearch.Polyanya;
+        Assert.Equal(WaySearch.Polyanya, maps.Ground!.WaySearch);
+        Assert.Equal(WaySearch.Polyanya, saved.Ground.WaySearch);
+    }
 }
 
 /// <summary>Where saved maps live on disk: one file per zone, written whole or not at all.</summary>

@@ -67,10 +67,26 @@ public sealed class SavedZoneMaps : IDisposable
         this.log = log;
     }
 
-    /// <summary>What the loaded maps hold now, unpacked.</summary>
+    private WaySearch waySearch;
+
+    /// <summary>Which search finds the ways over the ground, on the zones loaded and on those still to come.</summary>
+    public WaySearch WaySearch
+    {
+        get { lock (gate) return waySearch; }
+        set
+        {
+            lock (gate)
+            {
+                waySearch = value;
+                foreach (var zone in loaded) zone.Ground.WaySearch = value;
+            }
+        }
+    }
+
+    /// <summary>What the loaded maps hold now, unpacked, with what the search made of the tiles it came to.</summary>
     public long Bytes
     {
-        get { lock (gate) return bytes; }
+        get { lock (gate) return bytes + loaded.Sum(z => z.Ground.ViewBytes); }
     }
 
     /// <summary>The zones loaded now.</summary>
@@ -176,6 +192,7 @@ public sealed class SavedZoneMaps : IDisposable
         }
         lock (gate)
         {
+            ground.WaySearch = waySearch;
             loaded.AddFirst(zone);
             bytes += size;
         }
@@ -237,7 +254,7 @@ public sealed class SavedZoneMaps : IDisposable
             LoadedZone gone;
             lock (gate)
             {
-                if (loaded.Last == null || bytes + size <= budget) return;
+                if (loaded.Last == null || Bytes + size <= budget) return;
                 gone = loaded.Last.Value;
                 loaded.RemoveLast();
                 bytes -= gone.Bytes;

@@ -314,6 +314,33 @@ asks to mark):
 The watershed blur in `src/Core/Logic/Nav/Ground/WatershedDistances.cs` is adapted from
 `RcRegions.BoxBlur` in DotRecast 2026.3.1 (16976369). It reuses worker-owned distance arrays across tiles.
 
+## polyanya
+
+<https://github.com/vleue/polyanya> (version 0.18.0), MIT or Apache License 2.0 (used under MIT).
+
+Adapted files:
+
+- `src/Core/Logic/Nav/Ground/Search/AnyAngleSearch.cs`: the any-angle path search on convex polygons (stretches of edges as nodes, the
+  ways on through a polygon, turning at corners, the estimate of the rest of the way, following a single way on without the queue), from
+  `src/instance.rs`, `src/helpers.rs` and `src/lib.rs`. Rewritten in C# in double precision, over Detour's polygons with partly shared
+  tile borders, with links, several goals, corners named by tile and number, and a limit.
+
+The algorithm is from Michael Cui, Daniel D. Harabor and Alban Grastien, "Compromise-free Pathfinding on a Navigation Mesh", IJCAI 2017.
+
+> MIT License
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the
+> "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish,
+> distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to
+> the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+> MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+> CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+> SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## Nunito
 
 <https://github.com/googlefonts/nunito>, SIL Open Font License 1.1 (`Resources/Fonts/LICENSE-Nunito.txt`).

@@ -77,7 +77,10 @@ public sealed class GroundPath
     /// <summary>The ground route still crosses a recent repeated failure after trying to go round it.</summary>
     public bool CrossesRepeatedSpot { get; internal set; }
 
-    internal void ApplyCosts(NavRules rules)
+    internal void ApplyCosts(NavRules rules) => RoutingCost = CostUnder(rules);
+
+    /// <summary>What the way costs with the rules' extra costs on its steps, its own routing cost left as it is.</summary>
+    internal float CostUnder(NavRules rules)
     {
         var cost = RoutingCost;
         var nextLink = 0;
@@ -86,7 +89,7 @@ public sealed class GroundPath
             GroundCrossing? link = nextLink < Links.Count && Links[nextLink].Corner == i ? Links[nextLink++] : null;
             cost += rules.Extra(Corners[i], Corners[i + 1], link?.Link ?? 0, link == null || link.Value.Kind == LinkKind.WalkOver);
         }
-        RoutingCost = cost;
+        return cost;
     }
 
     /// <summary>
@@ -103,6 +106,15 @@ public sealed class GroundPath
     /// the start (as far as the map is built): the size of the start's island.
     /// </summary>
     internal int Searched { get; }
+
+    /// <summary>
+    /// What the any-angle search says the way costs (length seen from above, links at their price), where it was the one that found it
+    /// (<see cref="WaySearch.Polyanya"/>); null for Detour's ways.
+    /// </summary>
+    internal double? SearchCost { get; init; }
+
+    /// <summary>The any-angle search was asked and stopped at its limit, so that this is Detour's answer.</summary>
+    internal bool SearchGaveUp { get; set; }
 
     public bool IsComplete => End == PathEnd.Complete;
 

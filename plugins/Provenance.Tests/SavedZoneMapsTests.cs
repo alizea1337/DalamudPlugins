@@ -250,6 +250,31 @@ public class SavedZoneMapsTests
         Assert.DoesNotContain(10u, saved.Loaded);
     }
 
+    /// <summary>What the any-angle search made of a zone's tiles to find ways there counts in the budget too.</summary>
+    [Fact]
+    public void WhatTheSearchKeepsOfAZoneTakesRoomInTheBudget()
+    {
+        var store = new MemoryStore();
+        store.Files[10] = Saved(10, 60, 60);
+        store.Files[11] = Saved(11, 60, 60);
+        long one;
+        using (var probe = Maps(store, 64L << 20))
+        {
+            probe.Get(10);
+            one = probe.Bytes;
+        }
+        using var saved = Maps(store, Math.Max(2 * one, store.Files[10].Length * SavedZoneMaps.FileExpands + 1));
+        saved.WaySearch = WaySearch.Polyanya;
+        var ground = saved.Get(10)!.Ground;
+        Assert.Equal(one, saved.Bytes);
+
+        Assert.NotNull(ground.FindPath(new(0, 0, 0), new(50, 0, 50)).SearchCost);
+
+        Assert.True(saved.Bytes > one);
+        saved.Get(11);
+        Assert.Equal([11u], saved.Loaded);
+    }
+
     [Fact]
     public void ASavedMapBuiltByAnotherTileBuilderIsNotUsedForTheChoice()
     {
