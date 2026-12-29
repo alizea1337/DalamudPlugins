@@ -204,25 +204,41 @@ internal static unsafe class PlaceDoors
     /// </summary>
     public static DoorAnswer AnswerQuestion(Func<string, bool> ours, bool fromOurClick)
     {
+        var answer = LookAtQuestion(ours, fromOurClick);
+        if (answer != DoorAnswer.Yes) return answer;
+        // A Yes button the game moved isn't clicked: the trip stops with the reason.
+        return Interact.Yes(Interact.Ready("SelectYesno"), respectDisabled: true) ? DoorAnswer.Yes : DoorAnswer.Unclickable;
+    }
+
+    /// <summary>What <see cref="AnswerQuestion"/> would make of the question that's up; nothing is clicked.</summary>
+    public static DoorAnswer LookAtQuestion(Func<string, bool> ours, bool fromOurClick)
+    {
         var yesno = Interact.Ready("SelectYesno");
         if (yesno == null) return DoorAnswer.NoQuestion;
         string text;
         try { text = new AddonMaster.SelectYesno((nint)yesno).Text ?? ""; }
         catch (Exception) { text = ""; }
-        var answer = DoorQuestion.Answer(fromOurClick, ours(text), Interact.Greyed(((AddonSelectYesno*)yesno)->YesButton));
-        if (answer != DoorAnswer.Yes) return answer;
-        // A Yes button the game moved isn't clicked: the trip stops with the reason.
-        return Interact.Yes(yesno, respectDisabled: true) ? DoorAnswer.Yes : DoorAnswer.Unclickable;
+        return DoorQuestion.Answer(fromOurClick, ours(text), Interact.Greyed(((AddonSelectYesno*)yesno)->YesButton));
     }
 
     /// <summary>Picks the menu entry that reads exactly like one of these game texts (ignoring case and the spaces around it).</summary>
     public static bool ChooseExactly(IEnumerable<string> texts)
     {
+        if (Exactly(texts) is not { } select) return false;
+        select();
+        return true;
+    }
+
+    /// <summary>The menu that's up has the entry <see cref="ChooseExactly"/> would pick.</summary>
+    public static bool Offers(IEnumerable<string> texts) => Exactly(texts) != null;
+
+    private static Action? Exactly(IEnumerable<string> texts)
+    {
         var menu = Interact.Menu();
-        if (menu == null) return false;
+        if (menu == null) return null;
         foreach (var label in texts.Select(t => t.Trim()).Where(t => t.Length > 0))
         foreach (var (text, select) in menu)
-            if (string.Equals(text.Trim(), label, StringComparison.CurrentCultureIgnoreCase)) { select(); return true; }
-        return false;
+            if (string.Equals(text.Trim(), label, StringComparison.CurrentCultureIgnoreCase)) return select;
+        return null;
     }
 }

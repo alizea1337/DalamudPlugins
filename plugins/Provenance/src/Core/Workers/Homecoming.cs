@@ -65,7 +65,7 @@ internal sealed unsafe class Homecoming
     private uint arriveIn;
     private uint? arrivalLoad;
     private DateTime deadline;
-    private DateTime waitUntil;
+    private readonly Logic.Run.ReadyWait wait = new();
     private int tries;
     private int teleportTries;
     /// <summary>When the trip last clicked a door, an innkeeper or a menu entry: a question soon after is the answer to that.</summary>
@@ -128,7 +128,7 @@ internal sealed unsafe class Homecoming
         stillWanted = null;
         FloorCheckTimedOut = MissedFloor = Dropped = PlaceUnavailable = false;
         CancelNote = "";
-        waitUntil = default;
+        wait.Clear();
     }
 
     /// <summary>
@@ -401,7 +401,7 @@ internal sealed unsafe class Homecoming
             Fail(L("The place was removed or unticked on the way."));
             return;
         }
-        if (DateTime.UtcNow < waitUntil) return;
+        if (!wait.Over(DateTime.UtcNow)) return;
         switch (step)
         {
             case Step.YardFloor:
@@ -565,10 +565,21 @@ internal sealed unsafe class Homecoming
         if (spot != null)
         {
             step = Step.Next;
-            Wait(1.5);
+            Wait(1.5, Settled);
             return;
         }
         Done(inn != null ? L($"Resting at the inn in {inn.City}.") : L($"Home: {home!.Estate}."));
+    }
+
+    /// <summary>
+    /// The next leg's way is there to be walked: inside, the saved point, with the house's map read (it waits for the furniture); outside
+    /// the home, its entrance. A place without a point is where the trip ends, and an answer still missing says nothing: both take the full time.
+    /// </summary>
+    private bool Settled()
+    {
+        var s = spot!;
+        if (!s.HasPoint || s.InHousingWard || !Navigator.Ready || core.Maps.Territory != Services.ClientState.TerritoryType) return false;
+        return PlaceReach.InPlace(s) || teleported && s.IsHome && PlaceDoors.EntranceFromHere(s, teleported, home) != null;
     }
 
     /// <summary>
@@ -590,7 +601,7 @@ internal sealed unsafe class Homecoming
         if (Interact.Menu() is { Count: > 0 })
         {
             if (PlaceDoors.InnRoomEntry(i) is not { } entry) { Fail(L($"Couldn't read what {i.NpcName} offers, so the room wasn't asked for.")); return; }
-            if (PlaceDoors.ChooseExactly(new[] { entry })) { MarkEntryClick(); Wait(1); return; }
+            if (PlaceDoors.ChooseExactly(new[] { entry })) { MarkEntryClick(); Wait(1, Answered); return; }
             // A menu the trip didn't open says nothing about the room.
             if (!FromOurClick) { WaitOutForeign(); return; }
             core.PlaceWatch.MarkInnClosed(i.NpcId);
@@ -623,7 +634,7 @@ internal sealed unsafe class Homecoming
         }
         // The entrance's menu entry is a callback: never while the game has scene tasks pending.
         if (Scene.Busy) { Wait(0.3); return; }
-        var answer = PlaceDoors.AnswerQuestion(s.Kind == PlaceKind.Apartment ? PlaceDoors.IsApartmentQuestion : PlaceDoors.IsHouseQuestion, FromOurClick);
+        var answer = PlaceDoors.AnswerQuestion(OwnQuestion, FromOurClick);
         if (answer == DoorAnswer.Held && !yesHeld) DebugLog.Write("travel", "trip back: the door's question is up with Yes greyed out; waiting until it can be pressed");
         yesHeld = answer == DoorAnswer.Held;
         if (answer == DoorAnswer.NotOurs) { WaitOutForeign(); return; }
@@ -634,7 +645,7 @@ internal sealed unsafe class Homecoming
         if (Interact.Menu() is { Count: > 0 })
         {
             if (!FromOurClick) { WaitOutForeign(); return; }
-            if (s.Kind == PlaceKind.Apartment && PlaceDoors.ChooseExactly(PlaceDoors.ApartmentEntry())) { MarkEntryClick(); Wait(1); return; }
+            if (s.Kind == PlaceKind.Apartment && PlaceDoors.ChooseExactly(PlaceDoors.ApartmentEntry())) { MarkEntryClick(); Wait(1, Answered); return; }
             Interact.Close("SelectString");
             Unavailable(s.Kind == PlaceKind.Apartment ? L("The entrance didn't offer \"Go to your apartment\".") : L("The door showed a menu instead of asking to enter."));
             return;
@@ -656,8 +667,27 @@ internal sealed unsafe class Homecoming
         var sent = target == null ? null : Interact.TryStart(target, travels: true);
         if (sent.HasValue) tries++;
         if (sent == true) MarkEntryClick();
-        Wait(sent.HasValue ? 1.5 : 0.3);
+        Wait(sent.HasValue ? 1.5 : 0.3, sent == true ? () => Answered() || !Scene.Busy && Interact.Ready("SelectYesno") == null && PlaceDoors.Offers(EntryTexts()) : null);
     }
+
+    /// <summary>
+    /// The trip's own click brought up what it goes on with: the door's question with its Yes free, or the talk to click through. The menu
+    /// isn't in here: right after an entry was picked it can still be the old one. A window that isn't the trip's is judged after the full time.
+    /// </summary>
+    private bool Answered()
+    {
+        if (!FromOurClick || Scene.Busy) return false;
+        if (Interact.Ready("SelectYesno") == null) return Interact.Ready("Talk") != null && Interact.Menu() == null;
+        return step == Step.Door && PlaceDoors.LookAtQuestion(OwnQuestion, fromOurClick: true) == DoorAnswer.Yes;
+    }
+
+    /// <summary>The door's question, by the game's own text.</summary>
+    private bool OwnQuestion(string text) => spot!.Kind == PlaceKind.Apartment ? PlaceDoors.IsApartmentQuestion(text) : PlaceDoors.IsHouseQuestion(text);
+
+    /// <summary>The menu entry that leads in from here; none at a house's door.</summary>
+    private string[] EntryTexts()
+        => step == Step.Talk ? PlaceDoors.InnRoomEntry(inn!) is { } entry ? [entry] : []
+            : spot!.Kind == PlaceKind.Apartment ? PlaceDoors.ApartmentEntry() : [];
 
     /// <summary>A question this soon after the trip's own click (a door, an innkeeper, a menu entry) is the answer to it.</summary>
     private bool FromOurClick => clickedAt != default && DateTime.UtcNow - clickedAt < OwnQuestionWithin;
@@ -714,7 +744,8 @@ internal sealed unsafe class Homecoming
         travel.Cancel();
     }
 
-    private void Wait(double seconds) => waitUntil = DateTime.UtcNow.AddSeconds(seconds);
+    /// <param name="ready">What the wait is for shows: it ends at once then.</param>
+    private void Wait(double seconds, Func<bool>? ready = null) => wait.Begin(DateTime.UtcNow, seconds, ready);
 
     private void WaitForYard()
     {
