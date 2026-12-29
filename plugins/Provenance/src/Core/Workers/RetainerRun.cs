@@ -156,7 +156,8 @@ internal sealed unsafe class RetainerRun
             busyWaited += waited;
             busySince = default;
         }
-        if (pauseRequested && step is Step.Home or Step.City or Step.Travel && Seat.Current() != null)
+        if (pauseRequested && step is Step.Home or Step.City or Step.Travel
+            && (Seat.Current() != null || (step == Step.Home ? home.SteeredAway : travel.SteeringConflict)))
         {
             if (step == Step.Home) home.Cancel();
             else travel.Cancel();

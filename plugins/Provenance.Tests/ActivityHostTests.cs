@@ -53,12 +53,16 @@ public class ActivityHostTests
         public void Note(string text) => Notes.Add(text);
 
         public bool CanPause { get; set; }
+        public bool Pausing { get; set; }
+        public bool AsksWhenSteered { get; set; }
         public string? PausedFor { get; private set; }
+        public int Pauses { get; private set; }
 
         public bool PauseFor(string reason)
         {
             if (!CanPause) return false;
             PausedFor = reason;
+            Pauses++;
             Paused = true;
             return true;
         }
@@ -191,6 +195,44 @@ public class ActivityHostTests
         Assert.Equal(("Stand up, then start again.", true, true), cosmic.Stopped);
         Assert.Null(tribes.Stopped);
         Assert.Null(tribes.PausedFor);
+    }
+
+    [Fact]
+    public void WhatAnotherPluginSteeredAwayPausesAndIsStoppedOnlyWhereItCantPause()
+    {
+        var (host, run, cosmic, tribes) = Three();
+        run.Active = run.CanPause = true;
+        cosmic.Active = true;
+        tribes.Active = tribes.Paused = true;
+        host.SteeredByOther();
+        Assert.Equal(ActivityHost.SteeredPause, run.PausedFor);
+        Assert.Null(run.Stopped);
+        Assert.Equal((ActivityHost.SteeredStop, true, true), cosmic.Stopped);
+        Assert.Null(tribes.Stopped);
+        Assert.Null(tribes.PausedFor);
+        // Another end by the same steering finds nothing at work: said once.
+        host.SteeredByOther();
+        Assert.Equal(1, run.Pauses);
+    }
+
+    [Fact]
+    public void AnotherPluginsSteeringAddsNothingToAPauseOnItsWay()
+    {
+        var (host, run, _, _) = Three();
+        run.Active = run.CanPause = run.Pausing = true;
+        host.SteeredByOther();
+        Assert.Equal(0, run.Pauses);
+        Assert.Null(run.Stopped);
+    }
+
+    [Fact]
+    public void AnActivityThatAsksThePlayerItselfWhenSteeredIsLeftToAsk()
+    {
+        var (host, run, _, _) = Three();
+        run.Active = run.AsksWhenSteered = true;
+        host.SteeredByOther();
+        Assert.Null(run.Stopped);
+        Assert.Null(run.PausedFor);
     }
 
     [Fact]

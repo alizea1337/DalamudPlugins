@@ -111,6 +111,7 @@ internal sealed partial class RunEngine
             End(end.Phase, end.Headline, end.Detail, end.Problem);
             return;
         }
+        else if (Stage == RunStage.ToPlace && wasPaused && Home.SteeredAway) ResumeTripToPlace();
         else if (Stage == RunStage.Gather && wasPaused) HandBackToGathering(log: false);
         else if (Stage == RunStage.Gather && worker == Worker.Fish)
         {

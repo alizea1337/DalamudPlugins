@@ -95,6 +95,8 @@ internal sealed unsafe class Homecoming
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
     public bool Finished => step is Step.Done or Step.Failed;
+    /// <summary>The trip ended because another plugin moved the character.</summary>
+    public bool SteeredAway => step == Step.Failed && travel.SteeringConflict;
 
     /// <summary>The trip ended because its place was removed or unticked on the way: choose again.</summary>
     public bool Dropped { get; private set; }

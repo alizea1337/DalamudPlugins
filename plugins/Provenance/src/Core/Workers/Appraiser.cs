@@ -297,7 +297,7 @@ internal sealed unsafe class Appraiser
         switch (step)
         {
             case Step.Travel:
-                if (pauseRequested && Seat.Current() != null) { travel.Cancel(); Hold("paused on the way"); return; }
+                if (pauseRequested && (Seat.Current() != null || travel.SteeringConflict)) { travel.Cancel(); Hold("paused on the way"); return; }
                 travel.Tick();
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed)

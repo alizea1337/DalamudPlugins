@@ -139,6 +139,8 @@ internal sealed partial class RunEngine
         Detail = Home.Status;
         if (Phase == RunPhase.Stopping) { Stop(pendingStop ?? L("Stopped."), pendingStopProblem, now: true); return; }
         if (!Home.Finished) return;
+        // Paused because another plugin moved the character: nothing against the place, and Resume sets off for it again.
+        if (Phase == RunPhase.Pausing && Home.SteeredAway) { PauseErrand(); return; }
         if (logCraftPlace != null)
         {
             var check = CheckArrival();

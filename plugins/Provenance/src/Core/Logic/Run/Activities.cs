@@ -69,6 +69,12 @@ public interface IActivity
     /// on (still paused afterwards).
     /// </summary>
     bool ResumeFor(string reason) => false;
+
+    /// <summary>
+    /// Its own workers put it to the player when another plugin steers the character (<see cref="ActivityHost.SteeredByOther"/>), and it
+    /// carries on from there: it isn't stopped for it.
+    /// </summary>
+    bool AsksWhenSteered => false;
 }
 
 /// <summary>
@@ -192,6 +198,23 @@ public sealed class ActivityHost
     {
         foreach (var a in all)
             if (a.Working && !a.PauseFor(pauseReason)) a.Stop(stopReason, problem: true, now: true);
+    }
+
+    /// <summary>What a paused activity says when another plugin moved the character.</summary>
+    public static string SteeredPause => L("Paused: another plugin is moving the character. Stop it there, then resume.");
+
+    /// <summary>What an activity that can't pause says when it is stopped for it.</summary>
+    public static string SteeredStop => L("Stopped: another plugin is moving the character. Stop it there, then start again.");
+
+    /// <summary>
+    /// A trip gave way to another plugin moving the character. What works is paused (stopped where it can't pause) before its worker sees
+    /// the trip's end, which would put it down to the node, spot or place and set off for the next one against the other plugin. Nothing
+    /// for a pause already on its way, nor for one that asks the player itself (<see cref="IActivity.AsksWhenSteered"/>).
+    /// </summary>
+    public void SteeredByOther()
+    {
+        foreach (var a in all)
+            if (a.Working && !a.Pausing && !a.AsksWhenSteered && !a.PauseFor(SteeredPause)) a.Stop(SteeredStop, problem: true, now: true);
     }
 
     /// <summary>Whose log gets a note while nothing is under way (null: nobody's).</summary>

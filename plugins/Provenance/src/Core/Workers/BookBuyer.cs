@@ -239,7 +239,7 @@ internal sealed unsafe class BookBuyer
         switch (step)
         {
             case Step.Travel:
-                if (pauseRequested && Seat.Current() != null) { travel.Cancel(); Hold(); return; }
+                if (pauseRequested && (Seat.Current() != null || travel.SteeringConflict)) { travel.Cancel(); Hold(); return; }
                 travel.Tick();
                 Status = travel.Status;
                 if (travel.Current == Travel.State.Failed) { TripFailed(); return; }

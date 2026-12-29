@@ -229,8 +229,9 @@ internal sealed unsafe class Shopper
         }
         if (Finished || IsPaused || DateTime.UtcNow < waitUntil) return;
         // Before anything else at the vendor: a talk that runs out of tries now would set off for another one.
-        var seated = pauseRequested && step is Step.Travel or Step.Talk && Seat.Current() != null;
-        if (StopShoppingRule.PauseHoldsNow(pauseBeforeNext, seated, OnStop))
+        // A trip that gave way to another plugin can't go on either.
+        var held = pauseRequested && (step is Step.Travel or Step.Talk && Seat.Current() != null || step == Step.Travel && travel.SteeringConflict);
+        if (StopShoppingRule.PauseHoldsNow(pauseBeforeNext, held, OnStop))
         {
             if (step == Step.Travel) { travel.Cancel(); SetOff(); return; }
             if (AtVendor) LeaveVendor();

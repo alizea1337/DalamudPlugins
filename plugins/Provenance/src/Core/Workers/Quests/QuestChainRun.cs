@@ -139,6 +139,8 @@ internal sealed unsafe class QuestChainRun : IActivity, ICompactView
     public bool Active => phase != Phase.Idle;
     public bool Working => Active && phase != Phase.Waiting;
     public bool Paused => false;
+    // The quest's own steps and the trip to its giver wait for the player with Resume; stopped, the chain would be lost.
+    public bool AsksWhenSteered => true;
     public string Status { get; private set; } = "";
     public string? StatusLine => Active ? Status : null;
     // Read inside ECommons' cutscene hook: fields only, set by Tick.

@@ -181,6 +181,8 @@ public sealed class Plugin : IDalamudPlugin
         Navigator.Set(Context.Mover);
         // The player took over a trip (moved the character): what it served stops too, with that reason.
         Context.Mover.StoppedByPlayer += StoppedByPlayer;
+        // Another plugin moves it: what the trip served is paused, not blamed on the spot it went to.
+        Context.Mover.SteeredByOther += SteeredByOther;
         Main = new MainWindow(Context, new NavGroup[]
         {
             new(null, new Page[] { Orders.BrowsePage, Orders.PlanPage, Orders.RunPage, Workbench.Page }),
@@ -530,6 +532,13 @@ public sealed class Plugin : IDalamudPlugin
         if (Activities.Current is { Working: true } current) current.Stop(L("Stopped by you: you moved the character yourself."));
     }
 
+    /// <summary>Another plugin moves the character (<see cref="Core.Logic.Run.ActivityHost.SteeredByOther"/>). A trip from the Places page ends with that reason itself.</summary>
+    private void SteeredByOther()
+    {
+        DebugLog.Write("guard", "[!] another plugin moves the character; " + Activities.DescribeWorking());
+        Activities.SteeredByOther();
+    }
+
     /// <summary>
     /// /prov stop (and /prov nav stop): ends the run, the crafting-spot test from the settings, and any walk Provenance
     /// started (for example /prov flag).
@@ -817,6 +826,7 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception e) { Services.Log.Error(e, "Removing the map's server info bar entry failed"); }
         // Provenance's own movement lets go of the character and its hooks before the maps go.
         Context.Mover.StoppedByPlayer -= StoppedByPlayer;
+        Context.Mover.SteeredByOther -= SteeredByOther;
         Context.PlaceWatch.StopYardSearches();
         try { Context.Mover.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Stopping Provenance's movement failed"); }

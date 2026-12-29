@@ -704,6 +704,8 @@ internal sealed unsafe class Hunter
     private bool HandedOver(bool asked)
     {
         if (HuntEngagement.SteeredAway(asked, Navigator.Busy, Navigator.Failure) is not { } why) return false;
+        // The run was paused for it already.
+        if (pauseRequested) { LeaveTarget(); PauseHere(); return true; }
         Fail(why, FailureKind.Steering);
         return true;
     }

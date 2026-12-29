@@ -137,6 +137,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <summary>The player stopped a trip (moved the character, or asked): the activity it served stops too.</summary>
     public event Action<NavFailure>? StoppedByPlayer;
 
+    /// <summary>A trip gave way to another plugin that moves the character: the activity it served waits for the player.</summary>
+    public event Action? SteeredByOther;
+
     /// <summary>A trip ended by itself or by a failure (not a plain stop), with the seed of its plans (<c>/prov nav soak</c> reads it).</summary>
     public event Action<NavEnd, int?>? TripEnded;
 
@@ -578,6 +581,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             }
             announce = false;
             if (end.Failure is { ByPlayer: true } mine) StoppedByPlayer?.Invoke(mine);
+            if (end.Failure is { SteeringRequest: not null }) SteeredByOther?.Invoke();
             TripEnded?.Invoke(end, lastPlanSeed);
         }
         NoteTimes();
