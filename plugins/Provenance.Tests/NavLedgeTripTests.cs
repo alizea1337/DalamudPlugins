@@ -528,7 +528,8 @@ public class NavLedgeTripTests
         Assert.NotNull(plan);
         Assert.Equal(below, plan.From);
         Assert.Equal(latest.To, plan.To);
-        Assert.False(trip.NeedsFooting);
+        // After a miss (not down in time) it has to go on standing until the new way is there.
+        Assert.Equal(delayed, trip.NeedsFooting);
         Assert.Null(Step(landing + .2, below).Plan);
 
         DriverOrder Step(double time, Vector3 at, byte state = 0) => driver.Tick(new NavWorld(Feet(time, at, state), 133));

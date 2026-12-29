@@ -13,16 +13,26 @@ public sealed partial class Trip
     private double lastRunFrame;
     private bool realigned, jumpRefused;
     private bool awaitFeet;
+    /// <summary>Since when the character has been waited for to stand (<see cref="FeetLimit"/>).</summary>
+    private double feetSince;
+    /// <summary>A crossing went wrong, and its new way isn't there yet: the character has to go on standing until it is.</summary>
+    private bool recovering;
     private bool replanOnLanding;
     /// <summary>The ledges missed so far on the trip as its activity asked for it.</summary>
     public TripMisses Misses { get; internal set; } = new();
     /// <summary>The framework must read the character's actual feet state on this frame.</summary>
-    public bool NeedsFooting => Phase == TripPhase.Crossing || Phase == TripPhase.Replanning && awaitFeet
+    public bool NeedsFooting => Phase == TripPhase.Crossing || Phase == TripPhase.Replanning && (awaitFeet || recovering)
         || ledgeTaken is { WalkOff: true } || ApproachingWalkOff && follower!.Next >= legs[leg].Drop;
     private const float RunwayWidth = 0.3f;
     private const float LandingRadius = 1.5f, LandingLevel = 0.6f;
     private const double CrossingLimit = 8, LeaveLimit = 0.75;
     private const double FeetLimit = 3;
+
+    /// <summary>Standing, or in the water: a way can start there. (What the feet's state reads in the water isn't known, so it isn't asked.)</summary>
+    private static bool OnItsFeet(TripSense s) => s.Swimming || s.Diving || s.MoveState == 0 && !s.Flying;
+
+    /// <summary>Off the ground after a ledge: any way asked for before is void, and none is asked for until the character stands.</summary>
+    internal bool FindingItsFeet => Phase == TripPhase.Replanning && awaitFeet;
 
     private bool LeavingLedge => Phase == TripPhase.Crossing && crossing is CrossingStage.Leaving or CrossingStage.Airborne
         || ledgeTaken is { WalkOff: true };
@@ -69,7 +79,15 @@ public sealed partial class Trip
     private TripOrder CrossLedge(TripSense s, Vector3 before)
     {
         Hold(s.Time);
-        if (s.InCombat || s.Flying || s.Diving || s.MoveState > 5)
+        var left = crossing is CrossingStage.Leaving or CrossingStage.Airborne;
+        // In the water: down, wherever that is.
+        if (left && (s.Swimming || s.Diving))
+        {
+            crossing = CrossingStage.Airborne;
+            s = s with { MoveState = 0 };
+        }
+        // Once it has left the ledge, a fight or the water changes nothing about having to land first.
+        if (s.Flying || s.MoveState > 5 || !left && (s.InCombat || s.Diving))
         {
             Fail(s.InCombat ? L("A fight started at the ledge.") : s.Flying || s.Diving
                 ? L("The character left the ground route at the ledge.") : L("Could not tell whether the character was on the ground at the ledge."),
@@ -82,7 +100,7 @@ public sealed partial class Trip
         var key = s.Mounted && link.Kind == LinkKind.Jump ? link.From - direction * JumpSettings.MountedKeyLead : link.From;
         var along = Vector3.Dot(s.Position - key, direction);
 
-        if (crossing is CrossingStage.Leaving or CrossingStage.Airborne)
+        if (left)
         {
             if (s.Time - phaseSince > CrossingLimit) return MissedCrossing(link, s.Time, L("Taking the ledge took too long."));
             // State 1 is the crouch. The probe saw 2 when stepping off, 3 rising, 4 falling, 5 landing.
@@ -102,6 +120,8 @@ public sealed partial class Trip
             // Stop pushing forward once above the landing, including a mount arriving there before its feet come down.
             var forward = Vector3.Dot(link.To - s.Position, direction) > 0.1f;
             if (link.Kind == LinkKind.Jump && s.MoveState == 0 && along >= 0.3f) forward = false;
+            // Below its floor already: it can't come down there any more.
+            if (s.Position.Y < link.To.Y - LandingLevel) forward = false;
             return new TripOrder(forward, heading, 0, TripPress.None, false);
         }
 
@@ -171,7 +191,7 @@ public sealed partial class Trip
 
     private void WaitForCrossingGround(double now)
     {
-        awaitFeet = true;
+        awaitFeet = recovering = true;
         Enter(TripPhase.Replanning, now);
     }
 

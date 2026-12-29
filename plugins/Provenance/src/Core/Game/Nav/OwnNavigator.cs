@@ -536,8 +536,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
             while (trip.TakeLedgeLine() is { } ledge) Note(ledge);
         }
         if (order.Plan is { } again) StartPlanning(again);
-        // These two cases ask again from the far side. An ordinary step keeps its map wait.
-        else if (planningRequest != null && driver.Trip is { SteppingOffShortcut: true } or { WaitingForTransfer: true })
+        // These cases ask again from the far side, or once the character stands. An ordinary step keeps its map wait.
+        else if (planningRequest != null && driver.Trip is { SteppingOffShortcut: true } or { WaitingForTransfer: true } or { FindingItsFeet: true })
             CancelPlanning(keepLink: true);
 
         if (order.Hooks)

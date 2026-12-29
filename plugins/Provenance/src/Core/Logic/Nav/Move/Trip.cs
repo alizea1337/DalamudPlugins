@@ -780,7 +780,7 @@ public sealed partial class Trip
             Fail(plan.Failure, plan.Retryable, plan.MapAnswer && Ways == 0);
             return;
         }
-        FailedAtLink = false;
+        FailedAtLink = recovering = false;
         if (plan.Note.Length > 0) Note = plan.Note;
         // An arrival check can cause a replan before the first timed route.
         // A short approach to a launch cannot set the whole journey's budget either.
@@ -1079,6 +1079,7 @@ public sealed partial class Trip
         lastTime = now;
         deadline += dt;
         phaseSince += dt;
+        feetSince += dt;
         triedAt += dt;
         shortStepSince += dt;
         walkInAirSince += dt;
@@ -2654,15 +2655,21 @@ public sealed partial class Trip
     private TripOrder Replanning(TripSense s)
     {
         Hold(s.Time);
-        if (awaitFeet)
+        if (!OnItsFeet(s) && (awaitFeet || recovering))
         {
-            if (s.MoveState != 0 || s.Flying || s.Diving)
+            // It stood, and slid off again: what was asked from there is void.
+            if (!awaitFeet)
             {
-                if (s.Time - phaseSince >= FeetLimit) Fail(L("The character did not reach the ground after leaving the ledge."), retryable: true);
-                return TripOrder.Still();
+                awaitFeet = true;
+                feetSince = s.Time;
+                CancelQuery();
             }
-            awaitFeet = false;
+            // Asked again from the air, a trip would plan from a spot nobody stands on: only one that flies by now may be.
+            if (s.Time - feetSince >= FeetLimit)
+                Fail(L("The character did not reach the ground after leaving the ledge."), retryable: s.Flying || !recovering);
+            return TripOrder.Still();
         }
+        awaitFeet = false;
         if (upAfterRefusal && !s.Flying && !s.Diving)
         {
             // The mount came down after all, late: no refusal. The way on is worked out from the ground (a new request replaces the
@@ -2902,7 +2909,7 @@ public sealed partial class Trip
         Phase = phase;
         walkingThroughDoor = false;
         if (HasOwnSnag && FollowingPreviousRoute && phase == TripPhase.Land) WaitingForTransfer = true;
-        phaseSince = now;
+        phaseSince = feetSince = now;
         surfacingSince = null;
         tries = 0;
         mountOrJumpPending = mountRepeated = false;

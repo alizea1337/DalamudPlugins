@@ -115,6 +115,7 @@ public sealed partial class Trip
     {
         var here = legs[leg];
         if (here is not { Kind: LegKind.Walk, Drop: >= 0 } || here.Drop + 1 >= here.Points.Count) return false;
+        if (s.Swimming || s.Diving) s = s with { MoveState = 0 };
         var edge = here.Points[here.Drop];
         var below = here.Points[here.Drop + 1];
         if (walkOffTaken != (Ways, leg) && f.Next > here.Drop && Across(s.Position, edge) >= PastTheEdge * 0.2f
@@ -135,6 +136,13 @@ public sealed partial class Trip
         if (StandsAtTheEnd(s, f)) return false;
         // (A step of the rock on the way down is no landing yet: it goes on over it, until the time is up.)
         var elsewhere = s.MoveState == 0 && fellFromEdge && s.Position.Y < taken.From.Y - LandingLevel && !OnTheWayBelow(s.Position, here, stepAbove: true);
+        // Fallen below everything the way leads to: nothing to push on for. Counted once it is down, or out of time.
+        if (s.MoveState != 0 && s.Time - taken.At <= WalkOffLimit)
+        {
+            var lowest = below.Y;
+            for (var i = here.Drop + 2; i < here.Points.Count; i++) lowest = MathF.Min(lowest, here.Points[i].Y);
+            if (s.Position.Y < lowest - LandingLevel) return true;
+        }
         if (!elsewhere && s.Time - taken.At <= WalkOffLimit) return false;
         LedgeOutcome(elsewhere ? $"missed: came down beside the planned way (at {NavText.Where(s.Position)})"
             : FormattableString.Invariant($"missed: not down on the planned floor after {WalkOffLimit:0} s (at {NavText.Where(s.Position)})"));
@@ -145,7 +153,7 @@ public sealed partial class Trip
             return true;
         }
         // Worked out from firm ground: still falling, it waits for its feet first (bounded by FeetLimit).
-        awaitFeet = true;
+        awaitFeet = recovering = true;
         return ReplanFromLedge(s.Time);
     }
 
