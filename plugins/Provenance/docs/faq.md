@@ -63,14 +63,15 @@ only one it can find, it keeps it. Walking successfully through the spot in that
 A stop where something pushed the character towards the edge of the path isn't counted.
 The observations stay on your PC. The bug report includes the current zone's observations and map correction IDs.
 
-### Why does my mount hover briefly after take-off?
+### Why does my mount hover briefly in flight?
 
-With Provenance's own navigation, your mount climbs straight up when the next point is directly overhead.
-If the route turns sharply to one side, the mount faces that way before moving forwards. You can steer
-manually to take over during the turn.
+After jumping into the air, your mount flies along its route at once, while its body is still turning round.
+When the next point is directly overhead, it climbs straight up first. A trip that begins in the air, or gets
+a new route in a clearly different direction, may stop to face that way before it moves on.
 
 Once airborne, the mount can turn earlier by flying diagonally across an open bend. At a tight turn or a
-steep switchback, it follows the original waypoints and may still pause to face the next one.
+steep switchback, it follows the original waypoints and may still pause to face the next one. You can steer
+manually to take over during the turn.
 
 ### Why did navigation stop at a ledge or gate?
 
