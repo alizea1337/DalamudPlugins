@@ -645,7 +645,8 @@ public sealed partial class Trip
     internal TripRequest MapDestination(TripRequest original)
         => (SearchRunning && !ReferenceEquals(releasedQuery, request)
             || HasOwnSnag && (queryQueued || Phase == TripPhase.StepAside && !asideForShortcut))
-            ? request with { MayFly = request.MayFly && original.MayFly, WalkOff = request.WalkOff && original.WalkOff }
+            ? request with { MayFly = request.MayFly && original.MayFly, WalkOff = request.WalkOff && original.WalkOff,
+                WalkOffMissed = request.WalkOffMissed || original.WalkOffMissed }
             : original;
 
     internal bool OwnsQuery(TripRequest owner) => !WaitingForTransfer

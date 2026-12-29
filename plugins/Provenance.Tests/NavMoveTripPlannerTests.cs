@@ -1633,6 +1633,10 @@ public class NavMoveTripPlannerTests
         Assert.NotNull(plan.Failure);
         Assert.Contains("isn't open", plan.Failure);
 
+        // Left out because it was missed before, the edge is open as far as anyone knows: no railing or wall is blamed.
+        var missed = Plan(maps, shut with { WalkOffMissed = true });
+        Assert.EndsWith("with no way down", missed.Failure!.TrimEnd('.'));
+
         var flown = Plan(maps, shut with { MayFly = true, Mounted = true });
         Assert.Null(flown.Failure);
         Assert.Equal(LegKind.Fly, flown.Legs[0].Kind);

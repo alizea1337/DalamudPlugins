@@ -206,12 +206,15 @@ public enum RouteFloor { Exact, Nearby, Flag }
 /// <param name="MayMount">Mounting up is allowed (not carrying something a mount would drop, the zone allows mounts).</param>
 /// <param name="WalkOff">
 /// A small drop off a roof or ledge beside the goal may be walked off (<see cref="TripPlanner.MaxDrop"/>); false once the
-/// game's collision said that edge isn't open (a railing, a wall, a gap under it).
+/// game's collision said that edge isn't open (a railing, a wall, a gap under it), or walking off there was missed before
+/// (<see cref="WalkOffMissed"/>).
 /// </param>
 public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool MayFly, bool MayMount, bool Mounted, bool Flying, bool Diving, bool WalkOff = true)
 {
     /// <summary>The links this trip never takes, including when its route changes.</summary>
     public LinkRules Links { get; init; }
+    /// <summary><see cref="WalkOff"/> is false because walking off there went wrong before on this trip, not because the edge isn't open.</summary>
+    public bool WalkOffMissed { get; init; }
     /// <summary>The final on-foot approach to a measured standing position uses the caller's exact radius.</summary>
     public bool PreciseEnd { get; init; }
     /// <summary>
@@ -1471,7 +1474,7 @@ public static class TripPlanner
     /// plain reason. The walk, the index of its corner at the edge, and the reason: walk and reason null when the
     /// character isn't on a roof or ledge beside it. Whether the edge is open (no railing, no gap under it) the game's
     /// collision tells: the navigator asks it before walking off, and plans again with <see cref="TripRequest.WalkOff"/>
-    /// false when it isn't.
+    /// false when it isn't, or when walking off there went wrong before on the trip.
     /// </summary>
     private static async Task<(IReadOnlyList<Vector3>? Walk, int Edge, string? Why, float Penalty, bool CrossesRepeatedSpot, IReadOnlyList<GroundCrossing> Crossings,
         bool Joined)> OffTheEdge(
@@ -1495,6 +1498,7 @@ public static class TripPlanner
         var maxDrop = MaxDrop;
         if (Flat(edge, below) > DropOut) return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no way down"), 0, false, none, false);
         if (drop > MaxDrop) return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no way down (a {drop:0.0}-yalm drop; more than {maxDrop:0.0} isn't walked off)"), 0, false, none, false);
+        if (r is { WalkOff: false, WalkOffMissed: true }) return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no way down"), 0, false, none, false);
         if (!r.WalkOff) return (null, -1, L($"the character is on a roof or ledge {side:0} yalms beside it, not joined on foot to its ground, with no way down (its edge isn't open: a railing or a wall, or a gap under it)"), 0, false, none, false);
         // The outward search located the landing. The way back can differ because links and stuck spots have a direction.
         var onward = await maps.WalkOnFloor(below, r.To, cancel).ConfigureAwait(false);

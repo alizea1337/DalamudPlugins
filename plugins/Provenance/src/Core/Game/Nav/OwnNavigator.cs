@@ -893,13 +893,14 @@ internal sealed unsafe class OwnNavigator : IDisposable
             StartPlanning(RetryDestination(original) with { MayFly = false }, retry: true);
             return;
         }
+        var missed = false;
         if (plan.Failure == null && request.WalkOff
             && plan.Legs.FirstOrDefault(l => l.Drop >= 0 && l.Drop + 1 < l.Points.Count) is { } walkOff
-            && (live.Misses.LeftOut.ShutsWalkOff(walkOff.Points[walkOff.Drop], Terms(request.Mounted || plan.MountFirst)) ? "missed there before on this trip"
+            && ((missed = live.Misses.LeftOut.ShutsWalkOff(walkOff.Points[walkOff.Drop], Terms(request.Mounted || plan.MountFirst))) ? "missed there before on this trip"
                 : DropShut(walkOff.Points[walkOff.Drop], walkOff.Points[walkOff.Drop + 1], request.To)) is { } shut)
         {
             Note($"not walking off at {NavText.Where(walkOff.Points[walkOff.Drop])}: {shut}; working the way out again without it");
-            StartPlanning(RetryDestination(original) with { WalkOff = false }, retry: true);
+            StartPlanning(RetryDestination(original) with { WalkOff = false, WalkOffMissed = missed }, retry: true);
             return;
         }
         if (!driver.PlannedFor(planningOwner, plan, planWindow, Now, out var reaim, inAir: request.InAir, position: request.From))
