@@ -390,10 +390,13 @@ public partial class LogbookBatchSessionTests
         Assert.Equal(2, worker.ProbeCalls[Saw.Id]);
     }
 
-    [Fact]
-    public void A_joint_plan_that_needs_an_extra_stack_keeps_the_rest_queued_for_fresh_probes()
+    [Theory]
+    [InlineData(2, 0)]
+    [InlineData(1, 1)] // it begins within the free slots, and only a craft on the way takes one too many
+    public void A_joint_plan_that_needs_an_extra_stack_keeps_the_rest_queued_for_fresh_probes(int start, int rise)
     {
-        var worker = new Worker { Room = new(7, 5, null), Combined = Needs([]) with { Stacks = BagStacks.AllAtOnce(new HashSet<uint> { Ore, Log }) } };
+        var worker = new Worker { Room = new(7, 5, null),
+            Combined = Needs([]) with { Stacks = BagStacks.AllAtOnce(new[] { Ore, Log }.Take(start).ToHashSet()) with { Rise = rise } } };
         worker.Facts[File.Id] = worker.Facts[Saw.Id] = Needs([], stack: Ore);
         var run = Make(worker, File, Saw);
         Frames(run, Now);

@@ -163,7 +163,7 @@ internal static unsafe class Stock
         if (InBags(hq) is not { } bags) return null;
         var own = starting?.In(bags, hq, Collectables());
         return new RecipeStock(bags, config.Stock.Inventory, config.Stock.Retainers ? RetainerCache.Totals(config) : null,
-            Game.Reservations.For(config).HeldCounts(bags, hq), own, own == null ? hq : starting!.Hq);
+            Game.Reservations.For(config).HeldCounts(bags, hq), own, own == null ? hq : starting!.Hq, bagsHq: hq);
     }
 
     /// <summary>Bags and saddlebag counted by the order's stock settings, without the bags' reserved items (as the planner counts them).</summary>

@@ -11,6 +11,8 @@ internal sealed class RecipeStock
     private readonly IReadOnlyDictionary<uint, int>? excluded, excludedHq;
     /// <summary>Items reserved for another activity (a levequest's hand-in): never planned with.</summary>
     private readonly IReadOnlyDictionary<uint, int>? held;
+    /// <summary>The high-quality part of <see cref="Bags"/>; null: not known.</summary>
+    private IReadOnlyDictionary<uint, int>? bagsHq;
     private readonly HashSet<uint> completed = [];
     private IReadOnlyDictionary<uint, int>? withdrawals;
     private IReadOnlyDictionary<uint, int> Bags { get; set; }
@@ -25,9 +27,12 @@ internal sealed class RecipeStock
     /// <param name="held">Items reserved for another activity, both qualities together.</param>
     /// <param name="starting">With inventory counting off: the player's own items (<see cref="StartingBags"/>); null: all that is in the bags now.</param>
     /// <param name="startingHq">The high-quality part of <paramref name="starting"/>.</param>
+    /// <param name="bagsHq">The high-quality part of <paramref name="bags"/>; null: not known.</param>
     public RecipeStock(IReadOnlyDictionary<uint, int> bags, bool countInventory, IReadOnlyDictionary<uint, int>? retainers,
-        IReadOnlyDictionary<uint, int>? held = null, IReadOnlyDictionary<uint, int>? starting = null, IReadOnlyDictionary<uint, int>? startingHq = null)
+        IReadOnlyDictionary<uint, int>? held = null, IReadOnlyDictionary<uint, int>? starting = null, IReadOnlyDictionary<uint, int>? startingHq = null,
+        IReadOnlyDictionary<uint, int>? bagsHq = null)
     {
+        this.bagsHq = bagsHq;
         excludedHq = startingHq;
         Bags = bags;
         this.held = held is { Count: > 0 } ? held : null;
@@ -74,6 +79,7 @@ internal sealed class RecipeStock
     public IReadOnlyDictionary<uint, int> Refresh(IReadOnlyDictionary<uint, int> bags, bool afterRetainers)
     {
         Bags = bags;
+        bagsHq = null;
         if (afterRetainers) withdrawals = null;
         Available = Count();
         return Available;
@@ -123,7 +129,7 @@ internal sealed class RecipeStock
 
     /// <summary>
     /// The new bag slots in use as the run goes on: the materials come in first, then each craft in the plan's order brings its item in and
-    /// lets go of the materials it used the last of.
+    /// lets go of the materials it used the last of. Normal and high quality never share a slot (<see cref="SecondStack"/>).
     /// </summary>
     /// <param name="armoury">As for <see cref="NewStacks"/>.</param>
     public BagStacks StacksOf(Plan plan, System.Func<uint, (int Part, int Free)?>? armoury = null)
@@ -138,6 +144,10 @@ internal sealed class RecipeStock
         // A node is gathered to its end and a fight brings what it brings: more comes in than the crafts use, and the rest stays.
         var staying = plan.Lines.Where(l => l.Remaining > 0 && l.Supply is Supply.Gather or Supply.Drop).Select(l => l.ItemId).ToHashSet();
         var start = all.Where(id => plan[id] is not { Supply: Supply.Craft, Crafts: > 0 } line || ToWithdraw(line) > 0).ToHashSet();
+        var second = plan.Lines.Where(l => !Items.IsCrystal(l.ItemId) && armoury?.Invoke(l.ItemId) == null) // each piece of gear has a slot of its own anyway
+            .Select(l => (l.ItemId, l.Supply, Kind: SecondStack(l))).Where(l => l.Kind != Second.None).ToList();
+        start.UnionWith(second.Where(l => l.Supply != Supply.Craft).Select(l => OtherQuality(l.ItemId)));
+        var crafted = second.Where(l => l.Supply == Supply.Craft).Select(l => l.ItemId).ToHashSet();
         var now = start.ToHashSet();
         var emptied = new HashSet<uint>();
         var peak = now.Count;
@@ -145,17 +155,43 @@ internal sealed class RecipeStock
         {
             left[step.ItemId] += step.Produced;
             if (all.Contains(step.ItemId)) now.Add(step.ItemId);
+            if (crafted.Contains(step.ItemId)) now.Add(OtherQuality(step.ItemId));
             peak = System.Math.Max(peak, now.Count - emptied.Count);
             foreach (var used in step.Recipe!.Ingredients.Where(i => !Items.IsCrystal(i.ItemId) && !staying.Contains(i.ItemId)))
             {
                 left[used.ItemId] = left.GetValueOrDefault(used.ItemId) - used.Amount * step.Crafts;
-                if (left[used.ItemId] <= 0 && !now.Remove(used.ItemId)) emptied.Add(used.ItemId);
+                if (left[used.ItemId] > 0) continue;
+                now.Remove(OtherQuality(used.ItemId));
+                if (!now.Remove(used.ItemId)) emptied.Add(used.ItemId);
             }
         }
-        // Monsters drop other things too, in slots of their own. Never more than all at once.
+        // Monsters drop other things too, in slots of their own. Never more than all at once, a second stack known beforehand on top.
         var other = plan.Lines.Count(l => l.Remaining > 0 && l.Supply == Supply.Drop);
-        return new BagStacks(start, now, emptied, System.Math.Max(0, System.Math.Min(all.Count, peak + other) - start.Count));
+        var most = all.Count + second.Count(l => l.Kind == Second.Sure);
+        // What chance leaves over at the end isn't added up over several plans: only the one plan for all of them, checked before the run, has it.
+        now.ExceptWith(second.Where(l => l.Kind == Second.ByChance).Select(l => OtherQuality(l.ItemId)));
+        return new BagStacks(start, now, emptied, System.Math.Max(0, System.Math.Min(most, peak + other) - start.Count));
     }
+
+    private enum Second { None, Sure, ByChance }
+
+    /// <summary>
+    /// Whether what the run brings in can need a slot beside the one the item has: for sure when the bags hold it in high quality only, as
+    /// bought, gathered and ordinary crafted ones are of normal quality; by chance when one craft of several, or one beside a stack of
+    /// normal quality, turns out in high quality.
+    /// </summary>
+    private Second SecondStack(PlanLine line)
+    {
+        if (line.Remaining <= 0 && line.Crafts == 0) return Second.None;
+        var held = Bags.GetValueOrDefault(line.ItemId);
+        var high = bagsHq?.GetValueOrDefault(line.ItemId) ?? 0;
+        if (held > 0 && high >= held) return Second.Sure;
+        if (high > 0 || line.Recipe is not { CanHq: true }) return Second.None; // both are there already, or there is only one
+        return line.Crafts > 1 || line.Crafts > 0 && (held > 0 || ToWithdraw(line) > 0) ? Second.ByChance : Second.None;
+    }
+
+    /// <summary>The second stack of an item, by the number the game gives its high quality.</summary>
+    private static uint OtherQuality(uint item) => item + 1_000_000;
 
     /// <summary>Late ingredient shortages only. A skip before a craft, or a job already made once, cannot qualify.</summary>
     public static IReadOnlyCollection<uint> ShortAfterCraft(IEnumerable<(RecipeInfo Recipe, int Done, bool Skipped)> history,

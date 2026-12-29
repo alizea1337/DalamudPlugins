@@ -46,7 +46,7 @@ public sealed class ExactRecipePlanTests
         Assert.Equal(1, plan[FancyDye]!.Remaining);
     }
 
-    private const uint Gorget = 600;
+    private const uint Gorget = 600, Rivet = 752;
 
     [Theory]
     [InlineData(0, 2)]
@@ -484,17 +484,94 @@ public sealed class ExactRecipePlanTests
         Assert.Equal(11 + 7, stock.StacksOf(plan).Peak);
     }
 
+    [Theory]
+    [InlineData(Supply.GatherTimed)] // the rivets may be made while the node is closed
+    [InlineData(Supply.Fish)]
+    [InlineData(Supply.Reduce)] // the collectables fill slots of their own
+    [InlineData(Supply.Exchange)] // earning the scrips does too
+    public void A_batch_that_may_craft_out_of_order_is_counted_as_if_all_were_in_the_bags_at_once(Supply supply)
+    {
+        const uint Rare = 750, Part = 751;
+        var catalog = new FakeCatalog();
+        catalog.SetSources(Rare, new ItemSources(supply switch
+        {
+            Supply.GatherTimed => Obtain.GatherTimed, Supply.Fish => Obtain.Fish, Supply.Exchange => Obtain.Exchange, _ => Obtain.None,
+        }, 0, Places: Place.OpenWorld));
+        if (supply == Supply.Reduce) catalog.SetReducedFrom(Rare, Log);
+        catalog.AddRecipe(Part, Job.Carpenter, 50, 1, (Rare, 1));
+        var bow = catalog.AddRecipe(Gorget, Job.Carpenter, 51, 1, (Part, 1), (Rivets, 1));
+        var stock = new RecipeStock(new Dictionary<uint, int> { [Ingot] = 1 }, true, null);
+        var plan = Planner.CraftOnce(bow, catalog, stock.Available, new PlannerOptions { BuyExchange = (_, _) => new BookPurchase(true, "bought with scrips") });
+
+        Assert.Equal(supply, plan[Rare]!.Supply);
+        // The rare material, its part, the rivets and the piece. In the plan's order it would be fewer.
+        Assert.Equal(4, stock.StacksOf(plan).Peak);
+    }
+
     [Fact]
-    public void A_batch_that_may_craft_out_of_order_is_counted_as_if_all_were_in_the_bags_at_once()
+    public void A_part_that_comes_from_a_retainer_is_in_the_bags_from_the_start()
     {
         var catalog = new FakeCatalog();
-        var bow = catalog.AddRecipe(Gorget, Job.Carpenter, 51, 1, (RareLumber, 1), (Rivets, 1));
-        var stock = new RecipeStock(new Dictionary<uint, int> { [Ingot] = 1 }, true, null);
-        var plan = Planner.CraftOnce(bow, catalog, stock.Available, new PlannerOptions());
+        catalog.SetSources(Ore, new ItemSources(Obtain.Vendor, 5));
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ingot, 2));
+        var bags = new Dictionary<uint, int>();
+        var stock = new RecipeStock(bags, true, new Dictionary<uint, int> { [Ingot] = 1 }, bagsHq: bags);
+        var plan = Planner.CraftOnce(gorget, catalog, stock.Available, new PlannerOptions());
 
-        Assert.Equal(Supply.GatherTimed, plan[TimedLog]!.Supply);
-        // Log, lumber, rivets and the piece: the rivets may be made while the log's node is closed.
-        Assert.Equal(4, stock.StacksOf(plan).Peak);
+        Assert.Equal(1, plan[Ingot]!.Crafts);
+        Assert.Contains(Ingot, stock.StacksOf(plan).Start);
+        // The retainer's ingot and the ore; then both ingots, which may differ in quality, or the piece beside them. Never above all at once.
+        Assert.Equal(3, stock.StacksOf(plan).Peak);
+    }
+
+    /// <summary>A piece made from one part, and the part's bought material, with one part more needed than held.</summary>
+    [Theory]
+    [InlineData(0, 0, 1, 2)] // material, then the part, then the piece beside it: two at a time
+    [InlineData(0, 0, 2, 3)] // one of two may come out in high quality
+    [InlineData(1, 1, 2, 2)] // held in high quality only: the new one takes a slot, first beside the material, then beside the piece
+    [InlineData(1, 0, 2, 2)] // held in normal quality: a high-quality one may take a slot, but never more than all at once
+    [InlineData(2, 1, 3, 1)] // both are there: the new one goes onto one of them
+    public void Parts_of_both_qualities_take_a_slot_each(int held, int high, int needed, int peak)
+    {
+        var catalog = new FakeCatalog();
+        catalog.SetSources(Ore, new ItemSources(Obtain.Vendor, 5));
+        catalog.AddRecipe(Rivet, Job.Armorer, 4, 1, (Ore, 1));
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Rivet, needed));
+        var bags = new Dictionary<uint, int> { [Rivet] = held };
+        var stock = new RecipeStock(bags, true, null, bagsHq: new Dictionary<uint, int> { [Rivet] = high });
+        var plan = Planner.CraftOnce(gorget, catalog, stock.Available, new PlannerOptions());
+
+        Assert.Equal(needed - held, plan[Rivet]!.Crafts);
+        Assert.Equal(peak, stock.StacksOf(plan).Peak);
+    }
+
+    [Fact]
+    public void A_bought_material_held_in_high_quality_only_takes_a_slot_from_the_start()
+    {
+        var catalog = new FakeCatalog();
+        catalog.SetSources(Ore, new ItemSources(Obtain.Vendor, 5));
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ore, 3));
+        var one = new Dictionary<uint, int> { [Ore] = 1 };
+        int Peak(Dictionary<uint, int> high)
+        {
+            var stock = new RecipeStock(one, true, null, bagsHq: high);
+            return stock.StacksOf(Planner.CraftOnce(gorget, catalog, stock.Available, new PlannerOptions())).Peak;
+        }
+
+        Assert.Equal(1, Peak(new())); // onto the stack there is; the piece is the only new one
+        Assert.Equal(2, Peak(one));
+    }
+
+    [Fact]
+    public void Gear_of_another_quality_needs_no_second_slot()
+    {
+        var catalog = new FakeCatalog();
+        catalog.SetSources(Ore, new ItemSources(Obtain.Vendor, 5));
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ore, 1));
+        var bags = new Dictionary<uint, int> { [Gorget] = 1, [Ore] = 1 };
+        var stock = new RecipeStock(bags, true, null, bagsHq: bags);
+
+        Assert.Equal(1, stock.StacksOf(Planner.CraftOnce(gorget, catalog, stock.Available, new PlannerOptions()), armoury: id => id == Gorget ? (1, 0) : null).Peak);
     }
 
     [Fact]
