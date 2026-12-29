@@ -1210,6 +1210,11 @@ internal sealed unsafe class OwnNavigator : IDisposable
             mayMount: mayMount && MayRideIn(zone), links: links);
     }
 
+    public void LoadAhead(uint zone)
+    {
+        if (maps.Enabled) travelTimes.LoadAhead(zone);
+    }
+
     /// <summary>Snapshot the character and links once on the framework thread for the whole tour.</summary>
     public NodeTourAsk? NodeTimes(Vector3 start, Vector3[] points, float range)
     {

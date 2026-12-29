@@ -558,6 +558,20 @@ internal sealed unsafe class Gatherer
 
     // ------------------------------------------------------------------ choosing a node
 
+    /// <summary>What the last choice chose from: where the next item is gathered, known while the last node of this one is open.</summary>
+    private List<(GatherTarget Target, GatherPoint Point, long Score)> lastCandidates = [];
+
+    /// <summary>The zone the owner goes to once everything is gathered (a crafting place); null: none, or not known.</summary>
+    public Func<uint?>? ZoneAfterwards { get; set; }
+
+    private void LoadNextZone()
+    {
+        if (visit != null || current is not { } now || left(now) > NodeChoice.LastNodeLeft) return;
+        var zone = NodeChoice.NextZone(lastCandidates, now.ItemId, Services.ClientState.TerritoryType, left)
+            ?? (targets.Any(t => t.ItemId != now.ItemId && left(t) > 0) ? null : ZoneAfterwards?.Invoke());
+        if (zone is { } next) Navigator.LoadAhead(next);
+    }
+
     private void Choose()
     {
         onArrival.Clear();
@@ -666,6 +680,7 @@ internal sealed unsafe class Gatherer
                 : L($"Can't gather {string.Join(", ", stillNeeded.Select(t => Catalog.ItemName(t.ItemId)))}: no node you can reach (level, folklore tome, zone, no known position, or a node that couldn't be found, landed at or opened). Get them yourself."));
             return;
         }
+        lastCandidates = candidates;
         if (NodeChoice.Pick(candidates) is not { } pick)
         {
             // Not with a timed node about to open: that one comes first.
@@ -1563,6 +1578,7 @@ internal sealed unsafe class Gatherer
                 revival.NodeFound(found.ItemId, node.BaseId);
             }
         }
+        LoadNextZone();
         areaRounds = 0;
         visitStart = current is { } cur && !reviving && GameState.GatheredAsCollectable(cur.ItemId) && Services.Objects.LocalPlayer is { } p
             ? (cur.ItemId, p.CurrentGp, GameState.GatheredInBags(cur.ItemId), DateTime.UtcNow)

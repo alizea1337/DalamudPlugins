@@ -72,6 +72,7 @@ internal sealed partial class RunEngine
         workTargets = GathererTargets(targets);
         Gather.Begin(workTargets, GathererLeft, NeededCollectables, ReduceNow);
         Gather.NextTimedWindow = NextTimedWindow;
+        Gather.ZoneAfterwards = CraftingZone;
         // Reduced only from collectables the order wants as themselves: nothing would ever gather for it.
         if (targets.FirstOrDefault(t => t.Supply == Supply.Reduce && !reduceFor.ContainsValue(t)) is { ItemId: not 0 } orphan)
         {

@@ -23,6 +23,41 @@ public sealed class ZoneTravelTimes(NavMaps maps, Action<string> log)
     private const float SnapAcross = 6f, SnapRise = 300f;
 
     private readonly SemaphoreSlim gate = new(1, 1);
+    /// <summary>Questions waiting for their turn: they go before a map loaded ahead.</summary>
+    private int waiting;
+    /// <summary>The zone whose map was last asked for ahead: an earlier one not begun yet is dropped.</summary>
+    private volatile uint ahead;
+
+    /// <summary>
+    /// The next stop's zone is known before the trip there begins: its saved map is loaded now, while the character still works, so the
+    /// teleport choice doesn't wait for it. One zone, in the same queue as the questions, and only once none of them waits: a question is
+    /// never held up by more than a load already running, and the map it uses is never let go for this one. Not while this zone's own map
+    /// is being built (the two together would take more memory than either does today).
+    /// </summary>
+    public Task LoadAhead(uint zone)
+    {
+        ahead = zone;
+        if (zone == 0 || zone == maps.Territory) return Task.CompletedTask;
+        if (maps.Progress is { Phase: MapPhase.Reading or MapPhase.Building } or { Flight: FlightState.Waiting or FlightState.Building }) return Task.CompletedTask;
+        return Task.Run(async () =>
+        {
+            await gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (ahead != zone || Volatile.Read(ref waiting) > 0 || zone == maps.Territory) return;
+                log($"zone {zone}: its saved map ahead of the trip there");
+                maps.SavedMaps.Get(zone);
+            }
+            catch (Exception e)
+            {
+                log($"zone {zone}: loading its saved map ahead failed ({e.GetType().Name})");
+            }
+            finally
+            {
+                gate.Release();
+            }
+        });
+    }
 
     /// <summary>
     /// The planned seconds from each of <paramref name="froms"/> to <paramref name="goal"/> in <paramref name="zone"/> (null for one with no
@@ -33,7 +68,9 @@ public sealed class ZoneTravelTimes(NavMaps maps, Action<string> log)
         CancellationToken cancel, bool mayMount = true, IReadOnlyList<NavLink>? links = null, bool nodeTour = false)
         => Task.Run(async () =>
         {
-            await gate.WaitAsync(cancel).ConfigureAwait(false);
+            Interlocked.Increment(ref waiting);
+            try { await gate.WaitAsync(cancel).ConfigureAwait(false); }
+            finally { Interlocked.Decrement(ref waiting); }
             try
             {
                 if (zone == maps.Territory && maps.Ground != null)

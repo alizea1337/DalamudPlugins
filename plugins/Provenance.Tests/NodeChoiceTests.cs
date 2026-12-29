@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Planning;
@@ -111,5 +112,21 @@ public class NodeChoiceTests
         Assert.True(NodeChoice.Score(false, 0, inView: 30, sameJob: false) < NodeChoice.Score(false, 0, null, sameJob: true));
         Assert.True(NodeChoice.Score(false, 0, inView: 10, sameJob: false) < NodeChoice.Score(false, 0, inView: 30, sameJob: false));
         Assert.True(NodeChoice.Score(true, 0, null, false) < NodeChoice.Score(false, 0, inView: 1, sameJob: true));
+    }
+
+    [Fact]
+    public void TheZoneAfterThisItemIsTheOneChosenNextUnlessSomethingIsStillGatheredHere()
+    {
+        GatherPoint In(uint zone, uint id) => new(id, id, zone, 16, 5, false, 0, 0, 0, false);
+        var ore = new GatherTarget(10, Supply.Gather, 1, 1);
+        var sand = new GatherTarget(20, Supply.Gather, 1, 1);
+        var stone = new GatherTarget(30, Supply.Gather, 1, 1);
+        List<(GatherTarget, GatherPoint, long)> choice = [(ore, In(134, 1), 0), (sand, In(135, 2), 300), (stone, In(136, 3), 200)];
+
+        Assert.Equal(136u, NodeChoice.NextZone(choice, item: 10, here: 134, _ => 1));
+        Assert.Equal(135u, NodeChoice.NextZone(choice, item: 10, here: 134, t => t.ItemId == 30 ? 0 : 1));
+        Assert.Null(NodeChoice.NextZone(choice, item: 10, here: 134, t => t.ItemId == 10 ? 1 : 0));
+        choice.Add((stone, In(134, 4), 900));
+        Assert.Null(NodeChoice.NextZone(choice, item: 10, here: 134, _ => 1));
     }
 }

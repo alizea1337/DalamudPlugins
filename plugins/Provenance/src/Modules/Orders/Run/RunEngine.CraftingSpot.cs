@@ -56,6 +56,10 @@ internal sealed partial class RunEngine
         return at == CraftAt.Place && place != null && !PlaceReach.IsAt(core, place, requireFloor: logCraftPlace != null) ? place : null;
     }
 
+    /// <summary>The zone the run crafts in once everything is gathered; null where it crafts where it stands, or in a housing ward (reached without a choice of aetheryte).</summary>
+    private uint? CraftingZone()
+        => !placeTried && CraftingLeft() && CraftingPlace() is (not CraftAt.Here, { IsHome: false, InHousingWard: false } place) ? place.Territory : null;
+
     private bool BeginCraftingTrip(SavedPlace place, bool allowLocalTeleport = true)
         => Home.BeginSpot(place, p => p.CraftHere, allowLocalTeleport, insideIsEnough: logCraftPlace == null,
             requireFloor: logCraftPlace != null);
@@ -242,6 +246,8 @@ internal sealed partial class RunEngine
         craftingBetween = true;
         yielding = false;
         gatheringWait.Reset();
+        // The next trip goes to the node waited for.
+        if (NextTimedSpot() is { } node) Navigator.LoadAhead(node.Spot.TerritoryId);
         Crafter.Resume();
         Headline = CraftingWhile();
         Add(next is { } window ? L($"{CraftMeanwhileReason(window)}; crafting in the meantime.")

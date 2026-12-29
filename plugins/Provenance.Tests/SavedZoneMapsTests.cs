@@ -171,6 +171,85 @@ public class SavedZoneMapsTests
         Assert.True(seconds?[0] is > 0 and < float.PositiveInfinity);
     }
 
+    /// <summary>A store that counts the reads of each zone's file, and holds them back while asked to.</summary>
+    private sealed class CountingStore : IMapStore
+    {
+        public readonly Dictionary<uint, byte[]> Files = new();
+        public readonly System.Collections.Concurrent.ConcurrentQueue<uint> Opened = new();
+        public readonly ManualResetEventSlim Reading = new(true);
+
+        public System.IO.Stream? Open(uint territory)
+        {
+            Opened.Enqueue(territory);
+            Assert.True(Reading.Wait(TimeSpan.FromSeconds(10)));
+            return Files.TryGetValue(territory, out var b) ? new System.IO.MemoryStream(b, writable: false) : null;
+        }
+
+        public void Save(uint territory, Action<System.IO.Stream> write) => throw new NotSupportedException();
+        public int Clear() => 0;
+        public (int Zones, long Bytes) Size() => default;
+        public void Close() { }
+    }
+
+    private static Task<IReadOnlyList<float?>?> Ask(ZoneTravelTimes times, uint zone)
+        => times.Estimate(zone, new Vector3(0, 0, 40), 2, [new Vector3(0, 0, 0)], false, new TripTimeModel(), CancellationToken.None, mayMount: false);
+
+    [Fact]
+    public async Task AMapLoadedAheadIsReadOnceForTheTripThatFollows()
+    {
+        var store = new CountingStore { Files = { [133] = Saved(133, 60, 60) } };
+        using var maps = new NavMaps(new MapEnvironment { Files = _ => null, Store = store, Ground = Settings });
+        var times = new ZoneTravelTimes(maps, _ => { });
+
+        await times.LoadAhead(133);
+        Assert.Equal([133u], maps.SavedMaps.Loaded);
+        Assert.True((await Ask(times, 133))?[0] > 0);
+        Assert.Equal([133u], store.Opened);
+    }
+
+    [Fact]
+    public async Task AQuestionWaitingGoesBeforeAMapToLoadAheadAndOnlyTheLastZoneAskedForIsLoaded()
+    {
+        var store = new CountingStore { Files = { [133] = Saved(133, 60, 60), [134] = Saved(134, 60, 60), [135] = Saved(135, 60, 60) } };
+        using var maps = new NavMaps(new MapEnvironment { Files = _ => null, Store = store, Ground = Settings });
+        var times = new ZoneTravelTimes(maps, _ => { });
+
+        // The first question holds the queue; behind it a map to load ahead, then a question about another zone.
+        store.Reading.Reset();
+        var first = Ask(times, 133);
+        Assert.True(SpinWait.SpinUntil(() => store.Opened.Count == 1, TimeSpan.FromSeconds(10)));
+        var ahead = times.LoadAhead(134);
+        await Task.Delay(50);
+        var second = Ask(times, 135);
+        await Task.Delay(50);
+        store.Reading.Set();
+        await ahead;
+        Assert.True((await first)?[0] > 0);
+        Assert.True((await second)?[0] > 0);
+        Assert.Equal([133u, 135u], store.Opened);
+
+        // The target changed while the first still waited: only the last one is read.
+        store.Reading.Reset();
+        store.Files[136] = Saved(136, 60, 60);
+        store.Files[137] = Saved(137, 60, 60);
+        var question = Ask(times, 136);
+        Assert.True(SpinWait.SpinUntil(() => store.Opened.Count == 3, TimeSpan.FromSeconds(10)));
+        var dropped = times.LoadAhead(134);
+        var kept = times.LoadAhead(137);
+        store.Reading.Set();
+        await Task.WhenAll(question, dropped, kept);
+        Assert.Equal([133u, 135u, 136u, 137u], store.Opened);
+    }
+
+    [Fact]
+    public async Task ADamagedMapAheadOfATripFailsQuietly()
+    {
+        var store = new CountingStore { Files = { [133] = [1, 2, 3] } };
+        using var maps = new NavMaps(new MapEnvironment { Files = _ => null, Store = store, Ground = Settings });
+        await new ZoneTravelTimes(maps, _ => { }).LoadAhead(133);
+        Assert.Empty(maps.SavedMaps.Loaded);
+    }
+
     /// <summary>A saved map whose every piece of ground counts as main ground, not a small island.</summary>
     private sealed class NoSmallIslands(LoadedTripMaps inner, NavStatus status = NavStatus.Ready) : ITripMaps
     {

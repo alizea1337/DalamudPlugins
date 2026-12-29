@@ -36,6 +36,20 @@ public static class NodeChoice
         return (primary.Target, primary.Point, shared);
     }
 
+    /// <summary>With this many or fewer left of an item, the node just opened is likely its last (four to six swings of one to three each).</summary>
+    public const int LastNodeLeft = 12;
+
+    /// <summary>
+    /// The zone the gatherer goes to after <paramref name="item"/> is done, as far as its last choice knows: null where another item still
+    /// needed is gathered in <paramref name="here"/> too, or none is left.
+    /// </summary>
+    /// <param name="candidates">The last choice's, with what each item still needs now.</param>
+    internal static uint? NextZone(List<(GatherTarget Target, GatherPoint Point, long Score)> candidates, uint item, uint here, Func<GatherTarget, int> left)
+    {
+        var others = candidates.FindAll(c => c.Target.ItemId != item && left(c.Target) > 0);
+        return others.Exists(c => c.Point.TerritoryId == here) ? null : Pick(others)?.Point.TerritoryId;
+    }
+
     /// <summary>Another node has to save this much of the way for the trip to turn away from the one it heads for.</summary>
     public const double WorthTurningSeconds = 3;
 

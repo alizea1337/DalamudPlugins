@@ -183,6 +183,9 @@ internal static class Navigator
         CancellationToken cancel, LinkRules rules, bool mayMount = true, TripTimeModel? times = null)
         => own?.TravelTimes(zone, goal, range, froms, mayFly, cancel, rules, mayMount, times);
 
+    /// <summary>The next stop is in that zone: its saved map is loaded now, so the trip there doesn't wait for it (<see cref="ZoneTravelTimes.LoadAhead"/>).</summary>
+    public static void LoadAhead(uint zone) => own?.LoadAhead(zone);
+
     /// <summary>False while comparing the remaining stops. A missing order preserves the caller's priorities.</summary>
     public static bool TryNodeOrder(ref NodeTourAsk? pending, Vector3 start, Vector3[] points, float range, out int[]? order)
     {
