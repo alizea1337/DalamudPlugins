@@ -87,7 +87,10 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     public static (TileCoord Low, TileCoord High) Box(Vector3 from, Vector3 to, float around, GroundSettings settings)
         => (settings.TileOf(Vector3.Min(from, to) - new Vector3(around)), settings.TileOf(Vector3.Max(from, to) + new Vector3(around)));
 
-    /// <summary>The options <see cref="Read"/> knows (with or without a value); the lab tool adds its own.</summary>
+    /// <summary>
+    /// The options <see cref="Read"/> knows (with or without a value); the lab tool adds its own. <c>--landing</c> is in logs from before
+    /// flights always landed under their own end: it is passed over.
+    /// </summary>
     public static readonly IReadOnlySet<string> Options = new HashSet<string>
     {
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
@@ -171,11 +174,6 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         {
             parts.Add("--refused-known");
             parts.Add(string.Join("/", Number(known.X), Number(known.Y), Number(known.Z)));
-        }
-        if (variation.Landing is { } landing)
-        {
-            parts.Add("--landing");
-            parts.Add(string.Join("/", Number(landing.X), Number(landing.Y), Number(landing.Z)));
         }
         if (variation.Through is { } through)
         {
@@ -354,7 +352,6 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         float? raise = Value("--raise") is { } raiseText ? ReadFloat(raiseText, "--raise") : null;
         float? raisedBy = Value("--raised-by") is { } raisedText ? ReadFloat(raisedText, "--raised-by") : null;
         Vector3? endSpot = Value("--end-spot") is { } spotText ? ReadSpot(spotText, "--end-spot") : null;
-        Vector3? landing = Value("--landing") is { } landingText ? ReadSpot(landingText, "--landing") : null;
         Vector3? through = Value("--through") is { } throughText ? ReadSpot(throughText, "--through") : null;
         Vector3? blockedEnd = Value("--blocked-end") is { } blockedText ? ReadSpot(blockedText, "--blocked-end") : null;
         Vector3? blockedLanding = Value("--blocked-landing") is { } stuckText ? ReadSpot(stuckText, "--blocked-landing") : null;
@@ -363,7 +360,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact"))
             {
                 Keep = keep, Through = through, TakeBest = Has("--best"), SkipShortcuts = Has("--no-shortcuts"),
-                BowSide = bowSide, Raise = raise, RaisedBy = raisedBy, EndSpot = endSpot, Landing = landing,
+                BowSide = bowSide, Raise = raise, RaisedBy = raisedBy, EndSpot = endSpot,
                 BlockedEnd = blockedEnd, BlockedLanding = blockedLanding, RefusedLanding = refusedLanding, RefusedBefore = refusedBefore,
                 RefusedKnown = Values("--refused-known").Select(text => ReadSpot(text, "--refused-known")).ToArray() is { Length: > 0 } known ? known : null,
             },

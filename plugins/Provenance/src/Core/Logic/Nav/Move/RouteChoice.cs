@@ -249,11 +249,10 @@ public static class RouteChoice
         var shaped = plan.Chosen >= 0 && plan.Chosen < plan.Candidates.Count && MathF.Abs(plan.Seconds - plan.Candidates[plan.Chosen].Seconds) >= 0.05f
             ? string.Create(CultureInfo.InvariantCulture, $"; taken as shaped: {plan.Seconds:0.0} s") : "";
         var spot = plan.EndSpot is { } at ? string.Create(CultureInfo.InvariantCulture, $"; ends at a varied spot {at.X:0.00} {at.Y:0.00} {at.Z:0.00}") : "";
-        var landing = plan.Landing is { } down ? string.Create(CultureInfo.InvariantCulture, $"; lands at a drawn spot {down.X:0.00} {down.Y:0.00} {down.Z:0.00}") : "";
         var passed = plan.Passed.Count > 0 ? "; passed over: " + string.Join("; ", plan.Passed) : "";
         var standIn = plan.StandIn is { } ground
             ? string.Create(CultureInfo.InvariantCulture, $"; the goal stands on no ground: aimed at the ground {ground.X:0.00} {ground.Y:0.00} {ground.Z:0.00} inside the range") : "";
-        return $"candidates: {string.Join("; ", parts)}{shaped}{landing}{spot}{standIn}{passed}";
+        return $"candidates: {string.Join("; ", parts)}{shaped}{spot}{standIn}{passed}";
     }
 
     /// <summary>A kind's name for the log ("second ground"); the replay writes the enum's own name.</summary>

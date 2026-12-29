@@ -29,7 +29,7 @@ public sealed class TripCommand : ICommand
         + "--bow-side left|right (the side the trip's first bows took; its re-plans keep it),\n"
         + "--raise N (how many yalms higher the trip's long flights cruise, from its first plan with one; its re-plans keep it),\n"
         + "--raised-by N (a re-plan in the air: how far the mount already cruised above the lowest line),\n"
-        + "--landing x/y/z (the landing the trip drew; its re-plans land there again while it works), --exact-landing (a saved landing:\n"
+        + "--exact-landing (a saved landing:\n"
         + "the first landing that works), --land-on-goal (a vista on a plank: a flight lands on the goal itself), --refused-landing x/y/z (a landing the game wouldn't set the mount down on: no landing near it),\n"
         + "--refused-before x/y/z (one refused on an earlier trip to the same place: no landing near it either),\n"
         + "--ride-follows (a walk out of a building with a ride to follow: no Sprint),\n"
@@ -94,8 +94,7 @@ public sealed class TripCommand : ICommand
             + (asked.Dropped.Count > 0 ? $", dropped as in game: {string.Join(", ", asked.Dropped.Select(RouteChoice.Name))}" : "")
             + (asked.Variation.BowSide is { } side ? $", bows kept {(side > 0 ? "left" : "right")}" : "")
             + (asked.Variation.Raise is { } kept ? $", cruise raise kept at {kept.ToString(CultureInfo.InvariantCulture)} yalms" : "")
-            + (asked.Variation.EndSpot is { } keptSpot ? $", end spot kept at {Text.Show(keptSpot)}" : "")
-            + (asked.Variation.Landing is { } keptLanding ? $", landing kept at {Text.Show(keptLanding)}" : ""));
+            + (asked.Variation.EndSpot is { } keptSpot ? $", end spot kept at {Text.Show(keptSpot)}" : ""));
         var maps = new LoadedTripMaps(ground, air, fixes) { Dropped = asked.Dropped };
         var plan = TripPlanner.Plan(maps, request, CancellationToken.None, links, asked.Variation, asked.Times).GetAwaiter().GetResult();
         AirProof? proof = null;

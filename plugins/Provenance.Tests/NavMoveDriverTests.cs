@@ -754,7 +754,7 @@ public class NavMoveDriverTests
         };
         var driver = new TripDriver();
         driver.Go(request, Zone, 0);
-        driver.Planned(new TripPlan([new TripLeg(LegKind.Fly, [from, marker + 20 * Vector3.UnitY])], false, "", null) { Landing = marker }, 0);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Fly, [from, marker + 20 * Vector3.UnitY])], false, "", null), 0);
         driver.Tick(new NavWorld(new TripSense(0, from, 0, true, true, false, false), Zone));
         Assert.Equal(TripPhase.Cruise, driver.Trip!.Phase);
         return (driver, request);
@@ -779,7 +779,7 @@ public class NavMoveDriverTests
     private static readonly Vector3 NodeMarker = 60 * Vector3.UnitZ;
 
     private static TripPlan LandingAt(Vector3 spot)
-        => new([new TripLeg(LegKind.Fly, [20 * Vector3.UnitY, spot + TripPlanner.Hover * Vector3.UnitY], Land: true)], false, "", null) { Landing = spot };
+        => new([new TripLeg(LegKind.Fly, [20 * Vector3.UnitY, spot + TripPlanner.Hover * Vector3.UnitY], Land: true)], false, "", null);
 
     private static TripRequest Seen(TripRequest marker, Vector3 at) => marker with { To = at, Floor = RouteFloor.Exact };
 
@@ -815,7 +815,7 @@ public class NavMoveDriverTests
     {
         var (driver, marker) = TowardsNode(LandingAt(NodeMarker + 1.5f * Vector3.UnitX), NodeMarker, flying: true);
         Assert.Equal(GoResult.Same, driver.Go(Seen(marker, NodeMarker + 0.15f * Vector3.UnitX), Zone, Frame).Result);
-        Assert.Equal(NodeMarker + 1.5f * Vector3.UnitX, driver.Trip!.Variation.Landing);
+        Assert.False(driver.Trip!.FollowingPreviousRoute);
     }
 
     [Fact]
@@ -891,8 +891,6 @@ public class NavMoveDriverTests
         Assert.Equal(TripPlanner.BesideRise, plan.Rise);
         Assert.Equal(RouteFloor.Exact, plan.Floor);
         Assert.Same(plan, trip.Request);
-        // The landing drawn for the marker isn't kept for the new goal's way.
-        Assert.Null(trip.Variation.Landing);
         var order = driver.Tick(new NavWorld(new TripSense(2 * Frame, npc.From, 0, true, true, false, false), Zone));
         Assert.Equal(TripPhase.Cruise, trip.Phase);
         Assert.True(order.Move);

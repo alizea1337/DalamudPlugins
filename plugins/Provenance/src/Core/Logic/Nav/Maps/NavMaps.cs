@@ -274,9 +274,6 @@ public sealed class NavMaps : INavMaps, IDisposable
         return TurnReady(visit) ? placed : null;
     }
 
-    /// <summary>The ground map's <see cref="GroundMap.WalkCosts"/> for a trip's plan; null while the map can't be asked.</summary>
-    internal IReadOnlyList<float?>? WalkCosts(TripSnapshot trip, Vector3 goal, IReadOnlyList<Vector3> points, float reach)
-        => trip.Visit is { } visit && TurnReady(visit) && visit.Ground.WalkCosts(goal, points, reach) is { } costs && TurnReady(visit) ? costs : null;
 
     /// <summary>The ground map's <see cref="GroundMap.RandomPointWithin"/> for a trip's plan; null while the map can't be asked.</summary>
     internal Vector3? RandomPointWithin(TripSnapshot trip, Vector3 centre, float radius, float rise, ulong seed)

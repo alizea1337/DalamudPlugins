@@ -254,7 +254,6 @@ public sealed class NavTripMaps : ITripMaps
 
     public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance) => maps.GroundCurve(trip, points, clearance);
 
-    public IReadOnlyList<float?>? WalkCosts(Vector3 goal, IReadOnlyList<Vector3> points, float reach) => maps.WalkCosts(trip, goal, points, reach);
 
     public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => maps.FreeWidth(trip, from, to, reach);
 

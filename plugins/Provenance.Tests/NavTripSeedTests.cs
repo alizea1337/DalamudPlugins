@@ -25,7 +25,7 @@ public class NavTripSeedTests
     public void EachKindOfVariationDrawsItsOwnValues()
     {
         var trip = new TripVariation(7);
-        var kinds = new[] { TripStream.Draw, TripStream.WallOffsets, TripStream.Bows, TripStream.CruiseHeight, TripStream.Landing, TripStream.EndSpot, TripStream.GroundRun };
+        var kinds = new[] { TripStream.Draw, TripStream.WallOffsets, TripStream.Bows, TripStream.CruiseHeight, TripStream.EndSpot, TripStream.GroundRun };
         var firsts = kinds.Select(k => trip.Stream(k).NextDouble()).ToArray();
         Assert.Equal(kinds.Length, firsts.Distinct().Count());
     }
@@ -33,14 +33,14 @@ public class NavTripSeedTests
     [Fact]
     public void DrawingFromOneKindOrAddingAKindNeverShiftsAnother()
     {
-        var alone = Draws(new TripVariation(99).Stream(TripStream.Landing));
+        var alone = Draws(new TripVariation(99).Stream(TripStream.EndSpot));
 
         var trip = new TripVariation(99);
         Draws(trip.Stream(TripStream.Draw), 50);
         Draws(trip.Stream(TripStream.WallOffsets), 13);
         // A kind of variation a later version adds.
         Draws(trip.Stream((TripStream)1000), 21);
-        Assert.Equal(alone, Draws(trip.Stream(TripStream.Landing)));
+        Assert.Equal(alone, Draws(trip.Stream(TripStream.EndSpot)));
     }
 
     [Fact]

@@ -194,7 +194,6 @@ public class SavedZoneMapsTests
         public Vector3? JoinedGroundNear(Vector3 point, float across, float rise, Vector3 from) => inner.JoinedGroundNear(point, across, rise, from);
         public IReadOnlyList<Vector3> StandIns(Vector3 goal, float range, float rise, Vector3 from, Vector3 lean, int most)
             => inner.StandIns(goal, range, rise, from, lean, most);
-        public IReadOnlyList<float?>? WalkCosts(Vector3 goal, IReadOnlyList<Vector3> points, float reach) => inner.WalkCosts(goal, points, reach);
         public float WallMargin => inner.WallMargin;
         public TimeSpan ExtraTime(RouteKind kind) => inner.ExtraTime(kind);
     }

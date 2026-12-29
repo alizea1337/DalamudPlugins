@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Ground;
 using Provenance.Core.Logic.Nav.Links;
@@ -487,7 +488,7 @@ public sealed partial class Trip
     {
         Keep = stuckReplan ? null : PassedThrough() ? Plain(Chosen) : Chosen, Through = stuckReplan || PassedThrough() ? null : through,
         TakeBest = stuckReplan, SkipShortcuts = HasOwnSnag || ZoneSnagAt.HasValue, BowSide = bowSide, Raise = raise,
-        RaisedBy = RaisedNow(), EndSpot = endSpot, Landing = landing, BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
+        RaisedBy = RaisedNow(), EndSpot = endSpot, BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
         RefusedLanding = refusedLanding, RefusedBefore = refusedBefore, RefusedKnown = refusedKnown,
     };
 
@@ -555,9 +556,9 @@ public sealed partial class Trip
     private bool throughPassed;
     /// <summary>The varied spot the trip got stuck on the way to (null: none): no later plan ends near it.</summary>
     private Vector3? blockedEnd;
-    /// <summary>The drawn landing the trip had when it got stuck (null: none): no later plan draws a landing near it.</summary>
+    /// <summary>The landing the trip's flight had when it got stuck there or after (null: none): a later plan comes down beside it where it can.</summary>
     private Vector3? blockedLanding;
-    /// <summary>The landing a plan drew among several (null: none yet), kept for re-plans while it still works.</summary>
+    /// <summary>Where the trip's last planned flight comes down (null: none yet).</summary>
     private Vector3? landing;
     /// <summary>The request the way to <see cref="endSpot"/> was planned for: a new goal meanwhile stops the way as before.</summary>
     private TripRequest? endSpotFor;
@@ -827,11 +828,12 @@ public sealed partial class Trip
         // (A spot outside the range now asked, the request having changed while the plan was made, isn't one.)
         endSpot = plan.EndSpot is { } spot && Across(spot, request.To) < request.SpotRange ? spot : null;
         endSpotFor = request;
-        if (plan.Landing is { } drawn)
+        if (plan.Legs.LastOrDefault(l => l is { Kind: LegKind.Fly, Land: true })?.Points[^1] is { } hover)
         {
             // A new landing belongs to a flight not taken yet: being on an earlier flight says nothing about it.
-            if (drawn != landing) flightReached = false;
-            landing = drawn;
+            var down = hover - new Vector3(0, TripPlanner.Hover, 0);
+            if (down != landing) flightReached = false;
+            landing = down;
         }
         stuckReplan = false;
         if (request.PreciseEnd && !PathFollower.AtStandingPosition(WayEnd ?? request.From, request.To, request.Range))
@@ -917,7 +919,7 @@ public sealed partial class Trip
     /// <summary>
     /// The caller's goal changed for another (a quest's target came into view on the way to its marker), however far from the old one:
     /// the trip goes on along the way it has until the new way, worked out meanwhile, is handed to <see cref="Planned"/>. What was
-    /// drawn for the old goal (its landing, its end spot, the second way's point) isn't kept for the new one, and the new goal's landings
+    /// kept for the old goal (its landing, its end spot, the second way's point) isn't kept for the new one, and the new goal's landings
     /// and links get their own tries. False when it can't
     /// (<see cref="CanRedirect"/>).
     /// </summary>
@@ -2122,8 +2124,8 @@ public sealed partial class Trip
         if (snag) BlockShortcut(s);
         // Stuck on the way to the varied spot: what blocks it is likely there, and the draws (keyed on the goal) would give it again.
         if (ToEndSpot && leg == legs.Count - 1) (blockedEnd, endSpot) = (endSpot, null);
-        // So is the landing drawn for the way, once the trip has been on its flight: getting stuck there or after is evidence
-        // against it, and the draws would give it again. Stuck on foot before any take-off (also on a walk re-planned from there)
+        // So is the landing, once the trip has been on its flight: getting stuck there or after is evidence against it, and the same
+        // flight would end over it again. Stuck on foot before any take-off (also on a walk re-planned from there)
         // says nothing about where a flight comes down.
         if (landing != null && flightReached) (blockedLanding, landing) = (landing, null);
         Enter(TripPhase.StepAside, s.Time);

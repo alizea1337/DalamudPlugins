@@ -18,8 +18,7 @@ public enum TripStream : uint
     Bows = 3,
     /// <summary>How high above the lowest line a long flight cruises.</summary>
     CruiseHeight = 4,
-    /// <summary>Which of the working landing spots is taken.</summary>
-    Landing = 5,
+    // 5 chose among landing spots until 0.62.
     /// <summary>Where inside the allowed range the character stops.</summary>
     EndSpot = 6,
     /// <summary>The few yalms ridden before a take-off.</summary>
@@ -93,14 +92,8 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
     public Vector3? BlockedEnd { get; init; }
 
     /// <summary>
-    /// The landing the trip's flight came down on, from the last plan that drew one (null: none): a re-plan lands there again
-    /// while it is still one of the spots that work, so the mount doesn't change its mind on the way in (<see cref="LandingChoice"/>).
-    /// </summary>
-    public Vector3? Landing { get; init; }
-
-    /// <summary>
-    /// The drawn landing the trip had when it got stuck (null: none): no later plan of the trip draws a landing near it
-    /// (<see cref="LandingChoice.AwayFromBlocked"/>), since its draws, keyed on the goal, would give it again.
+    /// The landing the trip's flight had when it got stuck there or after (null: none): a later plan of the trip comes down beside it where
+    /// it can (<see cref="LandingChoice.AwayFromBlocked"/>), since the same flight would end over it again.
     /// </summary>
     public Vector3? BlockedLanding { get; init; }
 

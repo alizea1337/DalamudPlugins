@@ -395,34 +395,32 @@ public class NavSecondRouteTests
     }
 
     [Fact]
-    public void ASecondFlightKeepsItsSideWhenItsDrawnLandingIsFlownToWithASearch()
+    public void ASecondFlightKeepsItsSideWhenItsLandingIsFlownToWithASearch()
     {
-        // Real zones (navlab secondroutes, December 2026): a landing drawn off the flight's end that no straight hop reaches was flown to
+        // Real zones (navlab secondroutes, December 2026): a landing off the flight's end that no straight hop reaches was flown to
         // by a new search from the start, which went the first flight's way: the second flight became the first, point for point.
         var sky = new Sky { HopsBlocked = true };
-        var searched = 0;
         var seconds = 0;
         for (var seed = 1; seed <= 60; seed++)
         {
-            var plan = Plan(sky, Afar(exactLanding: false), new TripVariation(seed));
-            if (plan.Kind is not { } kind || kind == RouteKind.Ground) continue;
-            var flight = Flight(plan);
-            if (plan.Landing is { } landing && Vector3.Distance(landing with { Y = 0 }, Goal) > 0.5f) searched++;
+            // Another player stands under the flight's end, so it lands beside it.
+            var plan = Plan(sky, Afar(exactLanding: false) with { Occupied = [Goal] }, new TripVariation(seed));
+            if (plan.Kind != RouteKind.SecondFlight) continue;
+            seconds++;
             // The second flight goes round the pillar's west side, the other side from the first's search (the first flight lands as
             // released: AFirstFlightsLandingNeedingASearchIsSearchedFromTheStartAsReleased).
-            if (kind != RouteKind.SecondFlight) continue;
-            seconds++;
+            var flight = Flight(plan);
+            Assert.True(Vector3.Distance(flight.Points[^1] with { Y = 0 }, Goal) >= LandingChoice.AwayFromOthers);
             var round = flight.Points.Where(p => p.Z is > 85 and < 115).Select(p => MathF.Sign(p.X)).Distinct().ToList();
             Assert.Equal([-1], round);
         }
-        Assert.True(searched > 0, "no landing was drawn off the flight's end");
         Assert.True(seconds > 0, "no second flight was drawn");
     }
 
     [Fact]
     public void AFirstFlightsLandingNeedingASearchIsSearchedFromTheStartAsReleased()
     {
-        // The flight found round the pillar's west side, its drawn landing beyond any straight hop: a first flight searches anew from the
+        // The flight found round the pillar's west side, its landing beyond any straight hop: a first flight searches anew from the
         // start (released in 0.35.0: the search's own nearer side, east); a second flight goes on from its last corner, still west.
         var sky = new Sky { HopsBlocked = true };
         Vector3[] corners = [Vector3.Zero, new(-14.5f, 1.5f, 85.5f), new(-14.5f, 1.5f, 114.5f), Goal with { Y = 1.5f }];

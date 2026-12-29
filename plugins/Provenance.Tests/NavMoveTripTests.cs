@@ -2279,7 +2279,6 @@ public class NavMoveTripTests
         Assert.Equal(TripPhase.Replanning, trip.Phase);
         Assert.Equal(2, sim.Presses.Count(p => p == TripPress.Dismount));
         Assert.Equal(new Vector3(0, 0, 200), trip.Variation.RefusedLanding);
-        Assert.Null(trip.Variation.Landing);
         Assert.Contains("200", trip.Note);
 
         // The second landing is refused too: the trip ends, naming both.
