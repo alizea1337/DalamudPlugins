@@ -124,4 +124,14 @@ public class NavLeftOutLedgeTests
         Assert.True(kept.ShutsWalkOff(new(1, 0, 10), new(false, false, true)));
         Assert.False(kept.ShutsWalkOff(new(1, 0, 10), new(true, false, false)));
     }
+
+    [Fact]
+    public void A_trip_left_without_a_way_says_that_a_ledge_was_missed_before()
+    {
+        var driver = new TripDriver();
+        driver.Go(new TripRequest(RunUp, Goal, 1, false, true, false, false, false), Zone, 0);
+        NavMissCountTests.MissOnce(driver, 0);
+        driver.Planned(TripPlan.Fail("No way there: no way."), 1.2);
+        Assert.Equal("No way there: no way. A jump, drop or ledge went wrong earlier on this trip and isn't tried the same way again.", driver.Failure?.Text ?? driver.Trip!.Failure);
+    }
 }

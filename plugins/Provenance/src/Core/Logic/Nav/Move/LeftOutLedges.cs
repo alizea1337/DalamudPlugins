@@ -36,6 +36,8 @@ public sealed class LeftOutLedges
 
     private readonly List<Entry> leftOut = [], tried = [];
 
+    internal bool Any => leftOut.Count > 0;
+
     /// <summary>Seen to be missed.</summary>
     internal void Missed(uint? link, Vector3 at, LedgeTerms terms) => leftOut.Add(new(link, at, terms));
 

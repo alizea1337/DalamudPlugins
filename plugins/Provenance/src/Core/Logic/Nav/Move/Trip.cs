@@ -777,7 +777,9 @@ public sealed partial class Trip
             NoHeadway = plan.StartBlocked;
             FlightOnlyRefusal = plan.FlightOnlyRefusal;
             GoalOffGround = plan.GoalOffGround;
-            Fail(plan.Failure, plan.Retryable, plan.MapAnswer && Ways == 0);
+            Fail(!plan.Retryable && Misses.LeftOut.Any
+                ? L($"{plan.Failure} A jump, drop or ledge went wrong earlier on this trip and isn't tried the same way again.") : plan.Failure,
+                plan.Retryable, plan.MapAnswer && Ways == 0);
             return;
         }
         FailedAtLink = recovering = false;
