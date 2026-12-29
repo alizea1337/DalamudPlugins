@@ -139,11 +139,14 @@ internal sealed class RecipeStock
         // scrips fill slots of their own meanwhile. All counts as if it were in the bags at once then.
         if (plan.Lines.Any(l => l.WillBuy || l.Remaining > 0 && l.Supply is Supply.GatherTimed or Supply.Fish or Supply.Reduce))
             return BagStacks.AllAtOnce(all);
-        var left = plan.Lines.ToDictionary(l => l.ItemId,
-            l => Bags.GetValueOrDefault(l.ItemId) + ToWithdraw(l) + (l.Supply == Supply.Craft ? 0 : l.Remaining));
+        // So it does with something from a retainer: whole stacks are fetched, each into an empty slot, and what the crafts don't use of them
+        // stays. How an amount lies in stacks isn't known before the bell.
+        if (plan.Lines.Any(l => ToWithdraw(l) > 0 && !Items.IsCrystal(l.ItemId)))
+            return BagStacks.AllAtOnce(all);
+        var left = plan.Lines.ToDictionary(l => l.ItemId, l => Bags.GetValueOrDefault(l.ItemId) + (l.Supply == Supply.Craft ? 0 : l.Remaining));
         // A node is gathered to its end and a fight brings what it brings: more comes in than the crafts use, and the rest stays.
         var staying = plan.Lines.Where(l => l.Remaining > 0 && l.Supply is Supply.Gather or Supply.Drop).Select(l => l.ItemId).ToHashSet();
-        var start = all.Where(id => plan[id] is not { Supply: Supply.Craft, Crafts: > 0 } line || ToWithdraw(line) > 0).ToHashSet();
+        var start = all.Where(id => plan[id] is not { Supply: Supply.Craft, Crafts: > 0 }).ToHashSet();
         var second = plan.Lines.Where(l => !Items.IsCrystal(l.ItemId) && armoury?.Invoke(l.ItemId) == null) // each piece of gear has a slot of its own anyway
             .Select(l => (l.ItemId, l.Supply, Kind: SecondStack(l))).Where(l => l.Kind != Second.None).ToList();
         start.UnionWith(second.Where(l => l.Supply != Supply.Craft).Select(l => OtherQuality(l.ItemId)));
@@ -187,7 +190,7 @@ internal sealed class RecipeStock
         var high = bagsHq?.GetValueOrDefault(line.ItemId) ?? 0;
         if (held > 0 && high >= held) return Second.Sure;
         if (high > 0 || line.Recipe is not { CanHq: true }) return Second.None; // both are there already, or there is only one
-        return line.Crafts > 1 || line.Crafts > 0 && (held > 0 || ToWithdraw(line) > 0) ? Second.ByChance : Second.None;
+        return line.Crafts > 1 || line.Crafts > 0 && held > 0 ? Second.ByChance : Second.None;
     }
 
     /// <summary>The second stack of an item, by the number the game gives its high quality.</summary>

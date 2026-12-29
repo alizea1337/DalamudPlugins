@@ -524,6 +524,45 @@ public sealed class ExactRecipePlanTests
         Assert.Equal(3, stock.StacksOf(plan).Peak);
     }
 
+    /// <summary>
+    /// Whole stacks come from a retainer and what the crafts leave of them stays in the bags, so no slot is counted as free again. How many
+    /// stacks an amount lies in isn't known beforehand either.
+    /// </summary>
+    [Theory]
+    [InlineData(3)] // just what is needed
+    [InlineData(99)]
+    public void With_materials_from_a_retainer_all_counts_as_if_it_were_in_the_bags_at_once(int stored)
+    {
+        var catalog = new FakeCatalog();
+        var shelf = new Dictionary<uint, int>();
+        var pieces = new List<RecipeInfo>();
+        for (uint k = 700; k < 703; k++)
+        {
+            shelf[k] = shelf[k + 10] = stored;
+            catalog.AddRecipe(k + 20, Job.Armorer, 4, 1, (k, 3));
+            pieces.Add(catalog.AddRecipe(k + 30, Job.Armorer, 5, 1, (k + 20, 1), (k + 10, 3)));
+        }
+        var stock = new RecipeStock(new Dictionary<uint, int>(), true, shelf);
+        var plan = Planner.CraftEachOnce(pieces, catalog, stock.Available, new PlannerOptions());
+
+        Assert.Equal(6, plan.Lines.Count(l => stock.ToWithdraw(l) > 0));
+        Assert.Equal(6 + 3 + 3, stock.StacksOf(plan).Peak);
+    }
+
+    [Fact]
+    public void Crystals_from_a_retainer_take_no_slot_and_change_nothing_in_the_count()
+    {
+        var catalog = new FakeCatalog();
+        catalog.SetSources(Ore, new ItemSources(Obtain.Vendor, 5));
+        catalog.AddRecipe(Rivet, Job.Armorer, 4, 1, (Ore, 1), (FireShard, 1));
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Rivet, 1));
+        var stock = new RecipeStock(new Dictionary<uint, int>(), true, new Dictionary<uint, int> { [FireShard] = 50 });
+        var plan = Planner.CraftOnce(gorget, catalog, stock.Available, new PlannerOptions());
+
+        Assert.True(stock.ToWithdraw(plan[FireShard]!) > 0);
+        Assert.Equal(2, stock.StacksOf(plan).Peak); // the ore, then the rivet beside it, then the piece beside the rivet
+    }
+
     /// <summary>A piece made from one part, and the part's bought material, with one part more needed than held.</summary>
     [Theory]
     [InlineData(0, 0, 1, 2)] // material, then the part, then the piece beside it: two at a time
