@@ -55,11 +55,15 @@ public sealed partial class AirMap
         return new(OriginX + (column % wide + 0.5f) * CellSize / Fine.Side, OriginZ + (column / wide + 0.5f) * CellSize / Fine.Side);
     }
 
+    /// <summary>
+    /// Whether a search may step into a place. Asked with the middle of the map's own column, as a line over it is (<see cref="Along"/>): a
+    /// small column the search takes and its line check refuses would undo all the smoothing of the way (<see cref="AirSearch"/>).
+    /// </summary>
     internal bool Allows(in FineUse use, int place, int column)
     {
         if (!IsFine(place)) return true;
-        var at = CentreOf(place, column);
-        return use.At(at.X, at.Y);
+        var (side, wide) = (Fine!.Side, Width * Fine.Side);
+        return use.At(CentreX(column % wide / side), CentreZ(column / wide / side));
     }
 
     /// <summary>The column of the level a place is in, under a point that lies in it.</summary>

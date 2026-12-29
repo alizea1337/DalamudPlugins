@@ -132,6 +132,35 @@ public class NavAirFineTests
     }
 
     [Theory]
+    [InlineData(42)]
+    [InlineData(58)]
+    public void AWayOutOfTheSmallColumnsReachIsFreeByTheSearchsOwnCheck(int seed)
+    {
+        // Under a lid, so that the ways wind between the blocks. A leg the search takes and its own check then refuses throws all the
+        // smoothing away: the character would fly from the middle of one column to the middle of the next. These worlds had one each.
+        var random = new Random(seed);
+        var world = new ZoneScene.Builder().Floor(0, 0, 90, 90, 0);
+        for (var i = 0; i < 110; i++)
+        {
+            Vector3 at = new(random.NextSingle() * 86, random.Next(3) == 0 ? random.NextSingle() * 26 : 0, random.NextSingle() * 86);
+            world.Block(at, at + new Vector3(0.4f + random.NextSingle() * 7, 1 + random.NextSingle() * 34, 0.4f + random.NextSingle() * 7));
+        }
+        var map = AirMapBuilder.Build(world.Block(new(0, 36, 0), new(90, 38, 90)).Build());
+        Vector3 Spot() => new(random.NextSingle() * 90, 1.5f + random.NextSingle() * 32, random.NextSingle() * 90);
+        var asked = 0;
+        for (var i = 0; i < 400; i++)
+        {
+            Vector3 from = Spot(), to = Spot();
+            if (map.RegionAt(from) < 0 || map.RegionAt(from) != map.RegionAt(to) || Vector2.Distance(new(from.X, from.Z), new(to.X, to.Z)) < 34) continue;
+            var way = Corners(map.Find(from, to));
+            asked++;
+            for (var k = 1; k < way.Count; k++)
+                Assert.True(map.Sight(way[k - 1], way[k], false, FineUse.Near(from, to)), $"leg {k} of the way from {from} to {to} is refused, {way.Count} corners");
+        }
+        Assert.True(asked > 100, $"only {asked} ways");
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
