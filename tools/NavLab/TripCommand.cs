@@ -32,6 +32,7 @@ public sealed class TripCommand : ICommand
         + "--refused-before x/y/z (one refused on an earlier trip to the same place: no landing near it either),\n"
         + "--ride-follows (a walk out of a building with a ride to follow: no Sprint),\n"
         + "--drop-extra (the plan in game dropped its extra candidate's search for time; the log's result line says so).\n"
+        + "--no-exits: ways may lead through the zone's exits (as before they were kept out of them).\n"
         + "--picture FILE.svg draws the planned way into one picture: from above (whole and its end close up) and from the side over the\n"
         + "ground beneath it (whole, and its end at true scale), every leg and corner, the steps between legs dashed.";
 
@@ -93,7 +94,12 @@ public sealed class TripCommand : ICommand
             + (asked.Variation.BowSide is { } side ? $", bows kept {(side > 0 ? "left" : "right")}" : "")
             + (asked.Variation.EndSpot is { } keptSpot ? $", end spot kept at {Text.Show(keptSpot)}" : ""));
         var maps = new LoadedTripMaps(ground, air, fixes) { Dropped = asked.Dropped };
-        var plan = TripPlanner.Plan(maps, request, CancellationToken.None, links, asked.Variation, asked.Times).GetAwaiter().GetResult();
+        var exits = args.Contains("--no-exits") ? [] : ZoneMarkers.ZoneExits(bench.Game, zone.Territory);
+        var plan = TripPlanner.Plan(maps, request, CancellationToken.None, links, asked.Variation, asked.Times, exits).GetAwaiter().GetResult();
+        foreach (var met in plan.ExitsMet)
+            Console.WriteLine($"  a way into the zone exit to {met.To} round {Text.Show(met.Space.Middle)} was left out{(met.Listed ? "" : " (not in the shipped table)")}");
+        if (plan.Failure == null && ZoneExit.Entered(plan.Legs, exits) is var (entered, exit))
+            Console.WriteLine($"  the way enters the zone exit to {exit.To} round {Text.Show(exit.Space.Middle)} on leg {entered + 1}");
         AirProof? proof = null;
         bool Blocked(Vector3 a, Vector3 b)
         {
@@ -131,13 +137,13 @@ public sealed class TripCommand : ICommand
             var launch = approach.Legs[0].Points[^1];
             Console.WriteLine($"  alternate launch: walk {Vector3.Distance(from, launch):0.0} yalms to {Text.Show(launch)}; estimates below start there");
             var next = request with { From = launch };
-            plan = TripPlanner.Plan(maps, next, CancellationToken.None, links, asked.Variation, asked.Times).GetAwaiter().GetResult()
+            plan = TripPlanner.Plan(maps, next, CancellationToken.None, links, asked.Variation, asked.Times, exits).GetAwaiter().GetResult()
                 .CheckDeparture(next, Blocked, out walkRequest);
         }
         if (walkRequest != null)
         {
             Console.WriteLine("  flight departure obstructed, checking a ground route");
-            plan = TripPlanner.Plan(maps, walkRequest, CancellationToken.None, links, asked.Variation, asked.Times).GetAwaiter().GetResult();
+            plan = TripPlanner.Plan(maps, walkRequest, CancellationToken.None, links, asked.Variation, asked.Times, exits).GetAwaiter().GetResult();
         }
         // The walks on foot both ways, as the planner first sees them.
         foreach (var (a, b, name) in new[] { (from, to, "on foot"), (to, from, "from the goal") })
@@ -200,7 +206,7 @@ public sealed class TripCommand : ICommand
     private static readonly IReadOnlySet<string> LabOptions = new HashSet<string>
     {
         "--around", "--whole", "--affinity", "--threads", "--tile", "--cs", "--ch", "--radius", "--slope", "--climb", "--placed-climb",
-        "--footprint", "--partition", "--stage", "--no-stage", "--festivals", "--conditional", "--all-variants", "--cell", "--widen",
+        "--footprint", "--partition", "--no-exits", "--stage", "--no-stage", "--festivals", "--conditional", "--all-variants", "--cell", "--widen",
         "--margin", "--gap", "--limit", "--picture",
     };
 

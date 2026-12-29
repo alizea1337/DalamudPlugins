@@ -1,6 +1,8 @@
 using System.Numerics;
 using Lumina;
 using Lumina.Excel.Sheets;
+using Provenance.Core.Logic.Nav;
+using Provenance.Core.Logic.Nav.Links;
 
 namespace NavLab;
 
@@ -15,6 +17,9 @@ public readonly record struct PlacedMarker(byte Type, uint Key, uint BaseId, Vec
 public readonly record struct PlacedExit(LayoutExit Exit, Matrix4x4 World, bool Nested, bool Shown, string Layer, ushort Festival = 0)
 {
     public Vector3 At => World.Translation;
+
+    /// <summary>As the game's memory names it (<c>RangeReader</c>).</summary>
+    public ZoneExit Live => new(Exit.Kind, Exit.To, new TriggerRange(Exit.Shape switch { 2 => PieceShape.Sphere, 3 => PieceShape.Cylinder, _ => PieceShape.Box }, World), Exit.Enabled);
 }
 
 /// <summary>
@@ -70,6 +75,13 @@ public sealed class ZoneMarkers
             foreach (var layer in layers) zone.Walk(layer, Matrix4x4.Identity, 0, true, null);
         }
         return zone;
+    }
+
+    /// <summary>The zone's exits as a trip in it is given them: those shown outside of festivals, compared with the shipped table of zone lines.</summary>
+    public static List<ZoneExit> ZoneExits(GameData game, uint territory)
+    {
+        using var table = System.IO.File.OpenRead(Path.Combine(GroundBench.Resources(), "borders.json"));
+        return ZoneExit.Compared(Load(game, territory, new(StringComparer.Ordinal)).Exits.Where(e => e.Shown && e.Festival == 0).Select(e => e.Live), territory, ZoneBorders.Read(table));
     }
 
     private static ZoneFiles Fallback(string folder)

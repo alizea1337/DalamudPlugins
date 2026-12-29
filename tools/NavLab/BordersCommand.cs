@@ -20,7 +20,7 @@ public sealed class BordersCommand : ICommand
         + "Builds borders.json (by default into the plugin's Resources) from the zones' layout files: every zone line (ExitRange, kind 1)\n"
         + "of a town or open-world zone that leads into another such zone, with the middle of its box and where it lands (the\n"
         + "destination's PopRange). Lines on festival layers, on layers the zone doesn't show, switched off, or with no landing are left\n"
-        + "out. --list prints the lines of --zone instead of writing the table.";
+        + "out. --list prints the lines of --zone instead of writing the table, and each box as a trip is given it, compared with the shipped table.";
 
     public int Run(string[] args, Bench bench)
     {
@@ -59,6 +59,9 @@ public sealed class BordersCommand : ICommand
         }
         if (list)
         {
+            foreach (var t in borders.Select(b => b.Territory).Distinct())
+                foreach (var e in ZoneMarkers.ZoneExits(game, t))
+                    Console.WriteLine(FormattableString.Invariant($"box in {t}: to {e.To} round {e.Space.Middle.X:0.0},{e.Space.Middle.Y:0.0},{e.Space.Middle.Z:0.0}, {e.Space.Size.X:0.0} x {e.Space.Size.Y:0.0} x {e.Space.Size.Z:0.0} yalms, {(e.Active ? "on" : "off")}, {(e.Listed ? "as the shipped table has it" : "not in the shipped table")}"));
             foreach (var b in borders) Console.WriteLine(FormattableString.Invariant($"kept: {b.Territory} -> {b.To} at {b.At.X:0.0},{b.At.Y:0.0},{b.At.Z:0.0}, lands at {b.Arrival.X:0.0},{b.Arrival.Y:0.0},{b.Arrival.Z:0.0}"));
             return 0;
         }
