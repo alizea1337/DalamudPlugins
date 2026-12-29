@@ -18,6 +18,8 @@ public sealed partial class Trip
     /// <summary>A crossing went wrong, and its new way isn't there yet: the character has to go on standing until it is.</summary>
     private bool recovering;
     private bool replanOnLanding;
+    /// <summary>How the character went at the ledge last (<see cref="LeftOutLedges"/>).</summary>
+    private LedgeTerms terms;
     /// <summary>The ledges missed so far on the trip as its activity asked for it.</summary>
     public TripMisses Misses { get; internal set; } = new();
     private int shutDoors;
@@ -143,6 +145,9 @@ public sealed partial class Trip
         }
         // Got off the mount for it: the crossing's own time starts now.
         if (tries > 0) (tries, phaseSince) = (0, s.Time);
+        terms = LedgeTerms.Of(s);
+        // Missed this way before: the way was worked out while the character went otherwise (mounted, or with Sprint, which ran out).
+        if (Misses.LeftOut.Has(link.Id, link.From, terms)) return TurnBack(link, s.Time);
         if (s.Time - phaseSince > CrossingLimit) return MissedCrossing(link, s.Time, L("Taking the ledge took too long."), observed: !s.Occupied);
         if (MathF.Abs(s.Position.Y - key.Y) > LandingLevel)
             return MissedCrossing(link, s.Time, L("The take-off point is on a different level."));
@@ -198,8 +203,28 @@ public sealed partial class Trip
         Misses.Recovering = true;
     }
 
+    private TripOrder TurnBack(GroundLink link, double now)
+    {
+        Misses.LeftOut.FailedUnseen(link.Id, link.From);
+        ledgeLines.Enqueue($"{link.Kind} {link.Id} at {NavText.Where(link.From)} was missed {terms} before on this trip: not taken again");
+        WaitForCrossingGround(now);
+        return TripOrder.Still();
+    }
+
+    /// <summary>What the trip's next ways leave out after this.</summary>
+    private void LeaveOut(string what, uint? link, Vector3 at, bool observed)
+    {
+        if (observed) Misses.LeftOut.Missed(link, at, terms);
+        var after = observed ? $"left out {terms} for the rest of this trip"
+            : Misses.LeftOut.FailedUnseen(link, at) ? "failed unseen twice, left out for the rest of this trip" : "no miss was seen, so it may be tried once more";
+        // It goes into the line of a ledge that was taken; one never taken has none.
+        if (ledgeTaken is { } taken) ledgeTaken = taken with { After = $", {after}" };
+        else ledgeLines.Enqueue($"{what} at {NavText.Where(at)}: {after}");
+    }
+
     private TripOrder MissedCrossing(GroundLink link, double now, string why, bool observed = true)
     {
+        if (link.Kind != LinkKind.Door) LeaveOut($"{link.Kind} {link.Id}", link.Id, link.From, observed);
         Note = why;
         var door = link.Kind == LinkKind.Door;
         if (!door) Misses.Miss(observed);

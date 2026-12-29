@@ -1314,6 +1314,10 @@ public class NavMapsTests
 
         var pointsOnly = await maps.FindWalkingPath(from, to, Long);
         Assert.False(pointsOnly.Value!.IsComplete);
+        // Left out for one trip: its own ways go without it, any other trip's may take it.
+        var without = await TripPlanner.Plan(new NavTripMaps(maps, Long, new HashSet<uint> { crossing.Id }), request, CancellationToken.None);
+        Assert.DoesNotContain(without.Legs, leg => leg.Crossing?.Id == crossing.Id);
+        Assert.Contains((await Plan()).Legs, leg => leg.Crossing?.Id == crossing.Id);
         maps.RejectGroundLink(500, crossing.Id);
         Assert.DoesNotContain((await Plan()).Legs, leg => leg.Crossing?.Id == crossing.Id);
 

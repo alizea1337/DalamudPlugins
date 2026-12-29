@@ -36,11 +36,12 @@ public sealed class NavTripMaps : ITripMaps
     /// <summary>One per plan: its waits share <see cref="Budget"/>.</summary>
     public NavTripMaps(NavMaps maps) : this(maps, Budget) { }
 
-    public NavTripMaps(NavMaps maps, TimeSpan remaining)
+    /// <param name="leftOut">The jumps and drops this plan may not take (<see cref="LeftOutLedges.Links"/>).</param>
+    public NavTripMaps(NavMaps maps, TimeSpan remaining, IReadOnlySet<uint>? leftOut = null)
     {
         this.maps = maps;
         this.remaining = remaining < Budget ? remaining : Budget;
-        trip = maps.SnapshotTrip();
+        trip = maps.SnapshotTrip(leftOut);
         trip.Waited = times.Waited;
     }
 

@@ -517,7 +517,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
         var sense = World();
         var order = driver.Tick(sense);
         TraceFlightStart(sense.Character, order);
-        if (order.Rejected is { } rejected) RejectCrossing(rejected);
+        // A gate that let nobody through is shut for everybody; a missed jump or drop is this trip's own (LeftOutLedges).
+        if (order.Rejected is { Kind: LinkKind.Door } rejected) RejectCrossing(rejected);
         if (order.Take is { } link) TakeLink(link);
         else taker = null;
         if (driver.Trip is { } trip)
@@ -558,7 +559,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             if (order.Press == TripPress.Jump && refusedTrip.Phase == TripPhase.Crossing)
             {
                 hooks.Steer(false, 0, 0);
-                if (refusedTrip.JumpRefused(Now).Rejected is { } refused) RejectCrossing(refused);
+                refusedTrip.JumpRefused(Now);
             }
         }
         if (order.ResetIdle) MovedCharacterAt = DateTime.UtcNow;
@@ -591,6 +592,13 @@ internal sealed unsafe class OwnNavigator : IDisposable
         while (driver.TakeEndedLedge() is { } ledge) Note(ledge);
         if (driver.TakeTimes() is { } times) Note(times);
         if (driver.TakeMeasured() is { } measured) Note(measured);
+    }
+
+    /// <summary>How the character would go at a ledge now. Framework thread.</summary>
+    private static LedgeTerms Terms(bool mounted)
+    {
+        var me = Services.Objects.LocalPlayer;
+        return new(mounted, HasStatus(me, JogStatus), HasStatus(me, SprintStatus) || HasStatus(me, StellarSprintStatus));
     }
 
     private void RejectCrossing(GroundLink link)
@@ -887,7 +895,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
         }
         if (plan.Failure == null && request.WalkOff
             && plan.Legs.FirstOrDefault(l => l.Drop >= 0 && l.Drop + 1 < l.Points.Count) is { } walkOff
-            && DropShut(walkOff.Points[walkOff.Drop], walkOff.Points[walkOff.Drop + 1], request.To) is { } shut)
+            && (live.Misses.LeftOut.ShutsWalkOff(walkOff.Points[walkOff.Drop], Terms(request.Mounted || plan.MountFirst)) ? "missed there before on this trip"
+                : DropShut(walkOff.Points[walkOff.Drop], walkOff.Points[walkOff.Drop + 1], request.To)) is { } shut)
         {
             Note($"not walking off at {NavText.Where(walkOff.Points[walkOff.Drop])}: {shut}; working the way out again without it");
             StartPlanning(RetryDestination(original) with { WalkOff = false }, retry: true);
@@ -1113,7 +1122,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
             trip.UpdatePlanningRequest(trip.Request with { From = from, To = request.To, FloorHint = request.FloorHint,
                 Mounted = state.Mounted, Flying = state.Flying, Diving = state.Diving });
         planningOwner = trip.ReleaseQuery(now);
-        var tripMaps = new NavTripMaps(maps, planWindow.QueryTime(Now, retryingPlan));
+        var leftOut = trip.Misses.LeftOut.Links(Terms(request.Mounted));
+        if (leftOut != null) Note($"jumps and drops left out of this way: {string.Join(", ", leftOut)}");
+        var tripMaps = new NavTripMaps(maps, planWindow.QueryTime(Now, retryingPlan), leftOut);
         planningMaps = tripMaps;
         planningGround = maps.Ground;
         planningRevision = planningGround?.Revision ?? 0;

@@ -6,6 +6,9 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// </summary>
 public sealed class TripMisses
 {
+    /// <summary>The take-offs its next ways leave out.</summary>
+    public LeftOutLedges LeftOut { get; } = new();
+
     /// <summary>The trip ends with this many misses.</summary>
     internal const int Most = 3;
 

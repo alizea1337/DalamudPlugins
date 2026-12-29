@@ -47,7 +47,10 @@ public sealed partial class Trip
     /// <summary>The ledge lines not yet taken, oldest first (two ledges may come out between two looks).</summary>
     private readonly Queue<string> ledgeLines = new();
 
-    private sealed record LedgeTaken(string What, Vector3 From, Vector3 To, bool Jog, bool Sprint, float Pace, double At, bool WalkOff);
+    private sealed record LedgeTaken(string What, Vector3 From, Vector3 To, bool Jog, bool Sprint, float Pace, double At, bool WalkOff)
+    {
+        public string After { get; init; } = "";
+    }
 
     /// <summary>Every frame on the ground: kept for the pace before a ledge and the walk's own.</summary>
     private void WatchPace(TripSense s, Vector3 stride)
@@ -90,6 +93,7 @@ public sealed partial class Trip
     private void TookLedge(string what, Vector3 from, Vector3 to, TripSense s, bool walkOff = false)
     {
         LedgeOutcome("no outcome seen before the next ledge");
+        terms = LedgeTerms.Of(s);
         ledgeTaken = new LedgeTaken(what, from, to, s.Jogging, s.Sprinting, Pace(), s.Time, walkOff);
     }
 
@@ -98,7 +102,7 @@ public sealed partial class Trip
     {
         if (ledgeTaken is not { } l) return;
         var pace = float.IsNaN(l.Pace) ? "pace not measured" : FormattableString.Invariant($"{l.Pace:0.0} y/s across before it");
-        ledgeLines.Enqueue($"{l.What} from {NavText.Where(l.From)} to {NavText.Where(l.To)}: Jog {(l.Jog ? "on" : "off")}, Sprint {(l.Sprint ? "on" : "off")}, {pace}; {outcome}");
+        ledgeLines.Enqueue($"{l.What} from {NavText.Where(l.From)} to {NavText.Where(l.To)}: Jog {(l.Jog ? "on" : "off")}, Sprint {(l.Sprint ? "on" : "off")}, {pace}; {outcome}{l.After}");
         ledgeTaken = null;
     }
 
@@ -144,6 +148,7 @@ public sealed partial class Trip
             if (s.Position.Y < lowest - LandingLevel) return true;
         }
         if (!elsewhere && s.Time - taken.At <= WalkOffLimit) return false;
+        LeaveOut("walk-off", null, taken.From, observed: fellFromEdge || !s.Busy);
         LedgeOutcome(elsewhere ? $"missed: came down beside the planned way (at {NavText.Where(s.Position)})"
             : FormattableString.Invariant($"missed: not down on the planned floor after {WalkOffLimit:0} s (at {NavText.Where(s.Position)})"));
         // Held up at the edge by a window, it never went over: nothing was missed.

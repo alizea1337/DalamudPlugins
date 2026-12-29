@@ -179,11 +179,16 @@ public sealed class NavMaps : INavMaps, IDisposable
         public Action<double>? Waited;
     }
 
-    internal TripSnapshot SnapshotTrip()
+    /// <param name="leftOut">The jumps and drops its paths may not take.</param>
+    internal TripSnapshot SnapshotTrip(IReadOnlySet<uint>? leftOut = null)
     {
         var visit = session;
         // The adapter is created on the framework thread. Read learned costs once on the planning worker.
-        return new(visit, new(() => visit == null ? NavRules.None : GroundRules(visit)));
+        return new(visit, new(() =>
+        {
+            var rules = visit == null ? NavRules.None : GroundRules(visit);
+            return leftOut == null ? rules : rules with { BadLinks = leftOut };
+        }));
     }
 
     // On a refresh both maps can initially describe the previous layout. The coordinator publishes
