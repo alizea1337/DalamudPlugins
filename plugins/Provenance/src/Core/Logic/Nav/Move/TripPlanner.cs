@@ -2249,35 +2249,56 @@ public static class TripPlanner
         Turns turns, TripVariation variation, LandingRule rule, Departure takeOff, bool keepSide)
     {
         var start = reached.Points[0].Position;
+        // First only as far out as the ground near the goal: the whole walk towards a character far off waits for every part of the map between.
+        if (NearTheGoal() is { } near && await maps.WalkOnFloor(r.To, near, cancel).ConfigureAwait(false) is { IsReady: true, Value: { End: PathEnd.Complete, Corners.Count: > 1 } local }
+            && local.CanWalkLinks() && await LandingOn(AlongWalk(local.Corners)).ConfigureAwait(false) is { Value: { } here }) return new(NavStatus.Ready, here);
+        // No landing near it: further out along the way to the character, as far as the map goes.
         var fromGoal = await maps.WalkOnFloor(r.To, ground, cancel).ConfigureAwait(false);
         if (!fromGoal.IsReady || fromGoal.Value is not { } outward) return new(fromGoal.Status, null);
-        var status = outward.End == PathEnd.NeedsTiles ? NavStatus.NotReady : NavStatus.Ready;
         // An airborne rider can be outside the walking map. The goal can still have a landing nearby.
         IReadOnlyList<Vector3> approach = outward.Corners.Count > 0 && outward.CanWalkLinks() ? outward.Corners : [r.To];
-        var checks = 0;
-        var tried = new List<Vector3>();
-        foreach (var (at, level) in Spots(approach))
+        var found = await LandingOn(Spots(approach)).ConfigureAwait(false);
+        return found.Value == null && found.IsReady && outward.End == PathEnd.NeedsTiles ? new(NavStatus.NotReady, null) : found;
+
+        // Ground joined to the goal's own, some way towards the character; null where it is close itself, or the map there isn't built or has none.
+        Vector3? NearTheGoal()
         {
-            if (maps.AirNear(at + new Vector3(0, 1, 0), mode, start) is not { } free) continue;
-            if (Flat(free, at) > LandingAcross) continue;
-            var below = maps.GroundUnder(free, LandDepth);
-            if (!below.IsReady) { status = below.Status; continue; }
-            if (below.Value is not { } floor || MathF.Abs(floor - at.Y) > level) continue;
-            var landing = new Vector3(free.X, floor, free.Z);
-            if (tried.Exists(t => SameLanding(t, landing)) || !rule.Allows(maps, free, landing, variation)) continue;
-            tried.Add(landing);
-            if (++checks > LandingChecks) break;
-            var walk = await maps.WalkOnFloor(landing, r.To, cancel).ConfigureAwait(false);
-            if (!walk.IsReady) { status = walk.Status; continue; }
-            if (walk.Value is not { } path) continue;
-            if (path.End == PathEnd.NeedsTiles) status = NavStatus.NotReady;
-            if (!JoinedAtGoal(path, r, maps) || Vector3.Distance(path.Corners[0], landing) > GroundLink.Reach) continue;
-            var air = Straighter(maps, r, FlightTo(maps, reached, free, mode, keepSide, cancel), takeOff);
-            if (!air.Complete || air.Points[^1].Medium != AirMedium.Air) continue;
-            return new(NavStatus.Ready, AfterLanding(maps, r, Along(air, mode, landing, turns, takeOff), landing, path, turns));
+            var towards = (ground - r.To) with { Y = 0 };
+            return towards.Length() < LandingWindow + LandingWindowSlack ? null
+                : maps.JoinedGroundNear(r.To + Vector3.Normalize(towards) * LandingWindow, LandingWindowSlack, LandingWindowSlack, r.To);
         }
-        return new(status, null);
+
+        async Task<NavAnswer<TripPlan?>> LandingOn(IEnumerable<(Vector3 At, float Level)> spots)
+        {
+            var status = NavStatus.Ready;
+            var checks = 0;
+            var tried = new List<Vector3>();
+            foreach (var (at, level) in spots)
+            {
+                if (maps.AirNear(at + new Vector3(0, 1, 0), mode, start) is not { } free) continue;
+                if (Flat(free, at) > LandingAcross) continue;
+                var below = maps.GroundUnder(free, LandDepth);
+                if (!below.IsReady) { status = below.Status; continue; }
+                if (below.Value is not { } floor || MathF.Abs(floor - at.Y) > level) continue;
+                var landing = new Vector3(free.X, floor, free.Z);
+                if (tried.Exists(t => SameLanding(t, landing)) || !rule.Allows(maps, free, landing, variation)) continue;
+                tried.Add(landing);
+                if (++checks > LandingChecks) break;
+                var walk = await maps.WalkOnFloor(landing, r.To, cancel).ConfigureAwait(false);
+                if (!walk.IsReady) { status = walk.Status; continue; }
+                if (walk.Value is not { } path) continue;
+                if (path.End == PathEnd.NeedsTiles) status = NavStatus.NotReady;
+                if (!JoinedAtGoal(path, r, maps) || Vector3.Distance(path.Corners[0], landing) > GroundLink.Reach) continue;
+                var air = Straighter(maps, r, FlightTo(maps, reached, free, mode, keepSide, cancel), takeOff);
+                if (!air.Complete || air.Points[^1].Medium != AirMedium.Air) continue;
+                return new(NavStatus.Ready, AfterLanding(maps, r, Along(air, mode, landing, turns, takeOff), landing, path, turns));
+            }
+            return new(status, null);
+        }
     }
+
+    /// <summary>A landing is looked for first on the goal's ground up to about this far from it, towards the character, and how far off that line the ground may lie.</summary>
+    private const float LandingWindow = 30f, LandingWindowSlack = 10f;
 
     /// <summary>
     /// The flight to a nearby landing: adjust the final approach or add a short hop through free air,
@@ -2354,6 +2375,17 @@ public static class TripPlanner
     /// <returns>Each spot, and how far its ground's height may be off.</returns>
     private static IEnumerable<(Vector3 At, float Level)> Spots(IReadOnlyList<Vector3> walk)
     {
+        foreach (var spot in AlongWalk(walk)) yield return spot;
+        foreach (var radius in LandingRings)
+            for (var i = 0; i < RingDirections; i++)
+            {
+                var angle = i * MathF.Tau / RingDirections;
+                yield return (walk[0] + new Vector3(MathF.Cos(angle) * radius, 0, MathF.Sin(angle) * radius), RingLevel);
+            }
+    }
+
+    private static IEnumerable<(Vector3 At, float Level)> AlongWalk(IReadOnlyList<Vector3> walk)
+    {
         var d = 0f;
         var next = 0;
         while (d <= MouthReach && At(walk, d) is { } p)
@@ -2361,12 +2393,6 @@ public static class TripPlanner
             yield return (p, SameLevel);
             d = ++next < NearLandings.Length ? NearLandings[next] : d + MouthStep;
         }
-        foreach (var radius in LandingRings)
-            for (var i = 0; i < RingDirections; i++)
-            {
-                var angle = i * MathF.Tau / RingDirections;
-                yield return (walk[0] + new Vector3(MathF.Cos(angle) * radius, 0, MathF.Sin(angle) * radius), RingLevel);
-            }
     }
 
     /// <summary>A ring's point lies at the floor's height, not the ground's there: its ground may be this much higher or lower.</summary>
