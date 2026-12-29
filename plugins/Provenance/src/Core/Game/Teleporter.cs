@@ -289,6 +289,15 @@ internal static unsafe class Teleporter
             () => starts ?? Borders.Starts(useAethernet, list, fromHere), borders);
     }
 
+    /// <summary>
+    /// Whether nothing leads into a zone, unlocked or not (no aetheryte, no aethernet stop, no zone line), or it is a duty's or an instance's:
+    /// no trip ever gets there.
+    /// </summary>
+    public static bool ClosedToTrips(uint territoryId)
+        => territoryId != Travel.Firmament
+           && (Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(territoryId) is not { ContentFinderCondition.RowId: 0 }
+               || !Services.Data.GetExcelSheet<Aetheryte>().Any(a => a.RowId != 0 && a.Territory.RowId == territoryId) && !Borders.Table.Into(territoryId).Any());
+
     /// <summary>Gil counted on top of the teleport for an area only the city's aethernet reaches (the hop takes a while).</summary>
     private const long AethernetGil = 30;
 

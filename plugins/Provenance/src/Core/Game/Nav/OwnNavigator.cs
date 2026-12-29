@@ -382,20 +382,26 @@ internal sealed unsafe class OwnNavigator : IDisposable
         Release();
     }
 
-    public bool FlagPlaced => AgentMap.Instance() is var agent && agent != null && agent->FlagMarkerCount > 0;
-
-    public Vector3? FlagPoint
+    /// <summary>The map flag, in whatever zone, across: a flag has no height.</summary>
+    public (uint Zone, Vector2 At)? Flag
     {
         get
         {
             var agent = AgentMap.Instance();
             if (agent == null || agent->FlagMarkerCount == 0) return null;
             var flag = agent->FlagMapMarkers[0];
-            if (flag.TerritoryId != Services.ClientState.TerritoryType) return null;
-            var nearY = Services.Objects.LocalPlayer?.Position.Y ?? 0;
-            return new Vector3(flag.XFloat, nearY, flag.YFloat);
+            return (flag.TerritoryId, new Vector2(flag.XFloat, flag.YFloat));
         }
     }
+
+    public Vector3? FlagPoint => Flag is { } flag && flag.Zone == Services.ClientState.TerritoryType
+        ? new Vector3(flag.At.X, Services.Objects.LocalPlayer?.Position.Y ?? 0, flag.At.Y) : null;
+
+    /// <summary>The floors over each other at a spot of this zone, of the ground joined to where the character stands (<see cref="Logic.Run.FlagFloors"/>).</summary>
+    public IReadOnlyList<float> FloorsAt(Vector2 at)
+        => Services.Objects.LocalPlayer is { } me
+            ? Logic.Run.FlagFloors.At((y, within) => maps.NearestJoined(new Vector3(at.X, y, at.Y), 0.5f, within, me.Position) is { IsReady: true, Value: { } floor } ? floor.Y : null, me.Position.Y)
+            : [];
 
     public Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => GroundNear(near, halfXz, halfY);
 

@@ -556,6 +556,10 @@ internal sealed unsafe partial class Travel
     /// </summary>
     public bool BareSpot { get; init; }
 
+    /// <summary>Hears the aetheryte and the gil it takes (0: a ticket pays) once before each teleport's cast, this trip's legs' too.</summary>
+    public Action<string, long>? Teleports { get; init; }
+    private bool teleportSaid;
+
     /// <summary>This trip may start over from the zone's aetheryte (once), whatever that costs.</summary>
     private bool MayRescue => AllowRecoveryTeleport && AllowInZoneTeleport && !OnFoot && !KeepMount && !FailFast && !aethernetOnly && inZoneTeleports == 0;
 
@@ -667,7 +671,7 @@ internal sealed unsafe partial class Travel
         hopTalkAt = double.NaN;
         mainCrystal = false;
         aethernetOnly = false;
-        fromOutside = outsideShut = false;
+        fromOutside = outsideShut = teleportSaid = false;
         waysIn = null;
         walkWider = false;
         crystalTrip?.Cancel();
@@ -950,7 +954,7 @@ internal sealed unsafe partial class Travel
         {
             border = { NoBorders = true }, NoFly = NoFly, KeepMount = KeepMount, OnFoot = OnFoot, FailFast = FailFast, GiveUpOnMapAnswer = GiveUpOnMapAnswer,
             AllowInZoneTeleport = AllowInZoneTeleport, AllowRecoveryTeleport = AllowRecoveryTeleport, NoShards = NoShards, NoPaidLinks = NoPaidLinks,
-            HoldTeleportsToGil = HoldTeleportsToGil,
+            HoldTeleportsToGil = HoldTeleportsToGil, Teleports = Teleports,
         };
         crystalTrip.GoTo(L($"the border of {Place(line.To)}"), line.Territory, new Vector2(line.At.X, line.At.Z), BorderRange, null, height: line.At.Y,
             useAethernet: border.MayHop, useSavedLanding: false);
@@ -1025,7 +1029,7 @@ internal sealed unsafe partial class Travel
     private bool PlainLeg { get; init; }
 
     /// <summary>The trip to a crystal, which never hops. It leaves this trip's other options (no flying, no shards …) out on purpose.</summary>
-    private Travel CrystalWalk() => new() { hopped = true, PlainLeg = true, NoPaidLinks = NoPaidLinks, HoldTeleportsToGil = HoldTeleportsToGil, AllowRecoveryTeleport = AllowRecoveryTeleport };
+    private Travel CrystalWalk() => new() { hopped = true, PlainLeg = true, NoPaidLinks = NoPaidLinks, HoldTeleportsToGil = HoldTeleportsToGil, AllowRecoveryTeleport = AllowRecoveryTeleport, Teleports = Teleports };
 
     /// <summary>Walk (or teleport) to a crystal, then take the aethernet to a shard.</summary>
     /// <param name="optional">A shortcut inside the zone: when the hop doesn't work, the trip walks (<see cref="hopOptional"/>).</param>
@@ -1247,6 +1251,8 @@ internal sealed unsafe partial class Travel
                     return;
                 }
                 Status = L($"Teleporting to {dest.Name}");
+                if (!teleportSaid) Teleports?.Invoke(dest.Name, Fee(dest));
+                teleportSaid = true;
                 if (Teleporter.Teleport(dest, out ticket) is { } why)
                 {
                     switch (TeleportRefusals.After(inZoneChoice, DateTime.UtcNow > deadline))
@@ -1263,6 +1269,7 @@ internal sealed unsafe partial class Travel
                     nextTry = DateTime.UtcNow.AddSeconds(1);
                     return;
                 }
+                teleportSaid = false;
                 // Only now: one the game refused isn't where the character comes out.
                 arrival.Asked(dest.AetheryteId);
                 teleportClock.Cast(Seconds, inZone: Services.ClientState.TerritoryType == territory);

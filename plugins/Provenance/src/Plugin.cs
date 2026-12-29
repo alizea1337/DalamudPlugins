@@ -673,20 +673,43 @@ public sealed class Plugin : IDalamudPlugin
         return true;
     }
 
-    /// <summary>/prov flag: walks (or flies, when airborne) to the map flag, unless an activity is working.</summary>
+    /// <summary>
+    /// /prov flag: walks (or flies, when airborne) to the map flag in this zone, and travels to one in another (<see cref="PlayerTrip"/>),
+    /// unless an activity is in the way (<see cref="FlagTrip"/>).
+    /// </summary>
     private void FlagCommand()
     {
-        if (RefusedWhileWorking()) return;
-        if (Navigator.FlagPoint is not { } point)
+        var flag = Navigator.Flag;
+        var zone = flag?.Zone ?? 0;
+        var ward = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(zone)?.TerritoryIntendedUse.RowId == Core.Logic.SavedPlaces.SafeZones.HousingDistrict;
+        var step = Core.Logic.Run.FlagTrip.Decide(Services.ClientState.TerritoryType, flag?.Zone, ward, flag != null && Teleporter.ClosedToTrips(zone),
+            Activities.Current is { Working: true } || PlaceTest.Running, Activities.Current is { Active: true });
+        switch (step)
         {
-            Services.Chat.PrintError("[Provenance] " + (Navigator.FlagPlaced
-                ? L("The map flag is in another zone. /prov flag only goes to a flag in the zone you're in.")
-                : L("Place a map flag first.")));
-            return;
+            case Core.Logic.Run.FlagStep.Working: RefusedWhileWorking(); return;
+            case Core.Logic.Run.FlagStep.Walk: WalkToFlag(); return;
+            case Core.Logic.Run.FlagStep.Travel:
+                if (Context.PlayerTrip.Start(zone, flag!.Value.At) is { } why) Services.Chat.PrintError("[Provenance] " + why);
+                else Services.Chat.Print("[Provenance] " + L($"Going to the flag in {Core.Game.Travel.Place(zone)}. Type /prov stop to stop."));
+                return;
         }
+        Services.Chat.PrintError("[Provenance] " + step switch
+        {
+            Core.Logic.Run.FlagStep.Paused => L("The map flag is in another zone, and the paused run would lose its place. Resume or stop it first."),
+            Core.Logic.Run.FlagStep.Ward => L("The map flag is in a housing district, and a flag doesn't say which ward. Go to the ward yourself, then type /prov flag there."),
+            Core.Logic.Run.FlagStep.Closed => L("The map flag is in a place no aetheryte or path leads to (a duty or an instance, for example)."),
+            _ => L("Place a map flag first."),
+        });
+    }
+
+    private static void WalkToFlag()
+    {
+        if (Navigator.FlagPoint is not { } point) return;
         var fly = Services.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InFlight];
         if (Navigator.MoveTo(point, fly, floor: Core.Logic.Nav.Move.RouteFloor.Flag)) Services.Chat.Print("[Provenance] " + (fly ? L("Working out the way to the flag by air. Type /prov stop to stop.") : L("Working out the way to the flag. Type /prov stop to stop.")));
         else Services.Chat.PrintError("[Provenance] " + (Navigator.Failure is { } why ? why.Text : L($"{Navigator.Name} is already busy with another path.")));
+        if (Navigator.Busy && Navigator.FloorsAt(new(point.X, point.Z)).Count > 1)
+            Services.Chat.Print("[Provenance] " + L("A map flag has no height, and floors lie over each other there: the way goes to the one nearest your own height."));
     }
 
     private string? lastNavError;

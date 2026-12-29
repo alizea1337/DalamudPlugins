@@ -812,7 +812,7 @@ internal sealed class RunPage : Page, IFrameObserver
         // Travel tools, so movement and teleport can be tried before they are used in a run.
         ImGui.Dummy(new Vector2(0, 4 * s));
         using (Ui.F.Strong.Push()) Ui.Text(L("Travel tools"));
-        Ui.Wrapped(L("Type /prov tp followed by an aetheryte name to teleport with Provenance's own teleport, or place a map flag and type /prov flag to walk there."), Palette.TextMuted);
+        Ui.Wrapped(L("Type /prov tp followed by an aetheryte name to teleport with Provenance's own teleport, or place a map flag, in any zone, and type /prov flag to go there."), Palette.TextMuted);
         // This zone's map, as the server info bar shows it: ready once the ground round the character is built.
         Ui.Chip(Context.Maps.Progress.BarText, Navigator.Ready ? Palette.Accent : Palette.Warn);
         ImGui.SameLine(0, 6 * s);

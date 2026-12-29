@@ -93,11 +93,14 @@ internal static class Navigator
     /// </summary>
     private static void AskToStand() => Seat.StandFirst("a trip");
 
-    /// <summary>The map flag in this zone; null without one here (<see cref="FlagPlaced"/> tells whether one is elsewhere).</summary>
+    /// <summary>The map flag in this zone; null without one here (<see cref="Flag"/> tells whether one is elsewhere).</summary>
     public static Vector3? FlagPoint => own?.FlagPoint;
 
-    /// <summary>A map flag is placed, in whatever zone.</summary>
-    public static bool FlagPlaced => own?.FlagPlaced == true;
+    /// <summary>The map flag, in whatever zone.</summary>
+    public static (uint Zone, Vector2 At)? Flag => own?.Flag;
+
+    /// <summary>The floors over each other at a spot of this zone; empty while its map isn't there.</summary>
+    public static IReadOnlyList<float> FloorsAt(Vector2 at) => own?.FloorsAt(at) ?? [];
 
     /// <summary>Walks until within <paramref name="range"/> of the destination.</summary>
     /// <param name="variedWithin">

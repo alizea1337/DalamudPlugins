@@ -404,7 +404,10 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   Gridania or Ul'dah when that city sells what they need for gil. After a game update that changed the game's movement, a run
   that moves the character doesn't start until a Provenance update; it says so.
 - **Travel tools**: `/prov tp <aetheryte>` teleports with Provenance's own teleport (no other
-  plugin), `/prov flag` walks or flies to the map flag in the zone you are in (not while a run is working). `/prov selfcheck` checks,
+  plugin), `/prov flag` walks or flies to the map flag in the zone you are in (not while a run is working). To a flag in another
+  zone it travels as a run does, says each teleport's aetheryte and price in the chat before the cast, takes no ferry with a fare
+  and stops when you are attacked; not while a run is paused, and not to a housing district or a duty. A flag has no height: where
+  floors lie over each other it says so. `/prov selfcheck` checks,
   only by reading, what a game update can break under Provenance and says what it found.
 
 Something going wrong? *Copy bug report* (Settings, General) or `/prov bugreport` copies what Provenance knows

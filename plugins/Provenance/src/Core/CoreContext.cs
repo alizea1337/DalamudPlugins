@@ -69,6 +69,9 @@ internal sealed class CoreContext
         Activities.Add(PluginTrip);
         compactViews.Add(PluginTrip);
         observers.Add(PluginTrip);
+        PlayerTrip = new PlayerTrip(this);
+        Activities.Add(PlayerTrip);
+        compactViews.Add(PlayerTrip);
         RunControl = new PluginRunControl(this);
         observers.Add(RunControl);
     }
@@ -78,6 +81,9 @@ internal sealed class CoreContext
 
     /// <summary>A trip another plugin asked for over IPC (<c>Provenance.Nav.*</c>), with Provenance's own navigation.</summary>
     public PluginTrip PluginTrip { get; }
+
+    /// <summary>The trip /prov flag makes to a map flag in another zone.</summary>
+    public PlayerTrip PlayerTrip { get; }
 
     /// <summary>Another plugin's pause, resume and stop of the activity under way (<c>Provenance.Run.*</c>).</summary>
     public PluginRunControl RunControl { get; }
