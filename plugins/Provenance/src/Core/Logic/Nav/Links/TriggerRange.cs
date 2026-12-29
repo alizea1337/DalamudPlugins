@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Move;
 
@@ -16,6 +17,14 @@ public readonly record struct TriggerRange(PieceShape Shape, Matrix4x4 World)
     /// <summary>Its full lengths along its own axes.</summary>
     public Vector3 Size => 2 * new Vector3(new Vector3(World.M11, World.M12, World.M13).Length(), new Vector3(World.M21, World.M22, World.M23).Length(),
         new Vector3(World.M31, World.M32, World.M33).Length());
+
+    /// <summary>The same space reaching <paramref name="by"/> yalms further out on every side; one that is flat still holds nothing.</summary>
+    public TriggerRange Grown(float by)
+    {
+        var half = Size / 2;
+        if (MathF.Min(half.X, MathF.Min(half.Y, half.Z)) < 1e-3f) return this;
+        return this with { World = Matrix4x4.CreateScale(Vector3.One + new Vector3(by) / half) * World };
+    }
 
     public bool Contains(Vector3 at) => Meets(at, at);
 
@@ -55,6 +64,27 @@ public readonly record struct TriggerRange(PieceShape Shape, Matrix4x4 World)
 /// <summary>A zone exit as the game has it now: its kind (1 a zone line), the zone it leads to, its space, and whether it is on.</summary>
 public readonly record struct ZoneExit(int Kind, uint To, TriggerRange Space, bool Active)
 {
+    /// <summary>
+    /// The shipped table of zone lines has this one too, at the same place and to the same zone (<see cref="Compared"/>): the game's box is
+    /// read right. One that isn't listed may be read wrong, or be no line at all.
+    /// </summary>
+    public bool Listed { get; init; }
+
+    /// <summary>The middle of a listed exit lies at most this far from the table's.</summary>
+    private const float SameMiddle = 2f;
+
+    /// <summary>
+    /// The exits read in <paramref name="zone"/> against the shipped table (<see cref="Listed"/>). A box that holds a spot where characters
+    /// coming into the zone are set down is read too large, or isn't what it looks like: they would be taken straight out again. Those that lead
+    /// back into the zone itself are left out: nobody leaves by them.
+    /// </summary>
+    public static List<ZoneExit> Compared(IEnumerable<ZoneExit> exits, uint zone, ZoneBorders lines)
+        => [.. exits.Where(e => e.To != zone).Select(e => e with
+        {
+            Listed = lines.From(zone).Any(l => l.To == e.To && Vector3.Distance(l.At, e.Space.Middle) <= SameMiddle)
+                && !lines.Into(zone).Any(l => e.Space.Contains(l.Arrival)),
+        })];
+
     /// <summary>
     /// The first active exit a way enters, and the leg it does so on; null when it enters none. A leg taken by a link (a lift, a ferry)
     /// isn't moved along, so its line means nothing.

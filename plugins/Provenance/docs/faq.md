@@ -83,6 +83,12 @@ new routes. A closed quest gate can block a route even when the destination is o
 wards, Provenance maps garden gates in finer detail. A furnishing in the opening, or one hanging too low
 overhead, can still block the walk to the front door. Moving it updates the route. Use *Show the path and map* under **Settings → Navigation** to see it.
 
+### Why did a trip stop because the way leads out of the zone?
+
+A step into a zone line takes your character into the next zone, so a trip keeps its walks and flights out of
+those it isn't meant to cross, and takes another way where there is one. When every way it finds leads through
+such a line, it may teleport to an aetheryte and try once more from there, then stops with this reason.
+
 ### How do I run Grand Company Supply and Provisioning?
 
 Open **Expeditions → Grand Company**. Choose **Supply missions** for your crafting classes or

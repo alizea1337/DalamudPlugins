@@ -4,13 +4,14 @@ using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
 using FFXIVClientStructs.FFXIV.Client.LayoutEngine.Layer;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Nav.Move;
 using LayoutCollider = FFXIVClientStructs.FFXIV.Client.LayoutEngine.Layer.ColliderType;
 
 namespace Provenance.Core.Game.Nav;
 
 /// <summary>
-/// Reads the trigger ranges the debug log mentions from the zone's layout as it is now: its exits, and the map ranges that forbid mounts
-/// or flight. Asked for on the framework thread, looked up afresh each time, and used for nothing but the log.
+/// Reads the zone's trigger ranges from its layout as it is now: its exits, which a trip's ways are kept out of (<see cref="ExitGuard"/>),
+/// and, for the log alone, the map ranges that forbid mounts or flight. Asked for on the framework thread, looked up afresh each time.
 /// </summary>
 internal static unsafe class RangeReader
 {

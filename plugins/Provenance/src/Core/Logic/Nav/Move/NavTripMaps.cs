@@ -157,9 +157,9 @@ public sealed class NavTripMaps : ITripMaps
     /// after the plan's waits for tiles, in one look at the ground map, on the plan's own thread.
     /// </summary>
     public async Task<(TripPlan Plan, string Map)> PlanOnMap(TripRequest request, CancellationToken cancel, IReadOnlyList<NavLink> links,
-        TripVariation variation, TripTimeModel model)
+        TripVariation variation, TripTimeModel model, IReadOnlyList<ZoneExit>? exits = null)
     {
-        var plan = await TripPlanner.Plan(this, request, cancel, links, variation, model).ConfigureAwait(false);
+        var plan = await TripPlanner.Plan(this, request, cancel, links, variation, model, exits).ConfigureAwait(false);
         times.End();
         var around = TripReplay.Around(request.From, request.To);
         return (plan, maps.MapPrint(trip, s => TripReplay.Box(request.From, request.To, around, s)));

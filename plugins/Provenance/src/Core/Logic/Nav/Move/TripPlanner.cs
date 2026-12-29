@@ -441,6 +441,9 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     /// <summary>The shipped and learned stuck spots' cost along its walks, in yalms on foot (beyond their length).</summary>
     internal float StuckYalms { get; init; }
 
+    /// <summary>The zone exits other ways were left out for, for the log (<see cref="ExitGuard"/>).</summary>
+    internal IReadOnlyList<ZoneExit> ExitsMet { get; init; } = Array.Empty<ZoneExit>();
+
     /// <summary>A walk of it runs on into ground whose map isn't built yet.</summary>
     internal bool Unbuilt { get; init; }
 
@@ -688,10 +691,25 @@ public static class TripPlanner
     /// The speeds and fixed times the plan's estimate is made from (null: <see cref="TripTimeModel.Starting"/>); the
     /// values measured on this PC come in here. Its speeds also size the corner arcs (<see cref="WaypointTurns"/>).
     /// </param>
+    /// <param name="exits">
+    /// The zone's exits as read now (<see cref="ZoneExit.Compared"/>): no way enters one (<see cref="ExitGuard"/>). Null or empty: none known.
+    /// </param>
     public static async Task<TripPlan> Plan(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links = null,
-        TripVariation? variation = null, TripTimeModel? times = null)
+        TripVariation? variation = null, TripTimeModel? times = null, IReadOnlyList<ZoneExit>? exits = null)
     {
-        var ways = new Ways();
+        if (exits is not { Count: > 0 }) return await Planned(maps, r, cancel, links, variation, times, null).ConfigureAwait(false);
+        var guard = new ExitGuard(exits, r);
+        var plan = await Planned(maps, r, cancel, links, variation, times, guard).ConfigureAwait(false);
+        // Every way left out for a box only the game's memory vouches for: it may be read wrong, and a trip that worked must go on working.
+        if (plan.Failure != null && guard.Met.Any(e => !e.Listed))
+            plan = await Planned(maps, r, cancel, links, variation, times, guard.ListedOnly()).ConfigureAwait(false);
+        return guard.Met.Count == 0 ? plan : plan with { ExitsMet = guard.Met };
+    }
+
+    private static async Task<TripPlan> Planned(ITripMaps maps, TripRequest r, CancellationToken cancel, IReadOnlyList<NavLink>? links,
+        TripVariation? variation, TripTimeModel? times, ExitGuard? exits)
+    {
+        var ways = new Ways(exits);
         var model = times ?? TripTimeModel.Starting;
         var trip = variation ?? TripVariation.ExactMode;
         var failure = await Route(maps, r, cancel, links, ways, Turns.Of(model), trip, model).ConfigureAwait(false);
@@ -703,7 +721,7 @@ public static class TripPlanner
             var asked = r;
             foreach (var aimed in StandIns(maps, asked))
             {
-                ways = new Ways();
+                ways = new Ways(exits);
                 if (await Route(maps, aimed, cancel, links, ways, Turns.Of(model), trip, model).ConfigureAwait(false) is { } missed)
                 {
                     // The map round it isn't built yet: ask again shortly, not the next stand-in.
@@ -716,15 +734,23 @@ public static class TripPlanner
                     if (shortOf.Retryable) return shortOf;
                     continue;
                 }
+                // The walk on to the stand-in was added to ways already looked at.
+                if (exits != null && ways.Found.RemoveAll(w => exits.Refuses(w.Plan)) > 0 && ways.Found.Count == 0) continue;
                 (r, standIn) = (aimed, aimed.To);
                 break;
             }
             if (standIn == null) return failure;
         }
         // The end spot before the shaping: its walk is shaped like the rest (the spot itself, the leg's end, never moves).
-        var placed = await EndSpot.Place(maps, r, Choose(maps, r, ways, model, trip, cancel), trip, cancel).ConfigureAwait(false);
-        var shaped = HumanisingPass.Run(maps, placed, trip, cancel) with { StandIn = standIn };
+        var chosen = Choose(maps, r, ways, model, trip, cancel);
+        var placed = await EndSpot.Place(maps, r, chosen, trip, cancel).ConfigureAwait(false);
+        if (exits?.Entered(placed.Legs) != null) placed = chosen;
+        var shaped = HumanisingPass.Run(maps, placed, trip, cancel);
+        // Only its shaping took it into an exit: as it was found.
+        if (exits?.Entered(shaped.Legs) != null) shaped = HumanisingPass.Unshaped(maps, placed);
+        shaped = shaped with { StandIn = standIn };
         if (r.InAir || shaped.Legs is not [{ Kind: LegKind.Fly } flight, ..] || FlightStarts.Of(maps, flight, model) is not { Count: > 0 } starts) return shaped;
+        if (exits != null) starts = [.. starts.Where(s => exits.Entered([s.Leg]) == null)];
         return shaped with { Legs = [flight with { Starts = starts }, .. shaped.Legs.Skip(1)] };
     }
 
@@ -805,8 +831,12 @@ public static class TripPlanner
     }
 
     /// <summary>The candidate ways found for a trip: each with its kind, and whether it is only the fallback.</summary>
-    private sealed class Ways
+    private sealed class Ways(ExitGuard? exits)
     {
+        /// <summary>Whether a way leads out of the zone (<see cref="ExitGuard"/>).</summary>
+        public bool LeadsOut(TripPlan plan) => exits?.Refuses(plan) == true;
+        public ExitGuard? Exits => exits;
+
         public readonly List<(RouteKind Kind, TripPlan Plan, bool Fallback)> Found = new();
         /// <summary>Extra candidates whose search was dropped for time.</summary>
         public readonly List<RouteKind> Dropped = new();
@@ -824,6 +854,11 @@ public static class TripPlanner
         public TripPlan? Add(RouteKind kind, TripPlan plan, bool fallback = false)
         {
             if (plan.Failure != null) return plan;
+            if (LeadsOut(plan))
+            {
+                Passed.Add($"{RouteChoice.Name(kind)}: enters a zone exit");
+                return MapFailure(L($"No way there: {WalkLeadsOut}."), needsTiles: false, goalSide: true);
+            }
             Found.Add((kind, plan, fallback));
             return null;
         }
@@ -914,7 +949,7 @@ public static class TripPlanner
     {
         if (r.InAir)
         {
-            var (fromAir, made) = await FromTheAir(maps, r, cancel, turns, variation, model).ConfigureAwait(false);
+            var (fromAir, made) = await FromTheAir(maps, r, cancel, turns, variation, model, ways.Exits).ConfigureAwait(false);
             if (ways.Add(RouteKind.Flight, fromAir) is { } failed) return failed;
             if (made != null) await AddSecondFlight(maps, r, ways, made, fromAir, cancel, turns, variation, model).ConfigureAwait(false);
             return null;
@@ -956,6 +991,9 @@ public static class TripPlanner
                 why = L($"the way ends on a roof or ledge {Flat(ground.Corners[^1], r.To):0} yalms beside it, not joined on foot to its ground");
             else if (noWayDown != null) (why, goalSide) = (noWayDown, false);
         }
+        // A walk out of the zone is no way there, whatever the map finds at its end.
+        if (onFoot && ways.LeadsOut(Walked(r, corners, drop, downCrossings, ground, length, stuck, "", turns)))
+            (onFoot, walkJoined, why, goalSide) = (false, false, WalkLeadsOut, true);
         // Even a perfect shortcut cannot beat the distance between the map's endpoints. Only do the
         // shortcut search before trying flight when it might bring the walk under the flight threshold.
         // A trip that lands on its goal (a vista's plank) always flies: a walk there never stands on the spot.
@@ -974,11 +1012,12 @@ public static class TripPlanner
             var flight = await maps.FlightReady(cancel).ConfigureAwait(false);
             if (flight == NavStatus.Ready)
             {
-                var (flown, flightWhy, made) = await Flown(maps, r, r.From, cancel, turns, variation, model).ConfigureAwait(false);
+                var (flown, flightWhy, made) = await Flown(maps, r, r.From, cancel, turns, variation, model, ways.Exits).ConfigureAwait(false);
                 // Shut in where it stands (a cave, a hall, a town under a dome): ridden out on foot's own way, and flown from there.
                 // Not across a spot the walk failed at again and again while links may lead round it.
                 if (onFoot && drop < 0 && !r.LandOnGoal && !(crossesRepeatedSpot && links is { Count: > 0 }) && (flown == null || flown.Failure == null && WalkAfterFlight(flown) >= FlyFrom)
-                    && await Extra(maps, ways, RouteKind.Flight, budget => RideOut(maps, r, ground, budget, turns, variation, model), cancel).ConfigureAwait(false) is { } rideOut)
+                    && await Extra(maps, ways, RouteKind.Flight, budget => RideOut(maps, r, ground, budget, turns, variation, model, ways.Exits), cancel).ConfigureAwait(false) is { } rideOut
+                    && !ways.LeadsOut(rideOut))
                 {
                     primary ??= PrimaryWalk();
                     var seconds = model.Estimate(rideOut, r).Seconds + RideOutStop;
@@ -1072,8 +1111,7 @@ public static class TripPlanner
             // (Null: the extra search was dropped or failed, noted as such.)
             if (routed?.Route is { Links.Count: > 0 } route)
             {
-                ways.Add(RouteKind.Links, ViaLinks(maps, r, route, note, turns));
-                viaLinks = true;
+                viaLinks = ways.Add(RouteKind.Links, ViaLinks(maps, r, route, note, turns)) == null;
             }
             else if (routed != null)
             {
@@ -1110,10 +1148,7 @@ public static class TripPlanner
             && ground.CanTraverseLinks() && UpOnALedge(maps, ground, r.To) == null
             && Vector3.Distance(corners[^1], r.FloorHint ?? r.To) <= r.EndRange
             && (variation.BlockedEnd is not { } blocked || Vector3.Distance(corners[^1], blocked) >= EndSpot.AwayFromBlocked))
-        {
-            ways.Add(RouteKind.Ground, PrimaryWalk());
-            return null;
-        }
+            return ways.Add(RouteKind.Ground, PrimaryWalk());
         return MapFailure(failure ?? L($"No way there: {why}."), passing, goalSide)
             with { StartBlocked = !passing && !goalSide, GoalOffGround = ground.End == PathEnd.GoalOffMesh };
 
@@ -1122,12 +1157,14 @@ public static class TripPlanner
             var plain = Walked(r, corners, drop, downCrossings, ground, length, stuck, note, turns);
             var way = WalkShortcuts.Apply(maps, plain, RouteKind.Ground, EndSpot.CanVary(r, plain, variation), variation, cancel,
                 rideSpeed: r.Mounted || plain.MountFirst ? model.RideSpeed : null);
-            if (ReferenceEquals(way, plain)) return plain;
+            if (ReferenceEquals(way, plain) || ways.Exits?.Entered(way.Legs) != null) return plain;
             var leg = way.Legs[0];
             var mount = ShouldMount(r, leg.Length);
             return way with { MountFirst = mount, Legs = [leg with { Turn = turns.Ground(r.Mounted || mount) }] };
         }
     }
+
+    private static string WalkLeadsOut => L("the way there leads out of the zone");
 
     private static bool ShouldMount(TripRequest r, float length) => r.MayMount && !r.Mounted && length >= RideFrom;
 
@@ -1742,7 +1779,7 @@ public static class TripPlanner
 
     /// <summary>Flying or diving already: fly on (with how the flight was made, for a second one), or come down where the character is and walk.</summary>
     private static async Task<(TripPlan Plan, FlightMade? Made)> FromTheAir(ITripMaps maps, TripRequest r, CancellationToken cancel, Turns turns, TripVariation variation,
-        TripTimeModel model)
+        TripTimeModel model, ExitGuard? exits)
     {
         var flight = await maps.FlightReady(cancel).ConfigureAwait(false);
         if (flight == NavStatus.WardUnavailable) return (NotAnswered(flight, L("the ward")), null);
@@ -1753,7 +1790,7 @@ public static class TripPlanner
         if (flight == NavStatus.Ready)
         {
             var ground = below.Value is { } y ? new Vector3(r.From.X, y, r.From.Z) : r.From;
-            var (flown, flightWhy, made) = await Flown(maps, r, ground, cancel, turns, variation, model).ConfigureAwait(false);
+            var (flown, flightWhy, made) = await Flown(maps, r, ground, cancel, turns, variation, model, exits).ConfigureAwait(false);
             if (flown is { LastResort: true }) lastResort = flown;
             else if (flown != null) return (flown, flown.Failure == null ? made : null);
             whyNotFly = flightWhy;
@@ -1790,7 +1827,15 @@ public static class TripPlanner
     /// <param name="ground">The character's ground (under it, when it is in the air): where a way on foot from the goal heads for.</param>
     /// <returns>The flight, or why there is none; and how it was made (for a second flight).</returns>
     private static async Task<(TripPlan? Plan, string Why, FlightMade? Made)> Flown(ITripMaps maps, TripRequest r, Vector3 ground, CancellationToken cancel, Turns turns,
-        TripVariation variation, TripTimeModel model)
+        TripVariation variation, TripTimeModel model, ExitGuard? exits)
+    {
+        var found = await FlownAnywhere(maps, r, ground, cancel, turns, variation, model).ConfigureAwait(false);
+        // A flight out of the zone counts as none: the ground is asked then.
+        return found.Plan is { Failure: null } plan && exits?.Refuses(plan) == true ? (null, L("the flight there leads out of the zone"), null) : found;
+    }
+
+    private static async Task<(TripPlan? Plan, string Why, FlightMade? Made)> FlownAnywhere(ITripMaps maps, TripRequest r, Vector3 ground, CancellationToken cancel,
+        Turns turns, TripVariation variation, TripTimeModel model)
     {
         // Spearfishing closes the last few yalms unmounted. A swimmer cannot fly over a gap in the water.
         var swimming = r.Diving && !r.Mounted && !r.MayMount;
@@ -2361,7 +2406,7 @@ public static class TripPlanner
     /// works its flight out again once it is there (<see cref="Trip"/>).
     /// </summary>
     private static async Task<TripPlan?> RideOut(ITripMaps maps, TripRequest r, GroundPath walk, CancellationToken cancel, Turns turns, TripVariation variation,
-        TripTimeModel model)
+        TripTimeModel model, ExitGuard? exits)
     {
         TripPlan? shorter = null;
         var airs = new List<(Vector3 At, int Tries)>();
@@ -2389,7 +2434,7 @@ public static class TripPlanner
                 }
                 if (airs[air].Tries >= RideOutTries) continue;
                 airs[air] = airs[air] with { Tries = airs[air].Tries + 1 };
-                var (flown, _, _) = await Flown(maps, r with { From = at, Mounted = true }, at, cancel, turns, variation, model).ConfigureAwait(false);
+                var (flown, _, _) = await Flown(maps, r with { From = at, Mounted = true }, at, cancel, turns, variation, model, exits).ConfigureAwait(false);
                 if (flown is { Failure: null, LastResort: false })
                 {
                     var way = corners.Take(i).Append(at).ToArray();

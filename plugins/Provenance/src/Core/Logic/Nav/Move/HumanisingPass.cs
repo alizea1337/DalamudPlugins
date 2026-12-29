@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using Provenance.Core.Logic.Nav.Air;
@@ -114,6 +115,17 @@ internal static class HumanisingPass
         // so the log shows the choice as it was made (the shaped way's time is logged beside it).
         return plan.Reestimated(changed, candidateFollows: false) with { BowSide = side };
     }
+
+    /// <summary>The way as it was found, its bends flown and walked as corners; where a mount in the air is turned standing is still worked out.</summary>
+    public static TripPlan Unshaped(ITripMaps maps, TripPlan plan)
+        => plan with
+        {
+            Legs = [.. plan.Legs.Select(leg => leg with
+            {
+                Turn = 0, ShortcutStarts = null,
+                Stands = leg is { Kind: LegKind.Fly, Mode: AirMode.Fly } ? AirSwing.Stands(leg.Points, maps.AirTurnClear) : TripLeg.NoPins,
+            })],
+        };
 
     /// <summary>
     /// A walk off a ledge's edge corner (<see cref="TripLeg.Drop"/>) at its index in the shaped points: the edge is pinned, so it is the

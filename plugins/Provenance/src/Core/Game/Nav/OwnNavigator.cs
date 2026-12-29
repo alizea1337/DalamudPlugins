@@ -873,6 +873,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
         // Said before the checks below, which may still discard the plan (a blocked take-off, an edge that isn't open).
         if (map.Length > 0) Note($"plan made on the map: {map}");
         if (planningMaps is { } asked) Note(asked.TimesLine);
+        foreach (var met in plan.ExitsMet)
+            Note($"a way into a zone exit was left out: kind {met.Kind}, to zone {met.To}, {met.Space.Shape} round {Spot(met.Space.Middle)}, "
+                 + $"{Spot(met.Space.Size)} yalms long{(met.Listed ? "" : ", not in the shipped table")}{(plan.Failure != null ? "; no other way was found" : "")}");
         if (RouteChoice.Line(plan) is { Length: > 0 } candidates) Note(candidates);
         if (plan.Candidates.Where(c => c.Dropped).Select(c => c.Kind).ToList() is { Count: > 0 } dropped)
             Note($"extra searches dropped for time ({string.Join(", ", dropped.Select(RouteChoice.Name))}); to plan it alike: navlab trip {planningReplay} {TripReplay.DropOption(dropped)}");
@@ -882,7 +885,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
             From = player.Position, Mounted = state.Mounted, Flying = state.Flying, Diving = state.Diving };
         plan = plan.CheckDeparture(request, FlightStartBlocked, out var walk, (a, b) => planningMaps?.AirTurnClear(a, b) == true);
         if (walk != null && ReferenceEquals(live.Request, planningOwner) && !Services.Condition[ConditionFlag.Swimming]
-            && live.LaunchWalk(request, LaunchWay) is { } approach)
+            && live.LaunchWalk(request, LaunchWay) is { } approach
+            && (planningExits == null || new ExitGuard(planningExits, request).Entered(approach.Legs) == null))
         {
             Note("the start of the flight is obstructed; moving once to open ground before planning again");
             plan = approach;
@@ -959,20 +963,30 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <summary>The zone, and its loading screen, whose exits were counted in the log.</summary>
     private (uint Zone, uint Load) exitsCounted;
 
+    /// <summary>The exits the plan under way is kept out of; null while they couldn't be read.</summary>
+    private IReadOnlyList<ZoneExit>? planningExits;
+
     /// <summary>
-    /// Writes down when the way just found enters one of the zone's exits that are on: how often that happens, and whether ever on a way
-    /// that is meant to, has to be known before anything keeps ways out of them. The way stays as it is.
+    /// The zone's exits as they are now, each compared with the shipped table of zone lines (<see cref="ZoneExit.Compared"/>); null while the
+    /// layout isn't settled: a plan is then kept out of none, as the trips always were.
     /// </summary>
-    private void NoteExits(TripPlan plan, TripRequest request)
+    private List<ZoneExit>? ReadExits()
     {
-        if (RangeReader.Exits() is not { } exits) return;
+        if (RangeReader.Exits() is not { } read) return null;
+        var exits = ZoneExit.Compared(read, saidZone, Borders.Table);
         var here = (saidZone, GameState.AreaLoads.Sequence);
         if (exitsCounted != here)
         {
             exitsCounted = here;
-            Note($"zone exits here: {exits.Count}, {exits.Count(e => e.Active)} of them on");
+            Note($"zone exits here: {read.Count}, {read.Count(e => e.Active)} of them on, {exits.Count(e => e.Listed)} as the shipped table has them (it has {Borders.Table.From(saidZone).Count()})");
         }
-        if (ZoneExit.Entered(plan.Legs, exits) is not var (leg, exit)) return;
+        return exits;
+    }
+
+    /// <summary>Writes down when the way taken enters an exit all the same: one the trip is meant to cross, or one the table doesn't have.</summary>
+    private void NoteExits(TripPlan plan, TripRequest request)
+    {
+        if (planningExits is not { } exits || ZoneExit.Entered(plan.Legs, exits) is not var (leg, exit)) return;
         var ends = exit.Space.Contains(request.To) ? "; the goal lies in it" : exit.Space.Contains(request.From) ? "; the start lies in it" : "";
         Note($"the way enters a zone exit on leg {leg + 1} of {plan.Legs.Count} ({plan.Legs[leg].Kind}): kind {exit.Kind}, to zone {exit.To}, "
              + $"{exit.Space.Shape} round {Spot(exit.Space.Middle)}, {Spot(exit.Space.Size)} yalms long{ends}");
@@ -1137,7 +1151,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
         var variation = trip.Variation;
         var times = TimeModel();
         NoteAsked(request, variation, links, times);
-        planning = Task.Run(() => tripMaps.PlanOnMap(request, token, links, variation, times), token);
+        var exits = planningExits = ReadExits();
+        planning = Task.Run(() => tripMaps.PlanOnMap(request, token, links, variation, times, exits), token);
     }
 
     /// <summary>
@@ -1254,6 +1269,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         planningRequest = null;
         planningOwner = null;
         planningMaps = null;
+        planningExits = null;
         RouteMapStatus = null;
         planning = null;
         if (!keepLink) taker = null;
