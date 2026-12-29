@@ -60,4 +60,10 @@ public class NavAirSwingTests
     [InlineData(-40f, false)] // room to come round on the way
     public void BackOverAShortWayAMountIsTurnedStandingHoweverSteepItCameDown(float back, bool stands)
         => Assert.Equal(stands ? [2] : [], AirSwing.Stands([new(0, 14, -30), new(0, 8.6f, 0), new(0, 5, 2.4f), new(0, 3, 2.4f + back)], (_, _) => true));
+
+    [Theory]
+    [InlineData(12f, true)]
+    [InlineData(3f, false)] // carried along the way it happens to face, it would come round into this
+    public void AMountSetsOffStandingOnlyWhereItCanComeRoundWhicheverWayItFaces(float wall, bool clear)
+        => Assert.Equal(clear, AirSwing.SetsOffClear(new(0, 10, 0), new(0, 12, 60), (a, b) => MathF.Max(a.X, b.X) < wall));
 }

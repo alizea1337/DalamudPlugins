@@ -45,11 +45,8 @@ internal static class AirSwing
             else
             {
                 var wanted = Heading.Of(to);
-                nose = nose is { } n ? Heading.Wrap(n + Math.Clamp(Heading.Wrap(wanted - n), -TurnRate * Step, TurnRate * Step)) : wanted;
-                running = MathF.Min(RunUp, running + Step);
-                var stride = MathF.Min(Speed * Step * running / RunUp, to.Length());
-                var pitch = Heading.Pitch(to);
-                at += (Heading.Direction(nose.Value) * MathF.Cos(pitch) + Vector3.UnitY * MathF.Sin(pitch)) * stride;
+                nose = nose is { } n ? Round(n, wanted) : wanted;
+                at += Stride(to, nose.Value, ref running);
             }
             var next = follower.Next;
             follower.Advance(before, at);
@@ -65,6 +62,36 @@ internal static class AirSwing
             }
         }
         return stands;
+    }
+
+    /// <summary>
+    /// Whether a mount standing in the air can set off this way in free air whichever way it faces, were it carried along its nose while
+    /// it comes round.
+    /// </summary>
+    public static bool SetsOffClear(Vector3 from, Vector3 towards, Func<Vector3, Vector3, bool> clear)
+    {
+        for (var turned = -4; turned <= 4; turned++)
+        {
+            // Just short of right about, so that it comes round over either side.
+            var (at, nose, running) = (from, Heading.Wrap(Heading.Of(towards - from) + turned * (MathF.PI / 4 - 0.01f)), 0f);
+            for (var left = MathF.PI / TurnRate; left > 0; left -= Step)
+            {
+                var to = towards - at;
+                nose = Round(nose, Heading.Of(to));
+                at += Stride(to, nose, ref running);
+                if (!clear(from, at)) return false;
+            }
+        }
+        return true;
+    }
+
+    private static float Round(float nose, float wanted) => Heading.Wrap(nose + Math.Clamp(Heading.Wrap(wanted - nose), -TurnRate * Step, TurnRate * Step));
+
+    private static Vector3 Stride(Vector3 to, float nose, ref float running)
+    {
+        running = MathF.Min(RunUp, running + Step);
+        var pitch = Heading.Pitch(to);
+        return (Heading.Direction(nose) * MathF.Cos(pitch) + Vector3.UnitY * MathF.Sin(pitch)) * MathF.Min(Speed * Step * running / RunUp, to.Length());
     }
 
     /// <summary>

@@ -1784,7 +1784,7 @@ public static class TripPlanner
         // surface would skip the transition, even though the rest of the route may surface and fly.
         if (maps.Lift(lifted, r.Diving ? AirMode.Dive : mode) is not { } start)
             return (null, r.Diving ? L("there's no mapped water where you're diving") : L("there's no open air to take off into here"), null);
-        if (mode == AirMode.Fly && !r.InAir) start = StraightLift(maps, r.From, start);
+        if (mode == AirMode.Fly && !r.InAir) start = StraightLift(maps, r.From, r.To, start);
         var goal = maps.AirNear(swimming ? r.To : r.To + Vector3.UnitY, mode, start);
         var surface = swimming && goal is { } water ? SurfaceGoal(maps, water, r) : null;
         if (swimming && surface == null && (goal == null || Vector3.Distance(goal.Value, r.To) > r.Range))
@@ -1881,16 +1881,17 @@ public static class TripPlanner
     /// <summary>
     /// Where a flight from the ground sets off: the free point nearest the character often lies beside them (something solid stands close by,
     /// as at most gathering points), and the mount would hop aside to it. Straight over the character instead, a little higher, where the map
-    /// shows free air joined to that point with nothing between it and the ground they stand on.
+    /// shows free air joined to that point, with room to come round in and nothing between it and the ground they stand on.
     /// </summary>
-    private static Vector3 StraightLift(ITripMaps maps, Vector3 from, Vector3 nearest)
+    private static Vector3 StraightLift(ITripMaps maps, Vector3 from, Vector3 to, Vector3 nearest)
     {
         if (Flat(nearest, from) < 0.5f) return nearest;
         for (var rise = 1f; rise <= StraightLiftMost; rise += 0.5f)
         {
             var over = from + rise * Vector3.UnitY;
             if (maps.AirNear(over, AirMode.Fly, nearest) is { } free && Vector3.Distance(free, over) < 0.05f
-                && maps.GroundUnder(over, rise + 1).Value is { } ground && MathF.Abs(ground - from.Y) < 1) return over;
+                && maps.GroundUnder(over, rise + 1).Value is { } ground && MathF.Abs(ground - from.Y) < 1
+                && AirSwing.SetsOffClear(over, to with { Y = over.Y }, maps.AirShortcutClear)) return over;
         }
         return nearest;
     }

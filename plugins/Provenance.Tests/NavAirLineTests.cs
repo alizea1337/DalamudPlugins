@@ -109,7 +109,8 @@ public class NavAirLineTests
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
             => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, new GroundPath(PathEnd.Complete, [from, to], polygons: 2)));
         public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(NavStatus.Ready);
-        private bool Free(Vector3 p) => p.Y >= 1 && (p.Z > 5 || p.Y >= FreeFrom || p == Aside);
+        public float FreeAcross = 100;
+        private bool Free(Vector3 p) => p.Y >= 1 && MathF.Abs(p.X) < FreeAcross && (p.Z > 5 || p.Y >= FreeFrom || p == Aside);
         public Vector3? Lift(Vector3 point, AirMode mode) => Free(point) ? point : Aside;
         public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => Lift(point, mode);
         public AirPath Fly(Vector3 from, Vector3 to, AirMode mode)
@@ -133,6 +134,10 @@ public class NavAirLineTests
     [InlineData(3f, 2.5f)] // something lies between that air and the ground they stand on
     public void ItSetsOffAsideWhereStraightUpWontDo(float freeFrom, float groundThere)
         => Assert.Equal(BesideARock.Aside, Flight(new BesideARock { FreeFrom = freeFrom, Ground = p => p is { X: 0, Z: 0 } ? groundThere : 0 })[1]);
+
+    [Fact]
+    public void ItSetsOffAsideWhereAMountCarriedAlongItsNoseWouldComeRoundIntoSomething()
+        => Assert.Equal(BesideARock.Aside, Flight(new BesideARock { FreeAcross = 3 })[1]);
 
     [Fact]
     public void ACornerThatTurnsBackIsLeftOutWhereTheMapShowsFreeAirAndNoMore()
