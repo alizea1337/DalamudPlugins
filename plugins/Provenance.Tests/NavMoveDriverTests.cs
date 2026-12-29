@@ -2010,6 +2010,12 @@ public class NavMoveDriverTests
         Assert.True(walk.KeptItsWay);
         Assert.False(walk.Over);
 
+        // The way kept earlier says nothing about the next answer: out of its reach, the trip ends.
+        Assert.True(walk.Retarget(goal + 30 * Vector3.UnitX, 5));
+        walk.Planned(TripPlan.Fail("no way there"), .2);
+        Assert.True(walk.Over);
+        Assert.False(walk.KeptItsWay);
+
         // Falling off a ledge the answer isn't looked at: the way is worked out again after the landing, whatever it was.
         Vector3 edge = new(0, 0, 10), below = new(0, -2, 11.5f);
         goal = new(0, -2, 40);
