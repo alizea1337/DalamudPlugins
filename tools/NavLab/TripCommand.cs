@@ -32,6 +32,7 @@ public sealed class TripCommand : ICommand
         + "--landing x/y/z (the landing the trip drew; its re-plans land there again while it works), --exact-landing (a saved landing:\n"
         + "the first landing that works), --land-on-goal (a vista on a plank: a flight lands on the goal itself), --refused-landing x/y/z (a landing the game wouldn't set the mount down on: no landing near it),\n"
         + "--refused-before x/y/z (one refused on an earlier trip to the same place: no landing near it either),\n"
+        + "--search detour|polyanya (the search over the ground; default the plugin's; add detour to a line logged by 0.62.0 or before),\n"
         + "--ride-follows (a walk out of a building with a ride to follow: no Sprint),\n"
         + "--drop-extra (the plan in game dropped its extra candidate's search for time; the log's result line says so).\n"
         + "--picture FILE.svg draws the planned way into one picture: from above (whole and its end close up) and from the side over the\n"
@@ -65,6 +66,7 @@ public sealed class TripCommand : ICommand
                 if (wanted.Contains(new TileCoord(x, z))) only.Add(new TileCoord(x, z));
         var build = GroundBench.BuildZone(scene, settings, GroundBench.Threads(args), only, fixes);
         using var ground = build.Map;
+        ground.WaySearch = WaySearches.For(asked.Search);
         var aetherytes = args.Contains("--whole") ? null : layout.Aetherytes;
         Console.WriteLine($"{zone.Territory} {zone.Name}: {only.Count} ground tiles"
             + (walkOnly ? "" : $", layout aetherytes used for flight: {aetherytes?.Count ?? 0}"));
@@ -87,7 +89,7 @@ public sealed class TripCommand : ICommand
         var flightPrint = air == null ? 0UL : MapFingerprints.Flight(scene, AirLab.Settings(args), aetherytes);
         Console.WriteLine($"  map: {MapFingerprints.Line(tiles, groundPrint, flightPrint)} (the same as the log's \"plan made on the map\" line: the same map)");
         var links = Links(asked, zone.Territory);
-        Console.WriteLine($"  seed {asked.Variation.Seed}, exact mode {(asked.Variation.Exact ? "on" : "off")}, within {request.Range.ToString(CultureInfo.InvariantCulture)}"
+        Console.WriteLine($"  seed {asked.Variation.Seed}, exact mode {(asked.Variation.Exact ? "on" : "off")}, ground search {ground.WaySearch}, within {request.Range.ToString(CultureInfo.InvariantCulture)}"
             + $"{(request.PreciseEnd ? ", exact end" : "")}{(request.VariedEnd ? ", end may vary" : "")}, floor {request.Floor}{(request.WalkOff ? "" : ", no walking off")}, "
             + $"links: {(links.Count == 0 ? "none" : string.Join(", ", links.Select(l => l.Id)))}"
             + $", times: {(TripReplay.TimesText(asked.Times) is { Length: > 0 } measured ? measured : "the starting values")}"

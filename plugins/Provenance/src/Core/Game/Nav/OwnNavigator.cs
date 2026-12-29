@@ -1211,7 +1211,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
     private void NoteAsked(TripRequest request, TripVariation variation, IReadOnlyList<NavLink> links, TripTimeModel times)
     {
         var p = maps.Progress;
-        planningReplay = TripReplay.Arguments(saidZone, request, variation, links, times);
+        planningReplay = TripReplay.Arguments(saidZone, request, variation, links, times, search: maps.WaySearch);
         lastPlanSeed = variation.Seed;
         Note($"plan asked: seed {variation.Seed}, exact mode {(variation.Exact ? "on" : "off")}"
              + (variation.TakeBest ? ", the best way (after getting stuck)" : variation.Keep is { } keep ? $", keeps the {keep.ToString().ToLowerInvariant()} way" : "")

@@ -1591,8 +1591,10 @@ public class NavMapsTests
         maps.Enter(Zone(territory: 501), new Vector3(8, 0, 8));
         Assert.True(maps.WaitSettled(Long));
         Assert.Equal(WaySearch.Polyanya, maps.Ground!.WaySearch);
+        Assert.Contains("ground search Polyanya", maps.Report(MapBuildSpeed.Normal, false));
         maps.WaySearch = WaySearch.Detour;
         Assert.Equal(WaySearch.Detour, maps.Ground!.WaySearch);
+        Assert.Contains("ground search Detour", maps.Report(MapBuildSpeed.Normal, false));
 
         maps.Enter(Zone(), new Vector3(8, 0, 8));
         var saved = maps.SavedMaps.Get(501)!;

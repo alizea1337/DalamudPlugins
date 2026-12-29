@@ -643,6 +643,23 @@ public class NavEndSpotTests
         Assert.Empty(TripReplay.Unknown(text.Split(' '), new HashSet<string>()));
     }
 
+    /// <summary>Two searches can walk differently on the same map, and the version that replays may have turned its own since.</summary>
+    [Fact]
+    public void TheReplayCarriesWhichGroundSearchWasUsed()
+    {
+        var r = ToAnNpc(new Vector3(-30, 0, 0), Goal);
+        foreach (var search in Enum.GetValues<WaySearch>())
+        {
+            var text = TripReplay.Arguments(132, r, new TripVariation(4), null, search: search);
+            Assert.Contains($"--search {search.ToString().ToLowerInvariant()}", text);
+            Assert.Equal(search, TripReplay.Read(text.Split(' ')).Search);
+            Assert.Empty(TripReplay.Unknown(text.Split(' '), new HashSet<string>()));
+        }
+        var old = TripReplay.Arguments(132, r, new TripVariation(4), null);
+        Assert.Null(TripReplay.Read(old.Split(' ')).Search);
+        Assert.Throws<FormatException>(() => TripReplay.Read($"{old} --search dtour".Split(' ')));
+    }
+
     [Fact]
     public void TheReplayCarriesTheGoalAsAskedBeforeItWasMovedOntoItsFloor()
     {
