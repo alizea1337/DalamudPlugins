@@ -97,13 +97,17 @@ public class ComboChainTests
     }
 
     [Theory]
-    [InlineData(55f, true, 1, true)]    // no way on foot: over there by air
-    [InlineData(55f, false, 8, false)]  // still running
-    [InlineData(55f, false, 12, true)]  // a way round that never gets nearer
-    [InlineData(38f, false, 30, false)] // near by now: the run goes on to its own limit
-    [InlineData(38f, true, 1, false)]
-    public void A_run_that_leads_nowhere_is_given_up_for_the_mount(float distance, bool noWay, double seconds, bool mount)
-        => Assert.Equal(mount, ComboChain.MountAfterAll(distance, noWay, System.TimeSpan.FromSeconds(seconds), canMount: true, defending: false, inCombat: false));
+    [InlineData(55f, 60f, true, 1, true)]    // no way on foot: over there by air
+    [InlineData(55f, 60f, false, 8, false)]  // still running
+    [InlineData(55f, 60f, false, 12, true)]  // a way round that never gets nearer
+    [InlineData(55f, 38f, false, 12, true)]  // it ran away
+    [InlineData(38f, 60f, true, 1, true)]    // near by now, but under a cliff or behind a wall it would have flown over
+    [InlineData(38f, 60f, false, 15, false)] // a winding way that gets there
+    [InlineData(38f, 60f, false, 24, true)]
+    [InlineData(38f, 38f, false, 30, false)] // near from the start: the run goes on to its own limit, as ever
+    [InlineData(38f, 38f, true, 1, false)]
+    public void A_run_that_leads_nowhere_is_given_up_for_the_mount(float distance, float began, bool noWay, double seconds, bool mount)
+        => Assert.Equal(mount, ComboChain.MountAfterAll(distance, began, noWay, System.TimeSpan.FromSeconds(seconds), canMount: true, defending: false, inCombat: false));
 
     [Theory]
     [InlineData(412f, true, 62.5)]   // 1.7 s to mount, 412 yalms at 9 y/s, 15 s to spare

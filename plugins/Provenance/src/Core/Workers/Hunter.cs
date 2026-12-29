@@ -65,6 +65,8 @@ internal sealed unsafe class Hunter
     private int refusedHere;
     /// <summary>This approach mounts up (<see cref="ComboChain.MountToHunt"/>), and how long it may take (<see cref="ComboChain.ApproachLimit"/>).</summary>
     private bool mountUp;
+    /// <summary>How far away the enemy was as this approach began.</summary>
+    private float approachFrom;
     private TimeSpan approachFor = ComboChain.ApproachLeast;
     /// <summary>
     /// Where the mounted approach's trip was last sent. It is sent again only once the enemy has moved
@@ -584,6 +586,7 @@ internal sealed unsafe class Hunter
         // Already riding is its own case: the roulette is not usable while mounted.
         mountUp = mount || ComboChain.MountToHunt(distance, Range(mob), Services.Condition[ConditionFlag.Mounted], Travel.CanMountNow, defend || engagement.Defending, Services.Condition[ConditionFlag.InCombat]);
         var times = Navigator.TimesIn(Services.ClientState.TerritoryType);
+        approachFrom = distance;
         approachFor = ComboChain.ApproachLimit(distance, mountUp, times.MountSeconds, times.RideSpeed);
         // Each mounted approach ends with its own dismount.
         if (mountUp) dismount = new();
@@ -618,7 +621,7 @@ internal sealed unsafe class Hunter
             return;
         }
         if (HandedOver(asked: nextMove != default)) return;
-        if (!mountUp && ComboChain.MountAfterAll(distance, noWay: nextMove != default && !Navigator.Busy && Navigator.Failure is { Retryable: false, ByPlayer: false },
+        if (!mountUp && ComboChain.MountAfterAll(distance, approachFrom, noWay: nextMove != default && !Navigator.Busy && Navigator.Failure is { Retryable: false, ByPlayer: false },
                 DateTime.UtcNow - stepSince, Travel.CanMountNow, engagement.Defending, c[ConditionFlag.InCombat]))
         {
             StartApproach(mob, false, mount: true);
