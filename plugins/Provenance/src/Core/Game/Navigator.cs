@@ -79,7 +79,7 @@ internal static class Navigator
 
     /// <param name="mayMount">It may mount up on its own.</param>
     /// <param name="rules">The links it never takes (<see cref="TripRequest.Links"/>).</param>
-    /// <param name="misses">The ledges missed so far for the goal the caller goes on asking for; null: the count starts with this trip.</param>
+    /// <param name="misses">The ledges missed so far for the goal the caller goes on asking for; null: as <see cref="TripDriver.Go"/> says.</param>
     public static bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact, LinkRules rules = default,
         TripMisses? misses = null)
     {

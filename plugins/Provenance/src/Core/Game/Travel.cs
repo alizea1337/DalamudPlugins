@@ -568,7 +568,10 @@ internal sealed unsafe partial class Travel
         teleportClock.Frame(Seconds, Services.Condition[ConditionFlag.Casting], GameState.AreaLoads.Loading);
         // The same trip again (resumed): on with the aetheryte chosen before while the game still holds that teleport back, as an answer
         // given while the aetherytes are weighed once more would be lost.
-        teleportTo = territory == territoryId && approx == approximateXz && teleportTo is { } before && Teleporter.HoldsBack(before) ? before : null;
+        var again = territory == territoryId && approx == approximateXz;
+        teleportTo = again && teleportTo is { } before && Teleporter.HoldsBack(before) ? before : null;
+        // Asked for while it is under way, it is the same trip: the ledges it missed stay counted.
+        if (!again || Done || Current == State.Idle) misses = new();
         territory = territoryId;
         approx = approximateXz;
         approxHeight = new(height, heightFromTable && saved == null);
@@ -580,7 +583,6 @@ internal sealed unsafe partial class Travel
         spotWalkRise = saved == null ? walkRise : 0f;
         exact = exactPosition;
         stuckCount = ladderSkip = noLoadRetries = 0;
-        misses = new();
         castBrokenOff = false;
         pickBusySince = default;
         // Server-load refusals are counted per trip, not per Travel object.

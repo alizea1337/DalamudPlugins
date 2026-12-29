@@ -303,7 +303,8 @@ public sealed class TripDriver
     /// under way takes it however far it is, its rise and range included, as long as how it may travel stays the same
     /// (<see cref="Trip.Redirect"/>); otherwise as any other request.
     /// </param>
-    /// <param name="misses">The ledges missed so far for whoever asks (Travel, once per goal an activity gave it); null: the count starts with this trip.</param>
+    /// <param name="misses">The ledges missed so far for whoever asks (Travel, once per goal an activity gave it); null: the count of a trip under way
+    /// to about there goes on (a caller of its own, such as a hunter, asks again and again for an enemy that moves), else it starts with this trip.</param>
     public (GoResult Result, TripRequest? Plan) Go(TripRequest r, uint zone, double now, NavFailure? refusal = null, bool waitingForMap = false,
         ulong character = 0, ulong? continuing = null, bool targetMoved = false, bool redirect = false, TripMisses? misses = null)
     {
@@ -424,6 +425,7 @@ public sealed class TripDriver
             && near.Links == r.Links && Vector3.Distance(near.Goal, r.To) <= Math.Clamp(r.Range, SameLeast, SameMost)
             && Vector3.Distance(near.End, r.From) <= ShortStay && now - near.At < ShortHold && zone == territory)
             return (GoResult.AsCloseAsItGets, null);
+        if (trip is { Over: false } before && zone == territory && Vector3.Distance(before.Request.To, r.To) <= RetargetReach) misses ??= before.Misses;
         End(null, now, TripEnd.Replaced);
         Failure = null;
         ended = null;
