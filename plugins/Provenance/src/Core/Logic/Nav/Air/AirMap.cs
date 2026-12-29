@@ -262,7 +262,8 @@ public sealed partial class AirMap
 
     /// <summary>
     /// Whether the straight line between two free points is free all the way and stays in air (or in water): it is
-    /// then also clear of everything solid by the map's margins. False when either end is not in free space.
+    /// then also clear of everything solid by the map's margins, or by half a body to the side where a small column makes it free
+    /// (<see cref="AirSettings.HalfWidth"/>). False when either end is not in free space.
     /// </summary>
     public bool Clear(Vector3 a, Vector3 b)
     {
