@@ -78,14 +78,32 @@ public class ComboChainTests
 
     // Owner's report 2026-12-20: a Grass Raptor 412 yalms away was walked to on foot and given up at the flat 45 s limit.
     [Theory]
-    [InlineData(412f, true, false, false, true)]  // far, nothing attacking: mounted
-    [InlineData(40f, true, false, false, false)]  // near: mounting costs more than it saves
-    [InlineData(41f, true, false, false, true)]
-    [InlineData(412f, false, false, false, false)] // no mount yet (a low level), or the zone allows none: on foot
-    [InlineData(412f, true, true, false, false)]  // something attacks us: on foot, straight at it
-    [InlineData(412f, true, false, true, false)]  // in a fight: no mount then
-    public void The_hunter_mounts_up_only_for_a_far_enemy_while_nothing_attacks(float distance, bool canMount, bool defending, bool inCombat, bool mount)
-        => Assert.Equal(mount, ComboChain.MountToHunt(distance, canMount, defending, inCombat));
+    [InlineData(412f, 25f, true, false, false, true)]  // far, nothing attacking: mounted
+    [InlineData(43f, 3f, true, false, false, false)]   // near: mounting costs more than it saves
+    [InlineData(44f, 3f, true, false, false, true)]
+    [InlineData(55f, 25f, true, false, false, false)]  // a job that shoots stops 25 yalms short: 30 to run
+    [InlineData(80f, 25f, true, false, false, true)]
+    [InlineData(412f, 25f, false, false, false, false)] // no mount yet (a low level), or the zone allows none: on foot
+    [InlineData(412f, 25f, true, true, false, false)]  // something attacks us: on foot, straight at it
+    [InlineData(412f, 25f, true, false, true, false)]  // in a fight: no mount then
+    public void The_hunter_mounts_up_only_for_a_far_enemy_while_nothing_attacks(float distance, float reach, bool canMount, bool defending, bool inCombat, bool mount)
+        => Assert.Equal(mount, ComboChain.MountToHunt(distance, reach, mounted: false, canMount, defending, inCombat));
+
+    [Fact]
+    public void Already_on_the_mount_it_stays_there_for_anything_over_forty_yalms_away()
+    {
+        Assert.True(ComboChain.MountToHunt(55, 25, mounted: true, canMount: false, defending: false, inCombat: false));
+        Assert.False(ComboChain.MountToHunt(40, 25, mounted: true, canMount: false, defending: false, inCombat: false));
+    }
+
+    [Theory]
+    [InlineData(55f, true, 1, true)]    // no way on foot: over there by air
+    [InlineData(55f, false, 8, false)]  // still running
+    [InlineData(55f, false, 12, true)]  // a way round that never gets nearer
+    [InlineData(38f, false, 30, false)] // near by now: the run goes on to its own limit
+    [InlineData(38f, true, 1, false)]
+    public void A_run_that_leads_nowhere_is_given_up_for_the_mount(float distance, bool noWay, double seconds, bool mount)
+        => Assert.Equal(mount, ComboChain.MountAfterAll(distance, noWay, System.TimeSpan.FromSeconds(seconds), canMount: true, defending: false, inCombat: false));
 
     [Theory]
     [InlineData(412f, true, 62.5)]   // 1.7 s to mount, 412 yalms at 9 y/s, 15 s to spare

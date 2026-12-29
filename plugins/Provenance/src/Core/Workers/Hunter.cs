@@ -577,11 +577,12 @@ internal sealed unsafe class Hunter
     /// On the way to the enemy: mounted (riding or flying) when it is far and nothing attacks, decided once so the trip's mode
     /// stays the same while it follows the enemy, with a limit that grows with the way.
     /// </summary>
-    private void StartApproach(IBattleNpc mob, bool defend)
+    /// <param name="mount">Mounted whatever the distance: the way on foot led nowhere.</param>
+    private void StartApproach(IBattleNpc mob, bool defend, bool mount = false)
     {
         var distance = Services.Objects.LocalPlayer is { } me ? Vector3.Distance(me.Position, mob.Position) : 0f;
-        // Already riding counts as able to mount: the roulette is not usable while mounted.
-        mountUp = ComboChain.MountToHunt(distance, Travel.CanMountNow || Services.Condition[ConditionFlag.Mounted], defend || engagement.Defending, Services.Condition[ConditionFlag.InCombat]);
+        // Already riding is its own case: the roulette is not usable while mounted.
+        mountUp = mount || ComboChain.MountToHunt(distance, Range(mob), Services.Condition[ConditionFlag.Mounted], Travel.CanMountNow, defend || engagement.Defending, Services.Condition[ConditionFlag.InCombat]);
         var times = Navigator.TimesIn(Services.ClientState.TerritoryType);
         approachFor = ComboChain.ApproachLimit(distance, mountUp, times.MountSeconds, times.RideSpeed);
         // Each mounted approach ends with its own dismount.
@@ -617,6 +618,12 @@ internal sealed unsafe class Hunter
             return;
         }
         if (HandedOver(asked: nextMove != default)) return;
+        if (!mountUp && ComboChain.MountAfterAll(distance, noWay: nextMove != default && !Navigator.Busy && Navigator.Failure is { Retryable: false, ByPlayer: false },
+                DateTime.UtcNow - stepSince, Travel.CanMountNow, engagement.Defending, c[ConditionFlag.InCombat]))
+        {
+            StartApproach(mob, false, mount: true);
+            return;
+        }
         // Provenance's own navigation couldn't make the walk it was given: that is the answer, not another walk. For an attacker,
         // whose leaving ends the hunt, the walk is asked for again a while first.
         if (nextMove != default && !Navigator.Busy && Navigator.Failure is { Retryable: false } navWhy

@@ -58,16 +58,31 @@ public static class ComboChain
         return (RefusalMove.Face, 0);
     }
 
-    /// <summary>An enemy farther than this (yalms) is mounted up for by the hunter (<see cref="MountToHunt"/>); nearer, mounting costs more than it saves.</summary>
+    /// <summary>
+    /// More than this to run (yalms) and the hunter mounts up (<see cref="MountToHunt"/>). Mount, take-off, landing and dismount take
+    /// 7 to 8 s of an approach whatever its length, in which it runs about 40.
+    /// </summary>
     public const float HuntMountFrom = 40f;
+
+    /// <summary>A run to an enemy that is still far off after this long leads round something: 40 yalms take 7 s.</summary>
+    private static readonly TimeSpan RunAtMost = TimeSpan.FromSeconds(12);
 
     /// <summary>
     /// Whether the hunter mounts up to go for an enemy (riding or flying, as the trip finds quicker; a flight lands beside it):
     /// only a far one, only when the character can mount now, and not while something attacks the character or its chocobo
     /// or it is in a fight (no mount then), when it goes straight at it on foot.
     /// </summary>
-    public static bool MountToHunt(float distance, bool canMount, bool defending, bool inCombat)
-        => distance > HuntMountFrom && canMount && !defending && !inCombat;
+    /// <param name="reach">From where the job strikes: a run ends there, a mounted approach beside the enemy.</param>
+    /// <param name="mounted">In the saddle already: staying there costs nothing, so the whole distance counts.</param>
+    public static bool MountToHunt(float distance, float reach, bool mounted, bool canMount, bool defending, bool inCombat)
+        => (mounted ? distance : distance - reach) > HuntMountFrom && (mounted || canMount) && !defending && !inCombat;
+
+    /// <summary>
+    /// The approach on foot leads nowhere (<paramref name="noWay"/>, or <paramref name="onFoot"/> for a while and still far off): the
+    /// mount after all, whose flight gets to a ledge or over a wall.
+    /// </summary>
+    public static bool MountAfterAll(float distance, bool noWay, TimeSpan onFoot, bool canMount, bool defending, bool inCombat)
+        => (noWay || onFoot >= RunAtMost) && MountToHunt(distance, reach: 0, mounted: false, canMount, defending, inCombat);
 
     /// <summary>The least time an approach may take (the limit on foot), and the most however far the ride or flight.</summary>
     public static readonly TimeSpan ApproachLeast = TimeSpan.FromSeconds(45), ApproachMost = TimeSpan.FromSeconds(90);
