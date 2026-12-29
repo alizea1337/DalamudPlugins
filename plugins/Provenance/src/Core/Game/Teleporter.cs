@@ -227,6 +227,28 @@ internal static unsafe class Teleporter
     }
 
     /// <summary>
+    /// The attuned aethernet stops in an area that are reached from a main aetheryte outside it (a town's gates to the fields, a town's
+    /// other half), each with that aetheryte, unlocked.
+    /// </summary>
+    public static List<(Destination Main, uint Shard)> StopsFromOutside(uint territoryId)
+    {
+        var found = new List<(Destination, uint)>();
+        var ui = UIState.Instance();
+        if (ui == null) return found;
+        var sheet = Services.Data.GetExcelSheet<Aetheryte>();
+        List<Destination>? unlocked = null;
+        foreach (var shard in sheet.Where(a => !a.IsAetheryte && a.Territory.RowId == territoryId && a.AethernetName.RowId != 0 && a.AethernetGroup != 0))
+        {
+            if (!ui->IsAetheryteUnlocked(shard.RowId)) continue;
+            var main = sheet.FirstOrDefault(a => a.IsAetheryte && a.AethernetGroup == shard.AethernetGroup);
+            if (main.RowId == 0 || main.Territory.RowId == territoryId) continue;
+            unlocked ??= Unlocked();
+            if (unlocked.FirstOrDefault(d => d.AetheryteId == main.RowId) is { } dest) found.Add((dest, shard.RowId));
+        }
+        return found;
+    }
+
+    /// <summary>
     /// A town's aethernet in a zone, for the hop choice (<see cref="Logic.Nav.Move.AethernetChoice"/>): its main aetheryte and shards whose
     /// crystal's place is known, attuned or not (a quicker hop over one not attuned is named in the log), and its gates to the fields, which
     /// have no crystal (the sheet's <c>Invisible</c>). Empty outside towns.

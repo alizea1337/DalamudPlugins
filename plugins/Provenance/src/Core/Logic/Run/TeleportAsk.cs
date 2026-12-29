@@ -129,7 +129,9 @@ public sealed class TeleportAsk
             return float.IsFinite(s) || excludeBlocked && float.IsPositiveInfinity(s) ? new TravelTime(s, TravelSource.Map) : null;
         };
         var fromTable = table is { IsCompletedSuccessfully: true, Result: { } shipped } ? TravelTimes.TableAmong(options, shipped) : null;
-        var timeFrom = TravelTimes.InOrder(fromMap, fromTable, TravelTimes.StraightTo(goal, times, mayFly, mayMount));
+        var known = TravelTimes.InOrder(fromMap, fromTable, TravelTimes.StraightTo(goal, times, mayFly, mayMount));
+        // A way in from outside the zone is only an extra: where the map answered, none it found no way on from is held against the rest.
+        Func<TeleportOption, TravelTime?> timeFrom = o => o.Then != null && map != null ? fromMap!(o) : known(o);
         TravelTime? without = null;
         if (here is { } me)
         {

@@ -265,6 +265,16 @@ internal sealed unsafe partial class Travel
     private float spotWalkRise;
     /// <summary>The area has no aetheryte of its own; a teleport can't restart the trip.</summary>
     private bool aethernetOnly;
+    /// <summary>
+    /// The zone is entered from outside, chosen as quicker than by its own aetherytes (<see cref="WaysIn"/>): should it fail, the trip goes
+    /// on as it would have without (<see cref="GoTheUsualWay"/>).
+    /// </summary>
+    private bool fromOutside;
+    /// <summary>The ways in from outside the zone aren't weighed (again) on this trip.</summary>
+    private bool outsideShut;
+    /// <summary>The ways in from outside, once the shipped table has said how long the walks to the zone lines take.</summary>
+    private System.Threading.Tasks.Task<List<TeleportOption>>? waysIn;
+    private double waysInUntil;
     private int tries;
     /// <summary>When the aethernet window was first seen open on this try.</summary>
     private DateTime listSince;
@@ -654,6 +664,8 @@ internal sealed unsafe partial class Travel
         hopTalkAt = double.NaN;
         mainCrystal = false;
         aethernetOnly = false;
+        fromOutside = outsideShut = false;
+        waysIn = null;
         walkWider = false;
         crystalTrip?.Cancel();
         crystalTrip = null;
@@ -711,16 +723,108 @@ internal sealed unsafe partial class Travel
             case ReachWay.Teleport:
                 Enter(State.Teleporting);
                 return;
-            case ReachWay.Aethernet when Teleporter.AethernetRoute(territory, approx) is { } r:
+            // Only the aethernet leads there, or a walk over a zone line next door: weighed by time as well.
+            case ReachWay.Aethernet when MayComeFromOutside && Borders.Table.Into(territory).Any():
                 aethernetOnly = true;
-                hopped = true;
-                StartHop(r.Main.TerritoryId, r.Main.AetheryteId, r.Shard);
+                Enter(State.Teleporting);
+                return;
+            case ReachWay.Aethernet when StartNearestHop():
                 return;
             case ReachWay.Border:
                 StartBorders(borderRoute!, "no unlocked aetheryte or shard leads there");
                 return;
         }
         FailToReach(ToUnlock(useAethernet) ?? (useAethernet ? L($"No unlocked aetheryte or aethernet shard leads to {Place(territory)}.") : L($"No unlocked aetheryte leads directly to {Place(territory)}.")));
+    }
+
+    /// <summary>By the town's aetheryte and the attuned stop nearest the goal; false where none leads into the zone.</summary>
+    private bool StartNearestHop()
+    {
+        if (Teleporter.AethernetRoute(territory, approx) is not { } r) return false;
+        aethernetOnly = true;
+        hopped = true;
+        StartHop(r.Main.TerritoryId, r.Main.AetheryteId, r.Shard);
+        return true;
+    }
+
+    /// <summary>
+    /// The trip may enter the zone from outside where that is quicker: not a direct trip, one of another plugin's (its gil limit was set
+    /// for the usual way), one that keeps its quest mount, nor a leg of another trip.
+    /// </summary>
+    private bool MayComeFromOutside => !outsideShut && border.MayHop && !PlainLeg && !border.NoBorders && !NoShards && !HoldTeleportsToGil && !KeepMount && !OnFoot;
+
+    /// <summary>
+    /// The ways into the zone from outside it (<see cref="WaysIn"/>): by every attuned stop of a town's aethernet in it, and over every zone
+    /// line from an area next door with an unlocked aetheryte, each at what its teleport costs. The game is read here, the table off the frame.
+    /// </summary>
+    private System.Threading.Tasks.Task<List<TeleportOption>> AskWaysIn()
+    {
+        var me = Services.Objects.LocalPlayer?.Position;
+        var here = Services.ClientState.TerritoryType;
+        var times = Navigator.TimesIn(territory);
+        var found = new List<TeleportOption>();
+        foreach (var (main, shard) in Teleporter.StopsFromOutside(territory))
+        {
+            if (Teleporter.Position(shard) is not { } at) continue;
+            var option = Options([main])[0];
+            // In that town already: no teleport, but the way to its aetheryte.
+            float? toCrystal = main.TerritoryId == here && me is { } stands && option.At is { } crystal
+                ? Vector2.Distance(new(stands.X, stands.Z), new(crystal.X, crystal.Z)) : null;
+            found.Add(option with
+            {
+                Name = $"{main.Name} > {Teleporter.AethernetName(shard)}", At = at, Gil = toCrystal == null ? option.Gil : 0,
+                Then = WaysIn.ByHop(shard, times, toCrystal),
+            });
+        }
+        var walks = new List<(ZoneBorder Line, List<TeleportOption> NextDoor, System.Threading.Tasks.Task<Func<TeleportOption, TravelTime?>?> Times)>();
+        foreach (var line in Borders.Table.Into(territory))
+            if (MayMount && Nav.OwnNavigator.MayRideIn(line.Territory) && Options(Aetherytes(line.Territory)) is { Count: > 0 } nextDoor)
+                walks.Add((line, nextDoor.Select(o => o with { Name = $"{o.Name} > zone line" }).ToList(),
+                    Nav.ShippedTravelTimes.To(line.Territory, line.At, !NoFly && MayFlyIn(line.Territory))));
+        return WaysIn.WithLines(found, walks);
+    }
+
+    /// <summary>Into the zone from outside it, the quickest way there is.</summary>
+    private void ComeFromOutside(TeleportOption way, WayOn then)
+    {
+        // The zone's own aetherytes were weighed with it: not again on arriving.
+        inZoneAsked = true;
+        fromOutside = true;
+        var ownCrystals = !aethernetOnly;
+        if (then.Line is { } line) StartBorders(new BorderRoute([line]), "quicker than by the zone's own aetherytes");
+        else
+        {
+            hopped = true;
+            StartHop(Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Aetheryte>().GetRow(way.Id).Territory.RowId, way.Id, then.Shard);
+        }
+        // The rescue from one of them stays.
+        aethernetOnly = !ownCrystals;
+    }
+
+    /// <summary>
+    /// The way in from outside didn't work (a stop or a line that isn't open to the character): once more from where it stands, by the
+    /// zone's own aetherytes or whatever led there without it. False where that isn't what the trip was doing.
+    /// </summary>
+    private bool GoTheUsualWay(string why)
+    {
+        if (!fromOutside) return false;
+        fromOutside = false;
+        outsideShut = true;
+        Note($"{what}: the way in from outside the zone didn't work ({why}); going the usual way");
+        crystalTrip?.Cancel();
+        crystalTrip = null;
+        Navigator.Stop();
+        walkingTo = null;
+        hopFrom = hopTo = 0;
+        hopTalkAt = double.NaN;
+        border.Route = null;
+        teleportTo = null;
+        inZoneAsked = false;
+        if (Services.ClientState.TerritoryType == territory) { Enter(State.WaitingForMap, 90); return true; }
+        if (aethernetOnly) return StartNearestHop();
+        hopped = false;
+        Enter(State.Teleporting);
+        return true;
     }
 
     /// <summary>What the character has to attune to before a trip gets into the goal's zone; null when that isn't known.</summary>
@@ -888,8 +992,11 @@ internal sealed unsafe partial class Travel
         }
     }
 
+    /// <summary>A walk to a crystal for another trip: it goes by the zone's own aetherytes, whatever is quicker.</summary>
+    private bool PlainLeg { get; init; }
+
     /// <summary>The trip to a crystal, which never hops. It leaves this trip's other options (no flying, no shards …) out on purpose.</summary>
-    private Travel CrystalWalk() => new() { hopped = true, NoPaidLinks = NoPaidLinks, HoldTeleportsToGil = HoldTeleportsToGil, AllowRecoveryTeleport = AllowRecoveryTeleport };
+    private Travel CrystalWalk() => new() { hopped = true, PlainLeg = true, NoPaidLinks = NoPaidLinks, HoldTeleportsToGil = HoldTeleportsToGil, AllowRecoveryTeleport = AllowRecoveryTeleport };
 
     /// <summary>Walk (or teleport) to a crystal, then take the aethernet to a shard.</summary>
     /// <param name="optional">A shortcut inside the zone: when the hop doesn't work, the trip walks (<see cref="hopOptional"/>).</param>
@@ -997,6 +1104,7 @@ internal sealed unsafe partial class Travel
                 {
                     StoppedByPlayer = crystalTrip.StoppedByPlayer;
                     if (crystalTrip.SteeringConflict) FailSteeringConflict(crystalTrip.Failure!);
+                    else if (crystalTrip.SpotOutOfReach && GoTheUsualWay(crystalTrip.Failure!)) return;
                     else if (crystalTrip.SpotOutOfReach)
                         FailToReach(L($"Couldn't get to the border of {Place(line.To)}: {crystalTrip.Failure}"), crystalTrip.PassingRefusal, crystalTrip.RescueWasHeld);
                     else Fail(crystalTrip.Failure!);
@@ -1053,6 +1161,7 @@ internal sealed unsafe partial class Travel
                 if (DateTime.UtcNow > deadline)
                 {
                     Navigator.Stop();
+                    if (GoTheUsualWay("the area didn't change at the zone line")) return;
                     FailToReach(L($"Reached the border of {Place(line.To)}, but the area didn't change (the way may not be open to you yet)."));
                 }
                 return;
@@ -1071,10 +1180,12 @@ internal sealed unsafe partial class Travel
                 }
                 if (ClearsHeldTeleport()) return;
                 var dest = TeleportDestination(out var noMappedRoute);
+                // Another way into the zone was chosen, and has begun.
+                if (Current != State.Teleporting) return;
                 if (dest == null)
                 {
-                    // The teleport choice is waiting for the map's times (a bounded wait, TeleportAsk.MapWait).
-                    if (teleportAsk != null) { Status = L($"Choosing the aetheryte in {Place(territory)}"); return; }
+                    // The teleport choice is waiting for the table's and the map's times (a bounded wait each, TeleportAsk.MapWait).
+                    if (teleportAsk != null || waysIn != null) { Status = L($"Choosing the aetheryte in {Place(territory)}"); return; }
                     FailToReach(ToUnlock(border.MayHop) ?? L($"No unlocked aetheryte leads to {Place(territory)}."));
                     return;
                 }
@@ -2231,23 +2342,34 @@ internal sealed unsafe partial class Travel
         if (forceTeleport) return Rescue();
         var unlocked = Aetherytes(territory);
         unlocked.RemoveAll(d => d.AetheryteId == noWayFrom);
-        if (unlocked.Count == 0) return Teleporter.NearestTo(territory, before);
+        // No aetheryte of its own, but ways in from outside (aethernetOnly, set by GoTo) to choose from.
+        if (unlocked.Count == 0 && !aethernetOnly) return Teleporter.NearestTo(territory, before);
         var guess = new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y);
         if (teleportAsk == null)
         {
             // Weighing takes seconds, and an answer given meanwhile to a teleport already held back would be cancelled: on with that one.
             // Not for another plugin's trip, whose gil limit may rule it out where a cheaper aetheryte would do.
             if (!HoldTeleportsToGil && unlocked.FirstOrDefault(Teleporter.HoldsBack) is { } held) return teleportTo = held;
+            List<TeleportOption> outside = [];
+            if (MayComeFromOutside)
+            {
+                if (waysIn == null) (waysIn, waysInUntil) = (AskWaysIn(), Seconds + TeleportAsk.MapWait);
+                if (!waysIn.IsCompleted && Seconds < waysInUntil) return null;
+                if (waysIn.IsCompletedSuccessfully) outside = waysIn.Result;
+            }
+            waysIn = null;
             var mayFly = !NoFly && !OnFoot && MayFlyIn(territory);
             // The shipped table's times are ridden: left out where the trip won't ride (a town), its straight lines walked there.
             var mayRide = MayMount && Nav.OwnNavigator.MayRideIn(territory);
-            teleportAsk = TeleportAsk.ToAnotherZone(Options(unlocked), guess, Navigator.TimesIn(territory), mayFly, MapTimes(guess, mayFly),
+            teleportAsk = TeleportAsk.ToAnotherZone([.. Options(unlocked), .. outside], guess, Navigator.TimesIn(territory), mayFly, MapTimes(guess, mayFly),
                 mayRide ? ShippedTimes(guess, mayFly) : null, Seconds, mayRide, HoldTeleportsToGil ? Spendable : GameState.BagCount(1));
         }
         if (teleportAsk.Tick(Seconds) is not { } pick) return null;
         Note($"{what}: {teleportAsk.Line}{(HoldTeleportsToGil && GilLeft?.Invoke() is { } left ? $" (held to the {left} gil left under the limit)" : "")}");
         noMappedRoute = teleportAsk.NoMappedRoute;
         teleportAsk = null;
+        if (pick.Chosen is { Then: { } then } way) { ComeFromOutside(way, then); return null; }
+        if (unlocked.Count == 0 && StartNearestHop()) return null;
         teleportTo = pick.Chosen is { } chosen ? unlocked.FirstOrDefault(d => d.AetheryteId == chosen.Id) : null;
         return teleportTo ??= Teleporter.NearestTo(territory, before);
     }
@@ -2302,6 +2424,7 @@ internal sealed unsafe partial class Travel
         if (crystalTrip?.StoppedByPlayer == true) StoppedByPlayer = true;
         // Refused only because an earlier teleport's ticket question is still open, the walk across the zone line needs none.
         var over = StoppedByPlayer || crystalTrip is { TicketFailure: not null, heldByTicket: false } || crystalTrip?.castBrokenOff == true;
+        if (!over && !hopOptional && GoTheUsualWay(why)) return;
         var here = Services.ClientState.TerritoryType;
         var atCrystal = crystalTrip == null || here == crystalTrip.territory;
         var route = over || hopOptional || border.NoBorders ? null

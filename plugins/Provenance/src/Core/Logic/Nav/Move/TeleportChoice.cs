@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Text;
+using Provenance.Core.Logic.Nav.Links;
 
 namespace Provenance.Core.Logic.Nav.Move;
 
@@ -26,6 +27,23 @@ public sealed record TeleportOption(uint Id, string Name, Vector3? At, long Gil,
 {
     /// <summary>The gil that goes: what a gil limit and the bags are held against.</summary>
     public long Fee => ByTicket ? 0 : Gil;
+
+    /// <summary>Set where it leads into the goal's zone from outside it: what comes between it and <see cref="At"/>, where the character then comes out.</summary>
+    public WayOn? Then { get; init; }
+}
+
+/// <summary>
+/// The way on from an aetheryte outside the goal's zone: by a town's aethernet to a stop in it (<paramref name="Shard"/>, a gate to the fields),
+/// or on foot over a zone line (<paramref name="Line"/>). <paramref name="Seconds"/>: from standing at the aetheryte to coming out in the
+/// goal's zone; less than nothing where the character stands in that town already and saves the teleport.
+/// </summary>
+public sealed record WayOn(uint Shard, ZoneBorder? Line, float Seconds)
+{
+    /// <summary>
+    /// What it has to save over the quickest way by the zone's own aetherytes: a hop is one more loading screen, a line a walk through
+    /// another zone that no map was asked about.
+    /// </summary>
+    public float MustSave => Line == null ? 5f : 15f;
 }
 
 /// <summary>
@@ -110,7 +128,7 @@ public static class TeleportChoice
                 considered.Add(new TeleportConsidered(option, time, null, $"no way from there ({TeleportPick.Name(time.Source)})"));
                 continue;
             }
-            var seconds = teleportSeconds + time.Seconds;
+            var seconds = teleportSeconds + time.Seconds + (option.Then?.Seconds ?? 0);
             string? leftOut = null;
             if (without is { } w)
             {
@@ -123,6 +141,7 @@ public static class TeleportChoice
             for (var i = 0; i < considered.Count; i++)
                 if (considered[i] is { Seconds: not null } c && c.Option.Fee > bags)
                     considered[i] = c with { LeftOut = FormattableString.Invariant($"costs more than the {bags} gil in the bags") };
+        LeaveOutWaysOn(considered);
         var open = considered.Where(c => c.Seconds != null && c.LeftOut == null).ToList();
         TeleportOption? chosen = null;
         if (open.Count > 0)
@@ -132,8 +151,32 @@ public static class TeleportChoice
                 .First().Option;
         }
         // Another zone with no time known for any aetheryte: the cheapest, as before there were times (the trip can't get there otherwise).
-        else if (without == null && options.Count > 0 && considered.All(c => c.Time == null)) chosen = options.MinBy(o => o.Gil);
+        else if (without == null && options.Count > 0 && considered.All(c => c.Time == null || c.Option.Then != null)) chosen = options.Where(o => o.Then == null).MinBy(o => o.Gil);
         return new TeleportPick(chosen, considered, teleportSeconds, without, without != null ? gilLeft : null);
+    }
+
+    /// <summary>
+    /// The ways in from outside the zone that don't save enough over the quickest by its own aetherytes (<see cref="WayOn.MustSave"/>): all
+    /// of them where no time is known from an aetheryte of its own. Where the zone has none of its own the hops need save nothing, and a
+    /// line is held against the quickest hop.
+    /// </summary>
+    private static void LeaveOutWaysOn(List<TeleportConsidered> considered)
+    {
+        var own = considered.Where(c => c.Option.Then == null).ToList();
+        for (var i = 0; i < considered.Count; i++)
+        {
+            if (considered[i] is not { Seconds: { } seconds, LeftOut: null, Option.Then: { } then } way) continue;
+            var against = own.Count > 0 ? own : then.Line == null ? [] : considered.Where(c => c.Option.Then is { Line: null }).ToList();
+            if (against.Count == 0) continue;
+            string? why = null;
+            if (against.All(c => c.Time == null)) why = "no travel time known by the usual way";
+            else
+            {
+                var usual = against.Where(c => c.LeftOut == null && c.Seconds != null).Select(c => c.Seconds!.Value).DefaultIfEmpty(float.PositiveInfinity).Min();
+                if (seconds > usual - then.MustSave) why = FormattableString.Invariant($"saves {usual - seconds:0} s, under {then.MustSave:0}");
+            }
+            if (why != null) considered[i] = way with { LeftOut = why };
+        }
     }
 
     /// <summary>
@@ -178,7 +221,14 @@ public static class TravelTimes
 
     /// <summary>The straight line from an aetheryte (across: the height of a map marker isn't known) to <paramref name="goal"/>.</summary>
     public static Func<TeleportOption, TravelTime?> StraightTo(Vector3 goal, TripTimeModel times, bool mayFly, bool mayMount = true)
-        => option => option.At is { } at ? new TravelTime(Straight(Across(at, goal), times, mayFly, mayMount), TravelSource.Straight) : null;
+        => option => option.At is { } at
+            ? new TravelTime(Straight(Across(at, goal), times, mayFly, mayMount) * (option.Then != null && !mayFly ? Winding : 1), TravelSource.Straight) : null;
+
+    /// <summary>
+    /// On the ground a way is this much longer than its straight line (a starting value): counted for the ways in from outside the zone,
+    /// which nothing has measured, as they are held against its aetherytes' measured ones.
+    /// </summary>
+    public const float Winding = 1.4f;
 
     /// <summary>
     /// A trip of <paramref name="yalms"/> in a straight line, by the time model: on foot under <see cref="TripPlanner.RideFrom"/> or where riding
