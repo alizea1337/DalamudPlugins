@@ -1963,24 +1963,18 @@ public class NavMoveDriverTests
     // The way kept for a node seen where its marker is: what still has to be worked out again.
     private static GoResult NodeSeen(Vector3 wayEnd, Vector3 node)
     {
-        var marker = 60 * Vector3.UnitZ;
-        var request = Request(Vector3.Zero, marker, 1.8f) with { Floor = RouteFloor.Nearby };
-        var driver = new TripDriver();
-        driver.Go(request, Zone, 0);
-        driver.Planned(Walk(Vector3.Zero, wayEnd), 0);
-        driver.Tick(new NavWorld(new TripSense(0, Vector3.Zero, 0, false, false, false, false), Zone));
-        return driver.Go(request with { To = node, Floor = RouteFloor.Exact }, Zone, 2 * Frame).Result;
+        var (driver, marker) = TowardsNode(Walk(Vector3.Zero, wayEnd), NodeMarker);
+        return driver.Go(Seen(marker, node), Zone, Frame).Result;
     }
 
     [Fact]
     public void ANodeSeenWellAboveItsMarkerOrTheEndOfTheWayIsSearchedFor()
     {
-        var marker = 60 * Vector3.UnitZ;
-        Assert.Equal(GoResult.Same, NodeSeen(marker, marker + 1.5f * Vector3.UnitY));
+        Assert.Equal(GoResult.Same, NodeSeen(NodeMarker, NodeMarker + 1.5f * Vector3.UnitY));
         // Straight above the marker, within what a walk may end below its goal: still another place than the marker's.
-        Assert.Equal(GoResult.Retargeted, NodeSeen(marker, marker + 2.5f * Vector3.UnitY));
+        Assert.Equal(GoResult.Retargeted, NodeSeen(NodeMarker, NodeMarker + 2.5f * Vector3.UnitY));
         // Near the marker, but the way ends too far below the node.
-        Assert.Equal(GoResult.Retargeted, NodeSeen(marker - 2 * Vector3.UnitY, marker + 1.5f * Vector3.UnitY));
+        Assert.Equal(GoResult.Retargeted, NodeSeen(NodeMarker - 2 * Vector3.UnitY, NodeMarker + 1.5f * Vector3.UnitY));
     }
 
     [Fact]
