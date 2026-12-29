@@ -72,6 +72,8 @@ internal sealed unsafe class Homecoming
     private DateTime clickedAt;
     /// <summary>Since when a Yes/No the trip didn't open has stood in the way.</summary>
     private DateTime foreignSince;
+    /// <summary>The door's own question was up with Yes greyed out when last looked at.</summary>
+    private bool yesHeld;
     /// <summary>A question this soon after the trip's own click came from it.</summary>
     private static readonly TimeSpan OwnQuestionWithin = TimeSpan.FromSeconds(5);
     /// <summary>How long a window the trip didn't open may stand in the way before the trip stops.</summary>
@@ -122,6 +124,7 @@ internal sealed unsafe class Homecoming
         loadingSince = default;
         clickedAt = default;
         foreignSince = default;
+        yesHeld = false;
         stillWanted = null;
         FloorCheckTimedOut = MissedFloor = Dropped = PlaceUnavailable = false;
         CancelNote = "";
@@ -613,10 +616,16 @@ internal sealed unsafe class Homecoming
         Status = L("Going inside");
         if (AwaitEntry()) return;
         // A home that can't be entered: a trip to its summoning bell goes on to the city's.
-        if (DateTime.UtcNow >= deadline) { Unavailable(L("The door didn't open in time.")); return; }
+        if (DateTime.UtcNow >= deadline)
+        {
+            Unavailable(yesHeld ? L("The door's question stayed open with Yes greyed out, so your character couldn't go in.") : L("The door didn't open in time."));
+            return;
+        }
         // The entrance's menu entry is a callback: never while the game has scene tasks pending.
         if (Scene.Busy) { Wait(0.3); return; }
         var answer = PlaceDoors.AnswerQuestion(s.Kind == PlaceKind.Apartment ? PlaceDoors.IsApartmentQuestion : PlaceDoors.IsHouseQuestion, FromOurClick);
+        if (answer == DoorAnswer.Held && !yesHeld) DebugLog.Write("travel", "trip back: the door's question is up with Yes greyed out; waiting until it can be pressed");
+        yesHeld = answer == DoorAnswer.Held;
         if (answer == DoorAnswer.NotOurs) { WaitOutForeign(); return; }
         if (answer == DoorAnswer.Unclickable) { Fail(PlaceDoors.UnclickableReason); return; }
         if (answer == DoorAnswer.Yes) { Wait(1); return; }

@@ -2879,6 +2879,7 @@
  "The delivery goal changed. Start again to use the new goal.": "Das Lieferziel hat sich geändert. Starte erneut, um das neue Ziel zu nutzen.",
  "The door didn't open (no access to this house any more?).": "Die Tür hat sich nicht geöffnet (kein Zutritt mehr zu diesem Haus?).",
  "The door didn't open in time.": "Die Tür hat sich nicht rechtzeitig geöffnet.",
+ "The door's question stayed open with Yes greyed out, so your character couldn't go in.": "Die Frage an der Tür blieb offen und „Ja“ war ausgegraut, daher konnte dein Charakter nicht hineingehen.",
  "The door showed a menu instead of asking to enter.": "Die Tür zeigte ein Menü, statt zu fragen, ob du eintreten willst.",
  "The drone launch on {0} could not be confirmed. Check your map and modules under Extras.": "Der Drohnenstart auf {0} ließ sich nicht bestätigen. Prüfe deine Karte und die Module unter Extras.",
  "The drone module count changed after purchase. Check your modules and map before starting another search.": "Die Zahl der Drohnenmodule hat sich nach dem Kauf geändert. Prüfe deine Module und die Karte, bevor du eine weitere Suche startest.",
