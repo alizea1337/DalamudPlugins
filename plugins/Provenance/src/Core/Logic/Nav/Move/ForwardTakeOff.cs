@@ -121,7 +121,7 @@ internal static class ForwardTakeOff
             var reached = spot + d * hop;
             if (maps.Lift(reached + Vector3.UnitY, AirMode.Fly) is not { } free || Flat(free - reached).Length() > LiftAcross
                 || free.Y - over.Y > hop * MathF.Tan(told) || !maps.AirTurnClear(over, free)) return null;
-            if (!GroundUnderHop(maps, spot, d, hop)) return null;
+            if (GroundUnderHop(maps, spot, d, hop) == null) return null;
             lift = free;
         }
         foreach (var length in Lengths)
@@ -165,21 +165,21 @@ internal static class ForwardTakeOff
     private const float HopStep = 1f;
 
     /// <summary>
-    /// Whether there is walkable ground all along the way a forward take-off covers before the mount flies (<paramref name="hop"/> yalms
-    /// from <paramref name="spot"/>), followed a yalm at a time, each within <see cref="HopStep"/> of the one before: a Manual hop whose
-    /// follow-up the game refuses comes down on it, so it must never lead off a cliff's edge or a ledge. A slope, a kerb or a low step it
-    /// hops over is ground too.
+    /// The height of the ground where a forward take-off's hop ends (<paramref name="hop"/> yalms from <paramref name="spot"/>); null unless
+    /// there is walkable ground all along the way there, followed a yalm at a time, each within <see cref="HopStep"/> of the one before: a
+    /// Manual hop whose follow-up the game refuses comes down on it, so it must never lead off a cliff's edge or a ledge. A slope, a kerb or a
+    /// low step it hops over is ground too.
     /// </summary>
-    private static bool GroundUnderHop(ITripMaps maps, Vector3 spot, Vector3 d, float hop)
+    internal static float? GroundUnderHop(ITripMaps maps, Vector3 spot, Vector3 d, float hop)
     {
         var height = spot.Y;
         for (var along = HopProbe; along < hop + HopProbe; along += HopProbe)
         {
             var at = (spot + d * MathF.Min(along, hop)) with { Y = height };
-            if (maps.WallDistance(at, RunClearance) is not { } under || MathF.Abs(under.At.Y - height) > HopStep) return false;
+            if (maps.WallDistance(at, RunClearance) is not { } under || MathF.Abs(under.At.Y - height) > HopStep) return null;
             height = under.At.Y;
         }
-        return true;
+        return height;
     }
 
     /// <summary>

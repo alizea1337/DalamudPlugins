@@ -10,14 +10,16 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// Another start for a flight found (<paramref name="Leg"/>: the flight with it), better than the planned one but through air the flight map
 /// doesn't call free: taken only where the game's own collision shows a mount's body room along <paramref name="Unproven"/>.
 /// </summary>
-internal sealed record FlightStart(TripLeg Leg, IReadOnlyList<Vector3> Unproven)
+/// <param name="Strays">Ways a mount may take instead of the line, climbing less or more than expected: its outline has to be clear along them too.</param>
+internal sealed record FlightStart(TripLeg Leg, IReadOnlyList<Vector3> Unproven, IReadOnlyList<(Vector3 From, Vector3 To)> Strays)
 {
     /// <summary>The ground map has open ground under all of it: no narrow tip stands up into it that thin rays may pass.</summary>
     public bool Open { get; init; }
 
     /// <param name="crossesSolid">Whether the straight line between two points goes through anything solid in the game.</param>
     public bool Clear(Func<Vector3, Vector3, bool> crossesSolid)
-        => BodyRoom.RoomToComeRound(Unproven[1], Unproven[2], crossesSolid)
+        => Strays.All(s => BodyRoom.Outline(s.From, s.To, crossesSolid))
+            && (Leg.Ramp != null || BodyRoom.RoomToComeRound(Unproven[1], Unproven[2], crossesSolid))
             && (Open || Enumerable.Range(2, Unproven.Count - 2).All(i => BodyRoom.NothingUnder(Unproven[i - 1], Unproven[i], crossesSolid)))
             && BodyRoom.Clear(Unproven, crossesSolid);
 }
@@ -25,7 +27,8 @@ internal sealed record FlightStart(TripLeg Leg, IReadOnlyList<Vector3> Unproven)
 /// <summary>
 /// The free point nearest a character beside a rock or a wall lies to one side (the flight map's columns are two yalms wide and keep a whole
 /// column off anything solid), so the mount hopped aside to it and often came back over where it stood. Worked out here, after the flight
-/// itself: straight up over the character and on from there into the line found. The planned start stays for where none of these is clear.
+/// itself: on the move (<see cref="ForwardTakeOff"/>, whose own check needs the lowest free air of the flight map all the way), else straight
+/// up over the character, and on from there into the line found. The planned start stays for where none of these is clear.
 /// </summary>
 internal static class FlightStarts
 {
@@ -37,23 +40,68 @@ internal static class FlightStarts
     private const float JoinWithin = 30f;
     /// <summary>From one of these distances on, the way to that corner has to be free on the flight map again; up to it the game is asked.</summary>
     private static readonly float[] ProvenFrom = [3f, 6f, 9f, 12f, 16f];
-    /// <summary>At most this many starts are offered: each asks the game for some hundred rays in one frame.</summary>
+    /// <summary>At most this many starts of a kind are offered: each asks the game for some hundred rays in one frame.</summary>
     private const int Most = 4;
     /// <summary>The way up is asked for from this high over the ground: lower, the ground the character stands on would be in it.</summary>
     private const float OffTheGround = 1f;
 
+    /// <summary>A take-off on the move is expected to be off the ground by this much where its way along the ground ends (1.7 to 2.2 yalms measured).</summary>
+    private const float HopHeight = 1.8f;
+    /// <summary>A take-off on the move climbs at most this far over the line it joins, not up only to come down again.</summary>
+    private const float OverTheLine = 1f;
+
     public static IReadOnlyList<FlightStart> Of(ITripMaps maps, TripLeg flight, TripTimeModel times)
+        => flight is { Kind: LegKind.Fly, Mode: AirMode.Fly, Ramp: null, Points.Count: > 2 }
+            ? [.. OnTheMove(maps, flight, times).Take(Most), .. StraightUp(maps, flight)]
+            : [];
+
+    /// <summary>
+    /// Riding on from the jump, up a ramp towards the line's corner and on to it: over the ground's own height, not the flight map's lowest
+    /// free air. The ground map says there is ground all along the hop, the game's collision whether there is room.
+    /// </summary>
+    private static IEnumerable<FlightStart> OnTheMove(ITripMaps maps, TripLeg flight, TripTimeModel times)
     {
         var p = flight.Points;
-        if (flight is not { Kind: LegKind.Fly, Mode: AirMode.Fly, Ramp: null } || p.Count < 3 || Across(p[0], p[1]) < AsideFrom) return [];
+        var hop = MathF.Max(0, times.TakeOffYalms);
+        var climb = Math.Clamp(times.ClimbDegrees, TripTimeModel.LeastClimbDegrees, TripTimeModel.MostClimbDegrees) * MathF.PI / 180f;
+        var told = MathF.Min(climb + ForwardTakeOff.ClimbExtraDegrees * MathF.PI / 180f, 80f * MathF.PI / 180f);
+        uint? creep = null;
+        foreach (var join in Joins(flight))
+        {
+            var d = p[join] - p[0] with { Y = p[join].Y };
+            var room = d.Length();
+            if (room < hop + ForwardTakeOff.Lengths[^1]) continue;
+            d /= room;
+            if (ForwardTakeOff.GroundUnderHop(maps, p[0], d, hop) is not { } ground || !maps.GroundPathClear([p[0], (p[0] + d * hop) with { Y = ground }])) continue;
+            var lift = (p[0] + d * hop) with { Y = ground + HopHeight };
+            foreach (var length in ForwardTakeOff.Lengths)
+            {
+                if (hop + length > room) continue;
+                Vector3 Up(float angle) => lift + d * length + Vector3.UnitY * (length * MathF.Tan(angle));
+                var end = Up(climb);
+                if (end.Y > p[join].Y + OverTheLine || Onto(maps, p, end, join) is not { } proven) continue;
+                IReadOnlyList<Vector3> head = [p[0], lift, end];
+                if (Length([.. head, p[join]]) > Length(p.Take(join + 1)) + ForwardTakeOff.MostAdded) continue;
+                var (low, high) = (lift + d * length + Vector3.UnitY * (length * MathF.Tan(climb) / 2), Up(told));
+                yield return new(flight.Starting(head, join) with
+                    { Ramp = new TakeOffRamp(0, 2, 0, length, null, creep ??= ForwardTakeOff.CreepGround(maps, p[0])) },
+                    [p[0] + OffTheGround * Vector3.UnitY, lift, end, proven], [(lift, low), (low, end), (lift, high), (high, end)]) { Open = maps.WalkHeight(p[0], proven) != null };
+            }
+        }
+    }
+
+    private static List<FlightStart> StraightUp(ITripMaps maps, TripLeg flight)
+    {
+        var p = flight.Points;
         var starts = new List<FlightStart>();
+        if (Across(p[0], p[1]) < AsideFrom) return starts;
         foreach (var join in Joins(flight))
             foreach (var rise in Rises)
             {
                 if (starts.Count >= Most) return starts;
                 var over = p[0] + rise * Vector3.UnitY;
                 if (Onto(maps, p, over, join) is not { } proven || !Better(p, [p[0], over], join)) continue;
-                starts.Add(new(flight.Starting([p[0], over], join), [p[0] + OffTheGround * Vector3.UnitY, over, proven]) { Open = maps.WalkHeight(p[0], proven) != null });
+                starts.Add(new(flight.Starting([p[0], over], join), [p[0] + OffTheGround * Vector3.UnitY, over, proven], []) { Open = maps.WalkHeight(p[0], proven) != null });
             }
         return starts;
     }
@@ -91,6 +139,8 @@ internal static class FlightStarts
     /// <summary>The new start with the piece after it is shorter, or turns less, than the one planned.</summary>
     private static bool Better(IReadOnlyList<Vector3> p, IReadOnlyList<Vector3> head, int join)
         => AirLine.Cost([.. head, .. p.Skip(join).Take(2)]) < AirLine.Cost([.. p.Take(join + 2)]);
+
+    private static float Length(IEnumerable<Vector3> line) => line.Zip(line.Skip(1), Vector3.Distance).Sum();
 
     private static float Across(Vector3 a, Vector3 b) => Vector2.Distance(new(a.X, a.Z), new(b.X, b.Z));
 }

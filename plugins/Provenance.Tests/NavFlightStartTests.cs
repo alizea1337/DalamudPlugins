@@ -30,7 +30,7 @@ public class NavFlightStartTests
         public static readonly Vector3 Aside = new(1.6f, 2, -1.2f);
         public readonly List<Box3> Solid = [new(new Vector3(-3, 0, 1.2f), new Vector3(3, 2, 6))];
         public bool Ground = true;
-        public float Climb = 12;
+        public float Climb = 12, GroundEnds = float.NegativeInfinity;
 
         public bool Hits(Vector3 a, Vector3 b) => Solid.Any(s => s.IntersectsSegment(a, b)) || MathF.Min(a.Y, b.Y) < 0;
         private static bool Free(Vector3 p) => p.Y >= 1.5f && (p == Aside || MathF.Abs(p.X) > 6 || p.Y > 8);
@@ -46,7 +46,7 @@ public class NavFlightStartTests
         public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(NavStatus.Ready, 0f);
         public bool? SmallIsland(Vector3 point) => false;
         public bool AirTurnClear(Vector3 from, Vector3 to) => Free(from) && Free(to) && !Hits(from, to);
-        public WallRoom? WallDistance(Vector3 point, float reach) => Ground ? new WallRoom(point with { Y = 0 }, reach) : null;
+        public WallRoom? WallDistance(Vector3 point, float reach) => Ground && point.X > GroundEnds ? new WallRoom(point with { Y = 0 }, reach) : null;
         public bool GroundTurnClear(Vector3 from, Vector3 to) => Ground;
     }
 
@@ -90,4 +90,31 @@ public class NavFlightStartTests
         maps.Solid.Add(new Box3(new Vector3(x, y, z), new Vector3(x2, y2, z2)));
         Assert.Equal(BesideARock.Aside, Flown(maps).Points[1]);
     }
+
+    [Fact]
+    public void AMountSetsOffOnTheMoveWhereTheGroundGoesOnAndTheGameShowsRoom()
+    {
+        var flight = Flown(new BesideARock());
+        Assert.NotNull(flight.Ramp);
+        // Along the ground first, then up on the way it flies.
+        Assert.True(flight.Points[1].X < -5 && flight.Points[1].Y < 3);
+        Assert.True(flight.Points[2].X < flight.Points[1].X && flight.Points[2].Y > flight.Points[1].Y);
+        Assert.Equal(new Vector3(-200, TripPlanner.Hover, 0), flight.Points[^1]);
+    }
+
+    [Theory]
+    // A crate on the way of the hop, a branch over the climb, and a wall right where the hop ends, which the climb only just clears.
+    [InlineData(-6, 0, -0.5f, -5, 1.6f, 0.5f)]
+    [InlineData(-16, 5, -1, -15, 6, 1)]
+    [InlineData(-10.2f, 0, -8, -9.8f, 2, 8)]
+    public void ItRisesOnTheSpotWhereAMountOnTheMoveWouldTouchSomething(float x, float y, float z, float x2, float y2, float z2)
+    {
+        var maps = new BesideARock();
+        maps.Solid.Add(new Box3(new Vector3(x, y, z), new Vector3(x2, y2, z2)));
+        Assert.Null(Flown(maps).Ramp);
+    }
+
+    [Fact]
+    public void ItRisesOnTheSpotWhereTheGroundEndsAheadOfTheHop()
+        => Assert.Null(Flown(new BesideARock { GroundEnds = -7 }).Ramp);
 }
