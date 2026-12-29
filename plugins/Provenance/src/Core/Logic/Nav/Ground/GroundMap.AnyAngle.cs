@@ -236,7 +236,8 @@ public sealed partial class GroundMap
         if (rules?.Learned?.Crossings(way.Path).Count > 0) price += StuckAgain;
         if (rules?.Avoid is { } line)
             for (var i = 1; i < way.Path.Corners.Count; i++) price += line.Extra(way.Path.Corners[i - 1], way.Path.Corners[i]);
-        if (rules is { Avoid: not null } or { StepCosts: not null } or { Learned: not null } || Swims(s, way.Count, beside: true))
+        var water = Swims(s, way.Count, beside: true);
+        if (water || rules is { Avoid: not null } or { StepCosts: not null } or { Learned: not null })
         {
             var (first, wet) = (0, false);
             for (var i = 1; i < way.Count - 1; i++)
@@ -246,11 +247,11 @@ public sealed partial class GroundMap
                 var entered = 0;
                 for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
                     if (tile.links[k].refs == s.Path[i - 1]) entered = tile.links[k].edge;
-                price += WeighWalk(s, first, i, start, Corner(tile.data, poly.verts[entered]), filter, rules, ref wet);
+                price += WeighWalk(s, first, i, start, Corner(tile.data, poly.verts[entered]), filter, rules, water, ref wet);
                 start = Corner(tile.data, poly.verts[1 - entered]);
                 first = i + 1;
             }
-            price += WeighWalk(s, first, way.Count, start, way.End, filter, rules, ref wet);
+            price += WeighWalk(s, first, way.Count, start, way.End, filter, rules, water, ref wet);
             // Only a corridor with water in it can keep off it.
             swims |= wet && Swims(s, way.Count);
         }
@@ -271,7 +272,8 @@ public sealed partial class GroundMap
     }
 
     /// <summary>What the polygons under a walk add to it, piece by piece from one crossing Detour names to the next.</summary>
-    private double WeighWalk(Searcher s, int begin, int past, Vector3 from, Vector3 to, NavFilter filter, NavRules? rules, ref bool swims)
+    /// <param name="water">Whether there is any in the way's corridor or right beside it.</param>
+    private double WeighWalk(Searcher s, int begin, int past, Vector3 from, Vector3 to, NavFilter filter, NavRules? rules, bool water, ref bool swims)
     {
         var corridor = s.Path.AsSpan(begin, past - begin);
         s.Query.FindStraightPath(Rc(from), Rc(to), corridor, corridor.Length, s.Straight, out var n, MaxCorners, DtStraightPathOptions.DT_STRAIGHTPATH_ALL_CROSSINGS);
@@ -294,7 +296,7 @@ public sealed partial class GroundMap
             first += Math.Max(0, corridor[first..].IndexOf(polygon));
             var next = s.Straight[i + 1].refs is not 0 and var there ? corridor[first..].IndexOf(there) : -1;
             var under = next < 0 ? corridor[first..] : corridor.Slice(first, next + 1);
-            var swum = length * (1 - Cheap(s, under, a, b, NoWater, Dry));
+            var swum = water ? length * (1 - Cheap(s, under, a, b, NoWater, Dry)) : 0;
             var avoided = filter.AvoidPolygons == null ? 0 : length * (1 - Cheap(s, under, a, b, OffLine, Kept));
             extra += (Settings.SwimCost - 1) * swum + AvoidLine.Factor * avoided;
             swims |= swum > 0;
@@ -323,32 +325,39 @@ public sealed partial class GroundMap
     /// <param name="beside">Whether one next to the corridor is cheap to walk along.</param>
     private double Cheap(Searcher s, ReadOnlySpan<long> under, Vector3 a, Vector3 b, Func<long, bool> cheap, Func<long, bool> beside)
     {
+        if (!DearNear(under)) return 1;
         var (low, all) = (s.CheapParts, s.Parts);
         low.Clear();
         all.Clear();
-        var dear = false;
         foreach (var polygon in under)
         {
             var own = cheap(polygon);
-            dear |= !own;
             AddParts(own ? low : all, polygon, a, b);
             mesh.GetTileAndPolyByRefUnsafe(polygon, out var tile, out var poly);
             for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
             {
                 if (tile.links[k].refs is not (not 0 and var beyond) || tile.links[k].edge >= poly.vertCount) continue;
                 if (beside(beyond)) AddParts(low, beyond, a, b);
-                else if (!cheap(beyond))
-                {
-                    dear = true;
-                    AddParts(all, beyond, a, b);
-                }
+                else if (!cheap(beyond)) AddParts(all, beyond, a, b);
             }
         }
-        if (!dear) return 1;
         all.AddRange(low);
         // Where no polygon is found, the one the piece is named for counts.
         var share = cheap(under[0]) ? 1 - Length(all) + Length(low) : Length(low);
         return share > 0.999 ? 1 : share;
+
+        // Asked first: most pieces have nothing dear anywhere near.
+        bool DearNear(ReadOnlySpan<long> polygons)
+        {
+            foreach (var polygon in polygons)
+            {
+                if (!cheap(polygon)) return true;
+                mesh.GetTileAndPolyByRefUnsafe(polygon, out var tile, out var poly);
+                for (var k = poly.firstLink; k != DtDetour.DT_NULL_LINK; k = tile.links[k].next)
+                    if (tile.links[k].refs is not 0 and var beyond && tile.links[k].edge < poly.vertCount && !cheap(beyond)) return true;
+            }
+            return false;
+        }
 
         static double Length(List<(double From, double To)> parts)
         {
