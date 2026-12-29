@@ -59,6 +59,9 @@ public interface ITripMaps
     /// </summary>
     NavAnswer<float?> GroundUnder(Vector3 point, float depth);
 
+    /// <summary>Whether the ground at a point is marked "no landing" by the game's own material; false where that can't be told.</summary>
+    bool NoLanding(Vector3 point) => false;
+
     /// <summary>
     /// Whether the ground at a point is a small island of its own (a roof, a ledge, the top of a crate: fewer polygons
     /// joined on foot than a closed pocket has); null when that can't be told yet.
@@ -2093,7 +2096,7 @@ public static class TripPlanner
     /// <summary>
     /// Which landings one search of <see cref="Finish"/> takes: never one near a refused landing; roomy ones only (<see cref="LandingRoom"/>;
     /// a map that can't tell counts as roomy), unless <paramref name="tight"/>; and, for the trip <paramref name="leave"/>, none better
-    /// left (<see cref="LandingChoice.BetterLeft"/>) nor any much further from the goal than those. Notes what it left out.
+    /// left (<see cref="LandingChoice.BetterLeft"/>, or floor marked "no landing") nor any much further from the goal than those. Notes what it left out.
     /// </summary>
     private sealed class LandingRule(bool tight, TripRequest? leave = null)
     {
@@ -2117,7 +2120,7 @@ public static class TripPlanner
             }
             if (leave is not { } r) return true;
             var off = Flat(landing, r.To);
-            if (!LandingChoice.BetterLeft(landing, r.Occupied, variation)) return off <= leftOff + LandingChoice.Further;
+            if (!LandingChoice.BetterLeft(landing, r.Occupied, variation) && !maps.NoLanding(landing)) return off <= leftOff + LandingChoice.Further;
             leftOff = MathF.Min(leftOff, off);
             return false;
         }

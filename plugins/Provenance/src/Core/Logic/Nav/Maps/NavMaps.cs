@@ -636,6 +636,9 @@ public sealed class NavMaps : INavMaps, IDisposable
     public bool BuiltAround(Vector3 point, float half)
         => Unanswerable(out var s) == null && Built(s!, Area.Round(point, half));
 
+    /// <summary>Whether the ground at a point is marked "no landing" (<see cref="GroundMap.NoLanding"/>); false while the map can't be asked.</summary>
+    public bool NoLanding(Vector3 point) => Unanswerable(out var s) == null && s!.Ground.NoLanding(point);
+
     /// <summary>
     /// Whether the ground at a point is a small island of its own (a roof, a ledge, the top of a crate), counted over the
     /// tiles built round it.

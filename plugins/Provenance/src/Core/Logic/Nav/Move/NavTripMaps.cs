@@ -225,6 +225,8 @@ public sealed class NavTripMaps : ITripMaps
         return maps.Air is { } air ? air.Find(from, to, mode, cancel) : AirPath.None(AirReason.StartNotFree);
     }
 
+    public bool NoLanding(Vector3 point) => maps.NoLanding(point);
+
     public bool? SmallIsland(Vector3 point, float maxSpan) => maps.SmallIsland(point, maxSpan) is { IsReady: true } answer ? answer.Value : null;
     public bool? SmallIsland(Vector3 point) => maps.SmallIsland(point) is { IsReady: true } answer ? answer.Value : null;
 

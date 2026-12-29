@@ -31,7 +31,11 @@ public class NavLandingSpotTests
         public bool NorthDoor;
         /// <summary>The underside of what hangs over a point (null: open sky), as the flight map keeps its margin below it.</summary>
         public Func<Vector3, float?> Overhead = _ => null;
+        /// <summary>Floor the game marks "no landing".</summary>
+        public Func<Vector3, bool> Marked = _ => false;
         public int Walks, Flights;
+
+        public bool NoLanding(Vector3 point) => Marked(point);
 
         private float GroundAt(Vector3 p) => Roof(p) ? 3f : 0f;
 
@@ -191,6 +195,31 @@ public class NavLandingSpotTests
             for (var z = -20; z <= 20; z += 2) known.Add(new Vector3(x, 0, z));
         for (var seed = 1; seed <= 20; seed++)
             Assert.Null(Plan(maps, FromAfar(), new TripVariation(seed) { RefusedKnown = known }).Failure);
+    }
+
+    [Theory]
+    [InlineData(2.4f, 3f)] // other floor is near: the first spot off the marked floor
+    [InlineData(30f, 0f)] // none near: under the flight's own end, as on any floor
+    public void FloorMarkedNoLandingIsLandedOnOnlyWhereNoOtherFloorIsNear(float marked, float off)
+    {
+        var maps = new Field { Marked = p => new Vector2(p.X, p.Z).Length() < marked };
+        for (var seed = 1; seed <= 3; seed++)
+            Assert.Equal(new Vector3(0, 0, -off), Landed(Plan(maps, FromAfar(), new TripVariation(seed))).Landing);
+    }
+
+    [Fact]
+    public void TheGroundMapKnowsFloorMarkedNoLandingAlsoWhenItComesFromItsSavedTiles()
+    {
+        // A low step of marked floor beside plain floor.
+        var scene = new ZoneScene.Builder().Floor(0, 0, 16, 16, 0).Block(new Vector3(8.6f, 0, 0), new Vector3(16, 0.4f, 16), Surfaces.LandingBarred).Build();
+        var settings = GroundSettings.Game with { TileCells = 200, MaxEdgeLength = 0 };
+        using var ground = new GroundMap(settings);
+        var builder = new GroundTileBuilder(settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, settings)) ground.Add(GroundTile.FromBytes(builder.Build(scene, tile).ToBytes(settings), settings));
+        Assert.True(ground.NoLanding(new Vector3(12, 0.4f, 8)));
+        Assert.False(ground.NoLanding(new Vector3(4, 0, 8)));
+        // Off the map nothing is marked.
+        Assert.False(ground.NoLanding(new Vector3(200, 0, 200)));
     }
 
     [Fact]

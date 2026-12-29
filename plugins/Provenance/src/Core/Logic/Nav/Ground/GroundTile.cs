@@ -18,7 +18,7 @@ public enum GroundFlags : ushort
     Walk = 1 << 0,
     /// <summary>The top of water: swum across.</summary>
     Swim = 1 << 1,
-    /// <summary>A flying mount can't set down here (kept for the flight map's landing spots; walking ignores it).</summary>
+    /// <summary>A flying mount can't set down here (a flight comes down beside it where other floor is near; walking ignores it).</summary>
     NoLanding = 1 << 2,
     /// <summary>A <see cref="GroundLink"/>: Detour's off-mesh connection between two points.</summary>
     Link = 1 << 3,

@@ -572,6 +572,15 @@ public sealed partial class GroundMap : IDisposable
         return s.Query.GetPolyHeight(last, Rc(end), out var height).Succeeded() && MathF.Abs(height - end.Y) <= Settings.AgentClimb;
     }
 
+    /// <summary>Whether the ground under <paramref name="point"/> is marked "no landing" (<see cref="GroundFlags.NoLanding"/>); false off the map.</summary>
+    public bool NoLanding(Vector3 point)
+        => Read(point, static (map, s, at) =>
+        {
+            if (!map.RoomGround(s, at, out var polygon, out _)) return false;
+            map.mesh.GetTileAndPolyByRefUnsafe(polygon, out _, out var poly);
+            return ((GroundFlags)poly.flags & GroundFlags.NoLanding) != 0;
+        });
+
     /// <summary>
     /// How many polygons can be walked to from the ground nearest <paramref name="point"/> (within a yalm across and a
     /// character's height up or down), counting up to <paramref name="limit"/>; 0 off the map. Tells a little island
