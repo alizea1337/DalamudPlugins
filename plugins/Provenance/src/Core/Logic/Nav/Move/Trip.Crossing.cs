@@ -14,7 +14,8 @@ public sealed partial class Trip
     private bool realigned, jumpRefused;
     private bool awaitFeet;
     private bool replanOnLanding;
-    private int missedCrossings;
+    /// <summary>The ledges missed so far on the trip as its activity asked for it.</summary>
+    public TripMisses Misses { get; internal set; } = new();
     /// <summary>The framework must read the character's actual feet state on this frame.</summary>
     public bool NeedsFooting => Phase == TripPhase.Crossing || Phase == TripPhase.Replanning && awaitFeet
         || ledgeTaken is { WalkOff: true } || ApproachingWalkOff && follower!.Next >= legs[leg].Drop;
@@ -22,7 +23,6 @@ public sealed partial class Trip
     private const float LandingRadius = 1.5f, LandingLevel = 0.6f;
     private const double CrossingLimit = 8, LeaveLimit = 0.75;
     private const double FeetLimit = 3;
-    private const int MostMissedCrossings = 3;
 
     private bool LeavingLedge => Phase == TripPhase.Crossing && crossing is CrossingStage.Leaving or CrossingStage.Airborne
         || ledgeTaken is { WalkOff: true };
@@ -96,8 +96,9 @@ public sealed partial class Trip
                 if (!ReplanFromLedge(s.Time)) NextLeg(s.Time);
                 return TripOrder.Still();
             }
+            // A drop walked against without getting over it is seen to fail; a jump that never rose, the game didn't do.
             if (crossing == CrossingStage.Leaving && s.Time - triedAt > LeaveLimit)
-                return MissedCrossing(link, s.Time, L("The character did not leave the ledge."));
+                return MissedCrossing(link, s.Time, L("The character did not leave the ledge."), observed: link.Kind == LinkKind.Drop && !s.Busy);
             // Stop pushing forward once above the landing, including a mount arriving there before its feet come down.
             var forward = Vector3.Dot(link.To - s.Position, direction) > 0.1f;
             if (link.Kind == LinkKind.Jump && s.MoveState == 0 && along >= 0.3f) forward = false;
@@ -141,7 +142,7 @@ public sealed partial class Trip
             crossing = CrossingStage.LineUp;
             return TripOrder.Still();
         }
-        if (side > RunwayWidth) return MissedCrossing(link, s.Time, L("Moved aside from the take-off point."));
+        if (side > RunwayWidth) return MissedCrossing(link, s.Time, L("Moved aside from the take-off point."), observed: false);
         if (link.Kind == LinkKind.Jump && along > 0.101f)
         {
             // A long frame missed the take-off window. Step back on the checked strip and line up once more.
@@ -177,8 +178,9 @@ public sealed partial class Trip
     private TripOrder MissedCrossing(GroundLink link, double now, string why, bool observed = true)
     {
         Note = why;
-        LedgeOutcome($"missed: {why} ({(missedCrossings + 1 >= MostMissedCrossings ? "the trip stops" : "a new way from where it is")})");
-        if (++missedCrossings >= MostMissedCrossings) Fail(why);
+        Misses.Miss();
+        LedgeOutcome($"missed: {why} ({(Misses.TooMany ? "the trip stops" : "a new way from where it is")})");
+        if (Misses.TooMany) Fail(why);
         else WaitForCrossingGround(now);
         return TripOrder.Still() with { Rejected = link, ObservedCrossingFailure = observed };
     }

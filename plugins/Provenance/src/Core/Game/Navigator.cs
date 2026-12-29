@@ -79,10 +79,12 @@ internal static class Navigator
 
     /// <param name="mayMount">It may mount up on its own.</param>
     /// <param name="rules">The links it never takes (<see cref="TripRequest.Links"/>).</param>
-    public static bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact, LinkRules rules = default)
+    /// <param name="misses">The ledges missed so far for the goal the caller goes on asking for; null: the count starts with this trip.</param>
+    public static bool MoveTo(Vector3 destination, bool fly, bool mayMount = true, RouteFloor floor = RouteFloor.Exact, LinkRules rules = default,
+        TripMisses? misses = null)
     {
         AskToStand();
-        return own?.MoveTo(destination, fly, rules, mayMount, floor) ?? false;
+        return own?.MoveTo(destination, fly, rules, mayMount, floor, misses) ?? false;
     }
 
     /// <summary>
@@ -114,14 +116,15 @@ internal static class Navigator
     /// <param name="targetMoved">Travel saw the target itself move (not a marker found, not a walk-out spot): the trip is a pursuit.</param>
     /// <param name="redirect">The caller's goal changed for another while moving: the trip under way takes it without stopping (<see cref="CanRedirect"/>).</param>
     /// <param name="knownHeight">The destination's height is its own, not a guess (<see cref="TripRequest.KnownHeight"/>).</param>
+    /// <param name="misses">As for <see cref="MoveTo"/>.</param>
     public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
         float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, LinkRules rules = default,
-        bool knownHeight = false)
+        bool knownHeight = false, TripMisses? misses = null)
     {
         AskToStand();
         return own?.MoveCloseTo(destination, fly, range, rules, mayMount, preciseEnd, mapWaitSeconds, floor, variedWithin, exactLanding, rideFollows, rise,
-            landOnGoal, continuing, targetMoved, redirect, knownHeight) ?? false;
+            landOnGoal, continuing, targetMoved, redirect, knownHeight, misses) ?? false;
     }
 
     /// <summary>An open alternative with a short dry walk back to the stand.</summary>

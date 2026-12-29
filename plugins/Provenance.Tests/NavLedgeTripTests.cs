@@ -323,14 +323,16 @@ public class NavLedgeTripTests
     public void Three_pairs_of_refused_presses_count_as_three_missed_crossings()
     {
         var trip = Started(Jump);
-        var plan = new TripPlan([new TripLeg(LegKind.Crossing, [Jump.From, Jump.To], Crossing: Jump)], false, "", null);
         for (var attempt = 0; attempt < 3; attempt++)
         {
+            // The next one each time.
+            var next = Jump with { Id = Jump.Id + (uint)attempt + 1 };
+            var plan = new TripPlan([new TripLeg(LegKind.Crossing, [next.From, next.To], Crossing: next)], false, "", null);
             trip.Tick(Feet(attempt, RunUp));
             Assert.Equal(TripPress.Jump, trip.Tick(Feet(attempt + 0.24, Jump.From)).Press);
             Assert.Null(trip.JumpRefused(attempt + 0.24).Rejected);
             Assert.Equal(TripPress.Jump, trip.Tick(Feet(attempt + 0.51, Jump.From)).Press);
-            Assert.Equal(Jump, trip.JumpRefused(attempt + 0.51).Rejected);
+            Assert.NotNull(trip.JumpRefused(attempt + 0.51).Rejected);
             if (attempt == 2) break;
             Assert.True(trip.Tick(Feet(attempt + 0.6, RunUp)).Replan);
             trip.Planned(plan, attempt + 0.7);

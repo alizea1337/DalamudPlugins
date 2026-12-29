@@ -197,6 +197,8 @@ internal sealed unsafe partial class Travel
     private long arrivingAt;
     private bool watchingCongestion;
     private int stuckCount;
+    /// <summary>The ledges missed on this trip, over every walk it asks for.</summary>
+    private TripMisses misses = new();
     /// <summary>Teleports or hops asked again this trip because no loading screen came (the player moved, the window closed).</summary>
     private int noLoadRetries;
     /// <summary>
@@ -578,6 +580,7 @@ internal sealed unsafe partial class Travel
         spotWalkRise = saved == null ? walkRise : 0f;
         exact = exactPosition;
         stuckCount = ladderSkip = noLoadRetries = 0;
+        misses = new();
         castBrokenOff = false;
         pickBusySince = default;
         // Server-load refusals are counted per trip, not per Travel object.
@@ -1392,8 +1395,8 @@ internal sealed unsafe partial class Travel
         // A varied end keeps inside the caller's own reach (this.range), not the yalm less the walk is asked for.
         var accepted = within is { } range ? Navigator.MoveCloseTo(destination, fly, range, mayMount, floor: floor, variedWithin: variedEnd ? this.range : 0,
                 exactLanding: TravelLeg.LandsExactly(exactLanding, openSpot), rideFollows: rideFollows, rise: rise, landOnGoal: landOnGoal && fly && !openSpot,
-                continuing: continuing, targetMoved: targetMoved, redirect: redirect, rules: Links, knownHeight: approxHeight.Value != null)
-            : Navigator.MoveTo(destination, fly, mayMount, floor: floor, rules: Links);
+                continuing: continuing, targetMoved: targetMoved, redirect: redirect, rules: Links, knownHeight: approxHeight.Value != null, misses: misses)
+            : Navigator.MoveTo(destination, fly, mayMount, floor: floor, rules: Links, misses: misses);
         var planning = accepted && Navigator.Pathfinding;
         walkLeg.Issued(accepted ? Navigator.ActiveRequest : null, followTarget ? destination : null, floor, planning);
         if (planning) Status = Navigator.RouteMapStatus ?? L($"Working out the way to {what}");

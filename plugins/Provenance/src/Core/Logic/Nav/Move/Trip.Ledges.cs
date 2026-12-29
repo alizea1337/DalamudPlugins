@@ -138,7 +138,8 @@ public sealed partial class Trip
         if (!elsewhere && s.Time - taken.At <= WalkOffLimit) return false;
         LedgeOutcome(elsewhere ? $"missed: came down beside the planned way (at {NavText.Where(s.Position)})"
             : FormattableString.Invariant($"missed: not down on the planned floor after {WalkOffLimit:0} s (at {NavText.Where(s.Position)})"));
-        if (++missedCrossings >= MostMissedCrossings)
+        Misses.Miss();
+        if (Misses.TooMany)
         {
             Fail(fellFromEdge ? L($"Came down away from the landing spot at {NavText.Where(taken.To)}.") : L("The character did not leave the ledge."));
             return true;

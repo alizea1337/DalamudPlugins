@@ -244,14 +244,16 @@ internal sealed unsafe class OwnNavigator : IDisposable
            + $"camera turning {(turnCamera ? "on" : "off")}, exact mode {(driver.Exact ? "on" : "off")}; trip: {RouteMapStatus ?? (driver.Trip is { Over: false } t ? t.Phase.ToString() : "none")}; last: {lastOutcome}"
            + (flightTrace.Pending is { } pending ? "\n" + pending : "");
 
-    public bool MoveTo(Vector3 destination, bool fly, LinkRules rules, bool mayMount = true, RouteFloor floor = RouteFloor.Exact)
-        => Go(destination, fly, MoveToRange, mayMount, announce: floor == RouteFloor.Flag, rules, floor: floor);
+    public bool MoveTo(Vector3 destination, bool fly, LinkRules rules, bool mayMount = true, RouteFloor floor = RouteFloor.Exact,
+        TripMisses? misses = null)
+        => Go(destination, fly, MoveToRange, mayMount, announce: floor == RouteFloor.Flag, rules, floor: floor, misses: misses);
 
     public bool MoveCloseTo(Vector3 destination, bool fly, float range, LinkRules rules, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, bool knownHeight = false)
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, bool knownHeight = false,
+        TripMisses? misses = null)
         => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, rules, preciseEnd, floor, mapWaitSeconds, variedWithin,
-            exactLanding, rideFollows, rise, landOnGoal, continuing, targetMoved, redirect, knownHeight);
+            exactLanding, rideFollows, rise, landOnGoal, continuing, targetMoved, redirect, knownHeight, misses);
 
     /// <summary>
     /// A trip (the one going on carries on when it goes there already, or takes the new goal when it moved a little).
@@ -271,9 +273,11 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <param name="redirect">The caller's goal changed for another while moving: the trip under way takes it (<see cref="TripDriver.Go"/>).</param>
     /// <param name="rules">The links it never takes (<see cref="TripRequest.Links"/>).</param>
     /// <param name="knownHeight">The goal's height is its own (<see cref="TripRequest.KnownHeight"/>).</param>
+    /// <param name="misses">The ledges missed so far for whoever asks (<see cref="TripDriver.Go"/>).</param>
     public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce, LinkRules rules, bool preciseEnd = false,
         RouteFloor floor = RouteFloor.Exact, double? mapWaitSeconds = null, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, bool knownHeight = false)
+        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, bool knownHeight = false,
+        TripMisses? misses = null)
     {
         if (disposed) return false;
         // A trip takes over from a direct drive: a caller still steering is told on its next ask.
@@ -307,7 +311,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         var lookedFor = driver.Trip is { Over: false } before ? before.Request.Floor : RouteFloor.Exact;
         // A cast refuses only a new trip: the one going on may be casting its own mount.
         var (result, plan) = driver.Go(request, zone, Now, Refusal(starting: !driver.Busy), waitingForMap: RouteMapStatus != null,
-            character: NavigationExperience.Character, continuing: continuing, targetMoved: targetMoved, redirect: redirect);
+            character: NavigationExperience.Character, continuing: continuing, targetMoved: targetMoved, redirect: redirect, misses: misses);
         // A new trip ends the one going on: its times are written before the new one starts.
         NoteTimes();
         switch (result)

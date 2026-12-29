@@ -303,8 +303,9 @@ public sealed class TripDriver
     /// under way takes it however far it is, its rise and range included, as long as how it may travel stays the same
     /// (<see cref="Trip.Redirect"/>); otherwise as any other request.
     /// </param>
+    /// <param name="misses">The ledges missed so far for whoever asks (Travel, once per goal an activity gave it); null: the count starts with this trip.</param>
     public (GoResult Result, TripRequest? Plan) Go(TripRequest r, uint zone, double now, NavFailure? refusal = null, bool waitingForMap = false,
-        ulong character = 0, ulong? continuing = null, bool targetMoved = false, bool redirect = false)
+        ulong character = 0, ulong? continuing = null, bool targetMoved = false, bool redirect = false, TripMisses? misses = null)
     {
         // A final link can finish after Tick, before Travel asks for the next walk.
         if (trip is { Over: true, HasOwnSnag: true }) Finish(now, r.From);
@@ -343,6 +344,7 @@ public sealed class TripDriver
             {
                 if (result == GoResult.Retargeted && targetMoved) this.targetMoved = true;
                 ResolveCharacter(character, zone, now);
+                if (misses != null) running.Misses = misses;
                 return (result, plan);
             }
 
@@ -445,6 +447,7 @@ public sealed class TripDriver
         {
             ZoneSnagAt = BlockedAt(character, zone, now),
             FromAnEdge = edgeStop != null,
+            Misses = misses ?? new(),
         };
         trip.Begin(now, snagAt);
         return (GoResult.Started, r);
