@@ -681,6 +681,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             Gil = GameState.BagCount(1),
             Attuned = row => ui != null && ui->IsAetheryteUnlocked(row),
             HousingAttuned = place => SameCharacter() && housingStops.TryGetValue((zone, place), out var open) ? open : null,
+            HighestLevel = all.Any(l => l.Level > 0) ? HighestLevel() : null,
             Grade = all.Any(l => l.Grade > 0) ? Grade(zone) : null,
             HolderMissing = l => me is { } position && Vector3.Distance(position, l.From) <= HolderSeenWithin && LinkHolders.Find(l) == null,
             Fighting = c[ConditionFlag.InCombat],
@@ -688,6 +689,15 @@ internal sealed unsafe class OwnNavigator : IDisposable
             CosmicZone = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(zone)?.TerritoryIntendedUse.RowId == CosmicUse,
         };
         return LinkOffer.Usable(all, facts, rules);
+    }
+
+    /// <summary>The highest level any class of the character has; null when it can't be read now.</summary>
+    private static int? HighestLevel()
+    {
+        if (!Services.PlayerState.IsLoaded) return null;
+        var level = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>().Where(j => j.ExpArrayIndex >= 0)
+            .Max(j => (int)Services.PlayerState.GetClassJobLevel(j));
+        return level > 0 ? level : null;
     }
 
     /// <summary>
@@ -729,13 +739,13 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <summary>Where the shipped table puts a town's aetheryte or aethernet shard (<see cref="Navigator.CrystalPlace"/>).</summary>
     public Vector3? CrystalPlace(uint aetheryteId) => Links()?.CrystalPlace(aetheryteId);
 
-    /// <summary>The zone's links from the shipped table, with the fares the game charges now (none when it can't be read).</summary>
+    /// <summary>The zone's links from the shipped table, with the fares the game charges and the levels it asks for now (none when it can't be read).</summary>
     private IReadOnlyList<NavLink> LinksOf(uint zone)
     {
         if (zone == linksZone) return zoneLinks;
         var table = Links();
         linksZone = zone;
-        zoneLinks = table == null ? Array.Empty<NavLink>() : ZoneLinks.WithFares(ZoneLinks.Of(table, zone), LinkTaker.Fare);
+        zoneLinks = table == null ? Array.Empty<NavLink>() : ZoneLinks.WithLevels(ZoneLinks.WithFares(ZoneLinks.Of(table, zone), LinkTaker.Fare), LinkTaker.Level);
         return zoneLinks;
     }
 

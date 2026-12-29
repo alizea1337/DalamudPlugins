@@ -166,6 +166,10 @@ internal sealed unsafe class LinkTaker
     public static int? Fare(uint warp)
         => Services.Data.GetExcelSheet<Warp>().GetRowOrDefault(warp) is { } row ? (int)(row.WarpCondition.ValueNullable?.Gil ?? 0) : null;
 
+    /// <summary>The level the game asks for at a <c>Warp</c> row (0: none); null when the game has no such row.</summary>
+    public static int? Level(uint warp)
+        => Services.Data.GetExcelSheet<Warp>().GetRowOrDefault(warp) is { } row ? row.WarpCondition.ValueNullable?.ClassLevel ?? 0 : null;
+
     /// <summary>The Yes/No of a <c>Warp</c> row, in the client's language (none when it can't be read: then no question is answered).</summary>
     private static IReadOnlyList<QuestionShape> Shapes(uint warp)
     {

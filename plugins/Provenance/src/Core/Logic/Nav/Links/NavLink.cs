@@ -40,6 +40,12 @@ public sealed record NavLink(uint Id, uint Territory, LinkTableKind Kind, LinkHo
     /// <summary>A network's stop gone to is only arrived at (a town's gate or landing): nothing there to attune.</summary>
     public bool ToGate { get; init; }
 
+    /// <summary>The level a warp asks for; 0: none.</summary>
+    public int Level { get; init; }
+
+    /// <summary>The quest (a <c>Quest</c> row) after which nobody stands at the holder's place any more; 0: it stays.</summary>
+    public uint GoneAfter { get; init; }
+
     /// <summary>A plain word for the kind, for the player ("the lift", "the ferry").</summary>
     public string What => Kind switch
     {
@@ -75,6 +81,19 @@ public static class ZoneLinks
     public static IReadOnlyList<NavLink> WithFares(IReadOnlyList<NavLink> links, Func<uint, int?> fare)
         => links.Select(l => l.Warp != 0 && fare(l.Warp) is { } gil ? l with { Gil = gil } : l).ToList();
 
+    /// <summary>The links with the <paramref name="level"/> the game asks for now at each warp, by its <c>Warp</c> row; none where it isn't known (null).</summary>
+    public static IReadOnlyList<NavLink> WithLevels(IReadOnlyList<NavLink> links, Func<uint, int?> level)
+        => links.Select(l => l.Warp != 0 && level(l.Warp) is { } needed and > 0 ? l with { Level = needed } : l).ToList();
+
+    // From the game's Story sheet: whoever holds these three warps stands there for a stretch of the story only, and from this quest on
+    // another holder of the same way does (131299, 131271 and 131272). Not in links.json, as the shipped travel times are bound to its bytes.
+    private static uint GoneAfter(uint warp) => warp switch
+    {
+        131254 => 68572, // Virdjala, in the Fringes
+        131277 or 131278 => 68077, // the gate of Specula Imperatoris, in the Peaks
+        _ => 0,
+    };
+
     /// <summary>
     /// Every link of <paramref name="territory"/>: each warp as it is, and from each stop of a network (an aethernet,
     /// the cosmoliners) to every other one; never from a stop that is only arrived at (a field gate).
@@ -85,7 +104,7 @@ public static class ZoneLinks
         foreach (var w in table.Warps)
         {
             if (w.Territory != territory) continue;
-            links.Add(new NavLink(w.Warp, w.Territory, w.Kind, w.Holder, w.From, w.To, w.Warp, 0, 0, w.Gil, w.Quests, w.GoalInside, w.Grade, false, 0, w.Menu));
+            links.Add(new NavLink(w.Warp, w.Territory, w.Kind, w.Holder, w.From, w.To, w.Warp, 0, 0, w.Gil, w.Quests, w.GoalInside, w.Grade, false, 0, w.Menu) { GoneAfter = GoneAfter(w.Warp) });
         }
         foreach (var n in table.Networks)
         {
