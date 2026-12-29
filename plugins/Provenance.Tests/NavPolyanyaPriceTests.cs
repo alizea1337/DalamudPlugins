@@ -27,13 +27,33 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
         {
             this.rules = rules;
             var samples = rules?.Avoid?.Samples().Select(p => new Vector2(p.X, p.Z)).ToArray() ?? [];
+            var over = new int[samples.Length];
             foreach (var tile in map.Tiles())
                 map.Tile(tile)!.Polygons((corners, flags) =>
                 {
                     var ring = corners.ToArray().Select(c => new Vector2(c.X, c.Z)).ToArray();
+                    if (corners[0].Y > -1)
+                        for (var i = 0; i < samples.Length; i++)
+                            if (Within(samples[i], ring, 0.01f)) over[i]++;
                     if ((flags & GroundFlags.Swim) == 0 && corners[0].Y > -1) dry.Add(ring); // The pools' beds lie at -4.
-                    if (samples.Any(p => Length(p, p + new Vector2(0.02f, 0), ring) > 0)) avoided.Add(ring);
+                    if (corners[0].Y > -1 && samples.Any(p => Length(p, p + new Vector2(0.02f, 0), ring) > 0)) avoided.Add(ring);
                 });
+            Unclear = over.Any(n => n > 1);
+        }
+
+        /// <summary>The line to keep away from runs along an edge of two polygons somewhere: which of them the map counts as its ground can't be told from here.</summary>
+        public bool Unclear { get; }
+
+        private static bool Within(Vector2 p, Vector2[] ring, float slack)
+        {
+            var (least, most) = (float.PositiveInfinity, float.NegativeInfinity);
+            for (var i = 0; i < ring.Length; i++)
+            {
+                var (a, along) = (ring[i], ring[(i + 1) % ring.Length] - ring[i]);
+                var off = ((p.X - a.X) * along.Y - (p.Y - a.Y) * along.X) / along.Length();
+                (least, most) = (Math.Min(least, off), Math.Max(most, off));
+            }
+            return least > -slack || most < slack;
         }
 
         /// <summary>What of it has dry ground on neither side: along the shore it is walked, along a wall in the water it is not.</summary>
@@ -47,14 +67,23 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
 
         public double Of(GroundPath path)
         {
-            var price = path.RoutingCost + (NavPolyanyaTests.Small.SwimCost - 1) * Swum(path);
-            if (rules?.Avoid is not { } line) return price;
+            const float swim = 0.5f;
+            Assert.Equal(1 + swim, NavPolyanyaTests.Small.SwimCost);
+            if (rules?.Avoid is not { } line) return path.RoutingCost + swim * Swum(path);
+            double price = path.RoutingCost;
             for (var i = 1; i < path.Corners.Count; i++) price += line.Extra(path.Corners[i - 1], path.Corners[i]);
-            return price + AvoidLine.Factor * Over(path, avoided);
+            return price + Steps(path).SelectMany(Pieces).Sum(s => Math.Min(Side(s.A + s.Aside, s.B + s.Aside), Side(s.A - s.Aside, s.B - s.Aside)));
+
+            // Swum and on the line's ground, each as the polygons on that side say: along an edge between two the way can go by either.
+            double Side(Vector2 a, Vector2 b) => swim * (Vector2.Distance(a, b) - dry.Sum(ring => Length(a, b, ring))) + AvoidLine.Factor * avoided.Sum(ring => Length(a, b, ring));
         }
 
-        private static double Over(GroundPath path, List<Vector2[]> rings)
-            => Steps(path).Sum(s => Math.Min(rings.Sum(ring => Length(s.A + s.Aside, s.B + s.Aside, ring)), rings.Sum(ring => Length(s.A - s.Aside, s.B - s.Aside, ring))));
+        /// <summary>A step in pieces of a quarter of a yalm at most: which side is the cheaper can change on the way.</summary>
+        private static IEnumerable<(Vector2 A, Vector2 B, Vector2 Aside)> Pieces((Vector2 A, Vector2 B, Vector2 Aside) step)
+        {
+            var many = (int)MathF.Ceiling(4 * Vector2.Distance(step.A, step.B));
+            for (var i = 0; i < many; i++) yield return (Vector2.Lerp(step.A, step.B, (float)i / many), Vector2.Lerp(step.A, step.B, (i + 1f) / many), step.Aside);
+        }
 
         /// <summary>The way's steps seen from above, each with a hair's breadth to its side.</summary>
         private static IEnumerable<(Vector2 A, Vector2 B, Vector2 Aside)> Steps(GroundPath path)
@@ -86,7 +115,7 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
     }
 
     /// <summary>Asks for both ways between drawn points; how many of the new ones are cheaper by a yalm or more, and how many came from Detour.</summary>
-    private (int Ways, int Cheaper, int Detours) Compare(GroundMap map, Func<Vector3, Vector3, NavRules?> rulesFor, int seed, int pairs = 60, Func<GroundPath, bool>? counts = null)
+    private (int Ways, int Cheaper, int Detours) Compare(GroundMap map, Func<Vector3, Vector3, NavRules?> rulesFor, int seed, int pairs = 60, Func<GroundPath, bool>? counts = null, double within = 0.02)
     {
         var reference = new WayReference(map, y => y < 1);
         var random = new Random(seed);
@@ -106,7 +135,7 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
             var prices = new Prices(map, rules);
             var (old, price) = (prices.Of(before), prices.Of(now));
             Assert.True(before.CrossesRepeatedSpot || !now.CrossesRepeatedSpot, $"seed {seed}: {from} to {to}: across a spot Detour's way goes round");
-            if (before.CrossesRepeatedSpot == now.CrossesRepeatedSpot) Assert.True(price <= old + 0.02, $"seed {seed}: {from} to {to}: {price:0.000} where Detour's costs {old:0.000}");
+            if (before.CrossesRepeatedSpot == now.CrossesRepeatedSpot) Assert.True(price <= old + within, $"seed {seed}: {from} to {to}: {price:0.000} where Detour's costs {old:0.000}");
             if (counts?.Invoke(now) == false) continue;
             ways++;
             if (price < old - 1) cheaper++;
@@ -401,6 +430,44 @@ public class NavPolyanyaPriceTests(ITestOutputHelper output)
         var now = map.FindPath(from, to, 0.1f, 1f, rules);
 
         Assert.InRange(prices.Of(now), 40, prices.Of(before) + 0.02);
+    }
+
+    /// <summary>Where the line's ground has a shore, a way along that is on it by the one side and swims by the other: it costs the cheaper of the two. The first four go red where it costs nothing, the last two where it costs the dearer.</summary>
+    [Theory]
+    [InlineData(47), InlineData(191), InlineData(268), InlineData(292), InlineData(136), InlineData(190)]
+    public void WithWaterAndALineToKeepAwayFromItIsNeverDearerThanDetours(int seed)
+    {
+        using var map = NavPolyanyaTests.Map(Pools(seed), NavPolyanyaTests.Small);
+        var lines = 0;
+
+        Compare(map, (from, to) =>
+        {
+            if (map.FindPath(from, to, 0.5f, 2f) is not { IsComplete: true } first) return null;
+            var rules = new NavRules { Avoid = new AvoidLine(first.Corners) };
+            if (new Prices(map, rules).Unclear) return null;
+            lines++;
+            return rules;
+        }, seed, within: 0.15);
+        Assert.True(lines > 20, $"{lines}");
+    }
+
+    /// <summary>
+    /// A second way of 28 yalms, 24 of them right along the shore of the ground the first one goes over: by the dry side it is on that ground, by the wet side it swims, so those cost
+    /// 12 more. Round by the far bank it is 2 x 4.5 + 24 yalms, all of them dry and off that ground.
+    /// </summary>
+    [Fact]
+    public void AlongTheShoreOfTheLinesGroundASecondWayIsStillOnThatGround()
+    {
+        using var map = HandLaid.Map(
+            [[(4, 0), (28, 0), (28, 16), (28, 20), (4, 20), (4, 16)], [(4, 24), (28, 24), (28, 28), (4, 28)],
+                [(0, 16), (4, 16), (4, 20), (4, 24), (4, 28), (0, 28)], [(28, 16), (32, 16), (32, 28), (28, 28), (28, 24), (28, 20)]],
+            [[(4, 20), (28, 20), (28, 24), (4, 24)]]);
+        var rules = new NavRules { Avoid = new AvoidLine([new(5, 0, 8), new(27, 0, 8)]) };
+
+        var way = map.FindPath(new(2, 0, 20), new(30, 0, 20), 0.1f, 1f, rules);
+
+        Assert.True(way.IsComplete);
+        Assert.InRange(way.Length, 32.9f, 33);
     }
 
     /// <summary>A flight up to a landing, so long seen from above, one beside it that goes on up and back, and a lift from the foot to the top.</summary>

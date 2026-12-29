@@ -323,9 +323,17 @@ public sealed partial class GroundMap
             first += Math.Max(0, corridor[first..].IndexOf(polygon));
             var next = s.Straight[i + 1].refs is not 0 and var there ? corridor[first..].IndexOf(there) : -1;
             var under = next < 0 ? corridor[first..] : corridor.Slice(first, next + 1);
-            var swum = water ? length * (1 - Cheap(s, under, a, b, NoWater, Dry)) : 0;
-            var avoided = filter.AvoidPolygons == null ? 0 : length * (1 - Cheap(s, under, a, b, OffLine, Kept));
-            extra += (Settings.SwimCost - 1) * swum + AvoidLine.Factor * avoided;
+            var dry = water ? Cheap(s, under, a, b, NoWater, Dry) : 1;
+            var swum = length * (1 - dry);
+            var (avoided, either) = (0.0, 0.0);
+            if (filter.AvoidPolygons != null)
+            {
+                var off = Cheap(s, under, a, b, OffLine, OffLine);
+                avoided = length * (1 - off);
+                // Dry only on the line's ground, and off that only in the water: a corridor there costs one or the other, so the cheaper of them.
+                if (water) either = length * Math.Max(0, dry + off - Cheap(s, under, a, b, DryOrOff, DryOrOff) - Cheap(s, under, a, b, DryAndOff, DryAndOff));
+            }
+            extra += (Settings.SwimCost - 1) * swum + AvoidLine.Factor * avoided + Math.Min(Settings.SwimCost - 1, AvoidLine.Factor) * either;
             swims |= swum > 0;
             if (avoided > 0 || rules?.Extra(a, b) > 0) s.Dear.Add(polygon);
         }
@@ -340,7 +348,8 @@ public sealed partial class GroundMap
         bool Dry(long beyond) => mesh.GetPolyArea(beyond, out var area).Succeeded() && area == GroundTileBuilder.DetourGround;
         bool NoWater(long under) => !(mesh.GetPolyArea(under, out var area).Succeeded() && area == GroundTileBuilder.DetourWater);
         bool OffLine(long under) => !filter.AvoidPolygons!.Contains(under);
-        bool Kept(long beyond) => Dry(beyond) && OffLine(beyond);
+        bool DryAndOff(long under) => Dry(under) && OffLine(under);
+        bool DryOrOff(long under) => Dry(under) || OffLine(under);
     }
 
     /// <summary>
