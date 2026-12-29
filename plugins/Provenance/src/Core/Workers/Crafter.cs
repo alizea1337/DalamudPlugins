@@ -1937,7 +1937,7 @@ internal sealed unsafe class Crafter
         var observedCondition = (uint)conditionCode <= (int)CraftCondition.Robust ? ((CraftCondition)conditionCode).ToString() : "unknown";
         actionPending = GameState.Use(type, id);
         DebugLog.Write("crafter", $"step {actionIndex + 1}/{rotation.Count} {CurrentAction} ({id}){(fallback ? " fallback" : "")}: {(actionPending ? "sent" : "not sent")}; window step {stepIndex}, condition {observedCondition}"
-            + (openingAction ? "; first action " + firstAction.Sent(DateTime.UtcNow - synthStarted) : ""));
+            + (openingAction && actionPending ? "; first action " + firstAction.Sent(DateTime.UtcNow - synthStarted) : ""));
         if (raphaelId == StellarSteadyHand && !actionPending) FinishWithoutSteadyHand();
         if (!actionPending && stall.NotTaken(DateTime.UtcNow, stepIndex)) { FailStalled(); return; }
         if (actionPending) actionsUsed++;
