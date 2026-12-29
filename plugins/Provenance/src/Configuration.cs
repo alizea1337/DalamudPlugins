@@ -246,7 +246,7 @@ public sealed class Configuration : IPluginConfiguration
         c.Security ??= new();
         c.Navigation ??= new();
         if (!Enum.IsDefined(c.Navigation.BuildSpeed)) c.Navigation.BuildSpeed = Core.Logic.Nav.Maps.MapBuildSpeed.Normal;
-        if (!Enum.IsDefined(c.Navigation.WaySearch)) c.Navigation.WaySearch = Core.Logic.Nav.Ground.WaySearch.Detour;
+        if (!Enum.IsDefined(c.Navigation.WaySearch)) c.Navigation.WaySearch = Core.Logic.Nav.Ground.WaySearch.Polyanya;
         c.Retainers ??= new();
         c.Timings ??= new();
         c.Consumables.CraftFood ??= new();
@@ -412,7 +412,7 @@ public sealed class NavigationSettings
     /// Which search finds the ways over the ground. Not on the page: it is changed in the saved file, to go back to the old search without a
     /// new version should the new one lead somewhere wrong.
     /// </summary>
-    public Core.Logic.Nav.Ground.WaySearch WaySearch { get; set; } = Core.Logic.Nav.Ground.WaySearch.Detour;
+    public Core.Logic.Nav.Ground.WaySearch WaySearch { get; set; } = Core.Logic.Nav.Ground.WaySearch.Polyanya;
     /// <summary>"Show the path and map": the ground map near the character and the last path, drawn in the world.</summary>
     public bool ShowPathAndMap { get; set; }
     /// <summary>"Also draw the mapped ground", under "Show the path and map": off, only the trip's path is drawn.</summary>

@@ -30,7 +30,7 @@ public sealed class MapEnvironment
     public WorkerPlan Plan { get; set; } = WorkerPlan.For(MapBuildSpeed.Normal, Environment.ProcessorCount, Environment.ProcessorCount, 0);
 
     /// <summary>Which search finds the ways over the ground (<see cref="NavMaps.WaySearch"/>).</summary>
-    public WaySearch WaySearch { get; set; } = WaySearch.Detour;
+    public WaySearch WaySearch { get; set; } = WaySearch.Polyanya;
 
     /// <summary>For the log: zone numbers, counts and kinds of error only (no paths: they carry the Windows user name).</summary>
     public Action<string> Log { get; init; } = _ => { };
