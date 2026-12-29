@@ -77,11 +77,14 @@ public class NavYardOverlayTests
         var moved = Yard(Visit, new YardRecord(218, Spot, 0));
         YardSnapshot? At(double seconds, YardSnapshot? snapshot) => changes.Observe(snapshot, TimeSpan.FromSeconds(seconds));
         Assert.Null(At(0, null));
-        Assert.Null(At(1, first));
+        // Built from the first complete list on, held back until that has stood for three seconds.
+        Assert.Same(first, At(1, first));
         Assert.Null(At(3.99, first));
         Assert.True(changes.Pending);
-        Assert.Same(first, At(4, first));
+        Assert.False(changes.Settled);
+        Assert.Null(At(4, first));
         Assert.False(changes.Pending);
+        Assert.True(changes.Settled);
         Assert.Null(At(4.1, moved));
         Assert.Null(At(7.2, moved));
         Assert.True(changes.Pending);
@@ -95,6 +98,51 @@ public class NavYardOverlayTests
         Assert.True(changes.Pending);
         Assert.Null(At(18, moved));
         Assert.False(changes.Pending);
+    }
+
+    [Fact]
+    public void AYardStillGrowingIsBuiltFromItsFirstListAndOnceMoreFromTheOneThatStands()
+    {
+        var changes = new YardChanges();
+        var part = Yard(Visit, new YardRecord(218, Spot, 0));
+        var more = Yard(Visit, new YardRecord(218, Spot, 0), new YardRecord(286, Spot, 0));
+        var full = Yard(Visit, new YardRecord(218, Spot, 0), new YardRecord(286, Spot, 0), new YardRecord(287, Spot, 0));
+        YardSnapshot? At(double seconds, YardSnapshot? snapshot) => changes.Observe(snapshot, TimeSpan.FromSeconds(seconds));
+
+        Assert.Same(part, At(0, part));
+        Assert.Null(At(0.5, more));
+        Assert.Null(At(1, full));
+        Assert.Null(At(3.9, full));
+        Assert.True(changes.Pending);
+        Assert.False(changes.Settled);
+        // No five-second gap after a list that was only a start.
+        Assert.Same(full, At(4, full));
+        Assert.False(changes.Pending);
+        Assert.True(changes.Settled);
+    }
+
+    [Fact]
+    public void AWardBuiltFromAListThatMayStillGrowAnswersNoTripUntilItStands()
+    {
+        var floor = NavTestFiles.FloorPcb(0, 0, 64, 32, 0);
+        using var maps = new NavMaps(new MapEnvironment
+        {
+            Files = _ => floor, Ground = Settings, Plan = new WorkerPlan(1, ThreadPriority.Normal, false),
+        }) { Enabled = true };
+        maps.Enter(new ZoneLayout
+        {
+            Territory = 340, OutdoorWard = true,
+            Pieces = [new(PieceShape.Mesh, "street.pcb", Matrix4x4.Identity, 0, 0, ColliderOrigin.Terrain, 1)],
+        }, Spot);
+        maps.YardPending(true, visitKnown: false);
+        maps.RefreshYard(Yard(Visit), Spot);
+        Assert.True(maps.WaitSettled(Wait));
+        Assert.Equal(NavStatus.NotReady, maps.Walkable(Spot, Spot + Vector3.UnitX).Status);
+        Assert.Equal(NavStatus.NotReady, maps.YardReady(340, Spot, 1));
+
+        maps.YardPending(false);
+        Assert.Equal(NavStatus.Ready, maps.Walkable(Spot, Spot + Vector3.UnitX).Status);
+        Assert.Equal(NavStatus.Ready, maps.YardReady(340, Spot, 1));
     }
 
     [Fact]
@@ -337,6 +385,9 @@ public class NavYardOverlayTests
             Assert.Equal(NavStatus.Ready, maps.Walkable(far, far + Vector3.UnitX).Status);
             maps.RefreshYard(Yard(Visit, new YardRecord(218, edge, 0)), edge);
             Assert.True(started.Wait(Wait));
+            // Building doesn't make it certain: the list may still be growing.
+            Assert.Equal(NavStatus.NotReady, maps.YardReady(340, far, 1));
+            maps.YardPending(false);
             Assert.Equal(NavStatus.NotReady, maps.YardReady(340, edge, 3));
             Assert.Equal(NavStatus.NotReady, maps.YardReady(340, Spot, 1));
             Assert.Equal(NavStatus.Ready, maps.YardReady(340, far, 1));

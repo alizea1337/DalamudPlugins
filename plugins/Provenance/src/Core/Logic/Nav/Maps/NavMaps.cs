@@ -357,9 +357,8 @@ public sealed class NavMaps : INavMaps, IDisposable
             var furnished = ward with { Yard = yard };
             // A new ward needs its own fixed plot exteriors. MapWatch supplies a fresh layout when it sees that move.
             if (ward.Yard is { } old && old.Visit != yard.Visit) { Leave(); return; }
+            // Whether it counts yet is said by YardPending: the first list is built while it may still grow.
             Refresh(furnished, position, yardOnly: true);
-            yardPending = false;
-            wardUnavailable = false;
         }
     }
 

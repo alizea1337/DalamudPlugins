@@ -176,7 +176,7 @@ internal sealed class MapWatch : IDisposable, IReportSection
             var territory = Maps.Territory;
             var snapshot = yardReader.Read(territory, intendedUse);
             var accepted = yard.Observe(snapshot, clock.Elapsed);
-            Maps.YardPending(yard.Pending, visitKnown: snapshot != null);
+            Maps.YardPending(yard.Pending, visitKnown: snapshot != null && yard.Settled);
             if (accepted != null) Maps.RefreshYard(accepted, resident.Position);
         }
 
