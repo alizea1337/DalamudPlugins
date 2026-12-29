@@ -76,11 +76,12 @@ manually to take over during the turn.
 ### Why did navigation stop at a ledge or gate?
 
 Before crossing a ledge, a trip checks the take-off point and landing. If the character misses the jump, it
-waits for their feet to reach the ground before looking for another route, and leaves that jump out for the
-rest of the trip. After three misses, or a minute spent finding new routes, the trip stops and says why.
-A closed quest gate can block a route even when the destination is only a few steps away. In housing wards, Provenance maps garden gates in
-finer detail. A furnishing in the opening, or one hanging too low overhead, can still block the walk to the
-front door. Moving it updates the route. Use *Show the path and map* under **Settings → Navigation** to see it.
+waits for their feet to reach the ground before looking for another route. It won't take that jump the same way
+(mounted, on foot, with Jog or with Sprint) again on this trip. A jump the game refuses gets one more try.
+The trip stops and says why after three misses, four take-offs that came to nothing, or a minute spent finding
+new routes. A closed quest gate can block a route even when the destination is only a few steps away. In housing
+wards, Provenance maps garden gates in finer detail. A furnishing in the opening, or one hanging too low
+overhead, can still block the walk to the front door. Moving it updates the route. Use *Show the path and map* under **Settings → Navigation** to see it.
 
 ### How do I run Grand Company Supply and Provisioning?
 
