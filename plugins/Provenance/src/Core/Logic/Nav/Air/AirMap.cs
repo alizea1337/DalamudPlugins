@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -40,7 +41,11 @@ public sealed class AirMap
     private const float Inset = 0.02f;
 
     private const uint Magic = 0x4D415650; // "PVAM"
-    private const ushort Version = 1;
+    /// <summary>
+    /// What a saved map says it is: raised whenever <see cref="AirMapBuilder"/> builds differently from the same input or
+    /// <see cref="Save"/> writes another form (up to 0.62.0 it told the form alone, 1).
+    /// </summary>
+    public const ushort Version = 7;
 
     internal readonly int Width, Depth;
     internal readonly float OriginX, OriginZ, CellSize;
@@ -730,6 +735,10 @@ public sealed class AirMap
         }
         w.Write(buffer, 0, used);
     }
+
+    /// <summary>Whether a saved map (its bytes) was built and written as today's are. One that wasn't is no damaged one: it is only not used.</summary>
+    public static bool IsCurrent(ReadOnlySpan<byte> saved)
+        => saved.Length >= 6 && BinaryPrimitives.ReadUInt32LittleEndian(saved) == Magic && BinaryPrimitives.ReadUInt16LittleEndian(saved[4..]) == Version;
 
     /// <summary>
     /// Reads a map written by <see cref="Save"/>; it answers every request exactly as the one written did. A cut-off

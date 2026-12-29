@@ -269,6 +269,37 @@ public class SavedZoneMapsTests
         Assert.Null(ZoneArchive.FromBytes(store.Files[21]).Builder);
     }
 
+    /// <summary>A flight map as 0.62.0 saved it (a floor of 30 yalms with a block on it), its bytes packed with Brotli.</summary>
+    private const string FlightMapOf0620 =
+        "GwckQIzUYC01O8HzdevtdohvYH98L++iMOHwBGu8Jay4wCo48KenLaGWUI4l1DLOOJEC5v94ueihbthfL1nMymYw9ENsFEDI4PJAkCl+b20fecccAwDTA4+ATeFNsr262wIA0gXzl4b4QEREZKMn5ed3qlJWlFuT6nQLADyUdoIC";
+
+    [Fact]
+    public void ASavedMapWhoseFlightMapIsOfAnOlderVersionIsNotUsedForTheChoiceAndIsNoFault()
+    {
+        // The next source answers for the zone: planned without its flight map it would seem to have no way through the air. It is saved
+        // again on the next visit, whose own check (the fingerprint) turns the old flight map away by itself.
+        using var raw = new System.IO.MemoryStream();
+        using (var packed = new System.IO.Compression.BrotliStream(new System.IO.MemoryStream(Convert.FromBase64String(FlightMapOf0620)), System.IO.Compression.CompressionMode.Decompress))
+            packed.CopyTo(raw);
+        var old = new SavedFlight(1, raw.ToArray());
+        var today = MapPacking.Pack(AirMapBuilder.Build(new ZoneScene.Builder().Floor(0, 0, 30, 30, 0).Build()), 1);
+        var store = new MemoryStore();
+        var log = new List<string>();
+        store.Files[40] = WithFlight(40, old);
+        store.Files[41] = WithFlight(41, today);
+        using var saved = Maps(store, 64L << 20, log);
+
+        Assert.Null(saved.Get(40));
+        Assert.Contains(log, l => l.Contains("zone 40") && l.Contains("older flight map"));
+        Assert.DoesNotContain(log, l => l.Contains("damaged"));
+        Assert.NotNull(saved.Get(41)!.Air);
+        // Read all the same it is turned away, as any map in another form is.
+        Assert.Throws<System.IO.InvalidDataException>(() => MapPacking.Unpack(old));
+
+        static byte[] WithFlight(uint territory, SavedFlight flight)
+            => new ZoneArchive(territory, ZoneArchive.FromBytes(Saved(territory, 20, 20)).Tiles.Values, flight, TileFingerprint.BuilderVersion).ToBytes();
+    }
+
     [Fact]
     public void LoadingASavedMapChecksTheMemoryBudgetAsTheBuildersDo()
     {

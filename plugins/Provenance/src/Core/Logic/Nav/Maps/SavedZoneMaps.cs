@@ -115,6 +115,12 @@ public sealed class SavedZoneMaps : IDisposable
                 Unusable(territory, $"was built by {(archive.Builder is { } v ? $"tile builder {v}" : "an older tile builder")}, not today's {TileFingerprint.BuilderVersion}");
                 return null;
             }
+            // Nor without its flight map: planned on the ground alone, a zone one flies in would seem far slower than it is, or without a way.
+            if (archive.Flight is { } kept && !AirMap.IsCurrent(kept.Bytes))
+            {
+                Unusable(territory, "has an older flight map than today's");
+                return null;
+            }
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
         {
