@@ -42,6 +42,9 @@ public sealed partial class AirMap
     /// </summary>
     private const float FineRise = 2.5f;
 
+    /// <summary>Whether this is <paramref name="whole"/> itself, or the same map from before its small columns were made (<see cref="AirMapBuilder"/>).</summary>
+    internal bool IsPartOf(AirMap whole) => ReferenceEquals(Low, whole.Low);
+
     internal bool IsFine(int place) => place >= Low.Length;
 
     /// <summary>The map's own place a place hangs together with: itself, unless it lies in a small column.</summary>

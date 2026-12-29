@@ -197,7 +197,7 @@ public sealed class NavTripMaps : ITripMaps
             {
                 if (p.Flight == FlightState.NotHere) return NavStatus.NoFlightHere;
                 if (p.Flight == FlightState.Failed) return NavStatus.NoFlightMap;
-                if (p.Flight == FlightState.Ready && maps.Air != null) return NavStatus.Ready;
+                if (p.Flight == FlightState.Ready && maps.AirFor(trip) != null) return NavStatus.Ready;
             }
             var left = most - wait.Elapsed;
             if (left <= TimeSpan.Zero || cancel.IsCancellationRequested) return NavStatus.NotReady;
@@ -209,19 +209,19 @@ public sealed class NavTripMaps : ITripMaps
         }
     }
 
-    public Vector3? Lift(Vector3 point, AirMode mode) => maps.Air is { } air && air.Snap(point, mode, out var free) ? free : null;
+    public Vector3? Lift(Vector3 point, AirMode mode) => maps.AirFor(trip) is { } air && air.Snap(point, mode, out var free) ? free : null;
 
-    public Vector3? DiveSurface(Vector3 free) => maps.Air?.DiveSurface(free);
+    public Vector3? DiveSurface(Vector3 free) => maps.AirFor(trip)?.DiveSurface(free);
 
     public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from)
-        => maps.Air is { } air && air.Snap(point, mode, from, out var free) ? free : null;
+        => maps.AirFor(trip) is { } air && air.Snap(point, mode, from, out var free) ? free : null;
 
     public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => Fly(from, to, mode, CancellationToken.None);
 
     public AirPath Fly(Vector3 from, Vector3 to, AirMode mode, CancellationToken cancel)
     {
         using var timed = times.Begin(PlanPart.Flight);
-        return maps.Air is { } air ? air.Find(from, to, mode, cancel) : AirPath.None(AirReason.StartNotFree);
+        return maps.AirFor(trip) is { } air ? air.Find(from, to, mode, cancel) : AirPath.None(AirReason.StartNotFree);
     }
 
     public bool? SmallIsland(Vector3 point, float maxSpan) => maps.SmallIsland(point, maxSpan) is { IsReady: true } answer ? answer.Value : null;
@@ -263,7 +263,7 @@ public sealed class NavTripMaps : ITripMaps
     public NavAnswer<float?> GroundUnder(Vector3 point, float depth)
     {
         // With a flight map: the floor of the free space the point is in, which is clear straight down by its making.
-        if (maps.Air is { } air)
+        if (maps.AirFor(trip) is { } air)
         {
             if (air.FloorUnder(point) is not { } floor || point.Y - floor > depth + air.Settings.Margin) return new(NavStatus.Ready, null);
             var at = maps.HeightAt(point.X, point.Z, floor, FloorSlack, walkOnly: true);

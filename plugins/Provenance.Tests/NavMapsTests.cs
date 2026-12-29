@@ -103,6 +103,8 @@ public class NavMapsTests
         public TileCoord? Fail;
         /// <summary>Called with each game file's path before it is read: a test holds the read here or makes it fail.</summary>
         public Action<string>? Reading;
+        /// <summary>Called between the flight map and its small columns.</summary>
+        public Action? SmallColumns;
         /// <summary>Only this tile waits at <see cref="Gate"/> (null: every tile does).</summary>
         public TileCoord? Held;
 
@@ -125,6 +127,7 @@ public class NavMapsTests
                 Plan = new WorkerPlan(workers, ThreadPriority.Normal, false),
                 Air = Air,
                 Log = Log.Enqueue,
+                BeforeSmallColumns = () => SmallColumns?.Invoke(),
                 BeforeTile = tile =>
                 {
                     Interlocked.Increment(ref Arrived);
@@ -1383,6 +1386,97 @@ public class NavMapsTests
         Assert.Equal(FlightState.Failed, maps.Progress.Flight);
         var answer = await maps.FlyPath(new Vector3(8, 5, 8), new Vector3(50, 5, 50), AirMode.Fly, Long);
         Assert.Equal(NavStatus.NoFlightMap, answer.Status);
+    }
+
+    /// <summary>A spot beside the rock at 40, 40 that only small columns make free.</summary>
+    private static readonly Vector3 BesideTheRock = new(42, 1.6f, 40);
+
+    [Fact]
+    public async Task TheFlightMapIsFlownOnBeforeItsSmallColumnsAreMade()
+    {
+        using var held = new ManualResetEventSlim();
+        var setup = new Setup { SmallColumns = () => held.Wait(Long) };
+        using var maps = setup.Maps();
+        try
+        {
+            maps.Enter(Zone(rock: new Vector3(40, 0, 40), flight: true), new Vector3(8, 0, 8));
+            Assert.True(SpinWait.SpinUntil(() => maps.Progress.Flight == FlightState.Ready, Long));
+            // The tiles further off are built meanwhile, and the zone counts as being built until the whole flight map is there.
+            Assert.True(SpinWait.SpinUntil(() => maps.Progress.TilesDone == maps.Progress.TilesTotal, Long));
+            Assert.Equal(MapPhase.Building, maps.Progress.Phase);
+
+            var plan = new NavTripMaps(maps);
+            Assert.Equal(NavStatus.Ready, await plan.FlightReady(default));
+            Assert.False(plan.WaitedForMap);
+            Assert.Equal(0, maps.Air!.FineCount);
+            Assert.True(Moved(plan) > 0.3f);
+            held.Set();
+            Assert.True(maps.WaitSettled(Long));
+
+            Assert.True(maps.Air!.FineCount > 0);
+            Assert.True(Moved(new NavTripMaps(maps)) < 0.1f);
+            // A plan keeps to the map it began on, so that all its answers fit together.
+            Assert.True(Moved(plan) > 0.3f);
+            Assert.False(plan.AirTurnClear(BesideTheRock, BesideTheRock with { Y = 5 }));
+        }
+        finally { held.Set(); }
+        Assert.Equal(MapPhase.Ready, maps.Progress.Phase);
+        Assert.True(MapPacking.Unpack(ZoneArchive.FromBytes(setup.Store.Files[500]).Flight!).FineCount > 0);
+
+        static float Moved(NavTripMaps plan) => Vector3.Distance(BesideTheRock, plan.Lift(BesideTheRock, AirMode.Fly)!.Value);
+    }
+
+    [Fact]
+    public void AZoneLeftBeforeTheSmallColumnsAreMadeSavesNoFlightMap()
+    {
+        using var held = new ManualResetEventSlim();
+        var setup = new Setup { SmallColumns = () => held.Wait(Long) };
+        using var maps = setup.Maps();
+        maps.Enter(Zone(rock: new Vector3(40, 0, 40), flight: true), new Vector3(8, 0, 8));
+        Assert.True(SpinWait.SpinUntil(() => maps.Progress is { Flight: FlightState.Ready } p && p.TilesDone == p.TilesTotal, Long));
+        maps.Leave();
+        held.Set();
+        Assert.True(SpinWait.SpinUntil(() => maps.Stopping == 0, Long));
+        Assert.Null(ZoneArchive.FromBytes(setup.Store.Files[500]).Flight);
+    }
+
+    [Fact]
+    public void ARefreshBeforeTheSmallColumnsAreMadeFliesOnAndMakesThemAllTheSame()
+    {
+        using var held = new ManualResetEventSlim();
+        var setup = new Setup { SmallColumns = () => held.Wait(Long) };
+        using var maps = setup.Maps();
+        var zone = Zone(rock: new Vector3(40, 0, 40), flight: true);
+        maps.Enter(zone, new Vector3(8, 0, 8));
+        Assert.True(SpinWait.SpinUntil(() => maps.Progress.Flight == FlightState.Ready, Long));
+        // Colliders switched, none of them in the way of a mount: the flight map of the visit before goes on answering.
+        maps.Refresh(zone, new Vector3(8, 0, 8));
+        Assert.Equal(FlightState.Ready, maps.Progress.Flight);
+        held.Set();
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            Assert.NotNull(maps.Air);
+            return maps.WaitSettled(TimeSpan.FromMilliseconds(20));
+        }, Long));
+        Assert.True(maps.Air!.FineCount > 0);
+        Assert.True(MapPacking.Unpack(ZoneArchive.FromBytes(setup.Store.Files[500]).Flight!).FineCount > 0);
+    }
+
+    [Fact]
+    public void SmallColumnsThatFailLeaveTheFlightMapWithoutThem()
+    {
+        var setup = new Setup { SmallColumns = () => throw new InvalidOperationException("made to fail") };
+        using var maps = setup.Maps();
+        maps.Enter(Zone(rock: new Vector3(40, 0, 40), flight: true), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.Equal((MapPhase.Ready, FlightState.Ready), (maps.Progress.Phase, maps.Progress.Flight));
+        Assert.Equal(0, maps.Air!.FineCount);
+        Assert.Null(ZoneArchive.FromBytes(setup.Store.Files[500]).Flight);
+        // The next visit tries again.
+        setup.SmallColumns = null;
+        maps.Refresh(Zone(rock: new Vector3(40, 0, 40), flight: true), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        Assert.True(maps.Air!.FineCount > 0);
     }
 
     [Fact]

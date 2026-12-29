@@ -125,9 +125,13 @@ public static class AirMapBuilder
     /// <param name="watch">A spot (X and Z) the builder is to explain in <see cref="AirBuildStats.Watched"/>.</param>
     /// <param name="cancel">Checked between placements and between the steps: a build that is no longer wanted ends within a few milliseconds (<see cref="OperationCanceledException"/>).</param>
     /// <param name="aetheryteSeeds">The points are placed crystals, whose centres may be inside their own collision.</param>
+    /// <param name="alone">
+    /// Given the map without its small columns as soon as it is there, where they are asked for: they take twice as long again or more, and all
+    /// that is free without them is free with them, so it can be flown on meanwhile.
+    /// </param>
     /// <exception cref="InvalidOperationException">Aetherytes were supplied but none can reach a flight region.</exception>
     public static AirMap Build(ZoneScene scene, AirSettings? settings, IReadOnlyList<Vector3>? near, out AirBuildStats stats, Vector2? watch = null,
-        System.Threading.CancellationToken cancel = default, bool aetheryteSeeds = false)
+        System.Threading.CancellationToken cancel = default, bool aetheryteSeeds = false, Action<AirMap>? alone = null)
     {
         settings ??= new AirSettings();
         if (!(settings.Cell > 0.1f) || settings.Widen < 0 || settings.Margin < 0 || !(settings.HeightStep > 0)
@@ -262,6 +266,7 @@ public static class AirMapBuilder
         {
             rough = Worth(all, places, rough, cell);
             all = null!;
+            alone?.Invoke(new AirMap(settings, places.MinX, places.MinZ, places.Width, places.Depth, yLow, step, top, places.First, places.Low, places.High, places.Flags));
             fine = AirFineBuilder.Build(scene, settings, places, rough, yLow, step, top, cancel);
             stats.FineMs = clock.Elapsed.TotalMilliseconds;
             clock.Restart();
