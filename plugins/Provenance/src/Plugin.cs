@@ -176,6 +176,7 @@ public sealed class Plugin : IDalamudPlugin
         // A teleport's time goes into the movement values measured on this PC.
         Core.Game.Travel.Measured = Context.Navigation.Experience.Measured;
         // A teleport within the zone that the teleport choice weighs is held to the run's gil limit.
+        Core.Game.Travel.TookElsewhere = why => tookElsewhere = why;
         Core.Game.Travel.GilLeft = () => runGil.Left(Config.Security.MaxGilPerRun, GameState.BagCount(1));
         // Every trip goes through the Navigator, which is Provenance's own navigation.
         Navigator.Set(Context.Mover);
@@ -532,6 +533,17 @@ public sealed class Plugin : IDalamudPlugin
         if (Activities.Current is { Working: true } current) current.Stop(L("Stopped by you: you moved the character yourself."));
     }
 
+    /// <summary>Why a trip wants what works stopped (<see cref="Core.Game.Travel.TookElsewhere"/>): done after this frame's work and the guard's own look at the move.</summary>
+    private string? tookElsewhere;
+
+    private void StopTakenElsewhere()
+    {
+        if (tookElsewhere is not { } why) return;
+        tookElsewhere = null;
+        if (PlaceTest.Running) PlaceTest.Stop();
+        if (Activities.Current is { Working: true } current) current.Stop(why, problem: true);
+    }
+
     /// <summary>Another plugin moves the character (<see cref="Core.Logic.Run.ActivityHost.SteeredByOther"/>). A trip from the Places page ends with that reason itself.</summary>
     private void SteeredByOther()
     {
@@ -766,6 +778,7 @@ public sealed class Plugin : IDalamudPlugin
             TickProbes();
             mapBar?.Update();
             guard.Tick();
+            StopTakenElsewhere();
             Context.Observe();
             Questions.WatchGreyedYes();
         }
@@ -854,6 +867,7 @@ public sealed class Plugin : IDalamudPlugin
         Core.Game.Travel.Measured = null;
         Core.Game.Teleporter.TicketChoice = null;
         Core.Game.Travel.GilLeft = null;
+        Core.Game.Travel.TookElsewhere = null;
         try { Core.Game.Interact.Forget(); }
         catch (Exception e) { Services.Log.Error(e, "Couldn't stop listening for the game's refusals to talk"); }
         try { Core.Game.CongestionWatch.Forget(); }

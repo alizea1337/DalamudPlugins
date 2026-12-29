@@ -326,6 +326,11 @@ internal sealed unsafe partial class Travel
     /// <summary>The navigation refusal for the destination itself, excluding intermediate walks.</summary>
     internal NavFailure? RouteRefusal { get; private set; }
 
+    /// <summary>Something other than the trip took the character to another zone: whatever works is to stop, for the reason given.</summary>
+    public static Action<string>? TookElsewhere { get; set; }
+    /// <summary>The reason this trip gave <see cref="TookElsewhere"/>; null while nothing took the character away.</summary>
+    private string? takenElsewhere;
+
     /// <summary>The trip failed because the player stopped it (moved the character or stopped the walk themselves).</summary>
     public bool StoppedByPlayer { get; private set; }
     /// <summary>
@@ -594,6 +599,7 @@ internal sealed unsafe partial class Travel
         ticket = leftTicket = null;
         heldByTicket = false;
         StoppedByPlayer = false;
+        takenElsewhere = null;
         SpotOutOfReach = PassingRefusal = RescueWasHeld = SteeringConflict = false;
         walkingTo = null;
         mountUntil = default;
@@ -802,6 +808,7 @@ internal sealed unsafe partial class Travel
         }
         if (here == line.Territory) { border.Reached = true; return false; }
         if (!border.Reached) return false;
+        if (Services.Objects.LocalPlayer is not { } player || TakenElsewhere(line.Territory, player.Position)) return true;
         DropBorderLeg();
         Fail(L($"Crossed into {Place(here)} instead of {Place(line.To)} on the way to {what}."));
         return true;
@@ -1477,8 +1484,9 @@ internal sealed unsafe partial class Travel
         // Flown across a zone line: the goal's place means nothing on this zone's map. Back once by teleport, else that's the answer.
         if (Services.ClientState.TerritoryType != territory && Navigator.Failure?.ByPlayer != true)
         {
+            if (TakenElsewhere(territory, me)) return;
             Note($"{what}: the way led out of zone {territory} into zone {Services.ClientState.TerritoryType}");
-            if (CanRecoverByTeleport) { TeleportInZone(); return; }
+            if (LeftZone.After(Borders.Table, territory, Services.ClientState.TerritoryType, me, CanRecoverByTeleport) == LeftZoneStep.TeleportBack) { TeleportInZone(); return; }
             Navigator.Stop();
             FailToReach(L("The way there led out of the zone."));
             return;
@@ -2794,6 +2802,28 @@ internal sealed unsafe partial class Travel
     private string RescueTooDear()
         => MayRescue && Teleporter.NearestTo(territory, null) != null && Rescue() == null
             ? " " + L("Starting over from the aetheryte would cost more gil than you have or than your gil limit still allows.") : "";
+
+    /// <summary>
+    /// The character left a zone, and not over a zone line (<see cref="LeftZone"/>): what the trip serves is asked to stop
+    /// (<see cref="TookElsewhere"/>), once this frame's work is over, as it is this trip's caller. A trip nobody stops then ends by itself.
+    /// </summary>
+    /// <returns>Whether that is so: the trip does nothing more.</returns>
+    private bool TakenElsewhere(uint left, Vector3 me)
+    {
+        if (takenElsewhere is { } why)
+        {
+            StoppedByPlayer = true;
+            Fail(why);
+            return true;
+        }
+        var here = (uint)Services.ClientState.TerritoryType;
+        if (LeftZone.After(Borders.Table, left, here, me, canTeleport: false) != LeftZoneStep.Stop) return false;
+        takenElsewhere = L($"Stopped: something other than this trip took the character to {Place(here)}.");
+        Note($"[!] {what}: out of zone {left} into zone {here} at {Where(me)}, where no known zone line comes out; no teleport back, what is under way stops");
+        Navigator.Stop();
+        TookElsewhere?.Invoke(takenElsewhere);
+        return true;
+    }
 
     private static void Note(string text) => DebugLog.Write("travel", text);
 

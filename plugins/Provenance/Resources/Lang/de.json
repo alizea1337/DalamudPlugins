@@ -2679,6 +2679,7 @@
  "Stopped.": "Gestoppt.",
  "Stopped. {0}": "Gestoppt. {0}",
  "Stopped: another plugin is steering the character at the same time.": "Gestoppt: Ein anderes Plugin steuert den Charakter gleichzeitig.",
+ "Stopped: something other than this trip took the character to {0}.": "Gestoppt: Etwas anderes als diese Reise hat den Charakter nach {0} gebracht.",
  "Stopped: another plugin is moving the character. Stop it there, then start again.": "Gestoppt: Ein anderes Plugin bewegt den Charakter. Stoppe es dort und starte dann neu.",
  "Paused: another plugin is moving the character. Stop it there, then resume.": "Pausiert: Ein anderes Plugin bewegt den Charakter. Stoppe es dort und setze dann fort.",
  "Stopped: in combat.": "Gestoppt: im Kampf.",
