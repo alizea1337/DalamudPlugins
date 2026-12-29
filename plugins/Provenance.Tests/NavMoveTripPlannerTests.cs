@@ -1492,6 +1492,18 @@ public class NavMoveTripPlannerTests
         Assert.NotNull(plan.CheckFlightStart(here, (_, b) => b == corner).Failure);
     }
 
+    [Fact]
+    public void TheCornerAMountIsTurnedAtStandingStaysThatCornerWhenTheFlightsStartIsLeftBehind()
+    {
+        var start = new Vector3(0, 20, 0);
+        Vector3 corner = new(0, 20, 15), back = new(0, 25, 40), goal = new(0, 25, 34);
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, [start, start, corner, back, goal]) { Stands = new HashSet<int> { 3 } }], false, "", null);
+
+        var leg = plan.CheckFlightStart(start + new Vector3(0, 0, 6), (_, _) => false).Legs[0];
+
+        Assert.Equal(back, leg.Points[Assert.Single(leg.Stands)]);
+    }
+
     /// <summary>
     /// A street at y 0 with the goal on it at z 300, and beside the goal a roof 2 yalms up from z 301 to 306 that is
     /// not joined on foot to the street (an island). The free air nearest the goal that a flight reaches is over the

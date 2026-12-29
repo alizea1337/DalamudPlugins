@@ -352,6 +352,13 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     /// </summary>
     internal TakeOffRamp? Ramp { get; init; }
 
+    /// <summary>This flight with <paramref name="head"/> instead of its corners before <paramref name="next"/>: the corners named by index stay the same corners.</summary>
+    internal TripLeg Starting(IReadOnlyList<Vector3> head, int next)
+    {
+        HashSet<int> Moved(IReadOnlySet<int> corners) => [.. corners.Where(c => c >= next).Select(c => c - next + head.Count)];
+        return this with { Points = [.. head, .. Points.Skip(next)], Pinned = Moved(Pinned), Stands = Moved(Stands), FirstDirection = null };
+    }
+
     /// <summary>Along its corners, in yalms (a link: none, nothing is moved along).</summary>
     public float Length
     {
@@ -537,12 +544,9 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
         if (Vector3.DistanceSquared(position, flight.Points[first]) > 0.0001f && crossesSolid(position, flight.Points[first]))
             return Fail(L("There is no clear way from here to the start of the flight."));
         if (flight.Points[0] == position) return this;
-        var points = new List<Vector3>(flight.Points.Count) { position };
-        for (var i = first; i < flight.Points.Count; i++) points.Add(flight.Points[i]);
-        var pinned = first == 1 ? flight.Pinned : flight.Pinned.Where(i => i >= first).Select(i => i - first + 1).ToHashSet();
         var legs = new List<TripLeg>(Legs)
         {
-            [0] = flight with { Points = points, Pinned = pinned, FirstDirection = first == 1 ? flight.FirstDirection : null },
+            [0] = flight.Starting([position], first) with { FirstDirection = first == 1 ? flight.FirstDirection : null },
         };
         // The first leg's length changed: its time and the estimate with it, and the candidate it was chosen as.
         return Reestimated(legs, candidateFollows: true);
@@ -599,16 +603,8 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     /// </summary>
     private TripPlan TakingOffFrom(TripLeg flight, TakeOffRamp ramp, IReadOnlyList<Vector3> head, TakeOffRamp? taking)
     {
-        var points = flight.Points;
-        var shift = head.Count - 1 - ramp.End;
-        var kept = new List<Vector3>(points.Count + shift);
-        kept.AddRange(head);
-        for (var i = ramp.End + 1; i < points.Count; i++) kept.Add(points[i]);
-        var pinned = new HashSet<int>();
-        for (var i = 1; i < head.Count; i++) pinned.Add(i);
-        foreach (var p in flight.Pinned)
-            if (p > ramp.End) pinned.Add(p + shift);
-        var taken = flight with { Points = kept, Pinned = pinned, Ramp = taking };
+        var taken = flight.Starting(head, ramp.End + 1);
+        taken = taken with { Pinned = new HashSet<int>(taken.Pinned.Concat(Enumerable.Range(1, head.Count - 1))), Ramp = taking };
         return Reestimated(new List<TripLeg>(Legs) { [0] = taken }, candidateFollows: true);
     }
 
