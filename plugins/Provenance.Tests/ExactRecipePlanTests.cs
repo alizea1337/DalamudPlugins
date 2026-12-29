@@ -549,6 +549,26 @@ public sealed class ExactRecipePlanTests
         Assert.Equal(6 + 3 + 3, stock.StacksOf(plan).Peak);
     }
 
+    /// <summary>What the choice of a batch adds up from the single plans is what the one plan for all of them is measured by.</summary>
+    [Fact]
+    public void Beside_a_recipe_with_materials_from_a_retainer_the_single_plans_add_up_to_the_joint_one()
+    {
+        var catalog = new FakeCatalog();
+        var pieces = new List<RecipeInfo>();
+        for (uint k = 700; k < 703; k++)
+        {
+            catalog.SetSources(k, new ItemSources(Obtain.Vendor, 5));
+            catalog.AddRecipe(k + 20, Job.Armorer, 4, 1, (k, 3));
+            pieces.Add(catalog.AddRecipe(k + 30, Job.Armorer, 5, 1, (k + 20, 1)));
+        }
+        var stock = new RecipeStock(new Dictionary<uint, int>(), true, new Dictionary<uint, int> { [701] = 99 });
+        BagStacks Of(params RecipeInfo[] recipes) => stock.StacksOf(Planner.CraftEachOnce(recipes, catalog, stock.Available, new PlannerOptions()));
+
+        Assert.Equal(2, Of(pieces[0]).Peak);
+        Assert.Equal(9, Of([.. pieces]).Peak);
+        Assert.Equal(9, BagStacks.Together([.. pieces.Select(p => Of(p))]));
+    }
+
     [Fact]
     public void Crystals_from_a_retainer_take_no_slot_and_change_nothing_in_the_count()
     {

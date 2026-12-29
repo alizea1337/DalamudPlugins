@@ -173,7 +173,7 @@ internal sealed class RecipeStock
         var most = all.Count + second.Count(l => l.Kind == Second.Sure);
         // What chance leaves over at the end isn't added up over several plans: only the one plan for all of them, checked before the run, has it.
         now.ExceptWith(second.Where(l => l.Kind == Second.ByChance).Select(l => OtherQuality(l.ItemId)));
-        return new BagStacks(start, now, emptied, System.Math.Max(0, System.Math.Min(most, peak + other) - start.Count));
+        return new BagStacks(start, now, emptied, System.Math.Max(0, System.Math.Min(most, peak + other) - start.Count)) { All = all };
     }
 
     private enum Second { None, Sure, ByChance }

@@ -182,6 +182,38 @@ public sealed class LogBatchTests
         Assert.Equal(new uint[] { 1, 2, 3, 4 }, Ids(choice));
     }
 
+    /// <summary>
+    /// With one entry whose stacks all count at once (a retainer's materials, a timed node) the plan for the whole batch counts all at once
+    /// too. The choice counts the same way, or it takes entries that then have to be left out again, the small ones that fit first.
+    /// </summary>
+    [Fact]
+    public void Beside_an_entry_counted_all_at_once_the_others_are_counted_so_too()
+    {
+        LogBatchCandidate With(uint id, BagStacks stacks) => Entry(id) is var c ? c with { Facts = c.Facts with { Stacks = stacks } } : c;
+        // A bought material, then what is made of it one after the other: two at a time.
+        BagStacks InOrder(params uint[] items) => new(new HashSet<uint> { items[0] }, new HashSet<uint> { items[^1] }, new HashSet<uint>(), 1) { All = items.ToHashSet() };
+        var ranked = new[]
+        {
+            With(1, BagStacks.AllAtOnce(new HashSet<uint> { 11, 12 })),
+            With(2, InOrder(21, 22, 23)),
+            With(3, InOrder(31, 32)),
+        };
+
+        // Four fit: the first and the third. The second would be a fifth.
+        var choice = LogBatch.Choose(ranked, new LogBatchLimits(FreeSlots: 10, Reserve: 5, GilLeft: null));
+
+        Assert.Equal(new uint[] { 1, 3 }, Ids(choice));
+    }
+
+    [Fact]
+    public void Beside_an_entry_counted_all_at_once_a_shared_item_counts_once()
+    {
+        var first = BagStacks.AllAtOnce(new HashSet<uint> { 11, 12, 13 });
+        var second = new BagStacks(new HashSet<uint> { 11 }, new HashSet<uint> { 23 }, new HashSet<uint>(), 2) { All = new HashSet<uint> { 11, 12, 23 } };
+
+        Assert.Equal(4, BagStacks.Together([first, second]));
+    }
+
     [Fact]
     public void One_entry_alone_always_goes_even_when_the_bags_are_tight()
     {
