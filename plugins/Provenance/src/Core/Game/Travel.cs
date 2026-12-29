@@ -462,8 +462,46 @@ internal sealed unsafe partial class Travel
     /// The rescue a map answer can use: the usual one, but none when the trip just came from that aetheryte or the character stands at
     /// it, as the map would only be asked the same again.
     /// </summary>
-    private Teleporter.Destination? MapAnswerRescue => MayRescue && Rescue() is { } to && arrival.MayRescueTo(to.AetheryteId)
-        && !(Interact.Crystal(to.AetheryteId) is { } crystal && Interact.InReach(crystal) == true) ? to : null;
+    private Teleporter.Destination? MapAnswerRescue => MayRescue && Rescue() is { } to && !JustUsed(to.AetheryteId) ? to : null;
+
+    /// <summary>The trip just came out at that aetheryte, or the character stands at it.</summary>
+    private bool JustUsed(uint aetheryte)
+        => !arrival.MayRescueTo(aetheryte) || Interact.Crystal(aetheryte) is { } crystal && Interact.InReach(crystal) == true;
+
+    /// <summary>The map answered "no way" at the crystal just used: whether it knows one from another of the zone's (<see cref="NextCrystalAsk"/>), and the answer it gave.</summary>
+    private (NextCrystalAsk Ask, NavFailure After)? nextCrystal;
+
+    private bool AskNextCrystal(NavFailure ended, Vector3 goal)
+    {
+        // One stopped by the ground it would take off from or land on isn't a matter of where it starts.
+        if (!MayRescue || GiveUpOnMapAnswer || ended.TakeOffRefused || ended.LandingRefused) return false;
+        var options = Options(Aetherytes(territory), needed: true);
+        if (NextCrystalAsk.Start(options, JustUsed, Spendable, MapTimes(goal, !NoFly && !OnFoot && MayFlyIn(territory)), Seconds) is not { } ask) return false;
+        nextCrystal = (ask, ended);
+        Navigator.Stop();
+        Note($"{what}: {Navigator.Name}: {ended.Text} (the map's answer from the crystal just used; asking it for a way from another of the zone's)");
+        return true;
+    }
+
+    /// <summary>On from the zone's other crystal once the map has found a way from it, else the trip ends with the answer it had.</summary>
+    private void TickNextCrystal()
+    {
+        var (ask, ended) = nextCrystal!.Value;
+        Status = L($"Working out the way to {what}");
+        if (!ask.Tick(Seconds, out var next)) return;
+        nextCrystal = null;
+        var to = next == null ? null : Aetherytes(territory).FirstOrDefault(d => d.AetheryteId == next.Id);
+        var held = to != null && Teleporter.Refuses(to);
+        if (to != null && !held && MayRescue)
+        {
+            Note($"{what}: the map has a way from {to.Name}; starting over from there");
+            TeleportInZone(to);
+            return;
+        }
+        Note($"{what}: {(held ? "the game's ticket question holds back the start from the zone's other crystal" : "no other crystal of the zone has a way there on the map")}; giving up");
+        RouteRefusal = walkLeg.DestinationRefusal(ended, exactLanding);
+        FailToReach(ended.Text, rescueHeld: held);
+    }
 
     /// <summary>The shipped table's times to the goal for <see cref="Rescue"/>, asked as the walk begins (null: none to go by).</summary>
     private System.Threading.Tasks.Task<Func<TeleportOption, TravelTime?>?>? rescueTimes;
@@ -638,6 +676,8 @@ internal sealed unsafe partial class Travel
         arrival.NewTrip(fromArrival);
         teleportAsk?.Cancel();
         teleportAsk = null;
+        nextCrystal?.Ask.Cancel();
+        nextCrystal = null;
         heldTeleport = null;
         heldTo = null;
         heldTimes = null;
@@ -899,6 +939,7 @@ internal sealed unsafe partial class Travel
         otherLaunch = null;
         teleportClock.CutShort();
         teleportAsk?.Cancel();
+        nextCrystal?.Ask.Cancel();
         aethernetAsk?.Cancel();
         if (Current is not (State.Idle or State.Arrived or State.Failed)) Note($"{what}: cancelled while {Current}");
         if (Current is State.Walking or State.Crossing) Navigator.Stop();
@@ -1491,6 +1532,7 @@ internal sealed unsafe partial class Travel
             FailToReach(L("The way there led out of the zone."));
             return;
         }
+        if (nextCrystal != null) { TickNextCrystal(); return; }
         var seen = exact?.Invoke();
         if (seen is { } own) approxHeight.Seen(own.Y);
         var active = Navigator.ActiveRequest;
@@ -1717,7 +1759,7 @@ internal sealed unsafe partial class Travel
                     // The map's answer: jumping and side-stepping a few yalms would get the same one.
                     case NavEndStep.TeleportAndAskAgain:
                         Note($"{what}: {Navigator.Name}: {ended.Text} (the map's answer from here; starting over from the zone's aetheryte instead of unsticking)");
-                        TeleportInZone();
+                        TeleportInZone(rescue);
                         return;
                     case NavEndStep.AskWithoutHeight:
                         Note($"{what}: {Navigator.Name}: {ended.Text} Asking once more without the vendor table's height ({approxHeight.Value:0})");
@@ -1731,6 +1773,7 @@ internal sealed unsafe partial class Travel
                         if (Services.Condition[ConditionFlag.InFlight] && LandWhereStuck(me, target)) return;
                         goto case NavEndStep.GiveUp;
                     case NavEndStep.GiveUp:
+                        if (NavEndRule.WouldStartOver(ended, bareSpotOnFoot, LeaveByLink) && AskNextCrystal(ended, target)) return;
                         Note($"{what}: {Navigator.Name}: {ended.Text} (giving up without unsticking)");
                         RouteRefusal = walkLeg.DestinationRefusal(ended, exactLanding);
                         FailToReach(ended.Text + (NavEndRule.WouldStartOver(ended, bareSpotOnFoot, LeaveByLink) ? RescueTooDear() : ""));
@@ -2092,7 +2135,8 @@ internal sealed unsafe partial class Travel
     /// Teleports to the zone's aetheryte nearest the target, also when the character is in that zone already (the
     /// Teleporting step would otherwise take that as arrived). Bounded as any teleport: refused past its time, the trip fails.
     /// </summary>
-    private void TeleportInZone()
+    /// <param name="to">Where to, when it is settled already.</param>
+    private void TeleportInZone(Teleporter.Destination? to = null)
     {
         Navigator.Stop();
         walkingTo = null;
@@ -2100,7 +2144,7 @@ internal sealed unsafe partial class Travel
         inZoneTeleports++;
         approxHeight.StartAfresh();
         // The rescue takes the aetheryte nearest the goal (not the choice's), settled here: the one the map answer was weighed with.
-        teleportTo = forceTeleport ? Rescue() : null;
+        teleportTo = forceTeleport ? to ?? Rescue() : null;
         inZoneChoice = false;
         Enter(State.Teleporting, 20);
     }
