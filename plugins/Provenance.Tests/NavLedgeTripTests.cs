@@ -320,10 +320,10 @@ public class NavLedgeTripTests
     }
 
     [Fact]
-    public void Three_pairs_of_refused_presses_count_as_three_missed_crossings()
+    public void Presses_the_game_refused_are_no_missed_jumps()
     {
         var trip = Started(Jump);
-        for (var attempt = 0; attempt < 3; attempt++)
+        for (var attempt = 0; attempt < 4; attempt++)
         {
             // The next one each time.
             var next = Jump with { Id = Jump.Id + (uint)attempt + 1 };
@@ -333,11 +333,14 @@ public class NavLedgeTripTests
             Assert.Null(trip.JumpRefused(attempt + 0.24).Rejected);
             Assert.Equal(TripPress.Jump, trip.Tick(Feet(attempt + 0.51, Jump.From)).Press);
             Assert.NotNull(trip.JumpRefused(attempt + 0.51).Rejected);
-            if (attempt == 2) break;
+            if (attempt == 3) break;
             Assert.True(trip.Tick(Feet(attempt + 0.6, RunUp)).Replan);
             trip.Planned(plan, attempt + 0.7);
         }
-        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Equal(0, trip.Misses.Seen);
+        // They end the trip all the same when it goes on like that.
+        Assert.Equal((TripPhase.Failed, false), (trip.Phase, trip.FailureRetryable));
+        Assert.EndsWith("Four take-offs came to nothing on this trip, so it stopped.", trip.Failure);
     }
 
     [Fact]

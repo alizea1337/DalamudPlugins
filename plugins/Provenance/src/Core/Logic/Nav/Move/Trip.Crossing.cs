@@ -20,6 +20,7 @@ public sealed partial class Trip
     private bool replanOnLanding;
     /// <summary>The ledges missed so far on the trip as its activity asked for it.</summary>
     public TripMisses Misses { get; internal set; } = new();
+    private int shutDoors;
     /// <summary>The framework must read the character's actual feet state on this frame.</summary>
     public bool NeedsFooting => Phase == TripPhase.Crossing || Phase == TripPhase.Replanning && (awaitFeet || recovering)
         || ledgeTaken is { WalkOff: true } || ApproachingWalkOff && follower!.Next >= legs[leg].Drop;
@@ -27,6 +28,7 @@ public sealed partial class Trip
     private const float LandingRadius = 1.5f, LandingLevel = 0.6f;
     private const double CrossingLimit = 8, LeaveLimit = 0.75;
     private const double FeetLimit = 3;
+    private const int MostShutDoors = 3;
 
     /// <summary>Standing, or in the water: a way can start there. (What the feet's state reads in the water isn't known, so it isn't asked.)</summary>
     private static bool OnItsFeet(TripSense s) => s.Swimming || s.Diving || s.MoveState == 0 && !s.Flying;
@@ -193,15 +195,32 @@ public sealed partial class Trip
     {
         awaitFeet = recovering = true;
         Enter(TripPhase.Replanning, now);
+        Misses.Recovering = true;
     }
 
     private TripOrder MissedCrossing(GroundLink link, double now, string why, bool observed = true)
     {
         Note = why;
-        Misses.Miss();
-        LedgeOutcome($"missed: {why} ({(Misses.TooMany ? "the trip stops" : "a new way from where it is")})");
-        if (Misses.TooMany) Fail(why);
-        else WaitForCrossingGround(now);
+        var door = link.Kind == LinkKind.Door;
+        if (!door) Misses.Miss(observed);
+        var stops = door ? ++shutDoors >= MostShutDoors : Misses.TooMany;
+        LedgeOutcome($"missed: {why} ({(stops ? "the trip stops" : "a new way from where it is")})");
+        if (!stops) WaitForCrossingGround(now);
+        else if (door) Fail(why);
+        else FailAfterMisses(why);
         return TripOrder.Still() with { Rejected = link, ObservedCrossingFailure = observed };
+    }
+
+    private void FailAfterMisses(string why) => Fail(Misses.Seen >= TripMisses.Most
+        ? L($"{why} That was the third jump, drop or ledge missed on this trip, so it stopped.")
+        : L($"{why} Four take-offs came to nothing on this trip, so it stopped."));
+
+    /// <summary>Time spent on getting over missed ledges; ends the trip once that took too long in all.</summary>
+    private bool RecoveryRanOut(double seconds)
+    {
+        Misses.Passed(seconds);
+        if (!Misses.TooLong) return false;
+        Fail(L("Finding a new way after missed jumps, drops or ledges took over a minute, so the trip stopped."));
+        return true;
     }
 }

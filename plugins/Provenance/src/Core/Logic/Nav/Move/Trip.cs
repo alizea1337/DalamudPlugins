@@ -782,6 +782,7 @@ public sealed partial class Trip
         }
         FailedAtLink = recovering = false;
         if (plan.Note.Length > 0) Note = plan.Note;
+        Misses.Recovering = false;
         // An arrival check can cause a replan before the first timed route.
         // A short approach to a launch cannot set the whole journey's budget either.
         var again = TimeLimit > 0 && Phase == TripPhase.Replanning && !walkingToLaunch;
@@ -1165,7 +1166,9 @@ public sealed partial class Trip
         // A link's time (a talk, a ride, a loading screen) is bounded on its own, not by the trip's time limit; so is working out a new way.
         if (Phase is TripPhase.Link or TripPhase.Replanning && !double.IsNaN(lastSeen) && s.Time > lastSeen) deadline += s.Time - lastSeen;
         groundSpeed = hasPrevious && !double.IsNaN(lastSeen) && s.Time > lastSeen ? Across(s.Position, previous) / (float)(s.Time - lastSeen) : 0f;
+        var ranOut = RecoveryRanOut(double.IsNaN(lastSeen) ? 0 : s.Time - lastSeen);
         lastSeen = s.Time;
+        if (ranOut) return TripOrder.Still();
         var before = hasPrevious ? previous : s.Position;
         previous = s.Position;
         hasPrevious = true;
