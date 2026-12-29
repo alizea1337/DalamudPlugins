@@ -194,6 +194,8 @@ internal sealed unsafe class Gatherer
     public bool OnNode => Services.Condition[ConditionFlag.Gathering];
     public bool NodeWindowOpen => OnNode || Interact.IsOpen("Gathering") || Interact.IsOpen("GatheringMasterpiece");
     public bool ProtectManualNodes { get; init; }
+    /// <summary>Slots the host's plan still fills: materia leaves them free.</summary>
+    public Func<int>? SlotsSpokenFor { init => upkeep.SlotsSpokenFor = value; }
     public bool NeedsReview { get; private set; }
     public bool OwnsNode => interaction.Confirmed;
     private (uint Item, DateTime Until) lastClick;

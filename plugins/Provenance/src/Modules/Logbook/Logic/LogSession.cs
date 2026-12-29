@@ -540,7 +540,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (entries.Count > 1)
         {
             var joint = batcher.ProbeTogether(entries);
-            var limit = limits.LimitReason(joint.NewStackItems.Count, joint.Gil);
+            var limit = limits.LimitReason(joint.Stacks.Peak, joint.Gil);
             if (joint.Blocked != null || limit != null || FetchesMore(joint)
                 || !entries.Any(due.Contains) && joint.Obtain.Any(i => parkedItems.Contains(i) && !(choice.RestOnly && restFor!.Contains(i))))
             {

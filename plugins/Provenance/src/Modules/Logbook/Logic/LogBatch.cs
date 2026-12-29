@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Planning;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Logic;
@@ -9,10 +10,10 @@ namespace Provenance.Modules.Logbook.Logic;
 /// <param name="Blocked">Why it can't be made at all (a material no one sells, a locked recipe); null when it can.</param>
 /// <param name="Obtain">Materials the run still gathers, fishes, buys, exchanges or reduces for it (timed ones included).</param>
 /// <param name="TimedObtain">The part of <paramref name="Obtain"/> that comes from timed nodes.</param>
-/// <param name="NewStackItems">Materials and outputs not in the bags yet (crystals left out): each takes a new bag slot.</param>
+/// <param name="Stacks">The new bag slots it takes, at the start, at the end and at the fullest moment between (crystals left out).</param>
 /// <param name="Gil">What its vendor purchases cost.</param>
 internal sealed record LogBatchFacts(string? Blocked, IReadOnlySet<uint> Obtain, IReadOnlySet<uint> TimedObtain,
-    IReadOnlySet<uint> NewStackItems, long Gil)
+    BagStacks Stacks, long Gil)
 {
     /// <summary>Actual gathering point IDs for materials planned for gathering, including alternative points.</summary>
     public IReadOnlyList<(uint Item, uint Point)> Nodes { get; init; } = [];
@@ -23,7 +24,7 @@ internal sealed record LogBatchFacts(string? Blocked, IReadOnlySet<uint> Obtain,
     /// <summary>Some of its materials are with a retainer: a visit to a bell comes first.</summary>
     public bool FromRetainers { get; init; }
 
-    public static LogBatchFacts BlockedBy(string reason) => new(reason, new HashSet<uint>(), new HashSet<uint>(), new HashSet<uint>(), 0);
+    public static LogBatchFacts BlockedBy(string reason) => new(reason, new HashSet<uint>(), new HashSet<uint>(), BagStacks.AllAtOnce(new HashSet<uint>()), 0);
 
     /// <summary>Everything it needs is in the bags: it can be crafted straight away.</summary>
     public bool ReadyNow => Blocked == null && Obtain.Count == 0 && !FromRetainers;
@@ -36,7 +37,7 @@ internal sealed record LogBatchCandidate(LogEntry Entry, LogBatchFacts Facts);
 /// <param name="GilLeft">Gil the run may still spend; null without a limit.</param>
 internal sealed record LogBatchLimits(int FreeSlots, int Reserve, long? GilLeft)
 {
-    /// <summary>New stacks a batch may bring: the reserve stays free, and one more slot for a craft's output.</summary>
+    /// <summary>New stacks a batch may have in the bags at any one moment: the reserve stays free, and one more slot to spare.</summary>
     public int FreeStacks => FreeSlots - Reserve - 1;
     public string? LimitReason(int stacks, long gil)
     {
@@ -96,7 +97,6 @@ internal static class LogBatch
         var batch = new List<LogBatchCandidate>();
         string? limitReason = null;
         var items = new HashSet<uint>();
-        var stacks = new HashSet<uint>();
         long gil = 0;
         var obtained = new HashSet<uint>();
         var timed = new HashSet<uint>();
@@ -148,7 +148,7 @@ internal static class LogBatch
             if (batch.Count > 0 || restOnly)
             {
                 // One entry alone always goes (as before batching); a bigger batch must fit the bags and the gil.
-                if (limits.LimitReason(stacks.Union(c.Facts.NewStackItems).Count(), gil + c.Facts.Gil) is { } why)
+                if (limits.LimitReason(BagStacks.Together([.. batch.Select(b => b.Facts.Stacks), c.Facts.Stacks]), gil + c.Facts.Gil) is { } why)
                 {
                     limitReason ??= why;
                     return;
@@ -156,7 +156,6 @@ internal static class LogBatch
             }
             batch.Add(c);
             items.Add(c.Entry.ItemId);
-            stacks.UnionWith(c.Facts.NewStackItems);
             gil += c.Facts.Gil;
             obtained.UnionWith(c.Facts.Obtain);
             timed.UnionWith(c.Facts.TimedObtain);

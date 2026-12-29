@@ -18,6 +18,13 @@ internal sealed partial class RunEngine
     private DateTime nextSpaceCheck;
     private int checkedFree = -1;
 
+    /// <summary>
+    /// A batch of log entries is planned to fill the bags close to the free-slot limit (<see cref="Core.Logic.Planning.RecipeStock.StacksOf"/>):
+    /// materia taken out on the way must not use the slots of what is still to come. At most one for each material and recipe left.
+    /// </summary>
+    private int SlotsStillToFill()
+        => plans.LogStock == null ? 0 : Crafter.RecipesLeft + (Stage == RunStage.Gather ? Targets.Count(t => Left(t) > 0) : 0);
+
     // Leave the hard stop, hosted activities and scrip turn-ins in charge of their own limits.
     // A land node must finish first. A fisher needs an explicit request to land the catch and stop.
     private bool TryMakeRoom(int free, bool busy)

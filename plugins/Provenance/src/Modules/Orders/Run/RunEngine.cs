@@ -223,7 +223,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         this.plans = plans;
         this.vendorSpending = vendorSpending;
         hosted = owner != null;
-        Crafter = new Crafter(core, Add) { CanCraftBetweenWindows = MayCraftForSpace, HoldMateria = () => orderSpace.Active, PlainEquipmentParts = hosted,
+        Crafter = new Crafter(core, Add) { CanCraftBetweenWindows = MayCraftForSpace, HoldMateria = () => orderSpace.Active, SlotsSpokenFor = SlotsStillToFill, PlainEquipmentParts = hosted,
             PlayersOwn = hosted ? (item, hq) => plans.LogStock?.PlayersOwn(item, hq) ?? 0 : null };
         Crafter.Crafted += OnCrafted;
         Shopper = new Shopper(core, Add, () => GilLeft, vendorSpending ?? limits.Vendors, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
@@ -232,9 +232,9 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         TurnIn = new Appraiser(core, Add, plans.ProtectedFromAppraisal);
         Hunt = new Hunter(core, Add);
         Home = new Homecoming(core, Add);
-        Gather = new Core.Workers.Gathering.Gatherer(core, Add, automaticReduction: !hosted) { ProtectManualNodes = hosted };
+        Gather = new Core.Workers.Gathering.Gatherer(core, Add, automaticReduction: !hosted) { ProtectManualNodes = hosted, SlotsSpokenFor = SlotsStillToFill };
         Fish = new Core.Workers.Fishing.Fisher(core, Add, () => GilLeft, angler, automaticReduction: !hosted, spending: vendorSpending ?? limits.Vendors)
-            { ProtectManualGear = hosted };
+            { ProtectManualGear = hosted, SlotsSpokenFor = SlotsStillToFill };
         cleanup = new ExtrasCleanup(Add, id => core.Plans.Catalog?.ItemName(id) ?? L($"item {id}"), id => core.Reservations.Current.Held(id, false));
         startChecks = new StartChecks(core, plans, owner ?? this, () => ActivePlan, () => RetainerWork().Count, () => { HuntOrders(out var noSpot); return noSpot; });
         // Every read of a retainer, so stock seen in one first opened mid-run stays old stock after it is taken out.

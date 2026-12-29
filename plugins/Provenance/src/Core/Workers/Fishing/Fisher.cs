@@ -168,6 +168,8 @@ internal sealed unsafe partial class Fisher : IDisposable
     public TimeSpan Forecast { get; init; } = SpotChoice.Horizon;
     public bool SingleCatch { get; init; }
     public bool ProtectManualGear { get; init; }
+    /// <summary>Slots the host's plan still fills: materia leaves them free.</summary>
+    public Func<int>? SlotsSpokenFor { init => upkeep.SlotsSpokenFor = value; }
     /// <summary>A fishing hole inside the current duty with its observed weather. The caller ends the visit when that weather closes.</summary>
     public (FishingSpotInfo Spot, uint Weather)? DutyGround { get; init; }
     private IReadOnlyList<(uint Weather, int Rate)> WeatherAt(FishingSpotInfo hole)

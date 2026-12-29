@@ -138,9 +138,9 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
         }
         // Finished gear needs no bag slot while its part of the Armoury Chest has room. Where it goes is known from the first piece on.
         var toArmoury = GearGoesToArmoury?.Invoke() == true;
-        var newStacks = stock.NewStacks(plan, id => Stock.ArmouryRoom(id) is var (part, free) ? (part, toArmoury ? free : 0) : null);
+        var stacks = stock.StacksOf(plan, id => Stock.ArmouryRoom(id) is var (part, free) ? (part, toArmoury ? free : 0) : null);
         if (entries.Count == 1) zonesOf[entries[0].Id] = zones;
-        return new LogBatchFacts(null, obtain, timed, newStacks, plan.VendorGil)
+        return new LogBatchFacts(null, obtain, timed, stacks, plan.VendorGil)
         {
             Nodes = nodes,
             Scrips = plan.Lines.Any(l => l.WillBuy),

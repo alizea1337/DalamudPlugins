@@ -26,6 +26,19 @@ public class MateriaRoomTests
     }
 
     [Fact]
+    public void LeavesTheSlotsAPlannedBatchStillFills()
+    {
+        var room = new MateriaRoom();
+        // Four more items to come and the limit of 2: nine free are enough for one piece, seven are not.
+        Assert.Equal(MateriaStep.Extract, room.Next(pieces: 3, freeSlots: 9, minFreeSlots: 2, spokenFor: 4).Step);
+        Assert.Equal(MateriaStep.WaitForRoom, room.Next(pieces: 3, freeSlots: 7, minFreeSlots: 2, spokenFor: 4).Step);
+        Assert.Equal(MateriaStep.WaitForRoom, room.BeforeCraft(enabled: true, last: (1, false), next: (2, false), pieces: 3, freeSlots: 7,
+            minFreeSlots: 2, spokenFor: 4).Step);
+        // The last craft is done: nothing more to come.
+        Assert.Equal(MateriaStep.Extract, room.BeforeCraft(enabled: true, last: (1, false), next: null, pieces: 3, freeSlots: 7, minFreeSlots: 2).Step);
+    }
+
+    [Fact]
     public void TheTestersRunStopsExtractingBeforeTheBagsReachTheLimit()
     {
         // The report: 10 pieces at 100%, 7 free slots, the limit at 2, and every materia a kind not yet in the bags.

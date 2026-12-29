@@ -63,6 +63,9 @@ internal sealed unsafe class Upkeep
         this.automaticReduction = automaticReduction;
     }
 
+    /// <summary>Slots the host's plan still fills: materia leaves them free. Null: none.</summary>
+    public Func<int>? SlotsSpokenFor { get; set; }
+
     public bool Busy => step is Step.Repair or Step.Reduce or Step.Dismount || Extracting || step == Step.Closing && extraction.Closing(DateTime.UtcNow);
     /// <summary>
     /// Extracting materia right now (its windows may be open). Never past the extraction's time limit, even when nothing
@@ -255,7 +258,7 @@ internal sealed unsafe class Upkeep
     public bool MateriaDueBeforeCraft((uint Id, bool Cosmic) last, (uint Id, bool Cosmic)? next, bool incomingGear)
     {
         var (action, note) = room.BeforeCraft(core.Config.Run.ExtractMateria && QuestDone(MateriaQuest), last, next,
-            FullySpiritbonded(), Data.Stock.FreeSlots(), core.Config.Security.MinFreeSlots, incomingGear);
+            FullySpiritbonded(), Data.Stock.FreeSlots(), core.Config.Security.MinFreeSlots, incomingGear, SlotsSpokenFor?.Invoke() ?? 0);
         if (note != null) log(note, false);
         return action == MateriaStep.Extract;
     }
@@ -345,7 +348,7 @@ internal sealed unsafe class Upkeep
     /// <summary>The bags keep more than the run's free-slot limit after the next piece's materia; the run log hears once when pieces wait.</summary>
     private bool RoomForNextPiece()
     {
-        var (next, note) = room.Next(FullySpiritbonded(), Data.Stock.FreeSlots(), core.Config.Security.MinFreeSlots);
+        var (next, note) = room.Next(FullySpiritbonded(), Data.Stock.FreeSlots(), core.Config.Security.MinFreeSlots, SlotsSpokenFor?.Invoke() ?? 0);
         if (note != null) log(note, false);
         return next == MateriaStep.Extract;
     }

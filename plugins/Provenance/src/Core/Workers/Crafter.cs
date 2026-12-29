@@ -333,6 +333,10 @@ internal sealed unsafe class Crafter
     public Func<RecipeInfo, bool>? CanCraftBetweenWindows { get; init; }
     /// <summary>The host needs the free slots for its own plan (a batch crafted to make room): no materia meanwhile.</summary>
     public Func<bool>? HoldMateria { get; init; }
+    /// <summary>Slots the host's plan still fills: materia leaves them free.</summary>
+    public Func<int>? SlotsSpokenFor { init => extraction.SlotsSpokenFor = value; }
+    /// <summary>Recipes in the list with crafts still to do.</summary>
+    public int RecipesLeft => pending.Count + (UnfinishedCurrent != null ? 1 : 0);
     private bool Allowed(CraftJob job) => !availability.BetweenWindows || CanCraftBetweenWindows?.Invoke(job.Recipe) != false;
     private bool ReadyToCraft(CraftJob job) => Allowed(job) && availability.CanTry(job.Recipe) && Missing(job) == null;
 

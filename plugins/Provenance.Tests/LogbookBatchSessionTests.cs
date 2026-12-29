@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Crafting;
+using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Modules.Logbook.Logic;
@@ -21,7 +22,7 @@ public partial class LogbookBatchSessionTests
     private static readonly LogEntry Cane = new(5, 303, 9, 30, "Elder Cane");
 
     private static LogBatchFacts Needs(uint[] obtain, uint[]? timed = null, uint stack = 0) => new(null,
-        obtain.Concat(timed ?? []).ToHashSet(), (timed ?? []).ToHashSet(), stack == 0 ? new HashSet<uint>() : new HashSet<uint> { stack }, 0);
+        obtain.Concat(timed ?? []).ToHashSet(), (timed ?? []).ToHashSet(), BagStacks.AllAtOnce(stack == 0 ? new HashSet<uint>() : new HashSet<uint> { stack }), 0);
 
     private sealed class Worker : ILogBatchWorker
     {
@@ -392,7 +393,7 @@ public partial class LogbookBatchSessionTests
     [Fact]
     public void A_joint_plan_that_needs_an_extra_stack_keeps_the_rest_queued_for_fresh_probes()
     {
-        var worker = new Worker { Room = new(7, 5, null), Combined = Needs([]) with { NewStackItems = new HashSet<uint> { Ore, Log } } };
+        var worker = new Worker { Room = new(7, 5, null), Combined = Needs([]) with { Stacks = BagStacks.AllAtOnce(new HashSet<uint> { Ore, Log }) } };
         worker.Facts[File.Id] = worker.Facts[Saw.Id] = Needs([], stack: Ore);
         var run = Make(worker, File, Saw);
         Frames(run, Now);

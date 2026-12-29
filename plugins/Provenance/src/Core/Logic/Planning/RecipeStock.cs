@@ -121,6 +121,42 @@ internal sealed class RecipeStock
         }
     }
 
+    /// <summary>
+    /// The new bag slots in use as the run goes on: the materials come in first, then each craft in the plan's order brings its item in and
+    /// lets go of the materials it used the last of.
+    /// </summary>
+    /// <param name="armoury">As for <see cref="NewStacks"/>.</param>
+    public BagStacks StacksOf(Plan plan, System.Func<uint, (int Part, int Free)?>? armoury = null)
+    {
+        var all = NewStacks(plan, armoury);
+        // While it waits for a node or a fish the run crafts what is ready, not in the plan's order. Collectables for a reduction or for
+        // scrips fill slots of their own meanwhile. All counts as if it were in the bags at once then.
+        if (plan.Lines.Any(l => l.WillBuy || l.Remaining > 0 && l.Supply is Supply.GatherTimed or Supply.Fish or Supply.Reduce))
+            return BagStacks.AllAtOnce(all);
+        var left = plan.Lines.ToDictionary(l => l.ItemId,
+            l => Bags.GetValueOrDefault(l.ItemId) + ToWithdraw(l) + (l.Supply == Supply.Craft ? 0 : l.Remaining));
+        // A node is gathered to its end and a fight brings what it brings: more comes in than the crafts use, and the rest stays.
+        var staying = plan.Lines.Where(l => l.Remaining > 0 && l.Supply is Supply.Gather or Supply.Drop).Select(l => l.ItemId).ToHashSet();
+        var start = all.Where(id => plan[id] is not { Supply: Supply.Craft, Crafts: > 0 } line || ToWithdraw(line) > 0).ToHashSet();
+        var now = start.ToHashSet();
+        var emptied = new HashSet<uint>();
+        var peak = now.Count;
+        foreach (var step in plan.CraftSteps)
+        {
+            left[step.ItemId] += step.Produced;
+            if (all.Contains(step.ItemId)) now.Add(step.ItemId);
+            peak = System.Math.Max(peak, now.Count - emptied.Count);
+            foreach (var used in step.Recipe!.Ingredients.Where(i => !Items.IsCrystal(i.ItemId) && !staying.Contains(i.ItemId)))
+            {
+                left[used.ItemId] = left.GetValueOrDefault(used.ItemId) - used.Amount * step.Crafts;
+                if (left[used.ItemId] <= 0 && !now.Remove(used.ItemId)) emptied.Add(used.ItemId);
+            }
+        }
+        // Monsters drop other things too, in slots of their own. Never more than all at once.
+        var other = plan.Lines.Count(l => l.Remaining > 0 && l.Supply == Supply.Drop);
+        return new BagStacks(start, now, emptied, System.Math.Max(0, System.Math.Min(all.Count, peak + other) - start.Count));
+    }
+
     /// <summary>Late ingredient shortages only. A skip before a craft, or a job already made once, cannot qualify.</summary>
     public static IReadOnlyCollection<uint> ShortAfterCraft(IEnumerable<(RecipeInfo Recipe, int Done, bool Skipped)> history,
         IReadOnlyDictionary<uint, int> bags)

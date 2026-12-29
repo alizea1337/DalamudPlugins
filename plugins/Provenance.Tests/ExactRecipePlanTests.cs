@@ -441,6 +441,95 @@ public sealed class ExactRecipePlanTests
         Assert.Equal(2, stock.NewStacks(plan, armoury: _ => (1, 0)).Except(materials).Count());
     }
 
+    // ---- the most slots in use at any one moment of a batch
+
+    /// <summary>
+    /// Two pieces, each from three parts, each part from raw materials nothing else uses: eleven materials, six parts, two pieces. One part
+    /// of each piece is a goldsmith's, so the run crafts the parts grouped by class.
+    /// </summary>
+    private static (RecipeStock Stock, Plan Plan) TwoPieces(Supply materials)
+    {
+        var catalog = new FakeCatalog();
+        var source = materials == Supply.Vendor ? new ItemSources(Obtain.Vendor, 5) : new ItemSources(Obtain.Gather, 0);
+        for (uint id = 700; id < 711; id++) catalog.SetSources(id, source);
+        catalog.AddRecipe(720, Job.Armorer, 5, 1, (700, 1), (701, 1));
+        catalog.AddRecipe(721, Job.Goldsmith, 5, 1, (702, 1), (703, 1));
+        catalog.AddRecipe(722, Job.Armorer, 5, 1, (704, 1), (705, 1));
+        catalog.AddRecipe(723, Job.Armorer, 5, 1, (706, 1), (707, 1));
+        catalog.AddRecipe(724, Job.Goldsmith, 5, 1, (708, 1), (709, 1));
+        catalog.AddRecipe(725, Job.Armorer, 5, 1, (710, 1));
+        var first = catalog.AddRecipe(730, Job.Armorer, 6, 1, (720, 1), (721, 1), (722, 1));
+        var second = catalog.AddRecipe(731, Job.Armorer, 6, 1, (723, 1), (724, 1), (725, 1));
+        var stock = new RecipeStock(new Dictionary<uint, int>(), true, null);
+        return (stock, Planner.CraftEachOnce([first, second], catalog, stock.Available, new PlannerOptions()));
+    }
+
+    [Fact]
+    public void Bought_materials_leave_the_bags_as_they_are_used_up()
+    {
+        var (stock, plan) = TwoPieces(Supply.Vendor);
+
+        Assert.Equal(19, stock.NewStacks(plan).Count);
+        // Eleven materials are in before the first craft, and its part comes in before they are gone. Every later craft leaves no more than that.
+        Assert.Equal(12, stock.StacksOf(plan).Peak);
+    }
+
+    [Fact]
+    public void Gathered_materials_keep_their_slot_as_the_last_node_brings_more_than_the_batch_uses()
+    {
+        var (stock, plan) = TwoPieces(Supply.Gather);
+
+        // The eleven stay. With the parts grouped by class all six lie beside them when the first piece comes in.
+        Assert.Equal(new uint[] { 720, 722, 723, 725, 721, 724, 730, 731 }, plan.CraftSteps.Select(s => s.ItemId));
+        Assert.Equal(11 + 7, stock.StacksOf(plan).Peak);
+    }
+
+    [Fact]
+    public void A_batch_that_may_craft_out_of_order_is_counted_as_if_all_were_in_the_bags_at_once()
+    {
+        var catalog = new FakeCatalog();
+        var bow = catalog.AddRecipe(Gorget, Job.Carpenter, 51, 1, (RareLumber, 1), (Rivets, 1));
+        var stock = new RecipeStock(new Dictionary<uint, int> { [Ingot] = 1 }, true, null);
+        var plan = Planner.CraftOnce(bow, catalog, stock.Available, new PlannerOptions());
+
+        Assert.Equal(Supply.GatherTimed, plan[TimedLog]!.Supply);
+        // Log, lumber, rivets and the piece: the rivets may be made while the log's node is closed.
+        Assert.Equal(4, stock.StacksOf(plan).Peak);
+    }
+
+    [Fact]
+    public void Materials_from_the_bags_make_room_once_the_last_one_is_used_but_crystals_and_the_players_own_never_do()
+    {
+        var catalog = new FakeCatalog();
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Ore, 3), (FireShard, 2));
+        var other = catalog.AddRecipe(Mystery, Job.Armorer, 6, 1, (Log, 1));
+        int Peak(int ore, bool counted = true)
+        {
+            var bags = new Dictionary<uint, int> { [Ore] = ore, [Log] = 1, [FireShard] = 2 };
+            var own = counted ? null : new Dictionary<uint, int> { [Ore] = ore - 3 };
+            var stock = new RecipeStock(bags, counted, null, starting: own);
+            return stock.StacksOf(Planner.CraftEachOnce([gorget, other], catalog, stock.Available, new PlannerOptions())).Peak;
+        }
+
+        Assert.Equal(1, Peak(ore: 3)); // the first piece takes the place its ore leaves, the second comes in beside it before the log is gone
+        Assert.Equal(2, Peak(ore: 4)); // one ore stays behind
+        Assert.Equal(2, Peak(ore: 5, counted: false));
+    }
+
+    [Fact]
+    public void Hunted_materials_leave_room_for_what_else_the_monsters_drop()
+    {
+        var catalog = new FakeCatalog();
+        var gorget = catalog.AddRecipe(Gorget, Job.Armorer, 5, 1, (Fang, 1), (FancyDye, 1), (Ingot, 1));
+        var stock = new RecipeStock(new Dictionary<uint, int> { [Ore] = 2 }, true, null);
+        var plan = Planner.CraftOnce(gorget, catalog, stock.Available, new PlannerOptions { VendorMaxPrice = 9999 });
+
+        Assert.Equal(Supply.Drop, plan[Fang]!.Supply);
+        Assert.Equal(4, stock.NewStacks(plan).Count); // fang, dye, ingot, gorget
+        // Fang and dye, the ingot (its ore makes room), the gorget before the ingot is gone, and one more for the monsters' other drops.
+        Assert.Equal(4, stock.StacksOf(plan).Peak);
+    }
+
     [Fact]
     public void Ignoring_inventory_still_counts_materials_actually_brought_to_the_bags()
     {

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Logbook.Logic;
 using Xunit;
 
@@ -16,7 +17,7 @@ public sealed class LogBatchTests
         var entry = new LogEntry(id, item ?? 1000 + id, 8, 10, $"Entry {id}");
         var stacks = Enumerable.Range(0, newStacks).Select(n => (uint)(id * 100 + n)).ToHashSet();
         var allObtain = (obtain ?? []).Concat(timed ?? []).ToHashSet();
-        return new LogBatchCandidate(entry, new LogBatchFacts(blocked, allObtain, (timed ?? []).ToHashSet(), stacks, gil));
+        return new LogBatchCandidate(entry, new LogBatchFacts(blocked, allObtain, (timed ?? []).ToHashSet(), BagStacks.AllAtOnce(stacks), gil));
     }
 
     private static LogBatchCandidate At(LogBatchCandidate c, params (uint Item, uint Point)[] nodes)
@@ -158,12 +159,27 @@ public sealed class LogBatchTests
     [Fact]
     public void A_batch_stops_growing_before_the_bags_reach_the_free_slot_reserve()
     {
-        // 12 free slots, 5 kept free and one for the craft's output: 6 new stacks fit, two entries of three each.
+        // 12 free slots, 5 kept free and one to spare: 6 new stacks fit, two entries of three each.
         var ranked = Enumerable.Range(1, 4).Select(i => Entry((uint)i, [Ore], newStacks: 3)).ToList();
 
         var choice = LogBatch.Choose(ranked, new LogBatchLimits(FreeSlots: 12, Reserve: 5, GilLeft: null));
 
         Assert.Equal(new uint[] { 1, 2 }, Ids(choice));
+    }
+
+    [Fact]
+    public void A_batch_grows_by_what_is_in_the_bags_at_one_moment_not_by_all_that_passes_through_them()
+    {
+        // Three bought materials, the same for each entry, are used up again; each piece stays.
+        IReadOnlySet<uint> bought = new HashSet<uint> { 11, 12, 13 };
+        LogBatchCandidate Piece(uint id) => Entry(id) is var c
+            ? c with { Facts = c.Facts with { Stacks = new BagStacks(bought, new HashSet<uint> { id * 100 }, new HashSet<uint>(), 1) } } : c;
+        var ranked = Enumerable.Range(1, 6).Select(i => Piece((uint)i)).ToList();
+
+        // Four fit at once: three materials with one piece beside them, or four pieces at the end.
+        var choice = LogBatch.Choose(ranked, new LogBatchLimits(FreeSlots: 10, Reserve: 5, GilLeft: null));
+
+        Assert.Equal(new uint[] { 1, 2, 3, 4 }, Ids(choice));
     }
 
     [Fact]
