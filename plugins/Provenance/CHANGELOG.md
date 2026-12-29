@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.62.0
+
+**New**
+
+- Added more details to the debug log about flights that stood still, slow planning of a way and gathering nodes that didn't open.
+
+**Changed**
+
+- Changed the start of a flight: once your mount is in the air, it sets off towards its goal while it is still turning, instead of turning on the spot first. After climbing straight up it flies on in the same way.
+- Changed flights that get a new way in the air: your mount no longer stops when the new way leads on as before or levels out.
+- Changed gathering in another zone: your character picks the spot to start with where it comes out, before its first step. Timed nodes keep their own order.
+- Changed trips to a gathering node: your character stays with the open node it is heading for, unless it is gone or another one is about three seconds nearer. When the node comes into view where it was expected, the way isn't worked out again.
+- Changed the pauses between crafts: the next recipe of the same class no longer waits for your stats to settle when they haven't changed, and after a change of class the run goes on as soon as the new gearset is on.
+- Changed `/prov flag`: with the map flag in another zone, it now says so.
+
+**Bugs Fixed**
+
+- Fixed a bug that ended a trip when no new way to a goal was found, although the way your character was on already led close enough to it.
+- Fixed a bug that made your character walk on along its old way after it stepped off a ledge and came down in the wrong place. It now works out a new way from there, and stops the trip after three misses.
+- Fixed a bug that pressed a greyed out Yes at the door of a house or apartment. The trip now waits until it can be pressed, and says why if it can't go in.
+
 ## 0.61.0
 
 **New**
