@@ -299,6 +299,28 @@ internal static unsafe class Teleporter
     /// <summary>Whether the run can get to an area, by the reach rule (<see cref="WayInto"/>).</summary>
     public static bool CanReach(uint territoryId, bool fromHere = false) => WayInto(territoryId, fromHere: fromHere).Way != ReachWay.None;
 
+    /// <summary>
+    /// For an area no trip gets into (<see cref="WayInto"/>): what the character still has to attune to for it, as a sentence without its
+    /// full stop; null when that isn't it, or can't be told yet (<see cref="ZoneUnlock"/>).
+    /// </summary>
+    public static string? MissingUnlock(uint territoryId, bool useAethernet = true)
+    {
+        var ui = UIState.Instance();
+        if (ui == null || Services.Data.GetExcelSheet<TerritoryType>().GetRowOrDefault(territoryId) is not { } zone) return null;
+        var unlocked = Unlocked();
+        var sheet = Services.Data.GetExcelSheet<Aetheryte>();
+        var crystals = new List<ZoneCrystal>();
+        foreach (var a in sheet.Where(a => a.RowId != 0 && a.Territory.RowId == territoryId))
+        {
+            var main = a.IsAetheryte || a.AethernetGroup == 0 ? default : sheet.FirstOrDefault(m => m.IsAetheryte && m.AethernetGroup == a.AethernetGroup);
+            crystals.Add(new ZoneCrystal((a.IsAetheryte ? a.PlaceName : a.AethernetName).ValueNullable?.Name.ExtractText() ?? "", a.IsAetheryte,
+                ui->IsAetheryteUnlocked(a.RowId), a.Invisible, main.RowId == 0 ? null : main.PlaceName.ValueNullable?.Name.ExtractText(),
+                main.RowId != 0 && unlocked.Any(d => d.AetheryteId == main.RowId)));
+        }
+        return ZoneUnlock.Advice(zone.PlaceName.ValueNullable?.Name.ExtractText() ?? "", zone.PlaceNameZone.ValueNullable?.Name.ExtractText() ?? "",
+            crystals, listRead: unlocked.Count > 0, useAethernet);
+    }
+
     /// <summary>What picking a destination in the aethernet window came to.</summary>
     public enum AethernetPick
     {

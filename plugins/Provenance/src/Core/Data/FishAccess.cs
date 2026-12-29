@@ -60,10 +60,15 @@ internal static unsafe class FishAccess
     {
         if (!OpenWorld(spot.TerritoryId)) return L("not in the open world");
         if (spot.Level > fisherLevel) return L($"needs Fisher level {spot.Level}");
-        if (!Teleporter.CanReach(spot.TerritoryId)) return Zone(spot.TerritoryId) is var z && z.Length > 0 ? L($"{z} can't be reached (no aetheryte or house there)") : L("can't be reached");
+        if (!Teleporter.CanReach(spot.TerritoryId)) return NoWay(spot.TerritoryId);
         if (!HasPlaces(data, spot)) return spot.Spear ? L("no known node position") : L("no known place to stand");
         return null;
     }
+
+    /// <summary>Why a run can't get into a zone, with what to attune to for it when that is known.</summary>
+    public static string NoWay(uint territoryId)
+        => Teleporter.MissingUnlock(territoryId)
+           ?? (Zone(territoryId) is { Length: > 0 } z ? L($"{z} can't be reached (no aetheryte or house there)") : L("can't be reached"));
 
     /// <summary>The spots where the fish lives that a run can use now, lowest level first.</summary>
     public static List<FishingSpotInfo> UsableSpots(GatherData data, FishInfo fish, int fisherLevel)

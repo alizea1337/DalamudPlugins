@@ -420,6 +420,7 @@ internal sealed class PlanService : IDisposable
         var c = config();
         PlannedSettings = SettingsOf(c);
         reachable.Clear();
+        noWay.Clear();
         earning.Clear();
         runGains = null;
         gearGained = null;
@@ -748,7 +749,7 @@ internal sealed class PlanService : IDisposable
         if (!FishAccess.OpenWorld(spot.TerritoryId)) return L("not in the open world");
         if (spot.Level > fisherLevel) return L($"needs Fisher level {spot.Level}");
         if (!CanReach(spot.TerritoryId))
-            return FishAccess.Zone(spot.TerritoryId) is { Length: > 0 } z ? L($"{z} can't be reached (no aetheryte or house there)") : L("can't be reached");
+            return noWay.TryGetValue(spot.TerritoryId, out var why) ? why : noWay[spot.TerritoryId] = FishAccess.NoWay(spot.TerritoryId);
         if (!FishAccess.HasPlaces(data, spot)) return spot.Spear ? L("no known node position") : L("no known place to stand");
         return null;
     }
@@ -908,6 +909,8 @@ internal sealed class PlanService : IDisposable
     }
 
     private readonly Dictionary<uint, bool> reachable = new();
+    /// <summary>Why a zone can't be reached, kept as long as <see cref="reachable"/>.</summary>
+    private readonly Dictionary<uint, string> noWay = new();
 
     private bool CanReach(uint territory)
         => reachable.TryGetValue(territory, out var ok) ? ok : reachable[territory] = Teleporter.CanReach(territory);
