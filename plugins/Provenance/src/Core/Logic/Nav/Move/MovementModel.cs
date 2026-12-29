@@ -46,6 +46,12 @@ public sealed record MovementModel
         return d >= 0;
     }
 
+    /// <summary>
+    /// How far across a walk at <paramref name="speed"/> goes on past an edge with ground <paramref name="depth"/> below it, before it can turn:
+    /// the fall keeps the speed it began with, and the landing holds the character a moment longer.
+    /// </summary>
+    public float CarriedPast(float speed, float depth) => speed * (MathF.Sqrt(2 * MathF.Max(0, depth) / Gravity) + LandingLock);
+
     /// <summary>Where the feet are <paramref name="t"/> seconds after lift-off at <paramref name="liftOff"/> with the horizontal velocity <paramref name="across"/>.</summary>
     public Vector3 Feet(Vector3 liftOff, Vector3 across, float t)
         => liftOff + new Vector3(across.X * t, (UpSpeed - 0.5f * Gravity * t) * t, across.Z * t);

@@ -27,6 +27,7 @@ public sealed partial class Trip
 
     private readonly Queue<(double At, Vector3 Where)> paceFrames = new();
     private (double At, Vector3 Where) paceLast;
+    private Vector3 lastStride;
     private (bool Mounted, bool Sprinting, bool Jogging, bool Swimming) paceKind;
     /// <summary>
     /// The walk's own pace of late (yalms a second), kept through turns, pauses, steps aside and new ways, and while something pushes the
@@ -55,6 +56,7 @@ public sealed partial class Trip
     /// <summary>Every frame on the ground: kept for the pace before a ledge and the walk's own.</summary>
     private void WatchPace(TripSense s, Vector3 stride)
     {
+        lastStride = stride;
         if (paceKind != (s.Mounted, s.Sprinting, s.Jogging, s.Swimming))
         {
             paceKind = (s.Mounted, s.Sprinting, s.Jogging, s.Swimming);
@@ -110,6 +112,8 @@ public sealed partial class Trip
 
     /// <summary>The character was seen in the air since it passed the walk-off's edge.</summary>
     private bool fellFromEdge;
+    /// <summary>Where it was last on its feet at the edge, and the stride it went over with: nothing steers the fall.</summary>
+    private Vector3 overFrom, overAlong;
 
     /// <summary>
     /// Track the walk past its edge. True if the walker must stop: the rest of its way is void, and a new one is worked out from the
@@ -127,10 +131,16 @@ public sealed partial class Trip
         {
             walkOffTaken = (Ways, leg);
             fellFromEdge = false;
+            overAlong = Flat(below - edge);
             TookLedge("walk-off", edge, below, s, walkOff: true);
         }
         if (ledgeTaken is not { WalkOff: true } taken) return false;
         fellFromEdge |= s.MoveState is >= 2 and <= 5;
+        if (!fellFromEdge)
+        {
+            overFrom = s.Position;
+            if (lastStride.LengthSquared() > 1e-4f) overAlong = lastStride;
+        }
         if (s.MoveState == 0 && Across(s.Position, taken.From) >= PastTheEdge && OnTheWayBelow(s.Position, here))
         {
             LedgeOutcome("landed on the planned floor");
@@ -138,6 +148,20 @@ public sealed partial class Trip
         }
         // Down where the whole trip was to end, whatever the way to it: arrived.
         if (StandsAtTheEnd(s, f)) return false;
+        if (s.MoveState == 0 && fellFromEdge && CarriedOn(s, taken, below))
+        {
+            LedgeOutcome(FormattableString.Invariant($"landed on the planned floor, carried on {Across(s.Position, taken.From):0.0} yalms from its edge"));
+            if (ReplanFromLedge(s.Time)) return true;
+            // The foot of the edge lies behind it now.
+            if (f.Next == here.Drop + 1 && f.Next + 1 < here.Points.Count && groundTo!(s.Position, here.Points[f.Next + 1])) f.PassCorner();
+            else if (f.Next == here.Drop + 1 || !groundTo!(s.Position, f.Target))
+            {
+                // Nothing went wrong: only the way on doesn't begin here.
+                Enter(TripPhase.Replanning, s.Time);
+                return true;
+            }
+            return false;
+        }
         // (A step of the rock on the way down is no landing yet: it goes on over it, until the time is up.)
         var elsewhere = s.MoveState == 0 && fellFromEdge && s.Position.Y < taken.From.Y - LandingLevel && !OnTheWayBelow(s.Position, here, stepAbove: true);
         // Fallen below everything the way leads to: nothing to push on for. Counted once it is down, or out of time.
@@ -162,6 +186,21 @@ public sealed partial class Trip
         // Worked out from firm ground: still falling, it waits for its feet first (bounded by FeetLimit).
         awaitFeet = recovering = true;
         return ReplanFromLedge(s.Time);
+    }
+
+    /// <summary>
+    /// Down on the walk-off's lower floor, level with it, as far on as the speed at the edge and the depth of the fall carried it straight ahead
+    /// (a mount goes some five yalms past an edge two yalms high, whatever way the route turns below it), on ground the map joins straight to
+    /// the foot of the edge. Without the map to ask, no.
+    /// </summary>
+    private bool CarriedOn(TripSense s, LedgeTaken taken, Vector3 below)
+    {
+        if (groundTo == null || overAlong.LengthSquared() < 1e-6f || MathF.Abs(s.Position.Y - below.Y) > LandingLevel) return false;
+        var speed = float.IsNaN(taken.Pace) ? OwnPace(s) : taken.Pace;
+        var reach = MovementModel.Measured.CarriedPast(speed, taken.From.Y - below.Y);
+        var ahead = Vector3.Normalize(overAlong);
+        var on = overFrom + ahead * Math.Clamp(Vector3.Dot(Flat(s.Position - overFrom), ahead), 0, reach);
+        return Across(s.Position, on) <= LandingRadius && groundTo(below, s.Position);
     }
 
     /// <summary>A landing within this of its way is on it, without asking the map (which keeps this far off walls and edges).</summary>
