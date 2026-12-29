@@ -672,8 +672,11 @@ internal sealed unsafe partial class Travel
                 StartBorders(borderRoute!, "no unlocked aetheryte or shard leads there");
                 return;
         }
-        FailToReach(useAethernet ? L($"No unlocked aetheryte or aethernet shard leads to {Place(territory)}.") : L($"No unlocked aetheryte leads directly to {Place(territory)}."));
+        FailToReach(ToUnlock(useAethernet) ?? (useAethernet ? L($"No unlocked aetheryte or aethernet shard leads to {Place(territory)}.") : L($"No unlocked aetheryte leads directly to {Place(territory)}.")));
     }
+
+    /// <summary>What the character has to attune to before a trip gets into the goal's zone; null when that isn't known.</summary>
+    private string? ToUnlock(bool useAethernet) => Teleporter.MissingUnlock(territory, useAethernet) is { } unlock ? unlock + "." : null;
 
     private static Logic.Run.SavedLanding? SavedLandingFor(bool useSavedLanding, uint territoryId, Vector2 approximateXz)
         => useSavedLanding && Landings?.Invoke() is { Count: > 0 } all ? Logic.Run.SavedLandings.For(all, territoryId, approximateXz) : null;
@@ -1020,7 +1023,7 @@ internal sealed unsafe partial class Travel
                 {
                     // The teleport choice is waiting for the map's times (a bounded wait, TeleportAsk.MapWait).
                     if (teleportAsk != null) { Status = L($"Choosing the aetheryte in {Place(territory)}"); return; }
-                    FailToReach(L($"No unlocked aetheryte leads to {Place(territory)}."));
+                    FailToReach(ToUnlock(border.MayHop) ?? L($"No unlocked aetheryte leads to {Place(territory)}."));
                     return;
                 }
                 // One within the zone was chosen within the limit.
