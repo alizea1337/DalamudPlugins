@@ -59,7 +59,7 @@ internal static class AirLine
     private const float LeastSaved = 0.1f, LeastSavedByBend = 1f;
     private const int Rounds = 12;
     /// <summary>A changed piece climbs or falls no steeper than this (the share of its length that is height), or than what it replaces.</summary>
-    private const float Steepest = 0.5f;
+    internal const float Steepest = 0.5f;
     private static readonly float[] Shares = [1f, 0.5f, 0.25f, 0.125f];
 
     /// <summary>
@@ -143,10 +143,10 @@ internal static class AirLine
 
     private static bool TurnsBack(IReadOnlyList<Vector3> line, int at) => Vector3.Dot(line[at] - line[at - 1], line[at + 1] - line[at]) < 0;
 
-    private static float Steepness(Vector3 a, Vector3 b) => MathF.Abs(b.Y - a.Y) / MathF.Max(Vector3.Distance(a, b), 1e-3f);
+    internal static float Steepness(Vector3 a, Vector3 b) => MathF.Abs(b.Y - a.Y) / MathF.Max(Vector3.Distance(a, b), 1e-3f);
 
     /// <summary>A line's length and its turning, the turning as <see cref="TurnWorth"/> says.</summary>
-    private static float Cost(IReadOnlyList<Vector3> line)
+    internal static float Cost(IReadOnlyList<Vector3> line)
     {
         var cost = 0f;
         for (var i = 1; i < line.Count; i++)

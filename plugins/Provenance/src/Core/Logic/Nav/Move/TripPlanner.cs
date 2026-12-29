@@ -352,6 +352,12 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     /// </summary>
     internal TakeOffRamp? Ramp { get; init; }
 
+    /// <summary>
+    /// Better starts for this flight, best first, where the game's own collision shows room for them (<see cref="FlightStarts"/>); empty once
+    /// that was asked (<see cref="TripPlan.CheckFlightStart"/>).
+    /// </summary>
+    internal IReadOnlyList<FlightStart> Starts { get; init; } = [];
+
     /// <summary>This flight with <paramref name="head"/> instead of its corners before <paramref name="next"/>: the corners named by index stay the same corners.</summary>
     internal TripLeg Starting(IReadOnlyList<Vector3> head, int next)
     {
@@ -516,6 +522,15 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
         Func<Vector3, Vector3, bool>? airClear = null)
     {
         if (Failure != null || Legs.Count == 0 || Legs[0] is not { Kind: LegKind.Fly, Points.Count: > 1 } flight) return this;
+        if (flight.Starts.Count > 0)
+        {
+            // Asked for where the character stood: moved on since, only the planned start's own rules know what to do.
+            var start = Vector3.Distance(position, flight.Points[0]) > StartMoved ? null : flight.Starts.FirstOrDefault(s => s.Clear(crossesSolid));
+            flight = (start?.Leg ?? flight) with { Starts = [] };
+            var chosen = new List<TripLeg>(Legs) { [0] = flight };
+            if (start != null) return Reestimated(chosen, candidateFollows: true);
+            return (this with { Legs = chosen }).CheckFlightStart(position, crossesSolid, airClear);
+        }
         if (flight.Ramp is { } ramp) return CheckRamp(position, crossesSolid, flight, ramp);
         var first = 1;
         // Rejoin a moving flight near its first segment, or just beyond the first bend. Only extend
@@ -551,6 +566,9 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
         // The first leg's length changed: its time and the estimate with it, and the candidate it was chosen as.
         return Reestimated(legs, candidateFollows: true);
     }
+
+    /// <summary>The character this far from where its flight was planned from gets the planned start, not a better one.</summary>
+    private const float StartMoved = 0.2f;
 
     /// <summary>The character this far (across) from where its forward take-off was planned from takes off straight up instead.</summary>
     private const float RampMoved = 1f;
@@ -705,7 +723,9 @@ public static class TripPlanner
         }
         // The end spot before the shaping: its walk is shaped like the rest (the spot itself, the leg's end, never moves).
         var placed = await EndSpot.Place(maps, r, Choose(maps, r, ways, model, trip, cancel), trip, cancel).ConfigureAwait(false);
-        return HumanisingPass.Run(maps, placed, trip, cancel) with { StandIn = standIn };
+        var shaped = HumanisingPass.Run(maps, placed, trip, cancel) with { StandIn = standIn };
+        if (r.InAir || shaped.Legs is not [{ Kind: LegKind.Fly } flight, ..] || FlightStarts.Of(maps, flight, model) is not { Count: > 0 } starts) return shaped;
+        return shaped with { Legs = [flight with { Starts = starts }, .. shaped.Legs.Skip(1)] };
     }
 
     /// <summary>
