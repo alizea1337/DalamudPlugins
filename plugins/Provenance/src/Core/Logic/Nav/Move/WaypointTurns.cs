@@ -23,10 +23,7 @@ internal static class WaypointTurns
     private const float Hairpin = -0.17365f;
     /// <summary>An arc's chords turn at most this much each: on foot a chord of about a yalm at walking radii.</summary>
     private const float GroundStep = 15f * MathF.PI / 180f;
-    /// <summary>
-    /// In the air at most this much each, so the mount's heading never falls further behind its next corner than the trip's
-    /// steering lets it keep flying (it stops to turn beyond 25 degrees).
-    /// </summary>
+    /// <summary>In the air at most this much each: a turn that looks round, with chords long enough to fly.</summary>
     private const float AirStep = 10f * MathF.PI / 180f;
     /// <summary>An arc trimming less than this from the corner changes nothing worth a corner.</summary>
     private const float LeastGroundTrim = 1f, LeastAirTrim = 4f;
@@ -151,7 +148,7 @@ internal static class WaypointTurns
             if (MathF.Abs(chord.Y) > MaxVerticalFraction * chord.Length()) return;
             var joins = Vector3.DistanceSquared(previousTarget, enter) < Same * Same;
             if (!joins && (Vector3.Dot(enter - previousTarget, along) <= 0 || !FlightGap(previousTarget, enter)) || !FlightGap(leave, after)) return;
-            // Chords too short to fly at gentle steps: fewer, longer ones would turn so far each that the mount stops to turn.
+            // Chords too short to fly at gentle steps: fewer, longer ones would turn by jerks.
             var steps = Steps(turn, AirStep);
             if (AirSteps(turn, trim / half) < steps) return;
             Circle(enter, leave, corner, along, away, turn, trim / half, steps, arc);

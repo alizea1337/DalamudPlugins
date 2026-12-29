@@ -51,6 +51,9 @@ public sealed class PathFollower
         Arrived = points.Count == 1 && !preciseEnd;
     }
 
+    /// <summary>A follower as this one is now, to go on from here a second time.</summary>
+    internal PathFollower Copy() => (PathFollower)MemberwiseClone();
+
     /// <summary>How close a ground stride can leave the character and still pass a corner.</summary>
     internal float Reach => reach;
 
@@ -179,6 +182,11 @@ public sealed class PathFollower
             Next++;
         }
         if (preciseEnd ? AtStandingPosition(now, End, arrive) : Near(End, now, arrive, flying)) Arrived = true;
+        if (!flying) return;
+        var off = Vector3.Distance(now, points[Next]);
+        if (nearestTo != Next) (nearestTo, nearest, SwungPast) = (Next, off, false);
+        nearest = MathF.Min(nearest, off);
+        SwungPast |= off > nearest + AwayAgain;
     }
 
     /// <summary>
@@ -198,6 +206,17 @@ public sealed class PathFollower
         for (var i = Next + 1; i < points.Count; i++) sum += (points[i] - points[i - 1]).Length();
         return sum;
     }
+
+    /// <summary>
+    /// In the air: the character has come away from the corner being headed for again by more than <see cref="AwayAgain"/> without
+    /// passing it. It stays so until the corner is reached. Aimed at while turning at full speed it could be circled for good, so the
+    /// trip turns the mount to it first.
+    /// </summary>
+    public bool SwungPast { get; private set; }
+    private const float AwayAgain = 1f;
+    /// <summary>The nearest the character has been to a corner in the air, and which.</summary>
+    private float nearest;
+    private int nearestTo = -1;
 
     private bool Passed(Vector3 corner, Vector3 previous, Vector3 now)
     {

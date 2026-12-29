@@ -342,6 +342,9 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     /// </summary>
     internal IReadOnlyDictionary<int, float> TurnOut { get; init; } = NoRoom;
 
+    /// <summary>The corners (by index) of a flight that the mount is turned at standing; every other one is flown at speed (<see cref="AirSwing"/>).</summary>
+    internal IReadOnlySet<int> Stands { get; init; } = NoPins;
+
     /// <summary>
     /// A flight from the ground that takes off forward: where along its points the take-off spot, the lift-off and the ramp's end lie
     /// (<see cref="ForwardTakeOff"/>); null: it takes off straight up (or starts in the air).

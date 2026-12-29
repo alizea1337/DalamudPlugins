@@ -669,7 +669,7 @@ public class NavMoveDriverTests
     }
 
     [Fact]
-    public void APlayerCanTakeOverWhileTheFirstFlightHeadingIsLiningUp()
+    public void APlayerCanTakeOverWhileTheMountComesRoundOnItsFirstFlight()
     {
         var driver = new TripDriver(seed: 1);
         var goal = new Vector3(0, 0, -20);
@@ -678,10 +678,10 @@ public class NavMoveDriverTests
         driver.Planned(new TripPlan([new TripLeg(LegKind.Fly, [Vector3.Zero, goal])], false, "", null), 0);
         var character = new TripSense(0, Vector3.Zero, 0, Mounted: true, Flying: true, Diving: false, Busy: false);
         driver.Tick(new NavWorld(character, Zone));
-        var aligning = driver.Tick(new NavWorld(character with { Time = Frame }, Zone));
-        Assert.False(aligning.Move);
-        Assert.True(aligning.Hooks);
-        Assert.False(aligning.ResetIdle);
+        var turning = driver.Tick(new NavWorld(character with { Time = Frame }, Zone));
+        Assert.True(turning.Move);
+        Assert.True(turning.Hooks);
+        Assert.False(turning.ResetIdle);
 
         var stop = driver.Tick(new NavWorld(character with { Time = 2 * Frame }, Zone, Input: InputSeen.Player));
         Assert.False(stop.Hooks);

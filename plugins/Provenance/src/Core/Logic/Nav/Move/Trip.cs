@@ -213,7 +213,10 @@ public sealed partial class Trip
     private const double BaseLimit = 30, SlowSpeed = 5, LongestLimit = 900;
     /// <summary>Steepest pitch while also travelling towards a corner horizontally.</summary>
     private const float SteepestPitch = 80f * MathF.PI / 180f;
-    /// <summary>Hover until facing this close to the route or landing spot.</summary>
+    /// <summary>
+    /// Under water, over a landing spot, at a corner without room to swing wide (<see cref="TripLeg.Stands"/>) and on the way back to one
+    /// swung past: hover until facing this close to the way on.
+    /// </summary>
     private const float FlightFacing = 25f * MathF.PI / 180f;
     private static readonly float MinFlightAlignment = MathF.Cos(FlightFacing);
     /// <summary>A mount held to turn in the air (beyond <see cref="FlightFacing"/>) sets off again only once it faces its way this closely.</summary>
@@ -238,8 +241,6 @@ public sealed partial class Trip
     private int leg;
     private PathFollower? follower;
     private Steering? steering;
-    /// <summary>The last frame's order in flight, held turning towards a corner included; null when it stood or wasn't flying (<see cref="Steer"/>).</summary>
-    private TripOrder? flown;
     private bool steeringInAir;
     private double phaseSince;
     private double planSince = double.NaN;
@@ -265,6 +266,10 @@ public sealed partial class Trip
     private double creepSince = double.NaN;
     /// <summary>The last flight order held the mount to turn towards its corner (<see cref="FlightResume"/>).</summary>
     private bool flightHeld;
+    /// <summary>The corner just passed is one to turn at standing (<see cref="TripLeg.Stands"/>); over once the mount sets off again.</summary>
+    private bool standsToTurn;
+    /// <summary>The mount is on its way back to a corner it swung past (<see cref="PathFollower.SwungPast"/>).</summary>
+    private bool turnsBack;
     /// <summary>The last frame's order was a lift (<see cref="FlyOnFromLift"/>).</summary>
     private bool lifting;
     /// <summary>The last frame's order was a creep.</summary>
@@ -1074,7 +1079,6 @@ public sealed partial class Trip
         }
         var now = s.Time;
         EndSpeedStretch();
-        flown = null;
         if (Phase == TripPhase.StepAside) observedRecovery = null;
         // The mount's own cast is held here, not ticked.
         mountCast |= s.Busy;
@@ -1227,7 +1231,6 @@ public sealed partial class Trip
         };
         WatchSpeed(s, order, phase);
         crept = order.Creep;
-        flown = s.Flying && (order.Move || flightHeld) ? order : null;
         sent = !order.Move || order.Creep ? null
             : sent is { } last && MathF.Abs(Heading.Wrap(order.Heading - last.Heading)) < PushedAside / 2 ? (order.Heading, last.Since, last.Frames + 1)
             : (order.Heading, s.Time, 1);
@@ -1365,7 +1368,7 @@ public sealed partial class Trip
                 return TripOrder.Still();
             }
             BeginFollow(s, TripPhase.Cruise);
-            // In the air already (a new way taken over in flight): flown on from this frame, turning as at any corner. A frame without an
+            // In the air already (a new way taken over in flight): flown on from this frame. A frame without an
             // order let go of the mount at full speed. Under water it still stands for the frame.
             if (ramp == null) return s.Diving ? TripOrder.Still() : Following(s, s.Position);
             // Taking off forward: the take-off's corners lie behind or below the mount; it flies on for the ramp's end without a pause,
@@ -1449,8 +1452,6 @@ public sealed partial class Trip
         BeginFollow(s, TripPhase.Cruise);
         // Corners the hop has already passed are left behind first.
         follower!.Advance(s.Position, s.Position);
-        var to = follower.Target - s.Position;
-        Steer(s, true).Reset(Heading.Of(to), Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch));
         return Following(s, s.Position);
     }
 
@@ -1826,6 +1827,7 @@ public sealed partial class Trip
         f.CornerGround = !f.Flying && (SteppedAside || pushedWays > 0
             || s.Mounted && f.TurnAt(f.Next) > RiddenTurn.SharpCorner && Across(before, s.Position) <= CreepCorridor) ? groundTo : null;
         f.Advance(before, s.Position);
+        for (var c = cornerBefore; c < f.Next; c++) standsToTurn = legs[leg].Stands.Contains(c);
         if (walkingToLaunch)
         {
             if (s.Flying || s.Diving || s.Swimming || request.Mounted && !s.Mounted || s.Time - phaseSince >= launchWalkLimit)
@@ -2518,7 +2520,17 @@ public sealed partial class Trip
             if (approachBevel) return TripOrder.Still();
         }
         var pitch = path.Flying ? Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch) : 0f;
+        if (path.Flying && s.Flying && !path.SwungPast && !standsToTurn)
+        {
+            // The mount goes along the way it is told at once, its body coming round behind: every corner at speed.
+            lifting = flightHeld = turnsBack = false;
+            var (way, climb) = steering.Straight(wanted, pitch, dt);
+            return new TripOrder(true, way, climb, TripPress.None, false);
+        }
         FlyOnFromLift(s, steering, wanted, pitch);
+        // Swung past its corner, the mount wasn't carried along the way it was told: turned from the way it faces.
+        if (s.Flying && path.SwungPast && !flightHeld && !turnsBack) steering.Reset(s.Facing, pitch);
+        turnsBack = path.SwungPast;
         var (heading, steeredPitch) = steering.Step(wanted, pitch, dt, path.Flying ? 0 : turnRate);
         if (walkingToLaunch && path.Next == path.Points.Count - 1 || PreciseFinalCorner(path))
         {
@@ -2534,6 +2546,7 @@ public sealed partial class Trip
             (MathF.Abs(Heading.Wrap(heading - wanted)) <= facing &&
              Vector3.Dot(Heading.Direction(heading, steeredPitch), to) >= to.Length() * (flightHeld ? MinResumeAlignment : MinFlightAlignment));
         flightHeld = path.Flying && !move;
+        standsToTurn &= !move;
         return new TripOrder(move, heading, steeredPitch, TripPress.None, false);
     }
 
@@ -2796,7 +2809,7 @@ public sealed partial class Trip
         steering = null;
         turningStanding = standingPinned = afterHitch = false;
         shortStepSince = creepSince = double.NaN;
-        flightHeld = lifting = false;
+        flightHeld = standsToTurn = turnsBack = lifting = false;
         curve = null;
         pushedAside = false;
         Enter(phase, s?.Time ?? now);
@@ -2859,21 +2872,6 @@ public sealed partial class Trip
             steering = new Steering(inAir ? SteerLimits.Flying : SteerLimits.OnFoot, rng.Next(), wobble: !variation.Exact);
             steering.Reset(initialHeading ?? s.Facing);
             steeringInAir = inAir;
-            // Another way taken over in flight: on from the heading and pitch the mount is flown along. Its model can still be coming round,
-            // and it is seldom level: steered from those, it hovered although the new way led on as before. A straight climb or dive has no
-            // heading to come round from: straight along the new way. The mount takes any pitch at once, so it starts level where the new way
-            // is nearer to that; and one held to turn hasn't left yet, so it starts from where it still faces if the new way leads there.
-            if (inAir && s.Flying && flown is { } on)
-            {
-                var to = follower!.Target - s.Position;
-                float heading = Heading.Of(to), pitch = Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch);
-                if (on.Lift) steering.Reset(heading, pitch);
-                else
-                {
-                    var facesIt = !on.Move && MathF.Abs(Heading.Wrap(s.Facing - heading)) < MathF.Abs(Heading.Wrap(on.Heading - heading));
-                    steering.Reset(facesIt ? s.Facing : on.Heading, MathF.Abs(pitch) < MathF.Abs(pitch - on.Pitch) ? 0 : on.Pitch);
-                }
-            }
         }
         return steering;
     }
@@ -2925,7 +2923,7 @@ public sealed partial class Trip
         rampTurning = rampFaced = false;
         rampSide = 0;
         shortStepSince = creepSince = walkInAirSince = double.NaN;
-        flightHeld = lifting = false;
+        flightHeld = standsToTurn = turnsBack = lifting = false;
         StopStep();
         if (!double.IsNaN(now)) Hold(now);
     }

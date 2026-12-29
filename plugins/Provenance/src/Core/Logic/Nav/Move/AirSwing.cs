@@ -1,0 +1,80 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Provenance.Core.Logic.Nav.Move;
+
+/// <summary>
+/// The corners of a flight the mount is still turned at standing. Every other corner is flown at speed: a mount in the air goes along
+/// the way it is told at once while its body comes round behind (measured at 3 to 17 yalms a second, turned up to 74 degrees off). To be
+/// safe the plan flies the line once with a mount that is carried along its nose while it comes round instead, and marks each corner
+/// where that would take it out of the air the map calls free.
+/// </summary>
+internal static class AirSwing
+{
+    /// <summary>The mount's speed in the air, how fast its body comes round (230 to 310 degrees a second in the traces), and its run-up from standing.</summary>
+    private const float Speed = 20f, TurnRate = 270f * MathF.PI / 180f, RunUp = 0.7f;
+    private const float Step = 1 / 30f;
+    /// <summary>Off the line by less than this is what following it brings anyway, within the map's own margin.</summary>
+    private const float OnTheLine = PathFollower.DefaultReach + 0.1f;
+    /// <summary>A line is flown for no longer than this many times what its length takes.</summary>
+    private const float Longest = 3f;
+
+    /// <param name="points">The flight's corners as they are flown.</param>
+    /// <param name="clear">Whether the straight line between two points lies in free air.</param>
+    public static IReadOnlySet<int> Stands(IReadOnlyList<Vector3> points, Func<Vector3, Vector3, bool> clear)
+    {
+        var stands = new HashSet<int>();
+        var follower = new PathFollower(points, flying: true, Trip.EndArrive);
+        var at = points[0];
+        float? nose = null;
+        var running = RunUp;
+        // How the mount came to the last corner it passed, to fly on from there again standing.
+        (int Corner, Vector3 At, float? Nose, PathFollower Follower) passed = (0, at, null, follower);
+        var length = 0f;
+        for (var i = 1; i < points.Count; i++) length += Vector3.Distance(points[i - 1], points[i]);
+        for (var left = (int)(Longest * (length / Speed + 1) / Step); left > 0 && !follower.Arrived; left--)
+        {
+            // Swung round a corner without getting to it: the trip turns the mount to it. On from there.
+            if (follower.SwungPast) (at, nose) = (follower.Target, null);
+            var to = follower.Target - at;
+            var before = at;
+            if (follower.CanPassVertically(at, lift: true)) at.Y = follower.Target.Y;
+            else
+            {
+                var wanted = Heading.Of(to);
+                nose = nose is { } n ? Heading.Wrap(n + Math.Clamp(Heading.Wrap(wanted - n), -TurnRate * Step, TurnRate * Step)) : wanted;
+                running = MathF.Min(RunUp, running + Step);
+                var stride = MathF.Min(Speed * Step * running / RunUp, to.Length());
+                var pitch = Heading.Pitch(to);
+                at += (Heading.Direction(nose.Value) * MathF.Cos(pitch) + Vector3.UnitY * MathF.Sin(pitch)) * stride;
+            }
+            var next = follower.Next;
+            follower.Advance(before, at);
+            if (follower.Next != next) passed = (follower.Next - 1, at, nose, follower.Copy());
+            else if (passed.Corner > 0 && !stands.Contains(passed.Corner) && OffTheLine(points, follower.Next, at) is { } on && !clear(on, at))
+            {
+                stands.Add(passed.Corner);
+                (at, nose, follower, running) = (passed.At, passed.Nose, passed.Follower, 0);
+            }
+        }
+        return stands;
+    }
+
+    /// <summary>The point of the line nearest <paramref name="at"/>, on the stretch flown or the one before it; null where the mount is on it.</summary>
+    private static Vector3? OffTheLine(IReadOnlyList<Vector3> points, int next, Vector3 at)
+    {
+        Vector3? nearest = null;
+        var least = float.MaxValue;
+        for (var i = Math.Max(1, next - 1); i <= next; i++)
+        {
+            var along = points[i] - points[i - 1];
+            var share = along.LengthSquared() < 1e-6f ? 0 : Math.Clamp(Vector3.Dot(at - points[i - 1], along) / along.LengthSquared(), 0, 1);
+            var on = points[i - 1] + along * share;
+            var off = Vector3.Distance(on, at);
+            if (off <= OnTheLine) return null;
+            if (off < least) (least, nearest) = (off, on);
+        }
+        return nearest;
+    }
+}

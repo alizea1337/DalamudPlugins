@@ -19,6 +19,9 @@ internal sealed class MountModel
     private const double SpeedUp = 0.7, LiftSpeedUp = 0.35;
     private double flownFor, liftedFor;
 
+    /// <summary>The way a mount goes that is carried along its nose while it comes round, instead of along the order (null: as measured). No mount seen does; the flights must stand it.</summary>
+    public float? Nose;
+
     /// <summary>The way the mount faces after a frame in which it was told to move along <paramref name="heading"/>.</summary>
     public static float Turn(float facing, float heading, double frame)
         => Heading.Wrap(facing + Math.Clamp(Heading.Wrap(heading - facing), -TurnRate * (float)frame, TurnRate * (float)frame));
@@ -37,7 +40,7 @@ internal sealed class MountModel
             return Vector3.UnitY * (MathF.Sign(pitch) * LiftSpeed * Eased(ref liftedFor, LiftSpeedUp, frame));
         }
         liftedFor = 0;
-        var way = Heading.Direction(order.Heading) * MathF.Cos(pitch) + Vector3.UnitY * MathF.Sin(pitch);
+        var way = Heading.Direction(Nose ?? order.Heading) * MathF.Cos(pitch) + Vector3.UnitY * MathF.Sin(pitch);
         return way * (speed * Eased(ref flownFor, SpeedUp, frame));
     }
 

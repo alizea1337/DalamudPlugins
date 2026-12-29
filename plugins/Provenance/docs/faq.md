@@ -66,12 +66,12 @@ The observations stay on your PC. The bug report includes the current zone's obs
 ### Why does my mount hover briefly in flight?
 
 After jumping into the air, your mount flies along its route at once, while its body is still turning round.
-When the next point is directly overhead, it climbs straight up first. A trip that begins in the air, or gets
-a new route in a clearly different direction, may stop to face that way before it moves on.
+When the next point is directly overhead, it climbs straight up first. Corners are flown at full speed too, and
+so is a new route in another direction.
 
-Once airborne, the mount can turn earlier by flying diagonally across an open bend. At a tight turn or a
-steep switchback, it follows the original waypoints and may still pause to face the next one. You can steer
-manually to take over during the turn.
+At a sharp corner with something solid close by on the outside, the mount stops for a moment to turn, in case it
+swings wide there. It also stops to face a corner it was carried past. You can steer manually to take over during
+the turn.
 
 ### Why did navigation stop at a ledge or gate?
 

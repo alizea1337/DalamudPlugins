@@ -24,8 +24,7 @@ public readonly record struct SteerLimits(float MaxTurn, float MinTurn, float Ga
     public const float OnFootSustainedDegrees = 90f;
 
     /// <summary>
-    /// A long turn in the air: 45 degrees a second (a lag of about 11 degrees at the gain of 4, well inside the 25 degrees past
-    /// which the trip stops the mount to turn): a radius of 25 yalms at 20 yalms a second.
+    /// A long turn in the air: 45 degrees a second, a radius of 25 yalms at 20 yalms a second.
     /// </summary>
     public const float FlyingSustainedDegrees = 45f;
 
@@ -81,6 +80,18 @@ public sealed class Steering
         var turn = turnRate > 0 ? MathF.Sign(left) * MathF.Min(MathF.Abs(left), turnRate * dt) : Toward(left, dt);
         heading = Heading.Wrap(heading + turn);
         pitch += Toward(desiredPitch - pitch, dt);
+        return Wander(dt);
+    }
+
+    /// <summary>One frame of a mount in the air, which goes along the way it is told at once: straight along that way, the slow wander on top.</summary>
+    public (float Heading, float Pitch) Straight(float desiredHeading, float desiredPitch, float dt)
+    {
+        (heading, pitch) = (Heading.Wrap(desiredHeading), desiredPitch);
+        return Wander(Math.Clamp(dt, 0f, LongestFrame));
+    }
+
+    private (float Heading, float Pitch) Wander(float dt)
+    {
         if (!wobble) return (heading, pitch);
 
         // The wander: a new small offset every one to three seconds, eased into.

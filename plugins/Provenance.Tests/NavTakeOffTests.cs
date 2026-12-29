@@ -742,9 +742,9 @@ public class NavTakeOffTests
     }
 
     [Fact]
-    public void AMountUnderWayWithItsModelStillComingRoundIsTurnedBeforeItFliesBack()
+    public void AMountUnderWayWithItsModelStillComingRoundFliesBackAtOnce()
     {
-        // The model still faces back while the mount already moves along its way: a new way back is no way straight on.
+        // The model still comes round to the way on when a new way leads back: it went along each at once in the traces.
         Vector3[] points = [Start, new(0, 1.5f, 0), new(0, 6f, 40), new(0, 6f, 120)];
         var trip = new Trip(FromTheGround() with { To = points[^1] }, 3, openAhead: null, exact: true);
         trip.Planned(new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null), 0);
@@ -757,6 +757,6 @@ public class NavTakeOffTests
         trip.Planned(new TripPlan([new TripLeg(LegKind.Fly, [pilot.At, back])], false, "", null), pilot.T);
 
         pilot.Step(trip);
-        Assert.False(pilot.Frames[^1].Order.Move);
+        Assert.True(pilot.Frames[^1].Order.Move);
     }
 }

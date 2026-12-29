@@ -1,0 +1,48 @@
+using System;
+using System.Linq;
+using System.Numerics;
+using Provenance.Core.Logic.Nav.Move;
+using Xunit;
+
+namespace Provenance.Tests;
+
+/// <summary>Which corners of a flight the mount still stands at to turn: those where one that swings wide would leave the free air.</summary>
+public class NavAirSwingTests
+{
+    // Along +Z, a right angle to +X at 40, then on.
+    private static readonly Vector3[] RightAngle = [new(0, 50, 0), new(0, 50, 40), new(60, 50, 40)];
+
+    [Fact]
+    public void ACornerInOpenAirIsFlownAtSpeed()
+        => Assert.Empty(AirSwing.Stands(RightAngle, (_, _) => true));
+
+    [Fact]
+    public void ACornerWithAWallCloseBehindItIsStoodAt()
+    {
+        // A cliff two yalms beyond the corner: at full speed the mount would swing four yalms out towards it.
+        Assert.Equal([1], AirSwing.Stands(RightAngle, (_, b) => b.Z < 42));
+        Assert.Empty(AirSwing.Stands(RightAngle, (_, b) => b.Z < 46));
+    }
+
+    [Fact]
+    public void AWallOnTheInsideOfTheTurnDoesNotMatter()
+        => Assert.Empty(AirSwing.Stands(RightAngle, (_, b) => b.X < 1 || b.Z > 39));
+
+    [Fact]
+    public void ASmoothArcIsFlownAtSpeedEvenBetweenWalls()
+    {
+        var arc = Enumerable.Range(0, 10).Select(i => new Vector3(25 - 25 * MathF.Cos(i * MathF.PI / 18), 50, 25 * MathF.Sin(i * MathF.PI / 18))).ToArray();
+        Assert.Empty(AirSwing.Stands([new(0, 50, -40), .. arc, new(80, 50, 25)], (a, b) => Vector3.Distance(a, b) < 1));
+    }
+
+    [Fact]
+    public void OnlyTheTightOneOfTwoCornersIsStoodAt()
+    {
+        Vector3[] points = [new(0, 50, 0), new(0, 50, 40), new(60, 50, 40), new(60, 50, 100)];
+        Assert.Equal([2], AirSwing.Stands(points, (_, b) => b.X < 62));
+    }
+
+    [Fact]
+    public void AStraightClimbSwingsNowhere()
+        => Assert.Empty(AirSwing.Stands([new(0, 0, 0), new(0, 1, 0), new(0, 30, 0), new(0, 30.5f, 60)], (_, _) => false));
+}

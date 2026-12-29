@@ -24,6 +24,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <item>The room to turn in at the sharp corners left on a ridden walk, and to swing out where there is too little inside
 /// (<see cref="RiddenTurn.Room"/>; behaviour, also in exact mode): nothing moves, the trip cuts those corners on its eased curve no
 /// deeper (or swings out no further) than the map shows room for. Last, because it measures the corners as they finally are.</item>
+/// <item>The corners of a flight the mount is turned at standing (<see cref="AirSwing"/>; behaviour, also in exact mode): nothing moves.</item>
 /// </list>
 /// The way's time is estimated again when anything changed (the candidates keep the seconds they were scored with). Nothing
 /// here is searched for: only the chosen way is shaped, so the candidates were scored on their plain corners. The side the
@@ -106,12 +107,15 @@ internal static class HumanisingPass
             // 6. Room to turn in (or swing out) at the sharp corners left, on a ridden walk.
             var (room, swing) = !flying && ridden[i] ? RiddenTurn.Room(maps, points, pinned, rideSpeed, ref corners, cancel) : (null, null);
 
-            if (ReferenceEquals(points, leg.Points) && room == null && swing == null && leg.ShortcutStarts == null) continue;
+            // 7. The corners of a flight without room to swing wide.
+            var stands = flying && leg.Mode == AirMode.Fly ? AirSwing.Stands(points, maps.AirTurnClear) : TripLeg.NoPins;
+
+            if (ReferenceEquals(points, leg.Points) && room == null && swing == null && leg.ShortcutStarts == null && stands.Count == 0) continue;
             changed ??= [.. plan.Legs];
             // The arcs are made: no later pass may round again; the pinned corners are where they now are.
             changed[i] = leg with
             {
-                Points = points, Pinned = pinned, Turn = 0, TurnRoom = room ?? leg.TurnRoom, TurnOut = swing ?? leg.TurnOut, Raised = lifts ?? leg.Raised,
+                Points = points, Pinned = pinned, Turn = 0, TurnRoom = room ?? leg.TurnRoom, TurnOut = swing ?? leg.TurnOut, Stands = stands, Raised = lifts ?? leg.Raised,
                 Drop = DropAt(leg, points, pinned), ShortcutStarts = null, ShortcutLines = lines, ShortcutBends = bends,
             };
         }

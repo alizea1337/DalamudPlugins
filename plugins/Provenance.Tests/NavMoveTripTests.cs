@@ -179,6 +179,8 @@ public class NavMoveTripTests
         public bool ClimbCarries;
         /// <summary>A lift is carried this far across a second (a cliff face it brushes pushes it off).</summary>
         public Vector3 LiftDrift;
+        /// <summary>The mount is carried along its nose while it turns (<see cref="MountModel.Nose"/>).</summary>
+        public bool Drifts;
         private double movingFor;
         private readonly MountModel mount = new();
         private float lastHeading = float.NaN;
@@ -209,6 +211,7 @@ public class NavMoveTripTests
             }
             // In flight the mount moves as the take-off traces show it. Its model comes round behind the order everywhere.
             var pitch = ClimbCapDegrees is { } cap ? MathF.Min(o.Pitch, cap * MathF.PI / 180) : o.Pitch;
+            mount.Nose = Drifts ? Facing : null;
             var flown = Flying ? mount.Fly(o, pitch, Speed, Frame) : Vector3.Zero;
             if (o.Move)
             {
@@ -1556,6 +1559,89 @@ public class NavMoveTripTests
             Assert.InRange(MathF.Abs(Heading.Wrap(turned[i] - turned[i - 1])), 0, 160 * MathF.PI / 180 * (float)Frame);
     }
 
+    /// <summary>A mount already flying along +Z meets a corner with <paramref name="turn"/> degrees to turn, then more way on.</summary>
+    private static (Sim Sim, Trip Trip, Vector3 Corner, Vector3 End) AtACorner(float turn, float pitch, float next, bool drifts)
+    {
+        static Vector3 Way(float heading, float pitch) => new Vector3(MathF.Sin(heading) * MathF.Cos(pitch), MathF.Sin(pitch), MathF.Cos(heading) * MathF.Cos(pitch));
+        const float deg = MathF.PI / 180;
+        var from = new Vector3(0, 100, 0);
+        var corner = from + 40 * Vector3.UnitZ;
+        var second = corner + next * Way(turn * deg, pitch * deg);
+        var end = second + 60 * Way(turn * deg, 0);
+        var sim = new Sim { At = from, Mounted = true, Flying = true, Speed = 20f, Drifts = drifts };
+        var trip = Started(sim, Request(end, mayFly: true, mounted: true) with { From = from, Flying = true },
+            new TripPlan([new TripLeg(LegKind.Fly, [from, corner, second, end])], false, "", null));
+        return (sim, trip, corner, end);
+    }
+
+    [Theory]
+    [InlineData(30f, 0f)]
+    [InlineData(60f, 40f)] // climbing on from it
+    [InlineData(90f, 0f)]
+    [InlineData(90f, -50f)]
+    [InlineData(0f, 60f)]
+    [InlineData(150f, 0f)]
+    public void ACornerInTheAirIsFlownWithoutStanding(float turn, float pitch)
+    {
+        // The mount goes along the way it is told at once while its body comes round behind.
+        var (sim, trip, corner, _) = AtACorner(turn, pitch, 20, drifts: false);
+        var nearest = float.MaxValue;
+        sim.Run(trip, 10, _ => { nearest = MathF.Min(nearest, Vector3.Distance(sim.At, corner)); return false; });
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.All(sim.Orders.SkipWhile(o => !o.Move), o => Assert.True(o.Move || o == TripOrder.Still(), "Stood in the air."));
+        Assert.InRange(sim.Orders.Count(o => !o.Move), 0, 2);
+        Assert.InRange(nearest, 0, 0.7f);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyACornerWithoutRoomToSwingWideIsStoodAt(bool marked)
+    {
+        Vector3[] points = [new(0, 100, 0), new(0, 100, 40), new(40, 100, 40), new(40, 100, 100)];
+        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 20f };
+        var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = points[0], Flying = true },
+            new TripPlan([new TripLeg(LegKind.Fly, points) { Stands = marked ? new HashSet<int> { 1 } : TripLeg.NoPins }], false, "", null));
+        var stood = new List<Vector3>();
+        sim.Run(trip, 12, _ => { if (sim.Orders.Count > 3 && !sim.Orders[^1].Move && !trip.Over) stood.Add(sim.At); return false; });
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Equal(marked, stood.Count > 0);
+        Assert.All(stood, at => Assert.InRange(Vector3.Distance(at, points[1]), 0, 1.5f));
+        Assert.InRange(stood.Count * Frame, 0, 1);
+    }
+
+    [Fact]
+    public void AMountCarriedAlongItsNoseNeverCirclesACorner()
+    {
+        // The next corner can lie inside the circle the mount turns in: beside where it sets off, after a sharp turn, or at the way's end.
+        const float deg = MathF.PI / 180;
+        var from = new Vector3(0, 100, 0);
+        var wrong = new List<string>();
+        void Fly(string what, float facing, bool land, params Vector3[] points)
+        {
+            var sim = new Sim { At = from, Mounted = true, Flying = true, Speed = 20f, Facing = facing * deg, Drifts = true, GroundAt = _ => points[^1].Y - TripPlanner.Hover };
+            var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = from, Flying = true },
+                new TripPlan([new TripLeg(LegKind.Fly, points, Land: land)], false, "", null));
+            var length = 0f;
+            for (var i = 1; i < points.Length; i++) length += Vector3.Distance(points[i - 1], points[i]);
+            sim.Run(trip, 30);
+            if (trip.Phase != TripPhase.Done || sim.T > length / 20 + 6) wrong.Add($"{what}: {trip.Phase} after {sim.T:F1} s, {length:F0} yalms");
+        }
+        for (var turn = 0; turn < 360; turn += 30)
+            foreach (var away in new[] { 1.5f, 2.5f, 3.5f, 5f, 8f })
+            {
+                var near = from + away * Vector3.UnitZ;
+                Fly($"facing {turn}, first corner {away} off", turn, false, from, near, near + 60 * Vector3.UnitX);
+                Fly($"facing {turn}, up and on, {away} off", turn, false, from, near + 1.9f * Vector3.UnitY, near + 2.1f * Vector3.UnitY, near + 60 * Vector3.UnitX);
+                if (turn > 180) continue;
+                var corner = from + 40 * Vector3.UnitZ;
+                var next = corner + away * Heading.Direction(turn * deg);
+                Fly($"turn {turn}, next corner {away} on", 0, false, from, corner, next, next + 60 * Vector3.UnitX);
+                Fly($"turn {turn}, landing {away} on", 0, true, from, corner, next);
+            }
+        Assert.True(wrong.Count == 0, $"{wrong.Count} went wrong:{Environment.NewLine}{string.Join(Environment.NewLine, wrong)}");
+    }
+
     [Fact]
     public void AFlightCornerTurnedHoveringSetsOffOnceWithoutJolting()
     {
@@ -1567,7 +1653,7 @@ public class NavMoveTripTests
             new(757.2f, 34.6f, -244.7f), new(748.2f, 31.6f, -248.0f),
         };
         var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 20f, Facing = MathF.PI };
-        var plan = new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null);
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, points) { Stands = new HashSet<int> { 1, 2, 3, 4 } }], false, "", null);
         var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = sim.At, Flying = true }, plan);
 
         sim.Run(trip, 6, t => t.Phase is TripPhase.Land or TripPhase.Done);
@@ -1658,53 +1744,30 @@ public class NavMoveTripTests
     }
 
     [Fact]
-    public void ANewWayTakenOverInFlightThatLeadsBackIsStillTurnedToFirst()
+    public void ANewWayTakenOverInFlightThatLeadsBackIsFlownAtOnce()
     {
         var orders = NewWayInFlight(200 * Vector3.UnitZ, (_, _) => new Vector3(0, 200, -100), seconds: 2);
-        Assert.False(orders[0].Move);
-        Assert.True(orders[^1].Move);
+        Assert.All(orders, o => Assert.True(o.Move));
     }
 
-    [Fact]
-    public void AMountHeldToTurnGoesOnTurningWhenItTakesOverANewWay()
+    [Theory]
+    [InlineData(0, 200)] // where it was flying before
+    [InlineData(200, 0)]
+    [InlineData(0, -200)]
+    public void AMountStandingToTurnFliesANewWayAtOnce(float x, float z)
     {
-        // Held at a corner that leads back; halfway round it gets a new way that leads back as well.
+        // Stood at a corner without room to swing wide, it gets a new way: it stands no longer.
         var from = new Vector3(0, 200, 0);
-        TripPlan Back(Vector3 at, Vector3 goal) => new([new TripLeg(LegKind.Fly, [at, goal], AirMode.Fly)], false, "", null);
-        int Held(bool newWay)
-        {
-            var sim = new Sim { At = from, Mounted = true, Flying = true, Speed = 20f, Facing = MathF.PI };
-            var goal = from + 200 * Vector3.UnitZ;
-            var trip = Started(sim, Request(goal, mayFly: true, mounted: true) with { From = from, Flying = true }, Back(from, goal));
-            sim.Run(trip, 0.6);
-            Assert.False(sim.Orders[^1].Move);
-            if (newWay)
-            {
-                Assert.True(trip.Retarget(goal + Vector3.UnitX, 1.5f));
-                trip.Planned(Back(sim.At, goal + Vector3.UnitX), sim.T);
-            }
-            sim.Run(trip, 3);
-            Assert.True(sim.Orders[^1].Move);
-            return sim.Orders.Count(o => !o.Move);
-        }
-        Assert.InRange(Held(newWay: true), 1, Held(newWay: false) + 1);
-    }
-
-    [Fact]
-    public void AMountHeldToTurnFliesOnAtOnceWhereItStillFaces()
-    {
-        // Held at a corner that leads back, it gets a new way straight on, where it was flying before.
-        var from = new Vector3(0, 200, 0);
-        TripPlan Go(params Vector3[] points) => new([new TripLeg(LegKind.Fly, points, AirMode.Fly)], false, "", null);
+        TripPlan Go(params Vector3[] points) => new([new TripLeg(LegKind.Fly, points, AirMode.Fly) { Stands = new HashSet<int> { 1 } }], false, "", null);
         var sim = new Sim { At = from, Mounted = true, Flying = true, Speed = 20f };
         var goal = from + new Vector3(3, 0, -60);
         var trip = Started(sim, Request(goal, mayFly: true, mounted: true) with { From = from, Flying = true }, Go(from, from + 40 * Vector3.UnitZ, goal));
         sim.Run(trip, 6, _ => sim.Orders.Count > 5 && !sim.Orders[^1].Move);
-        sim.Run(trip, 0.6);
+        sim.Run(trip, 0.3);
         Assert.False(sim.Orders[^1].Move);
-        var ahead = from + 200 * Vector3.UnitZ;
-        Assert.True(trip.Retarget(ahead, 1.5f));
-        trip.Planned(Go(sim.At, ahead), sim.T);
+        var next = sim.At + new Vector3(x, 0, z);
+        Assert.True(trip.Retarget(next, 1.5f));
+        trip.Planned(Go(sim.At, next), sim.T);
 
         var before = sim.Orders.Count;
         sim.Run(trip, 2);
