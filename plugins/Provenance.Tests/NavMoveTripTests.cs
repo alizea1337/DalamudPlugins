@@ -1711,6 +1711,33 @@ public class NavMoveTripTests
         Assert.All(sim.Orders.Skip(before), o => Assert.True(o.Move));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMountThatStoodInFlightSetsOffFromWhereItFaces(bool talk)
+    {
+        // It faces the way on. An order from before it stood (or that of standing itself, heading 0) says nothing about it any more.
+        var from = new Vector3(0, 200, 0);
+        static TripPlan To(Vector3 at, Vector3 goal) => new([new TripLeg(LegKind.Fly, [at, goal], AirMode.Fly)], false, "", null);
+        var sim = new Sim { At = from, Mounted = true, Flying = true, Speed = 20f, Facing = MathF.PI };
+        // Talked to on its way, or while a new way from there is worked out; it was turned round meanwhile.
+        var goal = from + 200 * Vector3.UnitZ;
+        var trip = Started(sim, Request(goal, mayFly: true, mounted: true) with { From = from, Flying = true }, To(from, goal));
+        var next = from - 300 * Vector3.UnitZ;
+        sim.Run(trip, 2);
+        Assert.True(trip.Retarget(next, 1.5f));
+        Assert.True(sim.Orders[^1].Move);
+        sim.Facing = MathF.PI;
+        if (talk) trip.Wait(sim.Sense(), talking: true);
+        else
+        {
+            trip.WaitForNewStart(sim.T);
+            Assert.False(sim.Step(trip).Move);
+        }
+        trip.Planned(To(sim.At, next), sim.T);
+        Assert.True(sim.Step(trip).Move);
+    }
+
     [Fact]
     public void AnAirborneDepartureCanReachANearCornerBehindTheMount()
     {
