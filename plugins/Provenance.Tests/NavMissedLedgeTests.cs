@@ -200,4 +200,22 @@ public class NavMissedLedgeTests
         // Nothing of it is taken up again.
         Assert.Equal(DriverOrder.Off, driver.Tick(new NavWorld(Feet(at + .1, WrongFloor), Zone)));
     }
+
+    [Fact]
+    public void A_talk_while_the_ground_is_waited_for_does_not_use_up_its_time()
+    {
+        var driver = new TripDriver();
+        driver.Go(new TripRequest(RunUp, Goal, 1, false, true, false, false, false), Zone, 0);
+        NavMissCountTests.MissOnce(driver, 0);
+        void Falling(double from, double to, bool talking = false)
+        {
+            for (var t = from; t < to; t += .1) driver.Tick(new NavWorld(Feet(t, WrongFloor, 4), Zone, Talking: talking));
+        }
+        Falling(1.1, 3);
+        Falling(3, 9, talking: true);
+        Falling(9, 10);
+        Assert.True(driver.Busy);
+        Falling(10, 10.5);
+        Assert.StartsWith("The character did not reach the ground", driver.Failure!.Text);
+    }
 }

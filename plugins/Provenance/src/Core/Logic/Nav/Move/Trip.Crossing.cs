@@ -124,8 +124,8 @@ public sealed partial class Trip
             // Stop pushing forward once above the landing, including a mount arriving there before its feet come down.
             var forward = Vector3.Dot(link.To - s.Position, direction) > 0.1f;
             if (link.Kind == LinkKind.Jump && s.MoveState == 0 && along >= 0.3f) forward = false;
-            // Below its floor already: it can't come down there any more.
-            if (s.Position.Y < link.To.Y - LandingLevel) forward = false;
+            // Below both ends already: it can't come down there any more. (A jump up starts below its landing and needs the push from the press on.)
+            if (s.Position.Y < MathF.Min(link.From.Y, link.To.Y) - LandingLevel) forward = false;
             return new TripOrder(forward, heading, 0, TripPress.None, false);
         }
 
