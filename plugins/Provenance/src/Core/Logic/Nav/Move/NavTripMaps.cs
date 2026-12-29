@@ -210,6 +210,8 @@ public sealed class NavTripMaps : ITripMaps
         }
     }
 
+    public bool FlightNow => maps.Progress is { Phase: MapPhase.Building or MapPhase.Ready, Flight: FlightState.Ready } && maps.Air != null;
+
     public Vector3? Lift(Vector3 point, AirMode mode) => maps.Air is { } air && air.Snap(point, mode, out var free) ? free : null;
 
     public Vector3? DiveSurface(Vector3 free) => maps.Air?.DiveSurface(free);

@@ -35,6 +35,9 @@ public interface ITripMaps
     /// <summary>Waits a bounded time for the flight map: Ready, or why there is none (NotReady when the wait ran out).</summary>
     Task<NavStatus> FlightReady(CancellationToken cancel);
 
+    /// <summary>The flight map is there now, without a wait (<see cref="FlightReady"/>). False where that can't be told: the ground is asked first then.</summary>
+    bool FlightNow => false;
+
     /// <summary>The free space nearest a point (the flight map must be ready).</summary>
     Vector3? Lift(Vector3 point, AirMode mode);
 
@@ -956,6 +959,22 @@ public static class TripPlanner
         }
         Func<NavLink, float> linkCost = model.LinkYalms;
 
+        // Far enough to be flown whatever the ground says: the flight first, as the walk there waits for every part of the map on its way.
+        (TripPlan? Plan, string Why, FlightMade? Made)? askedFlight = null;
+        if (maps.FlightNow && FlownAnyway(r, variation))
+        {
+            var early = await Flown(maps, r, r.From, cancel, turns, variation, model, ways.Exits).ConfigureAwait(false);
+            if (early.Plan is { Failure: null, LastResort: false, Unbuilt: false } sure && WalkAfterFlight(sure) < FlyFrom)
+            {
+                ways.Add(RouteKind.Flight, sure);
+                if (early.Made != null) await AddSecondFlight(maps, r, ways, early.Made, sure, cancel, turns, variation, model).ConfigureAwait(false);
+                ways.Passed.Add("the ground: not asked, the flight was found first");
+                return null;
+            }
+            // None, or not a plain one: the ground has its say. One that failed for ground still being built is looked for again after it.
+            if (early.Plan is not ({ Retryable: true } or { NeedsTiles: true } or { Unbuilt: true })) askedFlight = early;
+        }
+
         var walk = await maps.Walk(r.From, r.To, cancel).ConfigureAwait(false);
         if (walk.Status != NavStatus.Ready || walk.Value is not { } ground) return NotAnswered(walk.Status, L("the ground"));
         var (onFoot, why, passing) = Judge(ground, r.To, r.Range, maps, r.Rise);
@@ -1012,7 +1031,7 @@ public static class TripPlanner
             var flight = await maps.FlightReady(cancel).ConfigureAwait(false);
             if (flight == NavStatus.Ready)
             {
-                var (flown, flightWhy, made) = await Flown(maps, r, r.From, cancel, turns, variation, model, ways.Exits).ConfigureAwait(false);
+                var (flown, flightWhy, made) = askedFlight ?? await Flown(maps, r, r.From, cancel, turns, variation, model, ways.Exits).ConfigureAwait(false);
                 // Shut in where it stands (a cave, a hall, a town under a dome): ridden out on foot's own way, and flown from there.
                 // Not across a spot the walk failed at again and again while links may lead round it.
                 if (onFoot && drop < 0 && !r.LandOnGoal && !(crossesRepeatedSpot && links is { Count: > 0 }) && (flown == null || flown.Failure == null && WalkAfterFlight(flown) >= FlyFrom)
@@ -2412,6 +2431,14 @@ public static class TripPlanner
         }
         return null;
     }
+
+    /// <summary>
+    /// Whether a trip is flown where a flight exists, however the walk there turns out: the straight line alone, less what a walk may end short
+    /// of the goal, is as long as <see cref="FlyFrom"/>. Not one that keeps its way on the ground or over links.
+    /// </summary>
+    private static bool FlownAnyway(TripRequest r, TripVariation variation)
+        => r.MayFly && (r.Mounted || r.MayMount) && !r.LandOnGoal && variation.Keep is null or RouteKind.Flight or RouteKind.SecondFlight
+            && Vector3.Distance(r.From, r.To) >= FlyFrom + MathF.Max(MathF.Max(r.Range, r.EndRange), Beside) + GoalSnapAcross;
 
     private static float WalkAfterFlight(TripPlan plan) => plan.Legs.Where(l => l.Kind == LegKind.Walk).Sum(l => l.Length);
 

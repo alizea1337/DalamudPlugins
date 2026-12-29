@@ -23,6 +23,8 @@ public class NavPlanWaitTests
     {
         public float RoofReach = 4, BuiltFrom = float.NegativeInfinity;
         public int FarWalks, Flights;
+        public bool FlightNow { get; init; }
+        public bool AirJoins = true;
 
         private bool Roof(Vector3 p) => Vector2.Distance(new(p.X, p.Z), new(Goal.X, Goal.Z)) < RoofReach;
         private float GroundAt(Vector3 p) => Roof(p) ? 6 : 0;
@@ -42,6 +44,7 @@ public class NavPlanWaitTests
         public AirPath Fly(Vector3 from, Vector3 to, AirMode mode)
         {
             Flights++;
+            if (!AirJoins) return AirPath.None(AirReason.DifferentRegions);
             return new(AirEnd.Complete, AirReason.None, [new(from, AirMedium.Air), new(to, AirMedium.Air)], Vector3.Distance(from, to), 2);
         }
         public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(NavStatus.Ready, GroundAt(point));
@@ -74,5 +77,43 @@ public class NavPlanWaitTests
         var pending = Plan(new Zone { RoofReach = 45, BuiltFrom = 150 }, flying: true);
         Assert.True(pending.Retryable);
         Assert.False(pending.MapAnswer);
+    }
+
+    [Fact]
+    public void AFlightThatIsThereAtOnceWaitsForNoGroundOnTheWay()
+    {
+        var maps = new Zone { FlightNow = true, BuiltFrom = 150 };
+        var plan = Plan(maps);
+        Assert.Null(plan.Failure);
+        Assert.Equal(LegKind.Fly, plan.Legs[0].Kind);
+        Assert.Equal(0, maps.FarWalks);
+        // The flight map still being made: the ground is asked first, as ever.
+        Assert.True(Plan(new Zone { BuiltFrom = 150 }).Retryable);
+    }
+
+    [Fact]
+    public void WhereNoFlightGetsThereTheGroundIsAskedAndTheFlightNotAgain()
+    {
+        var plan = Plan(new Zone { AirJoins = false });
+        var maps = new Zone { FlightNow = true, AirJoins = false };
+        var early = Plan(maps);
+        Assert.Equal(LegKind.Walk, plan.Legs[0].Kind);
+        Assert.Equal(plan.Legs[0].Points, early.Legs[0].Points);
+        Assert.Equal(plan.Note, early.Note);
+        Assert.Equal(1, maps.Flights);
+    }
+
+    [Theory]
+    [InlineData(38, LegKind.Walk, 1)]
+    // Hardly further than a way is flown from: the walk says how long it is.
+    [InlineData(41, LegKind.Fly, 1)]
+    [InlineData(60, LegKind.Fly, 0)]
+    public async Task OnlyATripFarEnoughForAnyWalkIsFlownUnasked(float away, LegKind kind, int walks)
+    {
+        var maps = new Zone { FlightNow = true, RoofReach = 0 };
+        var plan = await TripPlanner.Plan(maps, new TripRequest(Goal + new Vector3(-away, 0, 0), Goal, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: false, Diving: false)
+            { ExactLanding = true }, CancellationToken.None);
+        Assert.Equal(kind, plan.Legs[0].Kind);
+        Assert.Equal(walks, plan.Candidates.Count(c => c.Kind == RouteKind.Ground));
     }
 }

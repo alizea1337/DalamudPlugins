@@ -32,6 +32,7 @@ public class NavExitGuardTests
         public Vector3[] Walked = [Start, Goal];
         public Vector3[] Over = [];
         public NavStatus Flight = NavStatus.Ready;
+        public bool FlightNow { get; init; }
 
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
             => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, new GroundPath(PathEnd.Complete,
@@ -55,10 +56,12 @@ public class NavExitGuardTests
 
     private static TripLeg Leg(LegKind kind, params Vector3[] points) => new(kind, points);
 
-    [Fact]
-    public void AFlightThroughAnExitGivesWayToTheWalkThatStaysInTheZone()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFlightThroughAnExitGivesWayToTheWalkThatStaysInTheZone(bool flightFirst)
     {
-        var maps = new Field { Walked = [Start, new(50, 0, 40), Goal] };
+        var maps = new Field { Walked = [Start, new(50, 0, 40), Goal], FlightNow = flightFirst };
         Assert.Equal(LegKind.Fly, Plan(maps, Asked()).Legs[0].Kind);
         var kept = Plan(maps, Asked(), Exit(new(50, 0, 0)));
         Assert.Null(kept.Failure);

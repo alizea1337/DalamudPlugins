@@ -41,6 +41,8 @@ public sealed class LoadedTripMaps(GroundMap ground, AirMap? air, ZoneFixes fixe
 
     public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(air == null ? NavStatus.NoFlightMap : NavStatus.Ready);
 
+    public bool FlightNow => air != null;
+
     public Vector3? Lift(Vector3 point, AirMode mode) => air != null && air.Snap(point, mode, out var free) ? free : null;
 
     public Vector3? DiveSurface(Vector3 free) => air?.DiveSurface(free);
