@@ -203,7 +203,8 @@ public sealed record TripTimeModel
     /// </summary>
     internal static bool RidesAgain(IReadOnlyList<TripLeg> legs, int from, TripRequest request)
     {
-        if (!request.MayMount) return false;
+        // A gate or a ledge straight after the link is crossed first.
+        if (!request.MayMount || legs[from].Kind != LegKind.Walk) return false;
         var yalms = 0f;
         for (var i = from; i < legs.Count && yalms < TripPlanner.RideFrom; i++)
         {
