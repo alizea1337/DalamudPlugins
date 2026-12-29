@@ -83,6 +83,12 @@ public interface ITripMaps
     bool AirTurnClear(Vector3 from, Vector3 to) => false;
 
     /// <summary>
+    /// Whether a flight found may take this straight line instead of its corners there: in free air as <see cref="AirTurnClear"/> says.
+    /// False where the map can't tell, which leaves the line as found (<see cref="AirLine.Straighten"/>).
+    /// </summary>
+    bool AirShortcutClear(Vector3 from, Vector3 to) => false;
+
+    /// <summary>
     /// Whether a whole line of corners can be walked, each piece as <see cref="GroundTurnClear"/> answers it (every changed
     /// piece of a route is asked here before it is used).
     /// </summary>
@@ -1371,6 +1377,7 @@ public static class TripPlanner
             var points = toWaypoint.Points.Select(p => p.Position).ToList();
             points.AddRange(onward.Points.Skip(1).Select(p => p.Position));
             var (pulled, _) = RouteJoin.Straighten(points, new HashSet<int>(), maps.AirTurnClear);
+            pulled = Straighter(maps, r, pulled, takeOff);
             if (pulled.Count < 2 || !maps.AirPathClear(pulled)) continue;
             if (through != null && PlainContinues(line, [.. takeOff.Corners, .. pulled], RouteOverlap.AirWithin))
                 return new(null, "", Continues: true);
@@ -1777,6 +1784,7 @@ public static class TripPlanner
         // surface would skip the transition, even though the rest of the route may surface and fly.
         if (maps.Lift(lifted, r.Diving ? AirMode.Dive : mode) is not { } start)
             return (null, r.Diving ? L("there's no mapped water where you're diving") : L("there's no open air to take off into here"), null);
+        if (mode == AirMode.Fly && !r.InAir) start = StraightLift(maps, r.From, start);
         var goal = maps.AirNear(swimming ? r.To : r.To + Vector3.UnitY, mode, start);
         var surface = swimming && goal is { } water ? SurfaceGoal(maps, water, r) : null;
         if (swimming && surface == null && (goal == null || Vector3.Distance(goal.Value, r.To) > r.Range))
@@ -1818,7 +1826,7 @@ public static class TripPlanner
         if (goal is not { } end) return (null, L("there's no open air near it that a flight reaches"), null);
         // From the ground: a forward take-off where its ramp fits, the flight searched from the ramp's end; else straight up.
         var (path, takeOff) = mode == AirMode.Fly ? TakeOffTowards(maps, r, start, end, model, variation, cancel) : (null, new Departure([r.From], null));
-        path ??= maps.Fly(start, end, mode, cancel);
+        path = Straighter(maps, r, path ?? maps.Fly(start, end, mode, cancel), takeOff);
         if (!path.Complete)
             return (null, path.Reason switch
             {
@@ -1863,6 +1871,48 @@ public static class TripPlanner
         if (!ForwardTakeOff.AddsTooMuch(corners, rampEnd, fromRamp, r.From, start, Vector3.Distance(start, toward))) return (fromRamp, forward);
         var up = maps.Fly(start, toward, AirMode.Fly, cancel);
         return up.Complete && ForwardTakeOff.AddsTooMuch(corners, rampEnd, fromRamp, r.From, start, up.Length) ? (up, straight) : (fromRamp, forward);
+    }
+
+    /// <summary>The take-off lifts a mount this high before it flies on, at least and at most, in yalms (logged).</summary>
+    private const float LiftLeast = 1.7f, LiftMost = 2.2f;
+    /// <summary>A flight sets off straight up to a free point at most this high over the character, looked for in steps of half a yalm.</summary>
+    private const float StraightLiftMost = 5f;
+
+    /// <summary>
+    /// Where a flight from the ground sets off: the free point nearest the character often lies beside them (something solid stands close by,
+    /// as at most gathering points), and the mount would hop aside to it. Straight over the character instead, a little higher, where the map
+    /// shows free air joined to that point with nothing between it and the ground they stand on.
+    /// </summary>
+    private static Vector3 StraightLift(ITripMaps maps, Vector3 from, Vector3 nearest)
+    {
+        if (Flat(nearest, from) < 0.5f) return nearest;
+        for (var rise = 1f; rise <= StraightLiftMost; rise += 0.5f)
+        {
+            var over = from + rise * Vector3.UnitY;
+            if (maps.AirNear(over, AirMode.Fly, nearest) is { } free && Vector3.Distance(free, over) < 0.05f
+                && maps.GroundUnder(over, rise + 1).Value is { } ground && MathF.Abs(ground - from.Y) < 1) return over;
+        }
+        return nearest;
+    }
+
+    private static AirPath Straighter(ITripMaps maps, TripRequest r, AirPath path, Departure takeOff)
+    {
+        if (!path.Complete || path.Points.Count < 3 || path.Points.Any(p => p.Medium != AirMedium.Air)) return path;
+        List<Vector3> found = [.. path.Points.Select(p => p.Position)];
+        var line = Straighter(maps, r, found, takeOff);
+        if (ReferenceEquals(line, found)) return path;
+        var straighter = new AirPath(AirEnd.Complete, AirReason.None, [.. line.Select(p => new AirPoint(p, AirMedium.Air))], Length(line), path.Settled);
+        // A forward take-off never sets off one way to come back.
+        return takeOff.Ramp is { } ramp && ForwardTakeOff.DoublesBack(ramp, takeOff.Corners, straighter) ? path : straighter;
+    }
+
+    /// <summary>A flight's line pulled straighter (<see cref="AirLine.Straighten"/>), also free from where the mount hangs after the take-off.</summary>
+    private static IReadOnlyList<Vector3> Straighter(ITripMaps maps, TripRequest r, IReadOnlyList<Vector3> found, Departure takeOff)
+    {
+        // It flies on from its hang only past a start it hangs over; to one aside or higher it goes first.
+        var hangs = !r.InAir && takeOff.Ramp == null && Flat(found[0], r.From) < 0.5f && found[0].Y < r.From.Y + LiftMost;
+        return AirLine.Straighten(found, maps.AirShortcutClear, hangs
+            ? next => maps.AirShortcutClear(r.From + LiftLeast * Vector3.UnitY, next) && maps.AirShortcutClear(r.From + LiftMost * Vector3.UnitY, next) : null);
     }
 
     /// <summary>How a flight was made: the free point it set off from, the free point it flew to, how, and the character's ground.</summary>
@@ -2160,7 +2210,7 @@ public static class TripPlanner
             if (walk.Value is not { } path) continue;
             if (path.End == PathEnd.NeedsTiles) status = NavStatus.NotReady;
             if (!JoinedAtGoal(path, r, maps) || Vector3.Distance(path.Corners[0], landing) > GroundLink.Reach) continue;
-            var air = FlightTo(maps, reached, free, mode, keepSide, cancel);
+            var air = Straighter(maps, r, FlightTo(maps, reached, free, mode, keepSide, cancel), takeOff);
             if (!air.Complete || air.Points[^1].Medium != AirMedium.Air) continue;
             return new(NavStatus.Ready, AfterLanding(maps, r, Along(air, mode, landing, turns, takeOff), landing, path, turns));
         }

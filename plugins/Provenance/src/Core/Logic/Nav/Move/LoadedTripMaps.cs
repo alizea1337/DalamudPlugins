@@ -61,6 +61,7 @@ public sealed class LoadedTripMaps(GroundMap ground, AirMap? air, ZoneFixes fixe
     public float? WalkHeight(Vector3 from, Vector3 to) => ground.WalkHeight(from, to);
 
     public bool AirTurnClear(Vector3 from, Vector3 to) => air?.Clear(from, to) == true;
+    public bool AirShortcutClear(Vector3 from, Vector3 to) => AirTurnClear(from, to);
 
     public float? FreeHeight(Vector3 from, Vector3 to) => air?.FreeAbove(from, to);
 

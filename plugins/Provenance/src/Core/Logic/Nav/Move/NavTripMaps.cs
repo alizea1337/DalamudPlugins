@@ -237,6 +237,7 @@ public sealed class NavTripMaps : ITripMaps
     public float? WalkHeight(Vector3 from, Vector3 to) => maps.WalkHeight(trip, from, to);
 
     public bool AirTurnClear(Vector3 from, Vector3 to) => maps.AirTurnClear(trip, from, to);
+    public bool AirShortcutClear(Vector3 from, Vector3 to) => AirTurnClear(from, to);
 
     public bool AirPathClear(IReadOnlyList<Vector3> points) => maps.AirPathClear(trip, points);
 
