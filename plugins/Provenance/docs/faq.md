@@ -70,7 +70,7 @@ When the next point is directly overhead, it climbs straight up first. Corners a
 so is a new route in another direction.
 
 At a sharp corner with something solid close by on the outside, the mount stops for a moment to turn, in case it
-swings wide there. It also stops to face a corner it was carried past. You can steer manually to take over during
+swings wide there. It also stops where the way turns back within a few yalms, and to face a corner it was carried past. You can steer manually to take over during
 the turn.
 
 ### Why did navigation stop at a ledge or gate?
