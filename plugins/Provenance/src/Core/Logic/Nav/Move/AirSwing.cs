@@ -25,8 +25,8 @@ internal static class AirSwing
     public static IReadOnlySet<int> Stands(IReadOnlyList<Vector3> points, Func<Vector3, Vector3, bool> clear)
     {
         var stands = new HashSet<int>();
-        for (var i = 2; i < points.Count - 1; i++)
-            if (BackFromALift(points, i)) stands.Add(i);
+        for (var i = 1; i < points.Count - 1; i++)
+            if (BackOverAShortWay(points, i)) stands.Add(i);
         var follower = new PathFollower(points, flying: true, Trip.EndArrive);
         var at = points[0];
         float? nose = null;
@@ -68,14 +68,14 @@ internal static class AirSwing
     }
 
     /// <summary>
-    /// Straight up or down to this corner and then back, over less way than the circle a mount turns on is wide: at speed it could go round
-    /// the next point instead of to it.
+    /// Back the way it came (the way before a piece straight up or down counts), over less way than the circle a mount turns on is wide:
+    /// at speed it could go round the next point instead of to it.
     /// </summary>
-    private static bool BackFromALift(IReadOnlyList<Vector3> points, int corner)
+    private static bool BackOverAShortWay(IReadOnlyList<Vector3> points, int corner)
     {
-        Vector3 to = Across(points[corner - 2], points[corner - 1]), lift = Across(points[corner - 1], points[corner]), on = Across(points[corner], points[corner + 1]);
-        return lift.Length() < OnTheLine && MathF.Abs(points[corner].Y - points[corner - 1].Y) > OnTheLine && Vector3.Dot(to, on) < 0
-            && on.Length() < 2 * Speed / TurnRate;
+        Vector3 to = Across(points[corner - 1], points[corner]), on = Across(points[corner], points[corner + 1]);
+        if (to.Length() < OnTheLine && corner > 1) to = Across(points[corner - 2], points[corner - 1]);
+        return Vector3.Dot(to, on) < 0 && on.Length() is > OnTheLine and < 2 * Speed / TurnRate;
     }
 
     private static Vector3 Across(Vector3 from, Vector3 to) => (to - from) with { Y = 0 };
