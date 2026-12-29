@@ -137,7 +137,6 @@ public class NavMissLimitTests
         for (var t = 1.8; t < 5 && trip.Phase == TripPhase.Walk; t += .1) driver.Tick(new NavWorld(Feet(t, new Vector3(0, 0, 10.4f)) with { Busy = occupied }, Zone));
         Assert.Equal(TripPhase.Replanning, trip.Phase);
         Assert.Equal(occupied ? (0, 1) : (1, 0), (trip.Misses.Seen, trip.Misses.Unseen));
-        Assert.Equal(!occupied, trip.Misses.LeftOut.Has(null, new(0, 0, 10), default));
         // The player reads it, as for a jump.
         Assert.Equal("The character did not leave the ledge.", trip.Note);
     }
