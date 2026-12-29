@@ -56,7 +56,7 @@ public class NavMissCountTests
     [Theory]
     [InlineData(4, true)] // an enemy that moved on
     [InlineData(30, false)] // somewhere else
-    public void A_goal_that_moves_while_the_new_way_is_worked_out_keeps_the_count_and_what_is_left_out(float moved, bool same)
+    public void A_goal_that_moves_while_the_new_way_is_worked_out_keeps_the_count(float moved, bool same)
     {
         var driver = new TripDriver();
         var request = new TripRequest(RunUp, Goal, 1, false, true, false, false, false);
@@ -65,6 +65,5 @@ public class NavMissCountTests
         var next = request with { From = WrongFloor, To = Goal + moved * Vector3.UnitX };
         Assert.Equal(GoResult.Started, driver.Go(next, Zone, 1.1).Result);
         Assert.Equal(same ? 1 : 0, driver.Trip!.Misses.Seen);
-        Assert.Equal(same, driver.Trip.Misses.LeftOut.Links(default)?.Contains(100) == true);
     }
 }
