@@ -740,4 +740,23 @@ public class NavTakeOffTests
         for (var i = 0; i < 2 * 30; i++) pilot.Step(trip);
         Assert.All(pilot.Frames.Skip(before), f => Assert.True(f.Order.Move, $"stood at {f.At}"));
     }
+
+    [Fact]
+    public void AMountUnderWayWithItsModelStillComingRoundIsTurnedBeforeItFliesBack()
+    {
+        // The model still faces back while the mount already moves along its way: a new way back is no way straight on.
+        Vector3[] points = [Start, new(0, 1.5f, 0), new(0, 6f, 40), new(0, 6f, 120)];
+        var trip = new Trip(FromTheGround() with { To = points[^1] }, 3, openAhead: null, exact: true);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Fly, points)], false, "", null), 0);
+        var pilot = new Pilot(Start, 180 * Deg, manual: true);
+        while (trip.Phase != TripPhase.Cruise) pilot.Step(trip);
+        pilot.Step(trip);
+        Assert.True(pilot.Frames[^1].Order.Move);
+        var back = new Vector3(0, 6f, -120);
+        Assert.True(trip.Retarget(back, 1.5f));
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Fly, [pilot.At, back])], false, "", null), pilot.T);
+
+        pilot.Step(trip);
+        Assert.False(pilot.Frames[^1].Order.Move);
+    }
 }

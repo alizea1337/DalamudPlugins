@@ -2848,12 +2848,18 @@ public sealed partial class Trip
             steeringInAir = inAir;
             // Another way taken over in flight: on from the heading and pitch the mount is flown along. Its model can still be coming round,
             // and it is seldom level: steered from those, it hovered although the new way led on as before. A straight climb or dive has no
-            // heading to come round from: straight along the new way.
+            // heading to come round from: straight along the new way. The mount takes any pitch at once, so it starts level where the new way
+            // is nearer to that; and one held to turn hasn't left yet, so it starts from where it still faces if the new way leads there.
             if (inAir && s.Flying && flown is { } on)
             {
                 var to = follower!.Target - s.Position;
-                if (on.Lift) steering.Reset(Heading.Of(to), Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch));
-                else steering.Reset(on.Heading, on.Pitch);
+                float heading = Heading.Of(to), pitch = Math.Clamp(Heading.Pitch(to), -SteepestPitch, SteepestPitch);
+                if (on.Lift) steering.Reset(heading, pitch);
+                else
+                {
+                    var facesIt = !on.Move && MathF.Abs(Heading.Wrap(s.Facing - heading)) < MathF.Abs(Heading.Wrap(on.Heading - heading));
+                    steering.Reset(facesIt ? s.Facing : on.Heading, MathF.Abs(pitch) < MathF.Abs(pitch - on.Pitch) ? 0 : on.Pitch);
+                }
             }
         }
         return steering;
