@@ -11,11 +11,13 @@
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
     <Reference Include="$(Api)/Dalamud.Bindings.ImGui.dll" />
+    <Reference Include="$(Api)/FFXIVClientStructs.dll" />
     <Reference Include="$(Api)/HexaGen.Runtime.dll" />
     <Reference Include="$(Api)/Lumina.dll" />
     <Reference Include="$(Api)/Lumina.Excel.dll" />
     <None Include="$(Api)/cimgui.dll" Link="cimgui.dll" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../MitReminder/src/Logic/*.cs;../../MitReminder/src/UI/*.cs" />
+    <Compile Include="../../MitReminder/src/Game/HotbarIcon.cs" />
     <EmbeddedResource Include="../../MitReminder/src/Data/*.json" LogicalName="MitReminder.Data.%(Filename)%(Extension)" />
     <None Include="../../MitReminder/examples/m12s.json" Link="m12s.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

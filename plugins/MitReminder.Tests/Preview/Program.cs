@@ -1,9 +1,12 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+using MitReminder.Game;
 using MitReminder.Logic;
 using MitReminder.Preview;
 using MitReminder.UI;
 
+CheckHotbarIcon();
 var folder = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../obj/screens"));
 Directory.CreateDirectory(folder);
 var temp = Path.Combine(folder, Guid.NewGuid().ToString("N"));
@@ -94,6 +97,33 @@ finally
     Directory.Delete(temp);
 }
 Console.WriteLine("Previews in " + folder);
+
+// Local nodes only. No running client, native calls or game memory.
+static unsafe void CheckHotbarIcon()
+{
+    var root = new AtkResNode { NodeFlags = NodeFlags.Visible, ScaleX = 1, ScaleY = 1 };
+    root.Color.A = 255;
+    var image = new AtkImageNode { AtkResNode = root };
+    image.AtkResNode.ParentNode = &root;
+    image.AtkResNode.Width = image.AtkResNode.Height = 42;
+    var icon = new AtkComponentIcon { IconImage = &image, Flags = IconComponentFlags.IsDisabled };
+    if (!HotbarIcon.TryBounds(&icon, &root, true, out var rect) || rect.Max != new Vector2(42) ||
+        HotbarIcon.TryBounds(&icon, &root, false, out _))
+        throw new InvalidOperationException("A dimmed button must be visible only in an out-of-combat preview.");
+    foreach (var flag in new[] { IconComponentFlags.IsMacro, IconComponentFlags.IsBeingDragged, IconComponentFlags.IsIconLoading })
+    {
+        icon.Flags = IconComponentFlags.IsDisabled | flag;
+        if (HotbarIcon.TryBounds(&icon, &root, true, out _))
+            throw new InvalidOperationException($"A preview must reject {flag}.");
+    }
+
+    icon.Flags = IconComponentFlags.None;
+    if (!HotbarIcon.TryBounds(&icon, &root, false, out _))
+        throw new InvalidOperationException("A visible action lost its live frame.");
+    root.Color.A = 0;
+    if (HotbarIcon.TryBounds(&icon, &root, true, out _))
+        throw new InvalidOperationException("A hidden bar cannot supply a preview button.");
+}
 
 void CheckNotice(float scale)
 {

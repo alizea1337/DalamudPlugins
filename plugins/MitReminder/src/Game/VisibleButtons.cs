@@ -1,7 +1,6 @@
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
-using FFXIVClientStructs.FFXIV.Component.GUI;
 using MitReminder.Logic;
 
 namespace MitReminder.Game;
@@ -24,15 +23,11 @@ internal sealed unsafe class VisibleButtons(IGameGui gui)
         var module = RaptureHotbarModule.Instance();
         if (module == null || !module->ModuleReady || module->PvPHotbarsActive || module->ActiveHotbarClassJobId != job)
             return 0;
-        // A preview locates the button even when the action is dimmed, e.g. Sacred Soil without Aetherflow.
-        var blocked = IconComponentFlags.IsIconLoading | IconComponentFlags.IsBeingDragged | IconComponentFlags.IsMacro;
-        if (!preview)
-            blocked |= IconComponentFlags.IsDisabled;
         int count = 0;
         foreach (var name in Names)
         {
             var bar = gui.GetAddonByName<AddonActionBarBase>(name, 1);
-            if (bar == null || !bar->IsReady || !bar->IsVisible || bar->Alpha == 0 || !Visible(bar->RootNode) ||
+            if (bar == null || !bar->IsReady || !bar->IsVisible || bar->Alpha == 0 || !HotbarIcon.Visible(bar->RootNode) ||
                 bar->DragDropInProgress || bar->DisplayPetBar)
                 continue;
             var slots = bar->ActionBarSlotVector;
@@ -46,7 +41,7 @@ internal sealed unsafe class VisibleButtons(IGameGui gui)
 
                 ref var command = ref module->Hotbars[set].Slots[slot];
                 ref var cell = ref slots.First[i];
-                var button = new Button(cell.Icon != null && Visible(&cell.Icon->AtkResNode),
+                var button = new Button(cell.Icon != null && HotbarIcon.Visible(&cell.Icon->AtkResNode),
                     cell.PopUpHelpTextPtr.HasValue && !command.IsEmpty && command.IconId != 0,
                     command.CommandType == RaptureHotbarModule.HotbarSlotType.Action &&
                     command.ApparentSlotType == RaptureHotbarModule.HotbarSlotType.Action,
@@ -54,8 +49,7 @@ internal sealed unsafe class VisibleButtons(IGameGui gui)
                 if (!button.Matches(action) || cell.ComponentDragDrop == null)
                     continue;
                 var icon = cell.ComponentDragDrop->AtkComponentIcon;
-                if (icon == null || (icon->Flags & blocked) != 0 || icon->IconImage == null ||
-                    !Bounds(&icon->IconImage->AtkResNode, bar->RootNode, out var rect) || output[..count].Contains(rect))
+                if (!HotbarIcon.TryBounds(icon, bar->RootNode, preview, out var rect) || output[..count].Contains(rect))
                     continue;
                 if (count == output.Length)
                     return count;
@@ -93,7 +87,7 @@ internal sealed unsafe class VisibleButtons(IGameGui gui)
             if ((!wx->Selected && !wx->AlwaysDisplay) || wx->UseLeftSide > 1 || (i < 4 && wx->ShowDPadSlots == 0))
                 return false;
             var container = i < 4 ? wx->SlotContainerL : wx->SlotContainerR;
-            if (container == null || !Visible(&container->AtkResNode))
+            if (container == null || !HotbarIcon.Visible(&container->AtkResNode))
                 return false;
             set = wx->BarTarget;
             mode = wx->UseLeftSide == 0 ? Bar.DoubleRight : Bar.DoubleLeft;
@@ -103,23 +97,5 @@ internal sealed unsafe class VisibleButtons(IGameGui gui)
 
         slot = Hotbar.Slot(mode, set, i);
         return slot >= 0;
-    }
-
-    private static bool Visible(AtkResNode* node) =>
-        node != null && (node->NodeFlags & NodeFlags.Visible) != 0 && node->Color.A != 0;
-
-    private static bool Bounds(AtkResNode* icon, AtkResNode* root, out Rect bounds)
-    {
-        Span<Node> chain = stackalloc Node[32];
-        int n = 0;
-        for (var node = icon; node != null && n < chain.Length; node = node->ParentNode)
-        {
-            chain[n++] = new Node(new(node->X, node->Y), new(node->OriginX, node->OriginY),
-                new(node->ScaleX, node->ScaleY), node->Rotation, Visible(node));
-            if (node == root)
-                return Hotbar.Bounds(icon->Width, icon->Height, chain[..n], out bounds);
-        }
-        bounds = default;
-        return false;
     }
 }

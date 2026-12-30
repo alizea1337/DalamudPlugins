@@ -182,6 +182,7 @@ dotnet run --project plugins/MitReminder.Tests/Preview -c Release
 ```
 
 The Windows preview renders the same ImGui windows offscreen and checks click paths with temporary profiles.
+It checks visible, dimmed, hidden, loading, dragged and macro icons using local copies of the game UI structures.
 Screenshots are written to `plugins/MitReminder.Tests/obj/screens`. The tests use simulated casts, fake HTTP
 responses and local files. They require no running game.
 By default the preview uses test textures. To check the action IDs, names and icons against a local game
