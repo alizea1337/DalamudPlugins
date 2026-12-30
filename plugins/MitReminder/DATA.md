@@ -10,10 +10,10 @@ and a separate phase clock for each section. See the [licence and attribution](N
 Each file names its source. The rows retain source line numbers. The [encounter modules](https://github.com/awgil/ffxiv_bossmod/tree/dfc735144b0286b8183e76ce44f0b439a7a0a2c4/BossMod/Modules)
 helped cross-check numeric actor IDs, cast durations and mechanics.
 
-- The eleven duties have 42 phase clocks and 568 reference hits. A marker is distinct from a hit.
+- The eleven duties have 42 phase clocks and 578 reference hits. A marker is distinct from a hit.
   The editor groups alternative cast IDs for the same marker. The clock still checks each ID separately.
-- The 563 cast records include 48 source cast starts, 490 identified by action and duration, and
-  25 additional signals from recorded pulls. The evidence field describes how the cast was identified.
+- The 566 cast records include 48 source cast starts, 490 identified by action and duration, and
+  28 additional signals from recorded pulls. The evidence field describes how the cast was identified.
   The clock requires an observed actor, action, plausible duration and a unique timing match.
 - For example, [M9S](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/raid/r9s.txt#L25-L62)
   has separate physical Coffinfiller and magical Half Moon rows at the same time. The template represents
@@ -42,9 +42,31 @@ offsets. Its P1 Feints are now 82.6 s apart, still too close for a single player
 | M10S, M11S | 4 selected recordings each | Stable cast and attack times, including the three separate Shockwaves at 342.7, 344.3 and 345.8 s |
 | M12S | 5 P1 and 5 checkpoint recordings | P1 through the second Fixer and P2 through Blood Mana. The first Sobat can use alternate IDs |
 | DSR | 3 ACT openings, 18 checkpoint openings | P1 through Execution, P2 intervals relative to the 8.5 s opener. A second Mercy at 44.4 s now prevents a false late join |
-| FRU | 7 ACT openings plus 4 comparison recordings | P1 through Burnished Glory. ACT combat entry sets the origin for the template |
+| FRU | 7 ACT openings plus 4 comparison recordings | P1 uses ACT combat entry as zero. Revision 3 extends the ACT checks through the second Burn Mark |
 | UCOB, UWU, TOP, DMU | 4 selected recordings each | Selected P1 events only. Garuda's first two Slipstreams are at 5.2 and 22.2 s |
 | TEA | 2 usable openings | No adjustments |
+
+### FRU P1, revision 3
+
+The [source timeline](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/ultimate/futures_rewritten.txt#L22-L58)
+lists Fall of Faith separately from its attacks. Five pulls reached both Burnished Glory cast starts.
+They were 35.309–35.415 s apart, just beyond the 35 s prediction limit. Fatebreaker's first Fall of
+Faith cast at 01:33.3 bridges the gap. Both elements count. The three overlapping casts by images
+cannot set the clock. The second Burnished Glory now has its own cast at 01:57.1 and hit at 02:02.1.
+The first remains at 01:21.7 and 01:26.7.
+
+The Utopian Sky hit at 00:50.4 covers Sinbound Fire III (light parties) or Sinbound Thunder III (spread).
+The four Fall of Faith rows use the first Sinblaze or Sinsmite action in each wave at 01:46.3, 01:49.4,
+01:51.9 and 01:54.4 (5, 5, 4 and 5 observations). The area varies with the element. Sinsmite hits one
+target before the Bow Shock cones. These helper rows cannot establish a target for an enemy debuff.
+For one action covering two waves, assign it to the earlier row and use **Also covers** for the next one.
+
+Four pulls reached the second Powder Mark Trail and towers. Check older plans against the new times for
+Powder Mark Trail (02:10.6), Explosion (02:26.3) and Burn Mark (02:26.7). The second Burn Mark uses
+the same action reference as the first and a separate recorded time. An enemy reminder on the old
+02:09.9 Powder Mark Trail needs the new reference time. Importing JSON preserves its events and times.
+
+### Measurement method
 
 The comparison used the elapsed clock in completed TensorReactions pulls and ACT's
 [game combat transitions, cast starts and action lines](https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/docs/LogGuide.md#line-20-0x14-networkstartscasting).
