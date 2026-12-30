@@ -41,7 +41,7 @@ internal static class CraftForecastConditions
     // Community estimates adapted from Artisan's CraftingLogic/State.cs, ExpertConditionOdds
     // (516afcbaa5dd7434f029cf68791183c49da6e1aa, BSD 3-Clause, see NOTICE.md).
     // Percentages in ascending order of enabled recipe bits, including Normal. No guessed defaults.
-    private static ReadOnlySpan<byte> ExpertRates(int mask) => mask switch
+    internal static ReadOnlySpan<byte> ExpertRates(int mask) => mask switch
     {
         19 or 35 or 67 or 131 or 259 => [48, 12, 40],
         115 => [46, 12, 15, 15, 12],

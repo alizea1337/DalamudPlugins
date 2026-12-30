@@ -4,17 +4,25 @@ using static Provenance.Core.Logic.Crafting.SimAction;
 namespace Provenance.Core.Logic.Crafting;
 
 /// <summary>
-/// Look for a short finish using certain actions only. With just one synthesis left the last
-/// touch must leave positive durability, even if the synthesis itself would cost more than remains.
+/// Look for a short finish using certain actions only. The last touch must leave positive
+/// durability, even if the final synthesis itself would cost more than remains.
 /// </summary>
 internal static class ExpertFinish
 {
     internal const int Length = 16;
 
-    internal static int Plan(SimSettings s, SimState at, CraftCondition c, Span<SimAction> plan)
+    internal static int Plan(SimSettings s, SimState at, CraftCondition c, Span<SimAction> plan, bool allowMinimum = true)
     {
         if (at.IsFinal(s) || plan.IsEmpty || s.MaxProgress - at.Progress > s.BaseProgress * 18 / 10) return 0;
-        var count = End(s, at, c, plan, 2);
+        var full = PlanFor(s, at, c, plan, s.MaxQuality);
+        // A delivery can be certain even when the last few points on the bar are out of reach.
+        return full == 0 && allowMinimum && s.RequiredGain > 0 && s.RequiredGain < s.MaxQuality
+            ? PlanFor(s, at, c, plan, s.RequiredGain) : full;
+    }
+
+    private static int PlanFor(SimSettings s, SimState at, CraftCondition c, Span<SimAction> plan, int target)
+    {
+        var count = End(s, at, c, plan, 2, target);
         if (count != 0 || plan.Length < 3 || at.InnerQuiet < 6) return count;
         // A fast line spends durability, an economical one spends CP. Keep the shorter valid line.
         Span<SimAction> trial = stackalloc SimAction[Length];
@@ -25,11 +33,12 @@ internal static class ExpertFinish
             var condition = c;
             for (var i = 0; i + 1 < limit; i++)
             {
+                if (MustDeliver(s, st, condition, target)) break;
                 var action = Touch(st, condition, mode);
                 if (!RaphaelSim.TryUse(st, action, condition, s, out st) || st.IsFinal(s)) break;
                 trial[i] = action;
                 condition = CraftConditions.AfterStep(condition);
-                var used = End(s, st, condition, trial[(i + 1)..limit], 2);
+                var used = End(s, st, condition, trial[(i + 1)..limit], 2, target);
                 if (used == 0) continue;
                 count = i + 1 + used;
                 trial[..count].CopyTo(plan);
@@ -50,36 +59,145 @@ internal static class ExpertFinish
         return st.WasteNot == 0 ? PrudentTouch : BasicTouch;
     }
 
-    private static int End(SimSettings s, SimState st, CraftCondition c, Span<SimAction> plan, int buffs)
+    // Delicate Synthesis still adds quality after Byregot has used all the stacks.
+    internal static SimAction? Last(SimSettings s, in SimState st, CraftCondition c, int target)
+    {
+        if (st.Quality >= target) return CraftGoal.Finish(s, st, c);
+        // Once the minimum is met the worker takes its first certain finish. Do not
+        // promise an extra touch on a synthesis that would already finish the craft.
+        if (s.RequiredGain > 0 && st.Quality >= s.RequiredGain && CraftGoal.Finish(s, st, c) != null) return null;
+        return st.Quality + 9 * s.BaseQuality >= target
+            && RaphaelSim.TryUse(st, DelicateSynthesis, c, s, out var end)
+            && end.Progress >= s.MaxProgress && end.Quality >= target ? DelicateSynthesis : null;
+    }
+
+    // The sender takes a certain mandatory finish immediately, including a Delicate that
+    // just clears the minimum. Extending that line to the cap would promise an illegal step.
+    private static bool MustDeliver(SimSettings s, in SimState st, CraftCondition c, int target)
+        => s.RequiredGain > 0 && target > s.RequiredGain && st.Quality + 9 * s.BaseQuality >= s.RequiredGain
+            && CraftGoal.Finish(s, st, c) != null;
+
+    private static int End(SimSettings s, SimState st, CraftCondition c, Span<SimAction> plan, int buffs, int target)
     {
         if (plan.IsEmpty || st.IsFinal(s)) return 0;
-        if (st.Quality >= s.MaxQuality && CraftGoal.Finish(s, st, c) is { } finish)
+        if (Last(s, st, c, target) is { } finish)
         {
             plan[0] = finish;
             return 1;
         }
-        if (st.Quality + 6 * s.BaseQuality >= s.MaxQuality
-            && RaphaelSim.TryUse(st, DelicateSynthesis, c, s, out var end) && end.Progress >= s.MaxProgress && end.Quality >= s.MaxQuality)
-        {
-            plan[0] = DelicateSynthesis;
-            return 1;
-        }
-        if (plan.Length < 2 || st.Cp < 12 || st.Quality + 27 * s.BaseQuality < s.MaxQuality) return 0;
+        // Enhanced Good Byregot, a Preparatory Touch and Delicate under Innovation
+        // can contribute 26.25 + 3 + 1.8 base quality in three inputs.
+        if (plan.Length < 2 || st.Cp < 12 || st.Quality + 32 * s.BaseQuality < target
+            || MustDeliver(s, st, c, target)) return 0;
         var after = CraftConditions.AfterStep(c);
-        if (RaphaelSim.TryUse(st, ByregotsBlessing, c, s, out var next) && !next.IsFinal(s)
-            && next.Quality >= s.MaxQuality && CraftGoal.Finish(s, next, after) is { } last)
+        if (RaphaelSim.TryUse(st, ByregotsBlessing, c, s, out var next) && !next.IsFinal(s))
         {
-            plan[0] = ByregotsBlessing;
-            plan[1] = last;
-            return 2;
+            var used = AfterByregot(s, next, after, plan[1..], target);
+            if (used > 0)
+            {
+                plan[0] = ByregotsBlessing;
+                return 1 + used;
+            }
         }
-        if (buffs == 0 || plan.Length < 3) return 0;
+        // With two moves left a buff can push Delicate over the line by itself.
+        if (buffs == 0) return 0;
         ReadOnlySpan<SimAction> options = [GreatStrides, Innovation];
         foreach (var action in options)
         {
             if (action == GreatStrides ? st.GreatStrides > 0 : st.Innovation > 0) continue;
             if (!RaphaelSim.TryUse(st, action, c, s, out next)) continue;
-            var used = End(s, next, after, plan[1..], buffs - 1);
+            var used = End(s, next, after, plan[1..], buffs - 1, target);
+            if (used == 0) continue;
+            plan[0] = action;
+            return used + 1;
+        }
+        return 0;
+    }
+
+    // Spending Good on Byregot can leave too little CP for Careful or Delicate.
+    // Try two free syntheses, or one more touch before the last synthesis.
+    private static int AfterByregot(SimSettings s, in SimState at, CraftCondition c, Span<SimAction> plan, int target)
+    {
+        if (Last(s, at, c, target) is { } last)
+        {
+            plan[0] = last;
+            return 1;
+        }
+        if (plan.Length < 2 || MustDeliver(s, at, c, target)) return 0;
+        // A delayed Rapid hit could make the first synthesis finish early.
+        ReadOnlySpan<SimAction> moves = at.Quality >= target
+            ? [BasicSynthesis] : [BasicTouch, PrudentTouch, PreparatoryTouch];
+        foreach (var move in moves)
+        {
+            if (!RaphaelSim.TryUse(at, move, c, s, out var next) || next.IsFinal(s)
+                || Last(s, next, CraftConditions.AfterStep(c), target) is not { } end) continue;
+            plan[0] = move;
+            plan[1] = end;
+            return 2;
+        }
+        return 0;
+    }
+
+    // Search a few less common lines only if the fast plans all fell short. Use a shared
+    // node budget across branches. No roll, chance action or unobserved buff can fund a line.
+    internal static int Rescue(SimSettings s, in SimState at, CraftCondition c, Span<SimAction> plan)
+    {
+        if (at.InnerQuiet != 10 || at.Quality >= s.RequiredGain || at.Cp > 210) return 0;
+        var nodes = 800;
+        return Search(s, at, c, plan[..Math.Min(9, plan.Length)], ref nodes);
+    }
+
+    private static int Search(SimSettings s, in SimState at, CraftCondition c, Span<SimAction> plan, ref int nodes)
+    {
+        if (--nodes < 0 || plan.IsEmpty || at.IsFinal(s)) return 0;
+        var count = End(s, at, c, plan, 0, s.RequiredGain);
+        if (count > 0) return count;
+        if (plan.Length < 2 || at.Cp < 19 && c is not (CraftCondition.Good or CraftCondition.GoodOmen)) return 0;
+
+        // A quick estimate avoids spending the search on unlikely lines. Only End can
+        // certify a finish, including the durability needed before the final synthesis.
+        var want = s.RequiredGain - at.Quality;
+        var allowance = 15 + (at.Cp + 3) / 4 + (c is CraftCondition.Good or CraftCondition.GoodOmen ? 12 : 0)
+            + (c == CraftCondition.Pliant ? 6 : 0) + (at.GreatStrides > 0 ? 6 : 0);
+        if (want > allowance * s.BaseQuality) return 0;
+        Span<SimAction> choices = stackalloc SimAction[16];
+        var n = 0;
+        if (c == CraftCondition.Good)
+        {
+            choices[n++] = PreciseTouch;
+            choices[n++] = TricksOfTheTrade;
+        }
+        if (at.Innovation == 0 || at.Innovation == 1 && want > 9 * s.BaseQuality) choices[n++] = Innovation;
+        if (at.GreatStrides == 0 && want <= 18 * s.BaseQuality) choices[n++] = GreatStrides;
+        if (at.Durability <= 15)
+        {
+            if (at.TrainedPerfectionAvailable) choices[n++] = TrainedPerfection;
+            if (at.Manipulation == 0)
+            {
+                choices[n++] = MasterMend;
+                choices[n++] = ImmaculateMend;
+                choices[n++] = Manipulation;
+            }
+        }
+        if (at.Combo == SimCombo.BasicTouch) choices[n++] = StandardTouch;
+        if (at.Combo == SimCombo.StandardTouch) choices[n++] = AdvancedTouch;
+        if (at.Durability >= 20 || c is CraftCondition.Robust or CraftCondition.Sturdy or CraftCondition.Good)
+            choices[n++] = PreparatoryTouch;
+        if (at.Durability >= 10)
+        {
+            choices[n++] = PrudentTouch;
+            choices[n++] = BasicTouch;
+        }
+        choices[n++] = TrainedFinesse;
+        if (c == CraftCondition.GoodOmen || at.Manipulation > 0
+            || at.Cp >= 25 && at.Durability >= 20 && at.Combo != SimCombo.StandardTouch)
+            choices[n++] = Observe;
+        var next = CraftConditions.AfterStep(c);
+        foreach (var action in choices[..n])
+        {
+            if (nodes <= 0) break;
+            if (!RaphaelSim.TryUse(at, action, c, s, out var after) || after.IsFinal(s)) continue;
+            var used = Search(s, after, next, plan[1..], ref nodes);
             if (used == 0) continue;
             plan[0] = action;
             return used + 1;

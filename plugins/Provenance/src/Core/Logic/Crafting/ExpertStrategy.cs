@@ -14,6 +14,8 @@ internal sealed class ExpertStrategy(SimSettings settings, int mask)
     private readonly bool discounts = (mask & (1 << (int)Pliant)) != 0;
     private readonly bool centered = (mask & (1 << (int)Centered)) != 0;
     private readonly bool robust = (mask & (1 << (int)Robust)) != 0;
+    private readonly int comfortable = (mask & (1 << (int)Pliant)) == 0 ? -3000
+        : (mask & (1 << (int)Centered)) != 0 ? -1000 : 4000;
     private int waits, observed;
     private readonly SimAction[] tail = new SimAction[ExpertFinish.Length];
     private int start, length;
@@ -36,8 +38,16 @@ internal sealed class ExpertStrategy(SimSettings settings, int mask)
 
     // The clock and the player's permission can change while waiting for an action to be ready.
     internal bool CanSend(in SimState at, SimAction action, CraftCondition condition, bool enabled, int budget)
-        => enabled && budget > 0 && (budget > 1 || action == CraftGoal.Finish(settings, at, condition))
+        => enabled && budget > 0 && (budget > 1 || action == Finish(at, condition))
             && Allows(at, action, condition, budget);
+
+    private SimAction? Finish(in SimState at, CraftCondition c)
+    {
+        // Byregot empties Inner Quiet. A final Delicate Synthesis can still fill both bars.
+        if (settings.RequiredGain == 0 && at.Quality < settings.MaxQuality
+            && ExpertFinish.Last(settings, at, c, settings.MaxQuality) is { } full) return full;
+        return CraftGoal.Finish(settings, at, c);
+    }
 
     private bool Allows(in SimState at, SimAction action, CraftCondition condition, int left)
     {
@@ -57,7 +67,7 @@ internal sealed class ExpertStrategy(SimSettings settings, int mask)
     {
         if (at.IsFinal(settings) || step >= Limit || budget <= 0) return null;
         var left = Math.Min(Limit - step, budget);
-        var choice = Pick(at, condition, left);
+        var choice = Pick(at, condition, step, left);
         if (choice is { } move && NeedsAppraisal(settings, at, move, condition))
             choice = left > 1 ? FinalAppraisal : null;
         if (choice is not { } action || !Allows(at, action, condition, left))
@@ -83,7 +93,7 @@ internal sealed class ExpertStrategy(SimSettings settings, int mask)
             && hit.Progress > at.Progress && hit.Progress + at.PossibleExtraProgress >= s.MaxProgress
             && hit.Quality < s.RequiredGain;
 
-    private SimAction? Pick(SimState at, CraftCondition c, int left)
+    private SimAction? Pick(SimState at, CraftCondition c, int step, int left)
     {
         var want = settings.MaxQuality - at.Quality;
         var gap = settings.MaxProgress - at.Progress;
@@ -94,12 +104,20 @@ internal sealed class ExpertStrategy(SimSettings settings, int mask)
         var near = gap <= settings.BaseProgress * 18 / 10;
         var cost = gap <= settings.BaseProgress * 12 / 10 ? 0 : 7;
         var ready = near && cp >= cost;
-        var safeLast = CraftGoal.Finish(settings, at, c);
-        if (left == 1 || want <= 0 || safeLast != null && (settings.RequiredGain > 0 || cp < 24 + cost && d <= 15 || cp < 7 && cost == 7))
+        var safeLast = Finish(at, c);
+        if (left == 1 || want <= 0 || safeLast == DelicateSynthesis || safeLast != null && settings.RequiredGain > 0)
             return safeLast;
         if (at.Combo == SimCombo.SynthesisBegin) return Reflect;
-        if (ready && at.InnerQuiet >= 6 && want <= (27 + cp / 10) * settings.BaseQuality
+        // A saved line may recover CP with Tricks or include a touch after Byregot.
+        // Apply its next move before using the resource limits for starting a new line.
+        if (length - start > left) start = length = 0;
+        if (start < length) return PlannedFinish(at, c, left);
+        if (near && at.InnerQuiet >= 6 && want <= (29 + cp / 10) * settings.BaseQuality
             && PlannedFinish(at, c, left) is { } finish) return finish;
+        // Spend the stacks on optional quality only while a certain synthesis remains.
+        if (left == 2 && settings.RequiredGain == 0 && at.InnerQuiet >= 6
+            && Allows(at, ByregotsBlessing, c, left)) return ByregotsBlessing;
+        if (safeLast != null && (cp < 24 + cost && d <= 15 || cp < 7 && cost == 7)) return safeLast;
 
         // Budget CP for a finisher and its last progress action. Durability on hand can pay
         // for Hasty Touch attempts, so spend on certainty only with room to spare.
@@ -108,8 +126,28 @@ internal sealed class ExpertStrategy(SimSettings settings, int mask)
         var surplus = (cp - reserve) * (discounts ? 25 : 30) + settings.BaseQuality * (15 + bonus) - want;
         if (at.SteadyHand == 0 && at.SteadyHandCharges > 0 && d > 20 && !near && at.Veneration > 1)
             return StellarSteadyHand;
+        if (near && new ExpertOutlook(settings, mask, cost).Choose(at, c, left) is { } rescue) return rescue;
+        if (!discounts && ExpertWithoutPliant.Choose(settings, at, c, left, waits, near, cost) is { } move)
+            return move;
+        if (discounts && ExpertPliant.Choose(settings, at, c, mask, step, left, waits) is { } pliant)
+            return pliant;
+        if (near && c == GoodOmen && cp >= reserve + 32)
+        {
+            var enough = d + (at.Manipulation > 0 ? 5 : 0) > 10 || at.TrainedPerfectionActive;
+            if (!enough && at.TrainedPerfectionAvailable) return TrainedPerfection;
+            if (enough && at.Innovation < 2 && at.InnerQuiet < 8) return Innovation;
+            if (enough && at.GreatStrides == 0 && cp >= 50 + reserve) return GreatStrides;
+        }
+        if (discounts && good && near && (d > 10 || at.TrainedPerfectionActive) && cp >= 18 + reserve
+            && (at.Innovation > 0 || at.GreatStrides > 0 || cp + 20 > settings.MaxCp)) return PreciseTouch;
         if (good && cp + 6 <= settings.MaxCp && (at.Innovation == 0 || d <= 10 || cp < reserve || !discounts && !ready))
             return TricksOfTheTrade;
+        if (!discounts && near && at.InnerQuiet == 10 && cp < 245 && cp >= reserve && !sturdy && c != Centered
+            && (d > 10 || at.TrainedPerfectionActive || at.TrainedPerfectionAvailable || at.Manipulation > 0))
+        {
+            if (at.Innovation == 0) return Innovation;
+            if (cp >= 32 + reserve) return TrainedFinesse;
+        }
         if (Upkeep(at, c, near, reserve) is { } upkeep) return upkeep;
         if (!at.TrainedPerfectionActive && d <= (sturdy ? 5 : 10))
             return Recover(at, c, left, near, cost, reserve, surplus, safeLast);
@@ -121,9 +159,11 @@ internal sealed class ExpertStrategy(SimSettings settings, int mask)
     private SimAction? PlannedFinish(in SimState at, CraftCondition c, int left)
     {
         var remaining = length - start;
-        if (remaining > 0 && c == Normal && remaining <= left) return tail[start++];
+        if (remaining > 0 && c == Normal) return tail[start++];
         var limit = Math.Min(remaining > 0 ? remaining : tail.Length, left);
-        var count = ExpertFinish.Plan(settings, at, c, tail.AsSpan(0, limit));
+        var plan = tail.AsSpan(0, limit);
+        var count = ExpertFinish.Plan(settings, at, c, plan, allowMinimum: remaining == 0);
+        if (count == 0 && remaining == 0) count = ExpertFinish.Rescue(settings, at, c, plan);
         if (count == 0) return remaining > 0 ? tail[start++] : null;
         start = 1;
         length = count;
@@ -136,15 +176,19 @@ internal sealed class ExpertStrategy(SimSettings settings, int mask)
         var d = at.Durability;
         if (c == Pliant)
         {
-            if (settings.MaxDurability - d >= 45 && at.Manipulation <= 3 && cp >= 56 + reserve) return ImmaculateMend;
-            if (at.Manipulation == 0 && cp >= 48 + reserve && (centered || d <= settings.MaxDurability - 10)) return Manipulation;
+            if (settings.MaxDurability - d >= 40 && at.Manipulation <= 3 && cp >= 56 + 24) return ImmaculateMend;
+            if (at.Manipulation == 0 && cp >= 48 + 24 && (centered || d <= settings.MaxDurability - 10)) return Manipulation;
             if (d <= 10 && cp >= 44 + reserve) return MasterMend;
             if (at.InnerQuiet == 10 && at.Innovation > 0 && cp >= 16 + reserve) return TrainedFinesse;
             if (near && at.Innovation < 2 && cp >= reserve) return Innovation;
         }
-        if (at.Manipulation == 0 && d <= settings.MaxDurability - 10 && cp >= 96 + reserve
-            && (!discounts || c == Primed && !centered && d <= 20))
-            return Manipulation;
+        if (at.Manipulation == 0 && d <= settings.MaxDurability - 10 && cp >= 96 + reserve)
+        {
+            if (discounts) return c == Primed && !centered && d <= 20 ? Manipulation : null;
+            if ((!near || at.InnerQuiet < 10 || cp >= 245 || d <= 10 && !at.TrainedPerfectionAvailable)
+                && (c == Primed || d <= 25 && (d <= 10 || c is not (Centered or Robust or Sturdy) && !at.Expedience)))
+                return Manipulation;
+        }
         return null;
     }
 
@@ -153,14 +197,14 @@ internal sealed class ExpertStrategy(SimSettings settings, int mask)
     {
         var cp = at.Cp;
         var d = at.Durability;
-        if (at.TrainedPerfectionAvailable && discounts) return TrainedPerfection;
-        if (at.Innovation == 0 && near && at.InnerQuiet >= 4 && cp >= reserve) return Innovation;
-        if (at.Manipulation > 0 && at.InnerQuiet == 10 && at.Innovation > 0 && cp >= 32 + reserve) return TrainedFinesse;
+        if (at.TrainedPerfectionAvailable && (discounts || near)) return TrainedPerfection;
+        if (at.Innovation == 0 && near && at.InnerQuiet >= 4 && cp >= reserve && at.Manipulation > 0) return Innovation;
+        if (at.Manipulation > 0 && at.InnerQuiet == 10 && at.Innovation > 0 && cp >= 32 + reserve && surplus > comfortable) return TrainedFinesse;
         if (at.Manipulation > 0 && cp >= 7) return Observe;
         // Only fish for a discounted repair if a full-price one would leave little quality.
-        var waitLimit = robust ? 4 : centered ? 2 : 8;
-        if (discounts && left >= 24 && cp >= reserve + 7 && observed < 8 && waits < waitLimit
-            && surplus < (centered ? 4000 : 1000) && (!centered || settings.RequiredGain > 0)) return Observe;
+        var waitLimit = robust ? 4 : 8;
+        if (discounts && left >= 14 + (settings.MaxQuality - at.Quality) / settings.BaseQuality / 2 && cp >= 7 && observed < 48 && waits < waitLimit
+            && (!centered || surplus < 0)) return Observe;
         if (settings.MaxDurability - d >= 40 && cp >= 112 + reserve) return ImmaculateMend;
         if (cp >= 88 + reserve) return MasterMend;
         if (safeLast != null && cp <= 24 + cost) return safeLast;
@@ -200,7 +244,7 @@ internal sealed class ExpertStrategy(SimSettings settings, int mask)
         var good = c is Good or Excellent;
         var sturdy = c is Sturdy or Robust;
         var want = settings.MaxQuality - at.Quality;
-        if (at.Innovation == 0 && cp >= reserve && !good && c != Centered && !sturdy)
+        if (at.Innovation == 0 && cp >= reserve && !good && c != Centered && !sturdy && (c == Primed || !at.Expedience))
             return Innovation;
         if (good)
         {
@@ -208,20 +252,25 @@ internal sealed class ExpertStrategy(SimSettings settings, int mask)
             if (cp < settings.MaxCp) return TricksOfTheTrade;
         }
         if (at.TrainedPerfectionActive && at.Innovation == 0 && cp >= 18 + reserve) return Innovation;
-        if (at.TrainedPerfectionActive && cp >= 40 + reserve) return PreparatoryTouch;
-        if (at.TrainedPerfectionAvailable && at.InnerQuiet >= (discounts ? 8 : 5) && c is not (Centered or Sturdy or Robust) && at.Innovation > 1) return TrainedPerfection;
+        if (at.TrainedPerfectionActive && cp >= 40 + reserve && (!discounts || c == Pliant)) return PreparatoryTouch;
+        if (at.TrainedPerfectionAvailable && (discounts ? at.InnerQuiet >= 8 : !at.Expedience) && c is not (Centered or Sturdy or Robust) && at.Innovation > 1) return TrainedPerfection;
+        if (!discounts && at.Innovation > 0 && c != Centered)
+        {
+            if (cp >= reserve + 18 && at.Combo == SimCombo.StandardTouch) return AdvancedTouch;
+            if (cp >= reserve + 25 && at.Innovation > 1 && !at.Expedience && !sturdy) return Observe;
+        }
         if (at.InnerQuiet == 10 && at.Innovation > 0 && cp > reserve + 32
-            && surplus > (discounts && centered ? 0 : -3000) && (discounts && centered || d <= 35) && c is not (Centered or Sturdy or Robust))
+            && surplus > comfortable && (discounts && centered || d <= 35) && c is not (Centered or Sturdy or Robust))
             return TrainedFinesse;
-        if (sturdy && at.Innovation > 0 && cp >= 40 + reserve && d > 10 && surplus > (discounts ? 4000 : 1000)) return PreparatoryTouch;
+        if (sturdy && at.Innovation > 0 && cp >= 40 + reserve && d > 10 && surplus > comfortable + 4000) return PreparatoryTouch;
 
         if (ready && cp < reserve + (discounts ? 50 : 100) && d <= (discounts && centered ? 15 : 20)
             && at.InnerQuiet >= (centered ? 5 : 9) && cp >= 24 + cost)
         {
-            if (at.GreatStrides == 0 && cp >= 56 + cost) return GreatStrides;
+            if (at.GreatStrides == 0 && cp >= 56 + cost && at.Manipulation == 0) return GreatStrides;
             if (at.Innovation == 0 && cp >= 42 + cost) return Innovation;
             if (at.GreatStrides > 1 && cp >= 31 + cost && (centered || want > 15 * settings.BaseQuality)) return Observe;
-            if (want < settings.BaseQuality * 17 || cp <= 31 + cost || !discounts || settings.RequiredGain == 0) return ByregotsBlessing;
+            if (settings.RequiredGain == 0 && (at.GreatStrides > 0 || cp <= 31 + cost)) return ByregotsBlessing;
         }
         if (ready && cp < cost + 18 && d <= 15 && safeLast != null) return safeLast;
         return at.Expedience ? DaringTouch : HastyTouch;

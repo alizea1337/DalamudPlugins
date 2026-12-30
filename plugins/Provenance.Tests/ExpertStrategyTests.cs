@@ -76,6 +76,147 @@ public class ExpertStrategyTests
     }
 
     [Fact]
+    public void Use_the_two_half_cost_touches_unless_progress_is_urgent()
+    {
+        var s = Settings with { EnhancedGood = true, MaxQuality = 31520 };
+        Assert.True(RaphaelSim.TryUse(SimState.Start(s), Reflect, Normal, s, out var at));
+        var solver = new ExpertStrategy(s, 1523);
+        Assert.Equal(HastyTouch, solver.Choose(at, Robust, 1, 109));
+        Assert.True(RaphaelSim.TryRisk(at, HastyTouch, Robust, s, out var hit, out _));
+        Assert.Equal(DaringTouch, solver.Choose(hit, Sturdy, 2, 108));
+
+        // With only 65 inputs or a running Veneration, use this cheap attempt for progress.
+        Assert.Equal(RapidSynthesis, new ExpertStrategy(s, 1523).Choose(at, Robust, 1, 64));
+        at.Veneration = 3;
+        Assert.Equal(RapidSynthesis, new ExpertStrategy(s, 1523).Choose(at, Robust, 1, 109));
+    }
+
+    [Fact]
+    public void Trim_to_a_free_finish_instead_of_risking_another_Rapid()
+    {
+        var s = Settings with { EnhancedGood = true };
+        Assert.True(RaphaelSim.TryUse(SimState.Start(s), Reflect, Normal, s, out var at));
+        at.Progress = 9960;
+        at.Cp = 579;
+        at.Durability = 25;
+        at.Veneration = 2;
+        var solver = new ExpertStrategy(s, 1523);
+        Assert.Equal(CarefulSynthesis, solver.Choose(at, Sturdy, 17, 93));
+        Assert.True(RaphaelSim.TryUse(at, CarefulSynthesis, Sturdy, s, out var after));
+        Assert.Equal(394, s.MaxProgress - after.Progress);
+        after.Quality = s.RequiredGain;
+        after.Veneration = 0;
+        after.Cp = 0;
+        Assert.Equal(BasicSynthesis, solver.Choose(after, Normal, 109, 1));
+    }
+
+    [Fact]
+    public void Take_six_turns_of_Innovation_instead_of_waiting_with_CP_to_spare()
+    {
+        var s = Settings with { EnhancedGood = true, MaxQuality = 31520 };
+        var at = new SimState
+        {
+            Progress = 11205, Quality = 3960, InnerQuiet = 7, Durability = 40,
+            Cp = 608, TrainedPerfectionAvailable = true
+        };
+        var policy = new ExpertStrategy(s, 1523);
+        Assert.Equal(Innovation, policy.Choose(at, Primed, 26, 84));
+        Assert.True(RaphaelSim.TryUse(at, Innovation, Primed, s, out var next));
+        Assert.Equal(6, next.Innovation);
+    }
+
+    private static readonly SimSettings ShortBar = new(791, 35, 7500, 21000, 332, 346, 100)
+        { RequiredGain = 21000, EnhancedGood = true };
+
+    [Fact]
+    public void On_a_short_clock_spend_a_Good_on_early_stacks_instead_of_waiting_for_more_CP()
+    {
+        var at = new SimState
+        {
+            Quality = 1038, InnerQuiet = 2, Cp = 741, Durability = 25, TrainedPerfectionAvailable = true
+        };
+        var policy = new ExpertStrategy(ShortBar, 1459);
+        Assert.Equal(TricksOfTheTrade, policy.Choose(at, Good, 5, 105));
+        Assert.Equal(PreciseTouch, policy.Choose(at, Good, 5, 43));
+    }
+
+    [Fact]
+    public void Extend_a_fading_Innovation_on_Primed_when_repair_is_already_running()
+    {
+        var at = new SimState
+        {
+            Progress = 7470, Quality = 1038, InnerQuiet = 2, Durability = 20, Cp = 456,
+            Manipulation = 3, Innovation = 1, TrainedPerfectionAvailable = true
+        };
+        var policy = new ExpertStrategy(ShortBar, 1459);
+        Assert.Equal(Innovation, policy.Choose(at, Primed, 14, 30));
+        Assert.True(RaphaelSim.TryUse(at, Innovation, Primed, ShortBar, out var next));
+        Assert.Equal(6, next.Innovation);
+        Assert.Equal(25, next.Durability);
+    }
+
+    [Theory]
+    [InlineData(0, 30, Good, IntensiveSynthesis)]
+    [InlineData(8000, 20, Normal, BasicSynthesis)]
+    [InlineData(7820, 10, Normal, PrudentSynthesis)]
+    public void Spend_spare_CP_on_certain_progress_when_a_short_durability_craft_is_running_late(
+        int progress, int durability, CraftCondition c, SimAction expected)
+    {
+        var s = new SimSettings(791, 40, 8900, 23000, 332, 346, 100) { RequiredGain = 23000 };
+        var at = new SimState
+        {
+            Progress = progress, Quality = 1038, InnerQuiet = 2, Cp = 600, Durability = durability,
+            Manipulation = 3, TrainedPerfectionAvailable = true
+        };
+        var solver = new ExpertStrategy(s, 1011);
+        Assert.Equal(expected, solver.Choose(at, c, 18, 32));
+        Assert.True(solver.CanSend(at, expected, c, true, 32));
+        Assert.True(RaphaelSim.TryUse(at, expected, c, s, out var after));
+        Assert.InRange(after.Progress, progress + 1, s.MaxProgress - 1);
+        Assert.True(after.Durability > 0);
+        if (c == Good)
+            Assert.Equal(TricksOfTheTrade, new ExpertStrategy(s, 1011).Choose(at, c, 18, 92));
+    }
+
+    [Fact]
+    public void Protect_a_fast_Intensive_Synthesis_that_could_end_the_craft()
+    {
+        var s = new SimSettings(791, 40, 8900, 23000, 332, 346, 100) { RequiredGain = 23000 };
+        var at = new SimState
+        {
+            Progress = 7590, Quality = 1038, InnerQuiet = 2, Cp = 610, Durability = 25,
+            TrainedPerfectionAvailable = true
+        };
+        var solver = new ExpertStrategy(s, 1011);
+        Assert.False(solver.CanSend(at, IntensiveSynthesis, Good, true, 32));
+        Assert.Equal(FinalAppraisal, solver.Choose(at, Good, 18, 32));
+        Assert.True(RaphaelSim.TryUse(at, FinalAppraisal, Good, s, out at));
+        Assert.Equal(IntensiveSynthesis, solver.Choose(at, Good, 19, 31));
+        Assert.True(solver.CanSend(at, IntensiveSynthesis, Good, true, 31));
+        Assert.True(RaphaelSim.TryUse(at, IntensiveSynthesis, Good, s, out at));
+        Assert.Equal(s.MaxProgress - 1, at.Progress);
+    }
+
+    [Theory]
+    [InlineData(1523, 60, 11250, 31520, 31500)]
+    [InlineData(1011, 65, 12000, 32300, 32300)]
+    public void Build_stacks_on_Good_when_time_is_more_limited_than_CP(
+        int mask, int durability, int progress, int quality, int floor)
+    {
+        var s = new SimSettings(791, durability, progress, quality, 332, 346, 100)
+            { RequiredGain = floor, EnhancedGood = true };
+        var at = new SimState
+        {
+            Progress = 3320, Quality = 1038, InnerQuiet = 2, Cp = 760, Durability = 20,
+            TrainedPerfectionAvailable = true
+        };
+        var solver = new ExpertStrategy(s, mask);
+        Assert.Equal(PreciseTouch, solver.Choose(at, Good, 10, 58));
+        Assert.Equal(TricksOfTheTrade, solver.Choose(at with { Cp = 640 }, Good, 10, 58));
+        Assert.Equal(TricksOfTheTrade, solver.Choose(at with { Durability = 10 }, Good, 10, 58));
+    }
+
+    [Fact]
     public void Good_omen_lets_the_closer_spend_a_single_step_before_a_guaranteed_good()
     {
         var at = SimState.Start(Settings);
