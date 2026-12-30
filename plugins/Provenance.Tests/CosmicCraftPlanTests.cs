@@ -35,19 +35,53 @@ public class CosmicCraftPlanTests
     {
         var mission = Chain(586, StellarAction.MaterialMiracle, 1, 37005, 48753, 37006, 48842);
         var frozen = new System.Collections.Generic.Dictionary<string, Judgement>();
-        Judgement Ranking(bool enabled)
+        Judgement Ranking(CosmicCraftPolicy policy)
         {
-            var key = CosmicCraftPlan.RankingKey("same board and gear", enabled);
+            var key = policy.RankingKey("same board and gear");
             if (frozen.TryGetValue(key, out var previous)) return previous;
             return frozen[key] = CosmicCraftPlan.Judge(mission, null, _ => 1523,
                 s => Recipe(s, s.RecipeId == 37005 ? 23000 : 0) with { Expert = true },
                 (r, _) => r.RecipeId == 37005 ? Rotation(17305, 23000) : Rotation(32300, 32300),
-                allowExpertRisk: enabled)!;
+                policy)!;
         }
 
-        Assert.Equal(Tier.Silver, Ranking(true).Tier);
-        Assert.Equal(Tier.None, Ranking(react && allow).Tier);
-        Assert.Equal(Tier.Silver, Ranking(true).Tier);
+        Assert.Equal(Tier.Silver, Ranking(new(true, true)).Tier);
+        Assert.Equal(Tier.None, Ranking(new(react, allow)).Tier);
+        Assert.Equal(Tier.Silver, Ranking(new(true, true)).Tier);
+    }
+
+    [Fact]
+    public void Turning_adaptation_off_ignores_past_Miracle_gold_even_when_expert_risk_was_off()
+    {
+        var m = Chain(45, StellarAction.MaterialMiracle, 1, 36225, 48236, 36227, 48321);
+        var record = new MissionRecord { MiracleGoldQuality = 750 };
+        var adaptive = new CosmicCraftPolicy(true, false);
+        var fixedPlan = new CosmicCraftPolicy(false, false);
+        Judgement Rank(CosmicCraftPolicy policy) => CosmicCraftPlan.Judge(m, record, _ => 1523,
+            step => Recipe(step, 0), (_, _) => Rotation(750, 1000), policy)!;
+
+        Assert.Equal(Tier.Gold, Rank(adaptive).Tier);
+        Assert.NotEqual(adaptive.RankingKey("board"), fixedPlan.RankingKey("board"));
+        var decision = Rank(fixedPlan);
+        Assert.Equal(Tier.Silver, decision.Tier);
+        Assert.Equal(Basis.Estimated, decision.Basis);
+        Assert.Equal(Tier.Gold, Rank(adaptive).Tier);
+    }
+
+    [Fact]
+    public void The_board_cannot_accept_a_risky_mission_after_either_setting_changes_while_waiting()
+    {
+        var m = Chain(586, StellarAction.MaterialMiracle, 1, 37005, 48753, 37006, 48842);
+        var chosen = new CosmicCraftPolicy(true, true);
+        var j = CosmicCraftPlan.Judge(m, null, _ => 1523,
+            s => Recipe(s, s.RecipeId == 37005 ? 23000 : 0) with { Expert = true },
+            (r, _) => r.RecipeId == 37005 ? Rotation(17305, 23000) : Rotation(32300, 32300), chosen)!;
+        var plan = Assert.IsType<CosmicCraftPlan>(j.CraftPlan);
+        Assert.True(plan.CanAccept(m, chosen));
+        Assert.False(plan.CanAccept(m, new(true, false)));
+        Assert.False(plan.CanAccept(m, new(false, true)));
+        Assert.False(plan.CanAccept(m with { Id = 587 }, chosen));
+        Assert.False(plan.CanAccept(m with { ActionCharges = 0 }, chosen));
     }
 
     [Fact]
@@ -69,7 +103,7 @@ public class CosmicCraftPlanTests
         Judgement Result(string? name) => CosmicCraftPlan.Judge(m, null, _ => 1523,
             s => Recipe(s, s.RecipeId == 37005 ? 23000 : 0) with { Expert = true },
             (r, _) => r.RecipeId == 37005 ? Rotation(17305, 23000) : Rotation(32300, 32300),
-            allowRisk, item => item == 48753 ? name : "Finished item")!;
+            new(true, allowRisk), item => item == 48753 ? name : "Finished item")!;
 
         var result = Result("Sample resin");
         Assert.Equal(tier, result.Tier);
@@ -186,7 +220,7 @@ public class CosmicCraftPlanTests
         RecipeInfo Lookup(MissionStep s) => Recipe(s, s.RecipeId == 37530 ? 23000 : 33500) with { Expert = true };
         Judgement? Trial(int part, int final) => CosmicCraftPlan.Judge(m, null, _ => 1523, Lookup,
             (r, charges) => Rotation(charges > 0 ? r.RequiredQuality : r.RecipeId == 37530 ? part : final, r.RequiredQuality),
-            allowExpertRisk: true);
+            new(true, true));
         var save = Trial(21500, 19500)!;
         Assert.Equal(0, save.CraftPlan!.SteadyHandForPart(37530));
         Assert.Equal(Tier.Silver, save.Tier);
@@ -215,7 +249,7 @@ public class CosmicCraftPlanTests
         RecipeInfo Lookup(MissionStep s) => Recipe(s, s.RecipeId == 37005 ? 23000 : 32300) with { Expert = true };
         var record = new MissionRecord { MiracleGoldQuality = 17000 };
         Judgement? Trial(int finalQuality) => CosmicCraftPlan.Judge(m, record, _ => 1523, Lookup, (r, _) => r.RecipeId == 37005
-            ? Rotation(17305, 23000) : Rotation(finalQuality, 32300), allowExpertRisk: true);
+            ? Rotation(17305, 23000) : Rotation(finalQuality, 32300), new(true, true));
         var both = Trial(17461)!;
         // A past lucky gold does not make either compulsory stage certain.
         Assert.Equal(Tier.Bronze, both.Tier);
@@ -287,7 +321,7 @@ public class CosmicCraftPlanTests
             19297, 100403, 100403, 100403, 100203, 100475, 19297, 100403, 100203, 100427, 100203],
             17461, 31520, 0, new(791, 60, 11250, 31520, 332, 346, 100));
         RecipeInfo Lookup(MissionStep step) => Recipe(step, step.RecipeId == 38252 ? 31500 : 0) with { Expert = true };
-        var job = CosmicCraftPlan.Judge(mission, null, _ => 1523, Lookup, (_, _) => plan, allowExpertRisk: true);
+        var job = CosmicCraftPlan.Judge(mission, null, _ => 1523, Lookup, (_, _) => plan, new(true, true));
         Assert.Equal(65, job!.CraftPlan!.ActionsFor(38252));
         Assert.Equal(65, job.CraftPlan.ActionsFor(38213));
     }

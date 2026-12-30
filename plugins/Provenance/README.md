@@ -89,9 +89,9 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   remembered on your PC (never uploaded).
 - **Run (crafting)**: after gathering, every recipe is crafted, intermediates first, on the job's
   best gearset, with repairs, your food and medicine, and a Raphael rotation for your live stats.
-  For HQ orders, Provenance uses HQ ingredients first and aims for HQ on the parts too. A crafter at
-  level 80 or above can skip aiming for HQ on parts at least ten levels below them. This shortcut never
-  applies to expert recipes or parts with a minimum quality.
+  For HQ orders, Provenance uses HQ ingredients first and aims for HQ on the parts too. If your crafter
+  is level 80 or above and at least ten levels above a recipe, its ingredients can be normal quality.
+  Expert recipes and recipes with a minimum quality keep their HQ ingredients.
   With *Extract materia* on, Provenance extracts materia from gear at 100% spiritbond when the recipe
   changes, before waiting for materials or when crafting ends.
   After gathering or fishing, it checks the next crafting job's gear when crafting resumes.

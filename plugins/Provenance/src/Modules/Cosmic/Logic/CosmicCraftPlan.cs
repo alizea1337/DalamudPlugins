@@ -9,8 +9,15 @@ namespace Provenance.Modules.Cosmic.Logic;
 
 internal sealed record CosmicCraftBatch(RecipeInfo Recipe, int Crafts, int SteadyHand, int MaterialMiracle, bool ShareSteadyHand);
 
+// Material Miracle needs adaptation even when the player has turned off risky expert actions.
+internal readonly record struct CosmicCraftPolicy(bool React, bool AllowExpertRisk)
+{
+    public bool ExpertRisk => React && AllowExpertRisk;
+    public string RankingKey(string inputs) => $"{inputs}|{React}|{ExpertRisk}";
+}
+
 /// <summary>Decide whether the whole mission can be made. A missing solve means it is still pending.</summary>
-internal sealed class CosmicCraftPlan(CosmicMission mission)
+internal sealed class CosmicCraftPlan(CosmicMission mission, CosmicCraftPolicy policy)
 {
     private readonly Dictionary<uint, (int Actions, int ForPart, double Shortfall)> estimates = new();
     private double totalShortfall;
@@ -18,7 +25,9 @@ internal sealed class CosmicCraftPlan(CosmicMission mission)
     public int? ActionsFor(uint recipe) => estimates.TryGetValue(recipe, out var item) ? item.Actions : null;
     public int SteadyHandForPart(uint recipe) => estimates.GetValueOrDefault(recipe).ForPart;
 
-    internal static string RankingKey(string inputs, bool expertRiskEnabled) => $"{inputs}|{expertRiskEnabled}";
+    public CosmicCraftPolicy Policy => policy;
+    public bool CanAccept(CosmicMission current, CosmicCraftPolicy currentPolicy)
+        => policy == currentPolicy && Matches(current, current.ActionCharges, current.ActionCharges);
 
     public bool Matches(CosmicMission current, int steadyHand, int miracle)
         => mission.Id == current.Id && mission.ClassJob == current.ClassJob && mission.SecondClassJob == current.SecondClassJob
@@ -74,15 +83,15 @@ internal sealed class CosmicCraftPlan(CosmicMission mission)
 
     public static Judgement? Judge(CosmicMission m, MissionRecord? record, Func<uint, int> conditionMask,
         Func<MissionStep, RecipeInfo?> lookup,
-        Func<RecipeInfo, int, RaphaelSolution?> solve, bool allowExpertRisk = false,
+        Func<RecipeInfo, int, RaphaelSolution?> solve, CosmicCraftPolicy policy = default,
         Func<uint, string?>? itemName = null)
     {
-        var assisted = Assess(m, record, conditionMask, lookup, solve, allowExpertRisk, itemName, true, out var canSave);
+        var assisted = Assess(m, record, conditionMask, lookup, solve, policy, itemName, true, out var canSave);
         if (!canSave || assisted == null || assisted.CraftPlan is { totalShortfall: 0 }) return assisted;
 
         // A part may be possible on favourable conditions. Compare the whole chain with the charge
         // on the final instead. The gaps are fractions of required quality, not success probabilities.
-        var saved = Assess(m, record, conditionMask, lookup, solve, allowExpertRisk, itemName, false, out _);
+        var saved = Assess(m, record, conditionMask, lookup, solve, policy, itemName, false, out _);
         if (saved == null) return null;
         if (saved.CraftPlan == null) return assisted;
         return assisted.CraftPlan == null || saved.CraftPlan.totalShortfall <= assisted.CraftPlan.totalShortfall ? saved : assisted;
@@ -90,7 +99,7 @@ internal sealed class CosmicCraftPlan(CosmicMission mission)
 
     private static Judgement? Assess(CosmicMission m, MissionRecord? record, Func<uint, int> conditionMask,
         Func<MissionStep, RecipeInfo?> lookup,
-        Func<RecipeInfo, int, RaphaelSolution?> solve, bool allowExpertRisk,
+        Func<RecipeInfo, int, RaphaelSolution?> solve, CosmicCraftPolicy policy,
         Func<uint, string?>? itemName, bool assistParts, out bool canSave)
     {
         string Name(RecipeInfo recipe)
@@ -100,9 +109,10 @@ internal sealed class CosmicCraftPlan(CosmicMission mission)
         }
 
         canSave = false;
+        var allowExpertRisk = policy.ExpertRisk;
         var counts = CosmicPicker.Crafts(m);
         var finalStep = CosmicPicker.FinalSteps(m);
-        var plan = new CosmicCraftPlan(m);
+        var plan = new CosmicCraftPlan(m, policy);
         var remaining = CosmicPicker.JudgedSteadyHand(m);
         int[]? finalCharges = null;
         var steps = new int[m.Steps.Count];
@@ -166,7 +176,7 @@ internal sealed class CosmicCraftPlan(CosmicMission mission)
                 L($"{Name(uncertain.Recipe)} needs favourable conditions to reach {uncertain.Recipe.RequiredQuality:N0} quality. The mission may fail."),
                 CosmicPicker.CraftSeconds(m, steps)) { CraftPlan = plan };
         }
-        var hasMiracle = m.Action == StellarAction.MaterialMiracle && m.ActionCharges > 0;
+        var hasMiracle = policy.React && m.Action == StellarAction.MaterialMiracle && m.ActionCharges > 0;
         var (tier, basis) = CosmicPicker.PredictCraft(final.FinalQuality, final.MaxQuality, record, hasMiracle);
         var reason = final.MaxQuality <= 0 ? L("finishing is all it takes")
             : (final.FinalQuality >= final.MaxQuality

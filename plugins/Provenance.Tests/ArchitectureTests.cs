@@ -75,6 +75,19 @@ public class ArchitectureTests
     }
 
     [Fact]
+    public void Craft_duration_requests_from_the_run_page_never_read_live_specialist_stock()
+    {
+        var src = SourceFolder();
+        var plans = CodeOnly(File.ReadAllText(Path.Combine(src, "Core/Data/PlanService.cs")));
+        var request = Regex.Match(plans, @"private RaphaelRequest\? Request\(.*?\n    \}", RegexOptions.Singleline);
+        Assert.True(request.Success);
+        Assert.DoesNotContain("GameState.Delineations", request.Value);
+        Assert.DoesNotContain("GameState.BagCount", request.Value);
+        var worker = CodeOnly(File.ReadAllText(Path.Combine(src, "Core/Workers/Crafter.cs")));
+        Assert.Contains("GameState.Delineations", worker);
+    }
+
+    [Fact]
     public void Modules_and_the_core_keep_to_themselves()
     {
         var src = SourceFolder();

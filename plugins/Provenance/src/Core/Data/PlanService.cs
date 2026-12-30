@@ -77,6 +77,8 @@ internal sealed class PlanService : IDisposable
     private Dictionary<uint, int> owned = new();
     /// <summary>The high-quality part of <see cref="owned"/> (bags and saddlebag).</summary>
     private Dictionary<uint, int> ownedHq = new();
+    // PerCraft also runs from Draw. Only the framework update checks the bags for its estimate.
+    private volatile bool hasDelineations;
     private DateTime nextStockCheck = DateTime.MinValue;
     private DateTime nextRebuild = DateTime.MinValue;
     private bool dirty = true;
@@ -160,7 +162,12 @@ internal sealed class PlanService : IDisposable
     private void OnClassJobChanged(uint classJobId) => autoCheckAt = DateTime.UtcNow.AddSeconds(2.5);
     private void OnLevelChanged(uint classJobId, uint level) => autoCheckAt = DateTime.UtcNow.AddSeconds(2.5);
     private void OnLogin() => autoCheckAt = DateTime.UtcNow.AddSeconds(5);
-    private void OnLogout(int type, int code) => CancelMeldPlan();
+    private void OnLogout(int type, int code)
+    {
+        hasDelineations = false;
+        nextStockCheck = DateTime.MinValue;
+        CancelMeldPlan();
+    }
 
     /// <summary>The automatic check, quietly; it waits while crafting, gathering, fishing or between areas.</summary>
     private void AutoCheck()
@@ -398,6 +405,7 @@ internal sealed class PlanService : IDisposable
     private void RefreshStock()
     {
         nextStockCheck = DateTime.UtcNow.AddSeconds(1);
+        if (Services.Framework.IsInFrameworkUpdateThread) hasDelineations = GameState.Delineations >= 2;
         RetainerCache.Tick(config());
         var hq = new Dictionary<uint, int>();
         // Collectable copies are materials only for an order that wants the collectable itself.
@@ -1207,17 +1215,17 @@ internal sealed class PlanService : IDisposable
     {
         var job = Profile?.Job(recipe.Job.ClassJobId());
         if (job == null || job.Source == StatSource.None || job.Stats.Length < 3 || job.Level <= 0) return null;
+        var cfg = config();
+        var specialist = cfg.Crafting.UseSpecialistActions && job.Specialist
+            && ((stockSource ?? this).hasDelineations || hq && !Services.ClientState.IsLoggedIn);
         if (!hq)
             return new RaphaelRequest(recipe.RecipeId, job.Level, job.Stats[0], job.Stats[1], job.Stats[2], job.Manipulation,
-                recipe.RequiredQuality > 0 && config().Crafting.UseSpecialistActions && job.Specialist && GameState.Delineations >= 2, CraftGoal.Target(recipe, hq));
+                recipe.RequiredQuality > 0 && specialist, CraftGoal.Target(recipe, hq));
         if (RunActive?.Invoke() == true && hqRequests.TryGetValue(recipe.RecipeId, out var kept)) return kept;
-        var cfg = config();
         var stats = Catalog is { } catalog ? CraftStats(job.Stats, catalog, cfg) : job.Stats;
         var hqIn = recipe.Ingredients.Where(i => !Items.IsCrystal(i.ItemId) && GameState.CanBeHq(i.ItemId))
             .Select(i => Plan.CraftSteps.Any(l => l.ItemId == i.ItemId && l.Hq) ? i.Amount : Math.Min(i.Amount, ownedHq.GetValueOrDefault(i.ItemId)))
             .ToArray();
-        // As the crafter: a rotation can use both specialist actions, one delineation each.
-        var specialist = cfg.Crafting.UseSpecialistActions && job.Specialist && (!Services.ClientState.IsLoggedIn || GameState.Delineations >= 2);
         var request = new RaphaelRequest(recipe.RecipeId, job.Level, stats[0], stats[1], stats[2], job.Manipulation, specialist, null, hqIn);
         hqRequests[recipe.RecipeId] = request;
         return request;

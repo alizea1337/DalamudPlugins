@@ -1176,6 +1176,16 @@ internal sealed unsafe class CosmicRun : IActivity
             return;
         }
         clearWaitSince = default;
+        // A pause, scene or earlier attempt can leave this choice waiting across a settings change.
+        // Choose also picks up the mission if the game confirms the earlier attempt in the meantime.
+        if (craftPlan != null && !craftPlan.CanAccept(m, module.Planner.CraftPolicy))
+        {
+            craftPlan = null;
+            eatForMission = false;
+            if (filler) fillers[classJob] = Math.Max(0, fillers.GetValueOrDefault(classJob) - 1);
+            Go(Step.Choose, 0.5);
+            return;
+        }
         if (++tries > 3)
         {
             // Off a special tab (provisional, Tool Mastery) the game may list missions it won't start: choose again without it.
@@ -1248,7 +1258,8 @@ internal sealed unsafe class CosmicRun : IActivity
         if (!m.Is(MissionKind.TwoClass) && WaitForCraftMission(m)) return;
         ReadCharges(m);
         // When resuming, or if a charge was spent after selection, check every stage before using supplies.
-        if (m.Steps.Count > 1 && !m.Is(MissionKind.TwoClass) && craftPlan?.Matches(m, steadyHandLeft, miracleLeft) != true)
+        if (m.Steps.Count > 1 && !m.Is(MissionKind.TwoClass)
+            && (craftPlan == null || craftPlan.Policy != module.Planner.CraftPolicy || !craftPlan.Matches(m, steadyHandLeft, miracleLeft)))
         {
             var fresh = RefreshCraftPlan(m);
             if (fresh == null)

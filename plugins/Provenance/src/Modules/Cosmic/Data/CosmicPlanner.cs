@@ -89,8 +89,9 @@ internal sealed class CosmicPlanner
     private const int PreviewRequested = 1, HintsRequested = 2;
     private int previewRequests;
     // Both the last frame's preview and the one-second cache must reject an old risk policy immediately.
-    private readonly record struct PlanPolicy(CosmicGoal Goal, bool ExpertRisk);
-    private PlanPolicy Policy => new(core.Config.Cosmic.Goal, core.Config.Crafting.ExpertRiskEnabled);
+    internal CosmicCraftPolicy CraftPolicy => new(core.Config.Crafting.ReactToConditions, core.Config.Crafting.AllowExpertRisk);
+    private readonly record struct PlanPolicy(CosmicGoal Goal, CosmicCraftPolicy Craft);
+    private PlanPolicy Policy => new(core.Config.Cosmic.Goal, CraftPolicy);
     private sealed record Preview(PlanPolicy Policy, CosmicPlan Plan);
     private volatile Preview? classPreview;
     private volatile MissionSelectionSnapshot? selectionSnapshot;
@@ -337,7 +338,7 @@ internal sealed class CosmicPlanner
             goal = $"{s.Goal}:{f}:{research}:{s.LevelTarget}:{LevelOf(f)}";
         }
         var inputs = $"{planet}|{jobs}|{InUse(core)}|{s.Extras}|{s.NoExMissions}|{Game.Cosmic.Loaded}|{s.Records.Values.Sum(r => r.Total + r.GoldMisses)}|{goal}|{Game.Cosmic.GoldStreak}|{s.BoonSeen.Values.Sum()}|{s.GatherAttempts.Values.Sum()}";
-        return CosmicCraftPlan.RankingKey(inputs, core.Config.Crafting.ExpertRiskEnabled);
+        return CraftPolicy.RankingKey(inputs);
     }
 
     /// <summary>
@@ -840,7 +841,7 @@ internal sealed class CosmicPlanner
         Judgement? failure = null;
         return CosmicCraftPlan.Judge(m, Record(m.Id), CraftActions.ConditionMask,
             step => catalog?.CosmicRecipe(step.RecipeId) ?? catalog?.Recipe(step.RecipeId), Solve,
-            core.Config.Crafting.ExpertRiskEnabled && Services.Framework.IsInFrameworkUpdateThread,
+            Services.Framework.IsInFrameworkUpdateThread ? CraftPolicy : CraftPolicy with { AllowExpertRisk = false },
             item => catalog?.ItemName(item)) ?? failure;
 
         RaphaelSolution? Solve(RecipeInfo recipe, int steadyHand)
