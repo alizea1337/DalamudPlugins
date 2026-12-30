@@ -3,6 +3,18 @@ namespace MitReminder.Tests;
 public class ActionFilterTests
 {
     [Theory]
+    [InlineData("Expedient", true, false)]
+    [InlineData("Sacred Soil", true, true)]
+    [InlineData("Accession", false, true)]
+    public void A_Scholar_can_preview_direct_actions_even_when_they_are_planning_only(
+        string name, bool direct, bool planningOnly)
+    {
+        var skill = Assert.Single(new ActionFilter("SCH", 100).Search(name));
+        Assert.Equal(direct, skill.Direct);
+        Assert.Equal(planningOnly, skill.PlanningOnly);
+    }
+
+    [Theory]
     [InlineData(null, "SAM", "Feint")]
     [InlineData("RDM", "SAM", "Addle")]
     [InlineData(null, null, "Feint")]

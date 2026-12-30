@@ -78,6 +78,7 @@ Try **Play preview** outside combat. With the pop-up enabled, choose **Move pop-
 keys, then choose **Done moving**. Use **Reset position** to bring it back. Live notices are click-through.
 A preview can frame a dimmed action on a visible hotbar, cross hotbar or double cross hotbar.
 Equip the job, show the set and place the action directly on the bar. Macros are skipped.
+For actions that replace another button, such as Accession, use **Pop-up** for the preview.
 Planning-only actions such as Sacred Soil can be previewed, but have no combat reminder.
 A countdown can continue while you cast. An immediate press prompt waits for the cast to finish and
 disappears if the safe window closes. A hidden button cannot block a different visible reminder.

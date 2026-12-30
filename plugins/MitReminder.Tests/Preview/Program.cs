@@ -7,6 +7,12 @@ using MitReminder.Preview;
 using MitReminder.UI;
 
 CheckHotbarIcon();
+foreach (var action in Actions.All.Where(a => !a.Direct))
+{
+    var hint = Window.MissingButtonHint(action, action.Jobs[..3], action.MinLevel);
+    if (!hint.Contains("Pop-up", StringComparison.Ordinal))
+        throw new InvalidOperationException($"{action.Name} replaces another button. Its preview needs the pop-up.");
+}
 var folder = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../obj/screens"));
 Directory.CreateDirectory(folder);
 var temp = Path.Combine(folder, Guid.NewGuid().ToString("N"));

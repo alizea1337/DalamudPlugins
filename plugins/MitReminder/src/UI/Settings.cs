@@ -310,9 +310,15 @@ internal sealed partial class Window
             overlay.Moving ? "Finish moving the pop-up first." : null);
         ImGui.EndGroup();
         if (!clicked && overlay.Preview is { } playing && !overlay.Moving && !hasButton && (frame || buttonTime))
-            Label(playerJob == null || !playing.Available(playerJob, playerLevel)
-                ? $"Check your equipped job and level. {playing.Name} is unavailable."
-                : $"Place {playing.Name} directly on a visible hotbar or cross hotbar. Macros are skipped.",
-                Warning, true);
+            Label(MissingButtonHint(playing, playerJob, playerLevel), Warning, true);
+    }
+
+    internal static string MissingButtonHint(Skill action, string? job, int level)
+    {
+        if (!action.Direct)
+            return $"{action.Name} replaces another button. Use Pop-up to preview it.";
+        if (job == null || !action.Available(job, level))
+            return $"Check your equipped job and level. {action.Name} is unavailable.";
+        return $"Place {action.Name} directly on a visible hotbar or cross hotbar. Macros are skipped.";
     }
 }
