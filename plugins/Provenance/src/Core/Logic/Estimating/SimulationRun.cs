@@ -5,6 +5,12 @@ using System.Threading.Tasks;
 
 namespace Provenance.Core.Logic.Estimating;
 
+internal readonly record struct SimulationSelection(bool Gathering, uint Id)
+{
+    public bool KeepsPartial(SimulationSelection next, int count)
+        => Id != 0 && (this == next && count == 0 || Gathering && next.Gathering && next.Id == 0);
+}
+
 internal readonly record struct SimulationCommand(int Count, bool Cancel)
 {
     internal const int Maximum = 5000;

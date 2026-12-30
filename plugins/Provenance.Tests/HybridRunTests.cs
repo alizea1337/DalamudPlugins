@@ -9,6 +9,20 @@ namespace Provenance.Tests;
 
 public class HybridRunTests
 {
+    [Fact]
+    public void Reopening_an_unreadable_gathering_row_keeps_the_cancelled_item_while_the_picker_is_open()
+    {
+        var item = new SimulationSelection(true, 4869);
+        Assert.True(item.KeepsPartial(new(true, 0), 0));
+        Assert.True(item.KeepsPartial(new(true, 0), 5000));
+        Assert.True(item.KeepsPartial(item, 0));
+        Assert.False(item.KeepsPartial(item, 5000));
+        Assert.False(item.KeepsPartial(new(true, 4870), 0));
+        Assert.False(item.KeepsPartial(new(false, 4869), 0));
+        Assert.False(new SimulationSelection(false, 4869).KeepsPartial(new(true, 0), 0));
+        Assert.False(new SimulationSelection(false, 4869).KeepsPartial(new(false, 0), 0));
+    }
+
     [Theory]
     [InlineData(5000, true, 57)]
     [InlineData(5000, false, 58)]

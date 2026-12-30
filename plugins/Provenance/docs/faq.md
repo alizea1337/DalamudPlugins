@@ -244,9 +244,11 @@ Waits for timed nodes and fish windows are counted in.
 
 ### How do I try a recipe or gathering node without using supplies?
 
-Select an entry in the game's Crafting Log or Gathering Log and click **Simulate** on its title bar.
-If the gathering row cannot be read, search for the item in the simulator. The window shows the stats
-it used. Choose 1 to 5,000 trials and select **Simulate**. No game actions, materials or GP are needed.
+Select an entry in the game's Crafting Log or Gathering Log and click **Simulate**. Look for the
+button or calculator icon on the title bar or beside the log. If there's too little space, move the
+log or use the command below. If the gathering row cannot be read, search for the item in the
+simulator. The window shows the stats it used. Choose 1 to 5,000 trials and select **Simulate**.
+No game actions, materials or GP are needed.
 
 With one log selected, `/prov simulate` opens the window and `/prov simulate 5000` runs 5,000 trials.
 If both logs are open, use the button on the one you want. **Cancel** or `/prov simulate cancel` keeps
@@ -256,8 +258,10 @@ partial results. Use **Refresh** to read the current stats and clear the results
 - **Gathering** estimates one fresh node for a miner or botanist. Check starting GP, attempts,
   items per hit, success and boon against the node. A saved gearset starts with full GP.
   The average includes visits that yield nothing. GP left includes GP gained on hits. Active buffs,
-  cordials and revisits are excluded. Crystals, collectables, hidden-only items and fishing need
-  different calculations and are unavailable here.
+  cordials and revisits are excluded. After Wise to the World grants another attempt, the simulator
+  follows the original plan. In game, the gatherer can change its plan and spend a different amount
+  of GP. Crystals, collectables, hidden-only items and fishing need different calculations and
+  are unavailable here.
 - **Crafting** shows starting quality, the result on Normal and how often the trials make an item
   or fill the quality bar. Average quality covers items made. Estimated HQ chance includes every
   attempt. A full bar guarantees HQ on an HQ-capable recipe, but a high average alone does not.

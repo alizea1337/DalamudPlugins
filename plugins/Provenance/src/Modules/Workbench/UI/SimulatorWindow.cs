@@ -61,13 +61,13 @@ internal sealed partial class SimulatorWindow : Window, IDisposable
         var width = ImGui.GetContentRegionAvail().X;
         var icon = MathF.Max(30 * s, 24);
         var buttons = icon * 2 + 12 * s;
-        using (Ui.F.Title.Push()) Ui.Wrapped(gathering ? L("Gathering simulator") : L("Crafting simulator"), Palette.Text, width - buttons - 12 * s);
+        using (Ui.F.Title.Push()) Ui.Wrapped(selection.Gathering ? L("Gathering simulator") : L("Crafting simulator"), Palette.Text, width - buttons - 12 * s);
         var after = ImGui.GetCursorScreenPos();
         ImGui.SetCursorScreenPos(new Vector2(top.X + width - buttons, top.Y));
         var running = Running;
         var choose = L("Select a recipe or a gathering item and choose Simulate on its log.");
-        var refreshTip = running ? LockedTip : selected == 0 ? choose : L("Refresh stats and clear results");
-        if (Ui.IconButton("##reload", FontAwesomeIcon.Sync, refreshTip, size: icon / s, enabled: !running && selected != 0))
+        var refreshTip = running ? LockedTip : selection.Id == 0 ? choose : L("Refresh stats and clear results");
+        if (Ui.IconButton("##reload", FontAwesomeIcon.Sync, refreshTip, size: icon / s, enabled: !running && selection.Id != 0))
             Refresh();
         ImGui.SameLine(0, 10 * s);
         if (Ui.IconButton("##closesim", FontAwesomeIcon.Times, L("Close"), size: icon / s)) IsOpen = false;
@@ -109,8 +109,10 @@ internal sealed partial class SimulatorWindow : Window, IDisposable
         }
         else
         {
-            var ready = node != null || forecast != null || solving != null;
-            var tip = ready ? L("Run estimates without using any materials or GP.") : issue ?? (refresh ? L("Reading the log…") : choose);
+            var ready = !showPicker && (node != null || forecast != null || solving != null);
+            var tip = showPicker ? L("Choose an item from the Gathering Log")
+                : ready ? L("Run estimates without using any materials or GP.")
+                : issue ?? (refresh ? L("Reading the log…") : choose);
             if (Ui.Button(action, Ui.Kind.Primary, enabled: ready, tooltip: tip, id: "##starttrials", minHeight: stepper.FieldHeight)) Start();
         }
     }
@@ -130,10 +132,15 @@ internal sealed partial class SimulatorWindow : Window, IDisposable
             else if (node is { } input)
             {
                 Title(input.ItemName, input.Job, input.Level, input.SavedGear);
-                DrawGather(input);
+                if (showPicker)
+                {
+                    DrawResults();
+                    Picker();
+                }
+                else DrawGather(input);
             }
         }
-        else if (gathering) Picker();
+        else if (selection.Gathering) Picker();
         else if (issue == null) Ui.Wrapped(L("Select a recipe or a gathering item and choose Simulate on its log."));
     }
 
@@ -372,21 +379,21 @@ internal sealed partial class SimulatorWindow : Window, IDisposable
             if (run is SimulationRun<GatherForecastSample> visits)
             {
                 var g = GatherSummary.From(visits.Results[..completed]);
-                Ui.StatRow(($"{g.MeanYield:N2}", L("Items per node"), null),
-                    ($"{g.MinYield:N0}–{g.MaxYield:N0}", L("Observed range"), null));
-                Ui.StatRow(($"{g.MeanGpUsed:N1}", L("Average GP spent"), null),
-                    ($"{g.MeanEndGp:N1}", L("Average GP left"), null));
+                Ui.StatRow((g.MeanYield.ToString("N2", Culture), L("Items per node"), null),
+                    (string.Create(Culture, $"{g.MinYield:N0}–{g.MaxYield:N0}"), L("Observed range"), null));
+                Ui.StatRow((g.MeanGpUsed.ToString("N1", Culture), L("Average GP spent"), null),
+                    (g.MeanEndGp.ToString("N1", Culture), L("Average GP left"), null));
             }
             else if (run is SimulationRun<CraftSample> attempts && forecast != null && craft != null)
             {
                 var f = forecast;
                 var r = CraftSummary.From(attempts.Results[..completed], f.Maximum, f.Target);
-                string Rate(int n) => $"{100.0 * n / completed:N2}%";
+                string Rate(int n) => string.Create(Culture, $"{100.0 * n / completed:N2}%");
                 Ui.StatRow((Rate(r.Made), L("Crafts completed"), r.Made < completed ? Palette.Warn : null),
-                    ($"{r.MeanActions:N1}", L("Actions per trial"), null));
+                    (r.MeanActions.ToString("N1", Culture), L("Actions per trial"), null));
                 if (f.Maximum > 0)
                 {
-                    var mean = r.MeanQuality is { } q ? $"{100 * q / f.Maximum:N2}%" : "—";
+                    var mean = r.MeanQuality is { } q ? string.Create(Culture, $"{100 * q / f.Maximum:N2}%") : "—";
                     Ui.StatRow((mean, L("Average quality of items made"), null),
                         (Rate(r.Capped), L("Trials at maximum quality"), null));
                     if (craft.Recipe.CanHq)

@@ -19,8 +19,8 @@ namespace Provenance.Modules.Workbench.UI;
 internal sealed partial class SimulatorWindow
 {
     private readonly CoreContext core;
-    private uint selected;
-    private bool gathering, refresh, replan;
+    private SimulationSelection selection;
+    private bool showPicker, refresh, replan;
     private string? issue, message;
     private int trials = SimulationCommand.Maximum;
     private int queued;
@@ -97,18 +97,23 @@ internal sealed partial class SimulatorWindow
         IsOpen = true;
         BringToFront();
         message = null;
+        var next = new SimulationSelection(fromGathering, id);
         if (Running)
         {
-            if (count != 0 || gathering != fromGathering || selected != id)
+            if (count != 0 || selection != next)
                 message = L("Cancel the current simulation before starting another.");
             return;
         }
         // A cancelled run belongs to this input. Reopen its partial results until a refresh or new run.
         // Completed and failed runs must read the selection again, even for the same item or recipe.
-        if (count == 0 && id != 0 && gathering == fromGathering && selected == id
-            && run is { State: SimulationState.Cancelled, Completed: > 0 }) return;
-        selected = id;
-        gathering = fromGathering;
+        if (selection.KeepsPartial(next, count) && run is { State: SimulationState.Cancelled, Completed: > 0 })
+        {
+            // An unreadable gathering row opens search. Never run the previous item on its behalf.
+            showPicker = id == 0;
+            if (count > 0) trials = count;
+            return;
+        }
+        selection = next;
         if (count > 0) trials = count;
         itemSearch = "";
         Refresh(count);
@@ -126,7 +131,7 @@ internal sealed partial class SimulatorWindow
         showHints = false;
         ClearRotation();
         refresh = true;
-        if (selected != 0) queued = count;
+        if (selection.Id != 0) queued = count;
     }
 
     private void ClearRotation()
@@ -146,10 +151,10 @@ internal sealed partial class SimulatorWindow
         if (!Services.ClientState.IsLoggedIn)
         {
             pendingCommand = null;
-            if (IsOpen || selected != 0 || run != null)
+            if (IsOpen || selection.Id != 0 || run != null)
             {
                 IsOpen = false;
-                selected = 0;
+                selection = default;
                 Refresh();
             }
             return;
@@ -159,20 +164,20 @@ internal sealed partial class SimulatorWindow
         if (refresh)
         {
             refresh = false;
-            if (gathering)
+            if (selection.Gathering)
             {
-                if (selected != 0 && !GatherForecastSnapshot.TryRead(core, selected, out node, out var reason))
+                if (selection.Id != 0 && !GatherForecastSnapshot.TryRead(core, selection.Id, out node, out var reason))
                     issue = GatherProblem(reason);
             }
             else
             {
-                craft = CraftForecastSnapshot.Read(core, selected, out issue);
+                craft = CraftForecastSnapshot.Read(core, selection.Id, out issue);
                 useHq = craft?.Request.AnyHqIngredients == true;
                 react = core.Config.Crafting.ReactToConditions;
                 replan = craft != null;
             }
         }
-        if (gathering && node == null && lastSearch != itemSearch) FindItems();
+        if (selection.Gathering && (node == null || showPicker) && lastSearch != itemSearch) FindItems();
         if (replan && craft != null)
         {
             replan = false;
@@ -188,7 +193,7 @@ internal sealed partial class SimulatorWindow
                 solution = task.Result;
                 SetForecast();
                 if (forecast != null && craft is { Cosmic: false })
-                    hints = new(selected, solution, craft.Mask, request!);
+                    hints = new(selection.Id, solution, craft.Mask, request!);
             }
             else
             {
@@ -254,6 +259,7 @@ internal sealed partial class SimulatorWindow
         run?.Dispose();
         run = null;
         queued = 0;
+        showPicker = false;
         cancelled = false;
     }
 
