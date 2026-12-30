@@ -125,6 +125,57 @@ public class ExpertFinishTests
         Assert.True(at.Progress >= Settings.MaxProgress);
     }
 
+    [Theory]
+    [InlineData(24773, 79, AdvancedTouch)]
+    [InlineData(25033, 72, StandardTouch)]
+    public void Pliant_can_pay_for_a_stronger_touch_without_a_combo(int quality, int cp, SimAction first)
+    {
+        var s = Settings with { MaxQuality = 31520 };
+        var at = new SimState
+        {
+            Progress = 11249, Quality = quality, InnerQuiet = 10, Innovation = 3,
+            Cp = cp, Durability = 25
+        };
+        var solver = new ExpertStrategy(s, 1523);
+        SimAction[] expected = [first, GreatStrides, ByregotsBlessing, BasicSynthesis];
+        for (var i = 0; i < expected.Length; i++)
+        {
+            var c = i == 0 ? Pliant : Normal;
+            var left = expected.Length - i;
+            Assert.Equal(expected[i], solver.Choose(at, c, 106 + i, left));
+            Assert.True(solver.CanSend(at, expected[i], c, true, left));
+            Assert.True(RaphaelSim.TryUse(at, expected[i], c, s, out at));
+        }
+        Assert.Equal(0, at.Cp);
+        Assert.Equal(s.MaxQuality, at.Quality);
+        Assert.True(at.Progress >= s.MaxProgress);
+    }
+
+    [Theory]
+    [InlineData(124, 22987)]
+    [InlineData(119, 22697)]
+    public void Extra_Pliant_choices_must_leave_room_to_find_a_certain_Preparatory_Touch_finish(int cp, int quality)
+    {
+        var s = Settings with { MaxQuality = 31520, EnhancedGood = true };
+        var at = new SimState
+        {
+            Progress = 11249, Quality = quality, Cp = cp, Durability = 30, InnerQuiet = 10,
+            Innovation = 3, Manipulation = 3, Expedience = true
+        };
+        // Preparatory Touch, Observe and Advanced Touch fit the three Innovation turns.
+        // Great Strides, Innovation, Byregot and Basic Synthesis can then finish on Normal.
+        var solver = new ExpertStrategy(s, 1523);
+        for (var i = 0; i < 17 && !at.IsFinal(s); i++)
+        {
+            var c = i == 0 ? Pliant : Normal;
+            var move = Assert.IsType<SimAction>(solver.Choose(at, c, 93 + i, 17 - i));
+            Assert.True(solver.CanSend(at, move, c, true, 17 - i));
+            Assert.True(RaphaelSim.TryUse(at, move, c, s, out at));
+        }
+        Assert.True(at.Quality >= s.MaxQuality);
+        Assert.True(at.Progress >= s.MaxProgress);
+    }
+
     [Fact]
     public void When_only_a_Good_Byregot_will_do_keep_enough_CP_to_reach_it()
     {
@@ -187,6 +238,61 @@ public class ExpertFinishTests
         }
         Assert.True(at.Quality >= s.MaxQuality);
         Assert.True(at.Progress >= s.MaxProgress);
+    }
+
+    [Theory]
+    [InlineData(10972, 23735, 49, 20, 3, 0, 3, BasicSynthesis)]
+    [InlineData(10790, 25293, 56, 25, 0, 3, 0, CarefulSynthesis)]
+    public void Observe_after_Byregot_can_buy_the_last_Advanced_Touch(
+        int progress, int quality, int cp, int durability, int strides, int innovation, int manipulation,
+        SimAction last)
+    {
+        var s = Settings with { MaxQuality = 31520, EnhancedGood = true };
+        var at = new SimState
+        {
+            Progress = progress, Quality = quality, Cp = cp, Durability = durability, InnerQuiet = 10,
+            GreatStrides = strides, Innovation = innovation, Manipulation = manipulation
+        };
+        var solver = new ExpertStrategy(s, 1523);
+        SimAction[] expected = [ByregotsBlessing, Observe, AdvancedTouch, last];
+        Assert.Equal(0, ExpertFinish.Plan(s, at, Good, new SimAction[3]));
+        Assert.Equal(0, ExpertFinish.Plan(s, at with { Cp = cp - 1 }, Good, new SimAction[4]));
+        for (var i = 0; i < expected.Length; i++)
+        {
+            var c = i == 0 ? Good : Normal;
+            var left = expected.Length - i;
+            Assert.Equal(expected[i], solver.Choose(at, c, 106 + i, left));
+            Assert.True(solver.CanSend(at, expected[i], c, true, left));
+            Assert.False(solver.CanSend(at, expected[i], c, false, left));
+            Assert.True(RaphaelSim.TryUse(at, expected[i], c, s, out at));
+        }
+        Assert.Equal(0, at.Cp);
+        Assert.Equal(s.MaxQuality, at.Quality);
+        Assert.True(at.Progress >= s.MaxProgress);
+    }
+
+    [Theory]
+    [InlineData(Normal, 29088)]
+    [InlineData(Good, 27531)]
+    public void Keep_the_full_bar_if_Observe_would_expire_Final_Appraisal(CraftCondition first, int quality)
+    {
+        var s = Settings with { MaxQuality = 31520, EnhancedGood = true };
+        var at = new SimState
+        {
+            Progress = 10972, Quality = quality, InnerQuiet = 10, Cp = 63,
+            Durability = 25, FinalAppraisal = 2
+        };
+        // Byregot then Observe would force Delicate at 31,510 before Advanced Touch.
+        var solver = new ExpertStrategy(s, 1523);
+        for (var i = 0; i < 4 && !at.IsFinal(s); i++)
+        {
+            var c = i == 0 ? first : Normal;
+            var move = Assert.IsType<SimAction>(solver.Choose(at, c, 106 + i, 4 - i));
+            Assert.True(solver.CanSend(at, move, c, true, 4 - i));
+            Assert.True(RaphaelSim.TryUse(at, move, c, s, out at));
+        }
+        Assert.True(at.Progress >= s.MaxProgress);
+        Assert.True(at.Quality >= s.MaxQuality);
     }
 
     [Fact]

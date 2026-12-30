@@ -125,15 +125,30 @@ internal static class ExpertFinish
         }
         if (plan.Length < 2 || MustDeliver(s, at, c, target)) return 0;
         // A delayed Rapid hit could make the first synthesis finish early.
+        var after = CraftConditions.AfterStep(c);
         ReadOnlySpan<SimAction> moves = at.Quality >= target
             ? [BasicSynthesis] : [BasicTouch, PrudentTouch, PreparatoryTouch];
         foreach (var move in moves)
         {
             if (!RaphaelSim.TryUse(at, move, c, s, out var next) || next.IsFinal(s)
-                || Last(s, next, CraftConditions.AfterStep(c), target) is not { } end) continue;
+                || Last(s, next, after, target) is not { } end) continue;
             plan[0] = move;
             plan[1] = end;
             return 2;
+        }
+        // Observe and Advanced Touch cost 25 CP together. Simulate both turns to
+        // account for Manipulation restoring durability and Innovation expiring.
+        if (at.Quality < target && plan.Length >= 3 && at.Cp >= 25
+            && RaphaelSim.TryUse(at, Observe, c, s, out var observed)
+            && !MustDeliver(s, observed, after, target)
+            && RaphaelSim.TryUse(observed, AdvancedTouch, after, s, out var touched)
+            && !touched.IsFinal(s)
+            && Last(s, touched, CraftConditions.AfterStep(after), target) is { } finish)
+        {
+            plan[0] = Observe;
+            plan[1] = AdvancedTouch;
+            plan[2] = finish;
+            return 3;
         }
         return 0;
     }
@@ -192,6 +207,13 @@ internal static class ExpertFinish
         if (c == CraftCondition.GoodOmen || at.Manipulation > 0
             || at.Cp >= 25 && at.Durability >= 20 && at.Combo != SimCombo.StandardTouch)
             choices[n++] = Observe;
+        // Pliant may cover a stronger touch without the usual combo. Try these last
+        // so they cannot spend the search budget needed for the cheaper lines.
+        if (c == CraftCondition.Pliant)
+        {
+            if (at.Combo != SimCombo.BasicTouch) choices[n++] = StandardTouch;
+            if (at.Combo != SimCombo.StandardTouch) choices[n++] = AdvancedTouch;
+        }
         var next = CraftConditions.AfterStep(c);
         foreach (var action in choices[..n])
         {
