@@ -204,11 +204,11 @@ internal sealed unsafe class QuickSynthesizer
         var r = job.Recipe;
         var sheet = Sheet(r.RecipeId);
         // Defensive: the plan marks the parts of an HQ item HQ too, but a queued HQ craft that takes this item rules it out.
-        var hqLater = pending.Any(p => (p.Hq || p.RequireHq || p.Quality > 0) && p.Recipe.Ingredients.Any(i => i.ItemId == r.ItemId));
+        var hqLater = pending.Any(p => (p.Hq || p.RequireHq || p.TargetQuality != 0) && p.Recipe.Ingredients.Any(i => i.ItemId == r.ItemId));
         var facts = new QuickSynthesisFacts
         {
             Enabled = true,
-            WantsNoQuality = !job.RequireHq && (job.Quality ?? (job.Hq ? -1 : 0)) == 0,
+            WantsNoQuality = !job.RequireHq && job.TargetQuality == 0,
             Cosmic = job.Cosmic,
             LiveRecipe = job.LiveRecipe,
             Expert = r.Expert,

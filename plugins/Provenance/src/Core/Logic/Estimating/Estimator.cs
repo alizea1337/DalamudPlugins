@@ -97,6 +97,9 @@ public static class Estimator
     public const double ReduceYield = 1.5;
     public const int TypicalStepsFast = 6;
 
+    internal static int TypicalSteps(RecipeInfo recipe, bool hq)
+        => hq || recipe.RequiredQuality > 0 ? TypicalStepsHq : TypicalStepsFast;
+
     /// <param name="steps">Rotation length for a recipe (and whether HQ is wanted), or null when unknown.</param>
     /// <param name="hqWanted">Whether an ordered item should be crafted in high quality.</param>
     /// <param name="collectables">Collectable gathering: by node visits, with the wait for GP.</param>
@@ -167,7 +170,7 @@ public static class Estimator
             var hq = line.IsTarget ? recipe.CanHq && hqWanted(line.ItemId) : line.Hq;
             var known = steps(recipe, hq);
             if (known == null) approximate = true;
-            var perCraft = (known ?? (hq ? TypicalStepsHq : TypicalStepsFast)) * t.SecondsPerAction + t.SecondsBetweenCrafts;
+            var perCraft = (known ?? TypicalSteps(recipe, hq)) * t.SecondsPerAction + t.SecondsBetweenCrafts;
             var duration = TimeSpan.FromSeconds(perCraft * line.Crafts + (lastJob != recipe.Job ? t.SecondsPerJobSwitch : 0));
             lastJob = recipe.Job;
             clock += duration;

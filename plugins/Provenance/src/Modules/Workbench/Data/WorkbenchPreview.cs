@@ -10,6 +10,7 @@ using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.Planning;
+using Provenance.Core.Workers;
 using Provenance.Modules.Workbench.Game;
 using Provenance.Modules.Workbench.Logic;
 using static Provenance.Core.Logic.Text.Loc;
@@ -21,7 +22,8 @@ namespace Provenance.Modules.Workbench.Data;
 /// <param name="Quality">The quality it ends at, -1 when Raphael didn't say.</param>
 /// <param name="MaxQuality">The recipe's most quality, -1 when Raphael didn't say.</param>
 /// <param name="HqPercent">How often it comes out HQ with the Good and Excellent steps that come along; null until worked out (or not needed).</param>
-internal sealed record SolverView(int Steps, int Quality, int MaxQuality, bool AimsForQuality, double? HqPercent, bool Reacting);
+internal sealed record SolverView(int Steps, int Quality, int MaxQuality, bool AimsForQuality, double? HqPercent,
+    RotationProof Fixed, bool Expert);
 
 /// <summary>
 /// The Crafter page's look at the open recipe: what the bags allow, the materials, what's in the way, and what the solver
@@ -30,7 +32,21 @@ internal sealed record SolverView(int Steps, int Quality, int MaxQuality, bool A
 /// </summary>
 internal sealed class WorkbenchPreview(CoreContext core)
 {
-    private (uint Recipe, int Crafts, bool Many, bool Hq, bool Food) shownFor;
+    private readonly record struct Choices(uint Recipe, int Crafts, bool Many, bool Hq, bool Supplies, bool Specialist, bool React,
+        bool Risk, (uint Item, bool Hq) Food, (uint Item, bool Hq) Medicine);
+    private Choices shownFor;
+    private Choices Selected
+    {
+        get
+        {
+            var (food, medicine) = core.Config.Consumables.For(Discipline.Hand);
+            var crafting = core.Config.Crafting;
+            return new(Settings.Recipe, Settings.Crafts, Settings.AsManyAsPossible, Settings.AimForHq, Settings.UseConsumables,
+                crafting.UseSpecialistActions, crafting.ReactToConditions, crafting.AllowExpertRisk,
+                (food.ItemId, food.Hq), (medicine.ItemId, medicine.Hq));
+        }
+    }
+
     private Dictionary<uint, int>? bags;
     private Dictionary<uint, int> bagsHq = new();
     private DateTime nextLook, nextPlan;
@@ -39,10 +55,21 @@ internal sealed class WorkbenchPreview(CoreContext core)
     private uint treeOf;
     private Task<RaphaelSolution>? solving;
     private RaphaelRequest? request;
+    private DateTime solveBy;
+    private CraftFloors? floors;
+    private FloorCheck batch;
+    private WorkbenchQuality? assessed;
+    private bool enhancedGood, estimating;
     /// <summary>A Cosmic recipe's materials held (bags and Cosmopouch) and the mission under way, when last planned.</summary>
     private (string Held, uint Mission, int SteadyHand) cosmicSeen;
 
     private WorkbenchSettings Settings => core.Config.Workbench;
+
+    /// <summary>Both Start buttons must use a preview for the current recipe and choices.</summary>
+    public bool Current => shownFor == Selected && DateTime.UtcNow <= nextLook.AddSeconds(1);
+
+    /// <summary>The first craft as previewed and all required recipes, including the parts the bags don't hold.</summary>
+    public FloorCheck Qualification { get; private set; } = new(FloorState.Ready);
 
     /// <summary>The open recipe as the catalogue knows it; null when none was seen, or Provenance can't craft it.</summary>
     public RecipeInfo? Recipe { get; private set; }
@@ -91,7 +118,7 @@ internal sealed class WorkbenchPreview(CoreContext core)
     public void Refresh()
     {
         var now = DateTime.UtcNow;
-        var key = (Settings.Recipe, Settings.Crafts, Settings.AsManyAsPossible, Settings.AimForHq, Settings.UseConsumables);
+        var key = Selected;
         if (now < nextLook && key == shownFor) { UpdateSolver(); return; }
         nextLook = now.AddSeconds(1);
         var hq = new Dictionary<uint, int>();
@@ -104,14 +131,19 @@ internal sealed class WorkbenchPreview(CoreContext core)
         // Only the recipe's own materials (all the way down) count; levels, gearsets and food are looked at now and then.
         // A Cosmic recipe's materials can sit in the Cosmopouch, and its mission can end: both are looked at each time.
         var cosmic = CosmicNow();
-        var changed = key != shownFor || now >= nextPlan || !Same(fresh, bags, tree) || !Same(hq, bagsHq, tree) || cosmic != cosmicSeen;
+        // A periodic refresh must not restart a pending queue's timeout.
+        var refresh = now >= nextPlan && Qualification.State is not (FloorState.Waiting or FloorState.TimedOut);
+        var changed = key != shownFor || refresh ||
+            !Same(fresh, bags, tree) || !Same(hq, bagsHq, tree) || cosmic != cosmicSeen;
         shownFor = key;
         bags = fresh;
         bagsHq = hq;
         cosmicSeen = cosmic;
         if (!changed) { UpdateSolver(); return; }
         nextPlan = now.AddSeconds(10);
+        var previous = solving;
         Plan();
+        if (previous != solving) solveBy = now.AddMinutes(3);
         UpdateSolver();
     }
 
@@ -140,6 +172,12 @@ internal sealed class WorkbenchPreview(CoreContext core)
         Most = 0;
         Duration = null;
         Blocker = null;
+        request = null;
+        solving = null;
+        Solver = null;
+        assessed = null;
+        floors = null;
+        batch = Qualification = new(FloorState.Ready);
         if (catalog == null || Recipe is not { } recipe || bags == null) return;
         if (Cosmic)
         {
@@ -156,7 +194,12 @@ internal sealed class WorkbenchPreview(CoreContext core)
         Materials = BagCrafts.Materials(Wanted, bags);
         Blocker = JobBlocker(Wanted.Plan.CraftSteps.Select(l => l.Recipe!).Prepend(recipe));
         if (Wanted.Fits)
+        {
             Duration = Wanted.Plan.CraftSteps.Aggregate(TimeSpan.Zero, (sum, l) => sum + core.Plans.PerCraft(l.Recipe!, Hq(l.Recipe!)) * l.Crafts);
+            if (Blocker == null)
+                floors = Crafter.CheckList(Wanted.Plan.CraftSteps.Select(l => new CraftJob(l.Recipe!, l.Crafts,
+                    Hq(l.Recipe!), UseConsumables: Settings.UseConsumables)));
+        }
         request = Request(recipe);
         solving = request == null ? null : core.Raphael.Solve(request);
     }
@@ -169,7 +212,13 @@ internal sealed class WorkbenchPreview(CoreContext core)
         Short = CosmicLogCrafts.Short(recipe, Crafts, GameState.BagCount);
         Materials = CosmicLogCrafts.Materials(recipe, GameState.BagCount);
         Blocker = CraftingLog.CosmicBlocker(recipe.RecipeId) ?? JobBlocker([recipe]);
-        if (Short.Count == 0) Duration = core.Plans.PerCraft(recipe, true) * Crafts;
+        if (Short.Count == 0)
+        {
+            Duration = core.Plans.PerCraft(recipe, true) * Crafts;
+            if (Blocker == null)
+                floors = Crafter.CheckList([new CraftJob(recipe, Crafts, true, Cosmic: true, SteadyHand: cosmicSeen.SteadyHand,
+                    UseConsumables: Settings.UseConsumables, ShareSteadyHand: true)]);
+        }
         request = Request(recipe);
         solving = request == null ? null : core.Raphael.Solve(request);
     }
@@ -202,7 +251,7 @@ internal sealed class WorkbenchPreview(CoreContext core)
     private RaphaelRequest? Request(RecipeInfo recipe)
     {
         var job = core.Plans.Profile?.Job(recipe.Job.ClassJobId());
-        if (job == null || job.Source == StatSource.None || job.Stats.Length < 3 || job.Level <= 0) return null;
+        if (job == null || job.Source == StatSource.None || job.Stats.Length < 3 || job.Level < recipe.Level || job.Level <= 0) return null;
         var (food, medicine) = core.Config.Consumables.For(Discipline.Hand);
         // Copies reserved for another activity (a levequest) are never eaten or drunk.
         var foodId = Settings.UseConsumables && food.ItemId != 0 && Reservations.Free(core.Config, food.ItemId) > 0 ? food.ItemId : 0;
@@ -213,36 +262,52 @@ internal sealed class WorkbenchPreview(CoreContext core)
         if (Cosmic) return new RaphaelRequest(recipe.RecipeId, job.Level, job.Stats[0], job.Stats[1], job.Stats[2], job.Manipulation, false, null,
             null, SteadyHandSplit.ForCraft(cosmicSeen.SteadyHand, Crafts), foodId, foodHq, potionId, potionHq);
         var hq = Hq(recipe);
+        enhancedGood = hq && CraftActions.EnhancedGood(job);
         int[]? hqIn = hq
             ? recipe.Ingredients.Where(i => !Items.IsCrystal(i.ItemId) && GameState.CanBeHq(i.ItemId))
                 .Select(i => Math.Min(i.Amount, bagsHq.GetValueOrDefault(i.ItemId))).ToArray()
             : null;
         var specialist = core.Config.Crafting.UseSpecialistActions && job.Specialist && GameState.Delineations >= 2;
         return new RaphaelRequest(recipe.RecipeId, job.Level, job.Stats[0], job.Stats[1], job.Stats[2], job.Manipulation, specialist,
-            hq ? null : 0, hqIn, 0, foodId, foodHq, potionId, potionHq);
+            CraftGoal.Target(recipe, hq), hqIn, 0, foodId, foodHq, potionId, potionHq);
     }
 
     private void UpdateSolver()
     {
-        Solver = null;
-        if (Recipe == null) { SolverNote = null; return; }
+        if (Recipe == null || BagsUnknown) { SolverNote = null; return; }
+        if (floors != null)
+        {
+            batch = core.Plans.CheckFloors(floors);
+            if (batch.State is not (FloorState.Waiting or FloorState.TimedOut)) floors = null;
+        }
+        // The displayed first craft may include HQ ingredients. The worker also checks the entire
+        // batch with ordinary inputs before spending anything. Neither check substitutes for the other.
+        var pending = solving is { IsCompleted: false };
+        var quality = pending
+            ? WorkbenchQuality.Pending(Recipe, DateTime.UtcNow >= solveBy)
+            : (assessed ??= WorkbenchQuality.Assess(Recipe, request?.TargetQuality, solving is { IsCompletedSuccessfully: true } ? solving.Result : null,
+                CraftActions.ConditionMask(Recipe.RecipeId), shownFor.React, shownFor.Risk));
+        Qualification = quality.ForStart(batch);
+        if (Solver != null && !estimating) return;
         if (request == null || solving == null) { SolverNote = L($"Check your character on the Character page so the solver knows {Recipe.Job}'s stats."); return; }
-        if (!solving.IsCompleted) { SolverNote = L("Working out the rotation…"); return; }
+        if (pending) { SolverNote = quality.Minimum.State == FloorState.TimedOut ? null : L("Working out the rotation…"); return; }
         if (!solving.IsCompletedSuccessfully)
         {
             var why = solving.Exception?.GetBaseException().Message ?? "";
-            SolverNote = Hq(Recipe) ? L($"No rotation for this recipe with {Recipe.Job}'s gear: {why}") : L("Raphael found no rotation, so each craft is finished with Basic Synthesis.");
+            SolverNote = request.TargetQuality != 0 ? L($"No rotation for this recipe with {Recipe.Job}'s gear: {why}") : L("Raphael found no rotation, so each craft is finished with Basic Synthesis.");
             return;
         }
         SolverNote = null;
         var solution = solving.Result;
-        var aims = Hq(Recipe);
-        double? chance = null;
-        var react = core.Config.Crafting.ReactToConditions;
-        if (aims && !Cosmic && solution is { ReachesMax: false, MaxQuality: > 0 } && CraftActions.NormalConditions(Recipe.RecipeId)
-            && core.Raphael.HqEstimateFor(request, solution, react) is { } estimate)
-            chance = estimate.HqPercent;
-        Solver = new SolverView(solution.Actions.Count, solution.FinalQuality, solution.MaxQuality, aims, chance, react && core.Raphael.Server.Works);
+        var aims = request.TargetQuality != 0;
+        if (Solver == null)
+            estimating = shownFor.Hq && Recipe.CanHq && !Collectable && !Cosmic && quality.CanEstimateHq(solution.MaxQuality)
+                && CraftActions.NormalConditions(Recipe.RecipeId);
+        var chance = estimating ? core.Raphael.HqEstimateFor(request, solution, shownFor.React, enhancedGood)?.HqPercent : null;
+        if (chance != null) estimating = false;
+        else if (Solver != null) return;
+        Solver = new SolverView(solution.Actions.Count, quality.Fixed.NormalQuality ?? solution.FinalQuality, solution.MaxQuality, aims,
+            chance, quality.Fixed, quality.Expert);
     }
 
     /// <summary>The two hold the same counts of these items (both unread counts as the same).</summary>

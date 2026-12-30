@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Lumina.Excel.Sheets;
+using Provenance.Core.Logic.Character;
 
 namespace Provenance.Core.Game;
 
@@ -40,8 +41,17 @@ internal static class CraftActions
         var inv = InventoryManager.Instance();
         var gear = inv == null ? null : inv->GetInventoryContainer(InventoryType.EquippedItems);
         var hand = gear == null || !gear->IsLoaded || gear->Size == 0 ? null : gear->GetInventorySlot(0);
-        if (hand == null || hand->GetBaseItemId() == 0) return false;
-        var tool = Services.Data.GetExcelSheet<Item>(Dalamud.Game.ClientLanguage.English).GetRowOrDefault(hand->GetBaseItemId());
+        return hand != null && ToolBonus(hand->GetBaseItemId());
+    }
+
+    /// <summary>A saved set can belong to a different job from the one currently equipped.</summary>
+    public static bool EnhancedGood(JobStats? saved)
+        => saved?.MeldGear?.FirstOrDefault(p => p.Slot == 0) is { } piece && ToolBonus(piece.ItemId);
+
+    private static bool ToolBonus(uint item)
+    {
+        if (item == 0) return false;
+        var tool = Services.Data.GetExcelSheet<Item>(Dalamud.Game.ClientLanguage.English).GetRowOrDefault(item);
         return tool?.Description.ExtractText().Contains("1.75 times higher than normal when material condition is Good", System.StringComparison.OrdinalIgnoreCase) == true;
     }
 

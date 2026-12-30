@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using Provenance.Core;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Cosmic.Game;
@@ -87,7 +88,10 @@ internal sealed class CosmicPlanner
     private DateTime nextRead;
     private const int PreviewRequested = 1, HintsRequested = 2;
     private int previewRequests;
-    private sealed record Preview(CosmicGoal Goal, CosmicPlan Plan);
+    // Both the last frame's preview and the one-second cache must reject an old risk policy immediately.
+    private readonly record struct PlanPolicy(CosmicGoal Goal, bool ExpertRisk);
+    private PlanPolicy Policy => new(core.Config.Cosmic.Goal, core.Config.Crafting.ExpertRiskEnabled);
+    private sealed record Preview(PlanPolicy Policy, CosmicPlan Plan);
     private volatile Preview? classPreview;
     private volatile MissionSelectionSnapshot? selectionSnapshot;
     private int selectionRequested;
@@ -128,22 +132,22 @@ internal sealed class CosmicPlanner
     {
         Interlocked.Or(ref previewRequests, hints ? HintsRequested : PreviewRequested);
         var preview = classPreview;
-        return preview?.Goal == core.Config.Cosmic.Goal ? preview.Plan : null;
+        return preview != null && preview.Policy == Policy ? preview.Plan : null;
     }
 
     public void ObserveClassPreview(bool liveTools)
     {
         var requests = Interlocked.Exchange(ref previewRequests, 0);
         if (requests == 0 && classPreview == null) return;
-        var goal = core.Config.Cosmic.Goal;
-        if (character == 0 || goal == CosmicGoal.Tools && !liveTools || !StellarPlayer.PlayerLoaded || StellarPlayer.LoggedOut)
+        var policy = Policy;
+        if (character == 0 || policy.Goal == CosmicGoal.Tools && !liveTools || !StellarPlayer.PlayerLoaded || StellarPlayer.LoggedOut)
         {
             classPreview = null;
             return;
         }
-        if (classPreview?.Goal != goal) classPreview = null;
+        if (classPreview?.Policy != policy) classPreview = null;
         if (requests != 0)
-            classPreview = new(goal, Plan(fresh: classPreview == null, hints: (requests & HintsRequested) != 0));
+            classPreview = new(policy, Plan(fresh: classPreview == null, hints: (requests & HintsRequested) != 0));
     }
 
     public void ObserveCharacter()
@@ -210,15 +214,16 @@ internal sealed class CosmicPlanner
     }
 
     private bool lastWithHints;
-    private CosmicGoal lastGoal;
+    private PlanPolicy lastPolicy;
 
     /// <param name="fresh">Rebuild now rather than within the second.</param>
     /// <param name="hints">Also work out the food and medicine suggestions (the Plan page; they cost rotations of their own).</param>
     public CosmicPlan Plan(bool fresh = false, bool hints = false)
     {
-        if (!fresh && lastGoal == core.Config.Cosmic.Goal && last != null && DateTime.UtcNow - builtAt < TimeSpan.FromSeconds(1) && (lastWithHints || !hints)) return last;
+        var policy = Policy;
+        if (!fresh && lastPolicy == policy && last != null && DateTime.UtcNow - builtAt < TimeSpan.FromSeconds(1) && (lastWithHints || !hints)) return last;
         builtAt = DateTime.UtcNow;
-        lastGoal = core.Config.Cosmic.Goal;
+        lastPolicy = policy;
         lastWithHints = hints;
         last = Build(hints);
         return last;
@@ -331,7 +336,8 @@ internal sealed class CosmicPlanner
             var research = s.Goal == CosmicGoal.Tools && CosmicResearch.Tool(f) is { } t ? $"{t.Held}:{string.Join(",", t.Current)}:{s.ToolTarget}" : "";
             goal = $"{s.Goal}:{f}:{research}:{s.LevelTarget}:{LevelOf(f)}";
         }
-        return $"{planet}|{jobs}|{InUse(core)}|{s.Extras}|{s.NoExMissions}|{Game.Cosmic.Loaded}|{s.Records.Values.Sum(r => r.Total + r.GoldMisses)}|{goal}|{Game.Cosmic.GoldStreak}|{s.BoonSeen.Values.Sum()}|{s.GatherAttempts.Values.Sum()}";
+        var inputs = $"{planet}|{jobs}|{InUse(core)}|{s.Extras}|{s.NoExMissions}|{Game.Cosmic.Loaded}|{s.Records.Values.Sum(r => r.Total + r.GoldMisses)}|{goal}|{Game.Cosmic.GoldStreak}|{s.BoonSeen.Values.Sum()}|{s.GatherAttempts.Values.Sum()}";
+        return CosmicCraftPlan.RankingKey(inputs, core.Config.Crafting.ExpertRiskEnabled);
     }
 
     /// <summary>
@@ -830,52 +836,35 @@ internal sealed class CosmicPlanner
     /// </summary>
     public Judgement? Judge(CosmicMission m, int level, int[] stats, bool manipulation, (uint Food, bool FoodHq, uint Potion, bool PotionHq)? consumables)
     {
-        var steps = new List<int>(m.Steps.Count);
-        RaphaelSolution? final = null;
-        // The mission lends Stellar Steady Hand for all its crafts together: parts made first get none, the final item's
-        // crafts share them out, so each is judged with only its own share (reliably, as always). A Tool Mastery craft
-        // is judged with none: its later crafts get only what the earlier ones left.
-        var steadyHand = CosmicPicker.SteadyHandPerCraft(m, CosmicPicker.JudgedSteadyHand(m));
-        for (var i = 0; i < m.Steps.Count; i++)
+        var catalog = core.Plans.Catalog;
+        Judgement? failure = null;
+        return CosmicCraftPlan.Judge(m, Record(m.Id), CraftActions.ConditionMask,
+            step => catalog?.CosmicRecipe(step.RecipeId) ?? catalog?.Recipe(step.RecipeId), Solve,
+            core.Config.Crafting.ExpertRiskEnabled && Services.Framework.IsInFrameworkUpdateThread,
+            item => catalog?.ItemName(item)) ?? failure;
+
+        RaphaelSolution? Solve(RecipeInfo recipe, int steadyHand)
         {
-            var step = m.Steps[i];
-            // The steps before the last only need to finish for the judgement (it goes by the last one's quality), so
-            // those are worked out for progress only, much faster. The craft itself still aims every step at full quality.
-            var request = Request(m, step, level, stats, manipulation, consumables) with { SteadyHand = steadyHand[i] };
-            if (i < m.Steps.Count - 1 && m.Targets.All(t => t.ItemId != step.ItemId)) request = request with { TargetQuality = 0 };
+            // Match the worker on parts too. A progress-only plan misses compulsory quality and understates the time.
+            var request = new RaphaelRequest(recipe.RecipeId, level, stats[0], stats[1], stats[2], manipulation,
+                false, CraftGoal.Target(recipe, true), null, steadyHand, consumables?.Food ?? 0, consumables?.FoodHq ?? false,
+                consumables?.Potion ?? 0, consumables?.PotionHq ?? false);
             var task = core.Raphael.Solve(request);
             if (!task.IsCompleted) return null;
-            if (!task.IsCompletedSuccessfully)
+            if (task.IsCompletedSuccessfully) return task.Result;
+            var error = task.Exception?.GetBaseException();
+            if (!task.IsCanceled && error is null or InvalidOperationException)
+                failure = new Judgement(Tier.None, Basis.Estimated, L($"Can't be finished with this gear: {error?.Message ?? L("no rotation")}"), 0);
+            else
             {
-                var error = task.Exception?.GetBaseException();
-                if (!task.IsCanceled && error is null or InvalidOperationException)
-                    return new Judgement(Tier.None, Basis.Estimated, L($"Can't be finished with this gear: {error?.Message ?? L("no rotation")}"), 0);
                 // A timeout, a cancel or the solver's own error says nothing about the gear.
                 solverFailed[request.CacheKey] = request;
                 var why = error?.Message ?? L("it was cancelled");
-                return new Judgement(Tier.None, Basis.Estimated, L($"The rotation solver failed ({why}); choose \"Work it out again\" to try once more."), 0);
+                failure = new Judgement(Tier.None, Basis.Estimated, L($"The rotation solver failed ({why}); choose \"Work it out again\" to try once more."), 0);
             }
-            steps.Add(task.Result.Actions.Count);
-            final = task.Result;
+            return null;
         }
-        if (final == null) return new Judgement(Tier.None, Basis.Estimated, L("Not a crafting mission"), 0);
-        if (m.Mastery) return CosmicPicker.JudgeMastery(m, Record(m.Id));
-        var (tier, basis) = CosmicPicker.PredictCraft(final.FinalQuality, final.MaxQuality, Record(m.Id), m.Action == StellarAction.MaterialMiracle);
-        var reason = final.MaxQuality <= 0 ? L("finishing is all it takes")
-            : (final.FinalQuality >= final.MaxQuality
-                ? L($"best rotation reaches full quality ({final.MaxQuality:N0})")
-                : L($"best rotation reaches {final.FinalQuality:N0} of {final.MaxQuality:N0} quality"))
-              + (basis == Basis.Learned && tier == Tier.Gold && final.FinalQuality < final.MaxQuality && m.Action == StellarAction.MaterialMiracle
-                  ? L(", gold with Material Miracle in earlier runs")
-                  : basis == Basis.Learned ? L(", judged from earlier runs") : "");
-        return new Judgement(tier, basis, reason, CosmicPicker.CraftSeconds(m, steps));
     }
-
-    public static RaphaelRequest Request(CosmicMission m, MissionStep step, int level, int[] stats, bool manipulation,
-        (uint Food, bool FoodHq, uint Potion, bool PotionHq)? consumables)
-        => new(step.RecipeId, level, stats[0], stats[1], stats[2], manipulation, false, null, null,
-            m.Action == StellarAction.SteadyHand ? m.ActionCharges : 0,
-            consumables?.Food ?? 0, consumables?.FoodHq ?? false, consumables?.Potion ?? 0, consumables?.PotionHq ?? false);
 
     /// <summary>
     /// The suggestion for a class: judged again with the crafting food and medicine picked under Settings, Crafting

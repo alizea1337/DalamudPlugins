@@ -38,7 +38,7 @@ internal sealed partial class RunEngine
         else if (Stage == RunStage.Learn) Headline = L("Pausing");
         else if (Stage == RunStage.TurnIn) { TurnIn.RequestPause(); Headline = L("Pausing after this turn-in"); }
         else if (Stage == RunStage.ToPlace) Headline = L($"Pausing at {toPlaceWhat}");
-        else if (Stage is RunStage.CheckPlace or RunStage.CheckBags) Headline = L("Pausing");
+        else if (Stage is RunStage.CheckPlace or RunStage.CheckBags or RunStage.CheckRecipes) Headline = L("Pausing");
         else if (Stage == RunStage.Return)
         {
             // The trip after the order stops where it is; Resume sets off again.
@@ -130,6 +130,7 @@ internal sealed partial class RunEngine
             RunStage.CheckPlace => L("Checking the ground around the saved spot"),
             RunStage.TurnIn => L("Turning in collectables"),
             RunStage.CheckBags => L("Waiting for your bags to load"),
+            RunStage.CheckRecipes => L("Checking required quality…"),
             RunStage.Gather when worker == Worker.Fish => L("Fishing"),
             _ => L("Gathering"),
         };

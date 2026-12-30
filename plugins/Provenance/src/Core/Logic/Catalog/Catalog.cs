@@ -58,8 +58,8 @@ public sealed record RecipeInfo(
     uint MasterBook = 0,
     /// <summary>The result can come out high quality.</summary>
     bool CanHq = true,
-    /// <summary>The synthesis must reach a minimum quality to finish (the Recipe sheet's RequiredQuality).</summary>
-    bool QualityRequired = false);
+    /// <summary>Absolute quality needed to produce the item, even when it cannot be HQ. Zero for no minimum.</summary>
+    int RequiredQuality = 0);
 
 /// <summary>Ways to get an item without crafting it. An item can have several.</summary>
 [Flags]

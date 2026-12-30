@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Provenance.Core.Logic.Character;
 
@@ -79,6 +80,10 @@ public sealed record MeldBaseline(MeldStats Stats, StatSource Source);
 [Serializable]
 public sealed class JobStats
 {
+    public static bool CanForecast([NotNullWhen(true)] JobStats? saved, uint job, int level)
+        => saved is { GearsetNumber: > 0, Source: StatSource.Measured or StatSource.GearAndBase, Stats: [> 0, > 0, > 0] }
+            && saved.ClassJobId == job && saved.Level == level;
+
     public uint ClassJobId { get; set; }
     public int Level { get; set; }
 

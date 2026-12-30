@@ -9,8 +9,8 @@ namespace Provenance.Core.Logic.Crafting;
 // Adapted from raphael-sim (raphael-rs by KonaeAkira, commit 9311b0d, Apache License 2.0):
 // raphael-sim/src/state.rs, actions.rs, effects.rs, settings.rs and the HQ table in raphael-data/src/lib.rs.
 // The deterministic actions and step effects used by Provenance, including expert recipe conditions, and Stellar
-// Steady Hand with the chance actions it makes certain (Rapid Synthesis, Hasty Touch, Daring Touch). Chance actions
-// without Steady Hand and Trained Eye remain outside this simulator.
+// Steady Hand with the chance actions it makes certain (Rapid Synthesis, Hasty Touch, Daring Touch).
+// Uncertain attempts use a separate two-outcome entry point. Trained Eye remains outside this simulator.
 
 /// <summary>A synthesis condition, numbered as the game's Synthesis window and RecipeLevelTable condition flags give it.</summary>
 public enum CraftCondition { Normal, Good, Excellent, Poor, Centered, Sturdy, Pliant, Malleable, Primed, GoodOmen, Robust }
@@ -22,7 +22,7 @@ public enum SimAction : byte
     Innovation, WasteNot2, ByregotsBlessing, PreciseTouch, MuscleMemory, CarefulSynthesis, Manipulation, PrudentTouch,
     AdvancedTouch, Reflect, PreparatoryTouch, Groundwork, DelicateSynthesis, IntensiveSynthesis, HeartAndSoul,
     PrudentSynthesis, TrainedFinesse, RefinedTouch, QuickInnovation, ImmaculateMend, TrainedPerfection,
-    StellarSteadyHand, RapidSynthesis, HastyTouch, DaringTouch,
+    StellarSteadyHand, RapidSynthesis, HastyTouch, DaringTouch, FinalAppraisal,
 }
 
 public enum SimCombo : byte { None, SynthesisBegin, BasicTouch, StandardTouch }
@@ -36,6 +36,9 @@ public sealed record SimSettings(int MaxCp, int MaxDurability, int MaxProgress, 
 {
     /// <summary>The equipped tool grants 1.75 times quality on Good steps.</summary>
     public bool EnhancedGood { get; init; }
+
+    /// <summary>Compulsory quality still to earn after ingredients. Only the worker knows the game's floor.</summary>
+    internal int RequiredGain { get; init; }
 
     /// <summary>Stellar Steady Hand uses the craft starts with (a Cosmic Exploration mission's; raphael-cli's <c>stellar_steady_hand_charges</c>).</summary>
     public int SteadyHandCharges { get; init; }
@@ -79,6 +82,10 @@ public struct SimState
     public int SteadyHandCharges, SteadyHand;
     /// <summary>Hasty Touch's Expedience: Daring Touch can be used on the next step.</summary>
     public bool Expedience;
+    /// <summary>Advancing steps left in which reaching the progress target stops one point short.</summary>
+    public int FinalAppraisal;
+    /// <summary>Upper bound on progress from apparent Rapid misses, used only to guard compulsory quality.</summary>
+    internal int PossibleExtraProgress;
 
     public static SimState Start(SimSettings s) => new()
     {
@@ -97,7 +104,8 @@ public struct SimState
         => $"progress {Progress}, quality {Quality}, durability {Durability}, CP {Cp}, Inner Quiet {InnerQuiet}, Innovation {Innovation}, Veneration {Veneration}, "
            + $"Great Strides {GreatStrides}, Waste Not {WasteNot}, Manipulation {Manipulation}, Muscle Memory {MuscleMemory}, combo {Combo}"
            + (HeartAndSoulActive ? ", Heart and Soul" : "") + (TrainedPerfectionActive ? ", Trained Perfection" : "")
-           + (SteadyHandCharges > 0 || SteadyHand > 0 ? $", Steady Hand {SteadyHand} ({SteadyHandCharges} left)" : "") + (Expedience ? ", Expedience" : "");
+           + (SteadyHandCharges > 0 || SteadyHand > 0 ? $", Steady Hand {SteadyHand} ({SteadyHandCharges} left)" : "") + (Expedience ? ", Expedience" : "")
+           + (FinalAppraisal > 0 ? $", Final Appraisal {FinalAppraisal}" : "");
 }
 
 /// <summary>raphael-sim's simulator: what an action does to a synthesis under a given condition.</summary>
@@ -116,7 +124,7 @@ public static class RaphaelSim
         [100427] = SimAction.PrudentSynthesis, [100435] = SimAction.TrainedFinesse, [100443] = SimAction.RefinedTouch,
         [100459] = SimAction.QuickInnovation, [100467] = SimAction.ImmaculateMend, [100475] = SimAction.TrainedPerfection,
         [CosmicCraftActions.SteadyHandId] = SimAction.StellarSteadyHand, [100363] = SimAction.RapidSynthesis,
-        [100355] = SimAction.HastyTouch, [100451] = SimAction.DaringTouch,
+        [100355] = SimAction.HastyTouch, [100451] = SimAction.DaringTouch, [19012] = SimAction.FinalAppraisal,
     };
 
     private static readonly Dictionary<SimAction, uint> IdOf = ById.ToDictionary(kv => kv.Value, kv => kv.Key);
@@ -139,14 +147,28 @@ public static class RaphaelSim
         return list;
     }
 
-    /// <summary>Whether the action takes a step (Heart and Soul and Quick Innovation don't: no condition change, no buff ticks).</summary>
-    public static bool UsesStep(SimAction a) => a is not (SimAction.HeartAndSoul or SimAction.QuickInnovation);
+    /// <summary>Whether the action takes a step and ticks existing effects.</summary>
+    public static bool UsesStep(SimAction a) => a is not (SimAction.HeartAndSoul or SimAction.QuickInnovation or SimAction.FinalAppraisal);
+
+    // Shared by the simulator and live action confirmation. A Primed step extends these effects.
+    internal static int BuffDuration(SimAction action, CraftCondition condition)
+    {
+        var extra = condition == CraftCondition.Primed ? 2 : 0;
+        return action switch
+        {
+            SimAction.WasteNot or SimAction.Veneration or SimAction.Innovation => 4 + extra,
+            SimAction.WasteNot2 or SimAction.Manipulation => 8 + extra,
+            SimAction.MuscleMemory or SimAction.FinalAppraisal => 5 + extra,
+            SimAction.GreatStrides => 3 + extra,
+            _ => 0,
+        };
+    }
 
     public static int LevelRequirement(SimAction a) => a switch
     {
         SimAction.BasicSynthesis => 1, SimAction.BasicTouch => 5, SimAction.MasterMend => 7, SimAction.Observe => 13,
         SimAction.TricksOfTheTrade => 13, SimAction.WasteNot => 15, SimAction.Veneration => 15, SimAction.StandardTouch => 18,
-        SimAction.GreatStrides => 21, SimAction.Innovation => 26, SimAction.WasteNot2 => 47, SimAction.ByregotsBlessing => 50,
+        SimAction.GreatStrides => 21, SimAction.Innovation => 26, SimAction.FinalAppraisal => 42, SimAction.WasteNot2 => 47, SimAction.ByregotsBlessing => 50,
         SimAction.PreciseTouch => 53, SimAction.MuscleMemory => 54, SimAction.CarefulSynthesis => 62, SimAction.Manipulation => 65,
         SimAction.PrudentTouch => 66, SimAction.AdvancedTouch => 68, SimAction.Reflect => 69, SimAction.PreparatoryTouch => 71,
         SimAction.Groundwork => 72, SimAction.DelicateSynthesis => 76, SimAction.IntensiveSynthesis => 78, SimAction.HeartAndSoul => 86,
@@ -195,7 +217,7 @@ public static class RaphaelSim
     }
 
     /// <summary>CP an action costs: halved on a Pliant step, rounded up.</summary>
-    private static int CpCost(in SimState st, SimAction a, CraftCondition c)
+    internal static int CpCost(in SimState st, SimAction a, CraftCondition c)
     {
         var cost = BaseCpCost(st, a);
         return c == CraftCondition.Pliant ? (cost + 1) / 2 : cost;
@@ -211,6 +233,7 @@ public static class RaphaelSim
         SimAction.StandardTouch => st.Combo == SimCombo.BasicTouch ? 18 : 32,
         SimAction.GreatStrides => 32,
         SimAction.Innovation => 18,
+        SimAction.FinalAppraisal => 1,
         SimAction.WasteNot2 => 98,
         SimAction.ByregotsBlessing => 24,
         SimAction.PreciseTouch => 18,
@@ -282,19 +305,24 @@ public static class RaphaelSim
     /// not allowed, the craft is over, not enough CP, or its own condition).
     /// </summary>
     public static bool TryUse(in SimState st, SimAction a, CraftCondition c, SimSettings s, out SimState next)
+        => TryStep(st, a, c, s, null, out next);
+
+    private static bool TryStep(in SimState st, SimAction a, CraftCondition c, SimSettings s, bool? success, out SimState next)
     {
         next = st;
         if (s.JobLevel < LevelRequirement(a) || !Allowed(a, s) || st.IsFinal(s)) return false;
         var cp = CpCost(st, a, c);
-        if (cp > st.Cp || !Precondition(st, a, c)) return false;
+        if (cp > st.Cp || !success.HasValue && !Precondition(st, a, c)) return false;
 
         var n = st;
         var baseDurability = BaseDurabilityCost(a);
         if (baseDurability != 0) n.Durability = Math.Max(0, n.Durability - DurabilityCost(st, baseDurability, c));
         n.Cp -= cp;
 
+        // A miss still consumes Trained Perfection and ticks the current buffs. It grants no
+        // progress, quality, stacks, combo or Expedience. No other action uses this path.
         var qualityIncrease = 0;
-        if (QualityModifier(st, a) is var qm and > 0)
+        if (success != false && QualityModifier(st, a) is var qm and > 0)
         {
             long efficiency = (st.InnerQuiet + 10) * (10 + (st.GreatStrides > 0 ? 10 : 0) + (st.Innovation > 0 ? 5 : 0));
             qualityIncrease = (int)((long)s.BaseQuality * qm * efficiency * ConditionModifier(c, s.EnhancedGood) / 40000);
@@ -303,13 +331,19 @@ public static class RaphaelSim
         if (qualityIncrease != 0 && s.JobLevel >= 11) n.InnerQuiet = Math.Min(10, n.InnerQuiet + 1);
 
         var progressIncrease = 0;
-        if (ProgressModifier(st, a, s, c) is var pm and > 0)
+        if (success != false && ProgressModifier(st, a, s, c) is var pm and > 0)
         {
             long efficiency = 10 + (st.MuscleMemory > 0 ? 10 : 0) + (st.Veneration > 0 ? 5 : 0);
             // A Malleable step adds half again: * 3 / 2000 instead of * 2 / 2000 (the same as / 1000 otherwise).
             progressIncrease = (int)((long)s.BaseProgress * pm * efficiency * (c == CraftCondition.Malleable ? 3 : 2) / 2000);
         }
         n.Progress = Math.Min(65535, n.Progress + progressIncrease);
+        // Final Appraisal takes effect before the finish check. At zero durability the craft now fails.
+        if (n.FinalAppraisal > 0 && n.Progress >= s.MaxProgress)
+        {
+            n.Progress = s.MaxProgress - 1;
+            n.FinalAppraisal = 0;
+        }
 
         if (n.IsFinal(s))
         {
@@ -324,12 +358,12 @@ public static class RaphaelSim
         {
             case SimAction.BasicSynthesis or SimAction.MuscleMemory or SimAction.CarefulSynthesis or SimAction.Groundwork
                 or SimAction.IntensiveSynthesis or SimAction.PrudentSynthesis or SimAction.RapidSynthesis:
-                n.MuscleMemory = 0;
+                if (success != false) n.MuscleMemory = 0;
                 n.TrainedPerfectionActive = false;
                 break;
             case SimAction.BasicTouch or SimAction.StandardTouch or SimAction.PreciseTouch or SimAction.PrudentTouch
                 or SimAction.AdvancedTouch or SimAction.PreparatoryTouch or SimAction.RefinedTouch or SimAction.HastyTouch or SimAction.DaringTouch:
-                n.GreatStrides = 0;
+                if (success != false) n.GreatStrides = 0;
                 n.TrainedPerfectionActive = false;
                 break;
             case SimAction.WasteNot or SimAction.WasteNot2: n.WasteNot = 0; break;
@@ -370,6 +404,7 @@ public static class RaphaelSim
             if (n.MuscleMemory > 0) n.MuscleMemory--;
             if (n.Manipulation > 0) n.Manipulation--;
             if (n.SteadyHand > 0) n.SteadyHand--;
+            if (n.FinalAppraisal > 0) n.FinalAppraisal--;
             n.Expedience = false;
         }
 
@@ -394,36 +429,26 @@ public static class RaphaelSim
                 break;
             case SimAction.ImmaculateMend: n.Durability = s.MaxDurability; break;
             case SimAction.StellarSteadyHand: n.SteadyHandCharges--; break;
-            case SimAction.HastyTouch: n.Expedience = s.JobLevel >= LevelRequirement(SimAction.DaringTouch); break;
+            case SimAction.HastyTouch: n.Expedience = success != false && s.JobLevel >= LevelRequirement(SimAction.DaringTouch); break;
         }
         switch (a)
         {
             case SimAction.BasicTouch: n.Combo = SimCombo.BasicTouch; break;
             case SimAction.Observe: n.Combo = SimCombo.StandardTouch; break;
-            case SimAction.WasteNot: n.WasteNot = 4; break;
-            case SimAction.WasteNot2: n.WasteNot = 8; break;
-            case SimAction.Veneration: n.Veneration = 4; break;
-            case SimAction.GreatStrides: n.GreatStrides = 3; break;
-            case SimAction.Innovation: n.Innovation = 4; break;
-            case SimAction.MuscleMemory: n.MuscleMemory = 5; break;
-            case SimAction.Manipulation: n.Manipulation = 8; break;
+            case SimAction.WasteNot: n.WasteNot = BuffDuration(a, c); break;
+            case SimAction.WasteNot2: n.WasteNot = BuffDuration(a, c); break;
+            case SimAction.Veneration: n.Veneration = BuffDuration(a, c); break;
+            case SimAction.GreatStrides: n.GreatStrides = BuffDuration(a, c); break;
+            case SimAction.Innovation: n.Innovation = BuffDuration(a, c); break;
+            case SimAction.FinalAppraisal: n.FinalAppraisal = BuffDuration(a, c); break;
+            case SimAction.MuscleMemory: n.MuscleMemory = BuffDuration(a, c); break;
+            case SimAction.Manipulation: n.Manipulation = BuffDuration(a, c); break;
             case SimAction.HeartAndSoul: n.HeartAndSoulActive = true; break;
             case SimAction.QuickInnovation: n.Innovation = 1; break;
             case SimAction.TrainedPerfection: n.TrainedPerfectionActive = true; break;
             // Covers the three steps after its own (raphael-sim sets 3 after the step's tick).
             case SimAction.StellarSteadyHand: n.SteadyHand = 3; break;
         }
-        // A Primed step: the status the action applies lasts two steps longer.
-        if (c == CraftCondition.Primed)
-            switch (a)
-            {
-                case SimAction.WasteNot or SimAction.WasteNot2: n.WasteNot += 2; break;
-                case SimAction.Veneration: n.Veneration += 2; break;
-                case SimAction.GreatStrides: n.GreatStrides += 2; break;
-                case SimAction.Innovation: n.Innovation += 2; break;
-                case SimAction.MuscleMemory: n.MuscleMemory += 2; break;
-                case SimAction.Manipulation: n.Manipulation += 2; break;
-            }
         next = n;
         return true;
     }
@@ -437,6 +462,27 @@ public static class RaphaelSim
         foreach (var a in actions)
             if (!TryUse(st, a, condition, s, out st)) return null;
         return st;
+    }
+
+    /// <summary>Both possible outcomes of a chance action. Never usable by a deterministic rotation.</summary>
+    public static bool TryRisk(in SimState st, SimAction a, CraftCondition c, SimSettings s, out SimState hit, out SimState miss)
+    {
+        hit = miss = st;
+        if (SuccessRate(st, a, c) == 100 || a == SimAction.HastyTouch && st.Expedience
+            || a == SimAction.DaringTouch && !st.Expedience) return false;
+        if (!TryStep(st, a, c, s, true, out hit) || !TryStep(st, a, c, s, false, out miss)) return false;
+        // A step can arrive before its progress. Even a steady miss reading is no proof a hit
+        // won't appear later. Carry the higher bound across intervening actions and further misses.
+        if (a == SimAction.RapidSynthesis && st.Quality < s.RequiredGain)
+            miss.PossibleExtraProgress = Math.Min(s.MaxProgress - 1 - miss.Progress,
+                st.PossibleExtraProgress + hit.Progress - miss.Progress);
+        return true;
+    }
+
+    public static int SuccessRate(in SimState st, SimAction a, CraftCondition c)
+    {
+        if (st.SteadyHand > 0 || a is not (SimAction.RapidSynthesis or SimAction.HastyTouch or SimAction.DaringTouch)) return 100;
+        return (a == SimAction.RapidSynthesis ? 50 : 60) + (c == CraftCondition.Centered ? 25 : 0);
     }
 
     private static readonly byte[] HqLookup =

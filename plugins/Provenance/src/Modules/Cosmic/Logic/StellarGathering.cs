@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.Gathering;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -54,7 +55,7 @@ public readonly record struct MissionSlot(int Index, uint ItemId, int BoonChance
 public static class StellarGathering
 {
     /// <summary>Gathering stops with this much of the mission's time left, so the report still goes in.</summary>
-    public const double ReportMarginSeconds = 15;
+    public const double ReportMarginSeconds = CosmicCraftActions.ReportMarginSeconds;
 
     /// <summary>Gathering points a limited-points mission allows (ICE's measurement; the game doesn't say).</summary>
     public const int LimitedPointsVisits = 8;
@@ -241,12 +242,7 @@ public static class StellarGathering
     /// mission's (none, or further off than its time limit).
     /// </summary>
     public static double? SecondsLeft(long endTimestamp, long serverNow, int timeLimitSeconds)
-    {
-        if (endTimestamp <= 0 || serverNow <= 0) return null;
-        var left = endTimestamp - serverNow;
-        if (left < -5 || timeLimitSeconds > 0 && left > timeLimitSeconds + 30) return null;
-        return Math.Max(0, left);
-    }
+        => CosmicCraftActions.SecondsLeft(endTimestamp, serverNow, timeLimitSeconds);
 }
 
 /// <summary>

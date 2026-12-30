@@ -181,6 +181,9 @@ public sealed class MissionRecord
 /// <param name="Seconds">How long a run of it takes.</param>
 public sealed record Judgement(Tier Tier, Basis Basis, string Reason, double Seconds)
 {
+    /// <summary>Charge and timing estimates for the chosen gear and supplies. Never carried across missions.</summary>
+    internal CosmicCraftPlan? CraftPlan { get; init; }
+
     /// <summary>A workable Tool Mastery mission earns a base reward by score and has no medal.</summary>
     public bool TargetsMastery { get; init; }
 }
@@ -449,11 +452,10 @@ public static class CosmicPicker
         => mission.Action != StellarAction.SteadyHand || mission.Mastery ? 0 : mission.ActionCharges;
 
     /// <summary>
-    /// The Stellar Steady Hand charges each craft of each step plans with: parts made first get none (only the final item's
-    /// quality counts), and the final item's crafts share the charges out evenly (a craft can rely only on its own share;
-    /// none when there are more crafts than charges).
+    /// Once the parts have their required quality, divide the remaining Stellar Steady Hand charges evenly among
+    /// the final crafts. Judge only the share every craft can rely on, leaving odd charges for the live split.
     /// </summary>
-    /// <param name="charges">The charges the mission still lends.</param>
+    /// <param name="charges">The charges remaining after the parts.</param>
     public static int[] SteadyHandPerCraft(CosmicMission mission, int charges)
     {
         var crafts = Crafts(mission);
@@ -470,13 +472,44 @@ public static class CosmicPicker
     public static bool[] FinalSteps(CosmicMission mission)
         => mission.Steps.Select(s => mission.Targets.Any(t => t.ItemId == s.ItemId)).ToArray();
 
+    private const int UnknownActions = 20;
+
+    /// <summary>Only a known untimed mission has unlimited time. A resumed run never saw the mission start.</summary>
+    internal static (double? Seconds, string Source) CraftClock(int timeLimit, bool resumed, double? game, double? local)
+        => timeLimit == 0 ? (double.MaxValue, "untimed")
+            : StellarGathering.PickSecondsLeft(game, resumed ? null : local, !resumed);
+
+    /// <summary>An optional attempt for gold needs the usual minute and room to finish the whole queue.</summary>
+    internal static bool CanRepeat(double? remaining, IEnumerable<(int Crafts, int? Actions)> jobs,
+        double perAction, double between)
+    {
+        if (remaining is not > 60) return false;
+        var batch = jobs.ToArray();
+        return batch.Length > 0 && batch.All(j => j.Crafts > 0 && j.Actions > 0)
+            && SecondsForRecipe(remaining, batch, perAction, between) > 0;
+    }
+
+    /// <summary>
+    /// Set aside the report and the rest of the queue. The worker separately allows for repeats of the current
+    /// recipe, whose rotation can be quite different. A resumed mission may lack the board's estimates.
+    /// </summary>
+    internal static double? SecondsForRecipe(double? remaining, IEnumerable<(int Crafts, int? Actions)> later,
+        double perAction, double between)
+    {
+        if (remaining is not { } seconds) return null;
+        seconds -= StellarGathering.ReportMarginSeconds;
+        foreach (var (crafts, actions) in later)
+            seconds -= crafts * ((actions ?? UnknownActions) * Math.Max(3, perAction) + Math.Max(0, between));
+        return Math.Max(0, seconds);
+    }
+
     /// <summary>Rough length of a craft mission: every craft's steps at 3 s, 4 s around each craft, 20 s to take it and report it.</summary>
     public static double CraftSeconds(CosmicMission mission, IReadOnlyList<int> stepsPerCraft)
     {
         var crafts = Crafts(mission);
         double seconds = 20;
         for (var i = 0; i < crafts.Length; i++)
-            seconds += crafts[i] * ((i < stepsPerCraft.Count ? stepsPerCraft[i] : 20) * 3.0 + 4);
+            seconds += crafts[i] * ((i < stepsPerCraft.Count ? stepsPerCraft[i] : UnknownActions) * 3.0 + 4);
         return seconds;
     }
 }

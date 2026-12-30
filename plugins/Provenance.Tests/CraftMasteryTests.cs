@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Newtonsoft.Json;
+using Provenance.Core.Logic.Catalog;
 using Provenance.Modules.Cosmic.Logic;
 using Xunit;
 
@@ -52,6 +53,26 @@ public class CraftMasteryTests
         Assert.Equal(MissionStanding.DoneInFull, history.Report(1, mission, 2500).Standing(mission, true, false));
         Assert.False(MissionSelection.Listable(mission with { Objectives = mission.Objectives!.Take(2).ToArray() }));
         Assert.False(MissionSelection.Listable(mission with { Steps = Array.Empty<MissionStep>() }));
+    }
+
+    [Fact]
+    public void The_mastery_board_counts_no_refill_and_each_new_queue_uses_the_current_balance()
+    {
+        var m = Mission(1536);
+        RecipeInfo Lookup(MissionStep s) => new(s.RecipeId, s.ItemId, Job.Weaver, 100, 0, 1, true,
+            [new Ingredient(s.IngredientId, s.IngredientAmount)]);
+        var j = CosmicCraftPlan.Judge(m, null, _ => 1523, Lookup, (_, charges) =>
+        {
+            Assert.Equal(0, charges);
+            return new(new uint[20], 10000, 20000);
+        });
+        Assert.True(j!.TargetsMastery);
+        Assert.Equal(0, Assert.Single(CosmicCraftPlan.Batches(m, j.CraftPlan, Lookup, 0, 0)).SteadyHand);
+        Assert.Equal(4, Assert.Single(CosmicCraftPlan.Batches(m, j.CraftPlan, Lookup, 4, 0)).SteadyHand);
+
+        var miracle = Mission(1395);
+        Assert.Equal(0, Assert.Single(CosmicCraftPlan.Batches(miracle, null, Lookup, 0, 0)).MaterialMiracle);
+        Assert.Equal(2, Assert.Single(CosmicCraftPlan.Batches(miracle, null, Lookup, 0, 2)).MaterialMiracle);
     }
 
     [Fact]

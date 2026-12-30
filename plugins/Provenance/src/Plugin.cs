@@ -78,6 +78,9 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>The fish timer: its look at the game (every frame) and its window.</summary>
     private readonly Core.Game.Fishing.FishTimerWatch fishTimer;
     private readonly FishTimerWindow fishTimerWindow;
+    private readonly Modules.Workbench.UI.SimulatorWindow simulator;
+    private readonly LogButtons logButtons;
+    private DateTime nextSimulatorError;
     private bool fishTimerFailed;
     private bool overlayFailed;
 
@@ -219,6 +222,9 @@ public sealed class Plugin : IDalamudPlugin
         fishTimer = new Core.Game.Fishing.FishTimerWatch(() => Plans.Catalog?.Gather);
         fishTimerWindow = new FishTimerWindow(Config, fishTimer);
         windows.AddWindow(fishTimerWindow);
+        simulator = new(Context);
+        windows.AddWindow(simulator);
+        logButtons = new(Config, simulator.OpenRecipe, simulator.OpenGathering);
         updates = new UpdateNotices(Config, whatsNew);
         try { serverBar = new ServerBar(Context); }
         catch (Exception e) { Services.Log.Error(e, "Adding the server info bar entry failed"); }
@@ -233,8 +239,9 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception e) { Services.Log.Error(e, "Adding the map's server info bar entry failed"); }
         mapOverlay = new Core.Game.Nav.MapOverlay(Config, Context.Maps, () => Context.Mover.Busy);
         pluginInterface.UiBuilder.Draw += DrawMapOverlay;
+        pluginInterface.UiBuilder.Draw += DrawLogButtons;
 
-        var help = new CommandInfo(OnCommand) { HelpMessage = L("Open Provenance. /provenance plan | browse | import | character | settings | start | pause | stop | compact | bugreport | selfcheck | landing | tp <aetheryte> | flag | nav go flag|target | nav stop") };
+        var help = new CommandInfo(OnCommand) { HelpMessage = L("Open Provenance. /provenance plan | browse | import | character | settings | start | pause | stop | compact | simulate [1-5000 or cancel] | bugreport | selfcheck | landing | tp <aetheryte> | flag | nav go flag|target | nav stop") };
         Services.Commands.AddHandler(Command, help);
         Services.Commands.AddHandler(Alias, new CommandInfo(OnCommand) { ShowInHelp = false });
         pluginInterface.UiBuilder.Draw += windows.Draw;
@@ -467,6 +474,7 @@ public sealed class Plugin : IDalamudPlugin
                 else Services.Chat.Print("[Provenance] " + L("No order run is under way. Other activities pause from their own page."));
                 return;
             case "stop": StopCommand(); return;
+            case "simulate": simulator.Command(rest, logButtons); return;
             case "tp": TeleportCommand(rest); return;
             case "flag": FlagCommand(); return;
             case "compact": Main.IsOpen = true; Main.SetCompact(!Main.Compact); return;
@@ -725,6 +733,31 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>What the run going now may still spend under the gil limit (the travel code's in-zone teleports are held to it).</summary>
     private readonly Core.Logic.Run.RunGil runGil = new();
 
+    private void DrawLogButtons()
+    {
+        try { logButtons.Draw(); }
+        catch (Exception ex) { SimulatorError(ex); }
+    }
+
+    private void TickSimulator()
+    {
+        try { logButtons.Update(); }
+        catch (Exception ex) { SimulatorError(ex); }
+        try { simulator.Tick(); }
+        catch (Exception ex)
+        {
+            simulator.Unavailable();
+            SimulatorError(ex);
+        }
+    }
+
+    private void SimulatorError(Exception error)
+    {
+        if (DateTime.UtcNow < nextSimulatorError) return;
+        nextSimulatorError = DateTime.UtcNow.AddMinutes(1);
+        Services.Log.Error("Simulator update failed ({Type})", error.GetType().Name);
+    }
+
     private void OnUpdate(Dalamud.Plugin.Services.IFramework framework)
     {
         Core.Game.FrameLag.Note(framework.UpdateDelta);
@@ -766,6 +799,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         // Outside the try above, in a try of its own: whatever failed there, the timer still follows the rod.
         TickFishTimer();
+        TickSimulator();
         // Provenance's own movement, after the activities asked for their trips this frame, in a try of its own (inside
         // Tick): whatever fails above, a trip under way is still checked every frame, and its input stops with it.
         Context.Mover.Tick();
@@ -813,6 +847,9 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception e) { Services.Log.Error(e, "Stopping the quest watch failed"); }
         Services.PluginInterface.UiBuilder.Draw -= windows.Draw;
         Services.PluginInterface.UiBuilder.Draw -= DrawMapOverlay;
+        Services.PluginInterface.UiBuilder.Draw -= DrawLogButtons;
+        try { simulator.Dispose(); }
+        catch (Exception e) { Services.Log.Error(e, "Stopping the simulator failed"); }
         try { mapBar?.Dispose(); }
         catch (Exception e) { Services.Log.Error(e, "Removing the map's server info bar entry failed"); }
         // Provenance's own movement lets go of the character and its hooks before the maps go.

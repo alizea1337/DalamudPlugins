@@ -62,6 +62,10 @@ public sealed record RaphaelSolution(IReadOnlyList<uint> Actions, int FinalQuali
     /// <summary>The simulator can follow this rotation: raphael-cli said what it was worked out for.</summary>
     public bool Simulable => Sim != null && InitialQuality >= 0 && MaxQuality > 0;
 
+    // Earlier plans can lack the simulator inputs. A quality plan must be replayable before
+    // the board can rely on it, including a rotation with Stellar Steady Hand.
+    internal bool ReusableFor(RaphaelRequest request) => request.TargetQuality == 0 || Simulable;
+
     /// <summary>Ends at the recipe's most quality, so the item comes out HQ for certain.</summary>
     public bool ReachesMax => MaxQuality > 0 && FinalQuality >= MaxQuality;
 }

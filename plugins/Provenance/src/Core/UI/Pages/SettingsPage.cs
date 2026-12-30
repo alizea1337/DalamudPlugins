@@ -589,6 +589,14 @@ internal sealed class SettingsPage : Page
         v = cr.ReactToConditions;
         if (Ui.Checkbox(L("Adapt to crafting conditions"), ref v,
                 L("Raphael checks each step of every supported craft. If conditions change what the remaining actions can achieve, it can plan them again. It keeps a rotation that already reaches its target. Cosmic missions can also use Material Miracle."))) { cr.ReactToConditions = v; Config.Save(); }
+        using (var adapting = Ui.Reveal(cr.ReactToConditions, Ui.Last))
+        if (adapting)
+        {
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 30 * s);
+            v = cr.AllowExpertRisk;
+            if (Ui.Checkbox(L("Allow risky actions on expert recipes"), ref v,
+                    L("When adapting to conditions, try actions that can fail if the planned rotation falls short on a difficult expert recipe. You can lose materials. Switch this off to use only actions with a guaranteed success rate."))) { cr.AllowExpertRisk = v; Config.Save(); }
+        }
         v = cr.QuickSynthesisFarAbove;
         if (Ui.Checkbox(L("Use Quick Synthesis for normal-quality materials when far above the recipe"), ref v,
                 L($"For crafts that need no quality, when your crafter is at least {Logic.Crafting.QuickSynthesis.LevelGap} levels above the recipe, has crafted it before and meets its recommended Craftsmanship. Only NQ materials go in and the results come out NQ. At least {Logic.Crafting.QuickSynthesis.MinBatch} crafts at a time."))) { cr.QuickSynthesisFarAbove = v; Config.Save(); }

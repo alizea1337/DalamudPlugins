@@ -259,4 +259,17 @@ public class EstimatorTests
         });
         Assert.Equal(new[] { (t0, t0.AddMinutes(20)), (t0.AddMinutes(30), t0.AddMinutes(50)) }, merged);
     }
+
+    [Fact]
+    public void A_required_quality_plan_never_uses_the_progress_only_time_while_waiting_for_a_solve()
+    {
+        var plan = PlanOf((Lumber, 1));
+        var part = Assert.Single(plan.CraftSteps);
+        part.Recipe = part.Recipe! with { CanHq = false, RequiredQuality = 14000 };
+        var e = Estimator.Estimate(plan, Flat, (_, _) => null, _ => false);
+        var craft = Assert.Single(e.Crafts);
+        Assert.True(e.Approximate);
+        Assert.False(craft.Hq);
+        Assert.Equal(Estimator.TypicalStepsHq * 3, craft.Duration.TotalSeconds, 3);
+    }
 }
