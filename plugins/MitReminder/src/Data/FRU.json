@@ -107,7 +107,7 @@
     {"id":"p1-9cd3-1","phase":"P1","atMs":16700,"name":"Sinsmoke / Sinsmite","kind":"other","damageType":"magical","area":"aoe","actionId":40147,"dataId":9020,"sourceLine":14,"uncertain":true,"variants":[40149]},
     {"id":"p1-9ce8-1","phase":"P1","atMs":24500,"name":"Powder Mark Trail","kind":"tankbuster","damageType":"magical","area":"single","actionId":40168,"dataId":17819,"sourceLine":17},
     {"id":"p1-9ce9-1","phase":"P1","atMs":40600,"name":"Burn Mark","kind":"spread","damageType":"magical","area":"aoe","actionId":40169,"dataId":9020,"sourceLine":22,"uncertain":true},
-    {"id":"p1-9cdf-1","phase":"P1","atMs":50400,"name":"Utopian Sky · LPs / spread","kind":"other","damageType":"magical","area":"aoe","actionId":40159,"dataId":9020,"sourceLine":24,"uncertain":true,"variants":[40160]},
+    {"id":"p1-9cdf-1","phase":"P1","atMs":50400,"name":"Utopian Sky · Light parties / spread","kind":"other","damageType":"magical","area":"aoe","actionId":40159,"dataId":9020,"sourceLine":24,"uncertain":true,"variants":[40160]},
     {"id":"p1-9cd1-2","phase":"P1","atMs":56700,"name":"Cyclonic Break","kind":"spread","damageType":"physical","area":"aoe","actionId":40145,"dataId":9020,"sourceLine":27,"uncertain":true},
     {"id":"p1-9cd3-2","phase":"P1","atMs":58800,"name":"Sinsmoke / Sinsmite","kind":"other","damageType":"magical","area":"aoe","actionId":40147,"dataId":9020,"sourceLine":29,"uncertain":true,"variants":[40149]},
     {"id":"p1-9ce7-1","phase":"P1","atMs":79200,"name":"Sinsmoke","kind":"stack","damageType":"magical","area":"aoe","actionId":40167,"dataId":9020,"sourceLine":38,"uncertain":true},

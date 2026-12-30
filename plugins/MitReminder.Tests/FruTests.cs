@@ -2,6 +2,26 @@ namespace MitReminder.Tests;
 
 public class FruTests
 {
+    [Theory]
+    [InlineData("00:50.4", "Utopian Sky · Light parties / spread", "p1-9cdf-1")]
+    [InlineData("01:26.7", "burnished glory", "p1-9cea-1")]
+    [InlineData("02:02.1", "Burnished Glory", "p1-9cea-2")]
+    [InlineData("01:26", "Burnished Glory", null)]
+    [InlineData("01:26.7", "Burnished Glory 1", null)]
+    [InlineData("", "Burnished Glory", null)]
+    public void Sheet_rows_need_one_matching_event_in_the_selected_phase(string time, string name, string? expected)
+    {
+        var plan = Import.Read($"Phase,Time,Event,H2,Offset\nP1,{time},{name},Expedient,-3", "FRU", "P1").Plan;
+        if (expected == null)
+        {
+            Assert.Empty(plan.Uses);
+            Assert.Single(plan.Review);
+            return;
+        }
+        Assert.Empty(plan.Review);
+        Assert.Equal(expected, Assert.Single(plan.Uses).Event);
+    }
+
     [Fact]
     public void The_recorded_FRU_timeline_keeps_the_tower_and_burn_separate_and_preserves_imported_times()
     {

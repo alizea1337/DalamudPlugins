@@ -75,12 +75,16 @@ Prefer a shared profile exported from **New from timeline** or the matching enco
   nothing about damage type. Mark casts and preparations with `none` for both damage and area. Keep
   unresolved `conditional-tankbuster` uses and mutually exclusive branches in review.
 
-For [FRU P1](DATA.md#fru-p1-revision-3), the 00:50 Utopian Sky light parties or spreads resolve at
-00:50.4. Burnished Glory 1 resolves at 01:26.7. Match Fall of Faith 1/2 and 3/4 to the four damage
-rows, starting at 01:46.3 and 01:51.9 respectively. Link a second wave only if the effect covers it.
-Do not treat the first tether cast as the hit. Each event name or time supplied in a table must match
-exactly. A rounded 01:26 or a numbered label can leave the row in review. H2 names a position. Confirm the job before choosing
-Scholar or Sage. Keep the tank LB assignment open until the group identifies the tank.
+For [FRU P1](DATA.md#fru-p1-revision-3), map the sheet's `LPs` row to `Utopian Sky · Light parties / spread`
+at 00:50.4. The first `Burnished Glory` hits at 01:26.7 and the second at 02:02.1. Map Fall of Faith 1/2
+and 3/4 to the four damage rows, starting at 01:46.3 and 01:51.9 respectively. Link a second wave only
+if the effect covers it. The first tether cast is a preparation. H2 names a position. Confirm the job
+before choosing Scholar or Sage. Keep the tank LB assignment open until the group identifies the tank.
+
+Each table import starts from the installed timeline. Within a phase, the supplied fields must identify
+one event. Names ignore letter case. Times must match to the millisecond. A rounded 01:26 or a label
+such as `Burnished Glory 1` can leave a row in review. If the installed timeline lacks a mechanic, add
+the assignments to a JSON plan containing that event and import the complete plan.
 
 ## 4. Turn each cell into presses
 
