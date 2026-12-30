@@ -244,11 +244,13 @@ Waits for timed nodes and fish windows are counted in.
 
 ### How do I try a recipe or gathering node without using supplies?
 
-Select an entry in the game's Crafting Log or Gathering Log and click **Simulate**. Look for the
-button or calculator icon on the title bar or beside the log. If there's too little space, move the
-log or use the command below. If the gathering row cannot be read, search for the item in the
-simulator. The window shows the stats it used. Choose 1 to 5,000 trials and select **Simulate**.
-No game actions, materials or GP are needed.
+In the Crafting Log, select a recipe and click **Simulate** below **Characteristics**. In the
+Gathering Log, select an item and click **Simulate** on the title bar. If space is tight, look for
+a calculator icon or a button beside the log. You can also move the log or use the command below.
+
+If the gathering row cannot be read, search for the item in the simulator. The window shows the
+stats it used. Choose 1 to 5,000 trials and select **Simulate**. No game actions, materials or GP
+are needed.
 
 With one log selected, `/prov simulate` opens the window and `/prov simulate 5000` runs 5,000 trials.
 If both logs are open, use the button on the one you want. **Cancel** or `/prov simulate cancel` keeps

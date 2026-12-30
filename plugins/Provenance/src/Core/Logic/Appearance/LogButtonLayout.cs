@@ -4,9 +4,34 @@ using System.Numerics;
 
 namespace Provenance.Core.Logic.Appearance;
 
-/// <summary>Anchors on the native title bar or a clear edge, in game pixels. An empty rectangle means no safe place to click.</summary>
+/// <summary>Places shortcuts in game pixels. An empty rectangle means no safe place to click.</summary>
 internal static class LogButtonLayout
 {
+    public static RectangleF ForLog(LogButtonTarget target, RectangleF area, Vector2 size, float gap,
+        ReadOnlySpan<RectangleF> occupied = default, float compactSize = 0)
+    {
+        if (target.Log != LogButtonKind.Crafting)
+            return Place(target.Window, area, size, gap, occupied, target.Anchor, compactSize);
+
+        var space = target.Anchor;
+        if (!space.IsEmpty && target.Window.Contains(space))
+        {
+            var button = Centred(space, size);
+            if (space.Contains(button) && Free(button, area, occupied, gap)) return button;
+            if (compactSize > 0)
+            {
+                button = Centred(space, new(compactSize));
+                if (space.Contains(button) && Free(button, area, occupied, gap)) return button;
+            }
+        }
+
+        // The crafting title bar carries the player's job and level. Use an outside edge if the panel is full.
+        return Place(target.Window, area, size, gap, occupied);
+    }
+
+    private static RectangleF Centred(RectangleF space, Vector2 size)
+        => new(space.Left + (space.Width - size.X) / 2, space.Top + (space.Height - size.Y) / 2, size.X, size.Y);
+
     public static RectangleF Place(RectangleF window, RectangleF area, Vector2 size, float gap,
         ReadOnlySpan<RectangleF> occupied = default, RectangleF title = default, float compactSize = 0)
     {
@@ -73,7 +98,8 @@ internal static class LogButtonLayout
 
 internal enum LogButtonKind { Crafting, Cosmic, Gathering }
 
-internal readonly record struct LogButtonTarget(LogButtonKind Log, RectangleF Window, uint Selection, RectangleF Title = default)
+// Anchor is the space below Characteristics for RecipeNote and the title bar for the other logs.
+internal readonly record struct LogButtonTarget(LogButtonKind Log, RectangleF Window, uint Selection, RectangleF Anchor = default)
 {
     // Gathering can also open the item picker when no row is selected.
     public bool Available => !Window.IsEmpty && (Selection != 0 || Log == LogButtonKind.Gathering);
