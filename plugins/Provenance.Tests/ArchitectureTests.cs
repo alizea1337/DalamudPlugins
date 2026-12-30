@@ -107,6 +107,19 @@ public class ArchitectureTests
     }
 
     [Fact]
+    public void Active_order_checks_revalidate_the_plan_before_accepting_any_pending_result()
+    {
+        var engine = CodeOnly(File.ReadAllText(Path.Combine(SourceFolder(), "Modules/Orders/Run/RunEngine.cs")));
+        var before = Regex.Match(engine, @"if \(Stage == RunStage\.CheckRecipes\).*?plans\.CheckFloors\(", RegexOptions.Singleline);
+        Assert.True(before.Success);
+        Assert.Contains("SettingsChangedSincePlanned", before.Value);
+        Assert.Contains("plannedWith.OutOfDate(plans.PlannedSettings)", before.Value);
+        Assert.Contains("PlanAgainForNewSettings()", before.Value);
+        Assert.Contains("ReferenceEquals(qualityPlan, plans.Plan)", before.Value);
+        Assert.Contains("CheckBeforeSourcing(previousPools, qualityChecks)", before.Value);
+    }
+
+    [Fact]
     public void Modules_and_the_core_keep_to_themselves()
     {
         var src = SourceFolder();

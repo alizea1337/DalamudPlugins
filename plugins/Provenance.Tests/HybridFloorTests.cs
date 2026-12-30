@@ -42,11 +42,47 @@ public class HybridFloorTests
         var gate = new CraftFloors([new(Part, 500)]);
         Assert.Equal(FloorState.Waiting, gate.Check(Start, _ => previous.Task, _ => 15, false).State);
 
-        gate = new CraftFloors([new(Final, 501)]);
+        gate = gate.ForCurrentPlan(new([new(Part, 500), new(Final, 501)]));
         previous.SetResult(Plan);
         var check = gate.Check(Start, _ => Task.FromResult(Plan), _ => 15, false);
         Assert.Equal(FloorState.Short, check.State);
         Assert.Equal(Final, check.Recipe);
+    }
+
+    [Fact]
+    public void Periodic_plan_refreshes_keep_the_same_pending_solve_and_timeout()
+    {
+        var pending = new TaskCompletionSource<RaphaelSolution>();
+        var gate = new CraftFloors([new(Part, 500), new(Final, 501)]);
+        Assert.Equal(FloorState.Waiting, gate.Check(Start, _ => pending.Task, _ => 15, false).State);
+        var same = gate.ForCurrentPlan(new([new(Final, 501), new(Part, 500), new(Part, 500)]));
+        Assert.Same(gate, same);
+        Assert.Equal(FloorState.TimedOut, same.Check(Start.AddMinutes(4), _ => throw new Exception(), _ => 15, false).State);
+        Assert.NotSame(gate, gate.ForCurrentPlan(new([new(Part, 500)])));
+        Assert.NotSame(gate, gate.ForCurrentPlan(new([new(Part, 550), new(Final, 501)])));
+    }
+
+    [Theory]
+    [InlineData(true, 650, true)]
+    [InlineData(false, 650, false)]
+    [InlineData(true, 600, false)]
+    public void The_last_answer_cannot_approve_an_earlier_recipe_with_changed_specialist_or_food_stats(
+        bool specialist, int cp, bool ready)
+    {
+        var last = Final with { RequiredQuality = 500 };
+        var gate = new CraftFloors([new(Part, 500), new(last, 500)]);
+        var pending = new TaskCompletionSource<RaphaelSolution>();
+        var first = new RaphaelRequest(Part.RecipeId, 100, 5500, 5300, 650, true, true, 500);
+        var second = first with { RecipeId = last.RecipeId };
+        FloorCheck Check() => gate.CheckCurrent(Start, job => job.Recipe == Part ? first : second,
+            request => request == first ? Task.FromResult(Plan) : pending.Task, _ => 15, false);
+
+        Assert.Equal(FloorState.Waiting, Check().State);
+        first = first with { Specialist = specialist, Cp = cp };
+        pending.SetResult(Plan);
+        var result = Check();
+        Assert.Equal(ready ? FloorState.Ready : FloorState.Unverified, result.State);
+        if (!ready) Assert.Equal(Part, result.Recipe);
     }
 
     [Fact]

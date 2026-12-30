@@ -12,15 +12,43 @@ internal readonly record struct FloorCheck(FloorState State, RecipeInfo? Recipe 
 
 internal sealed class CraftFloors
 {
-    private readonly Queue<CraftFloor> pending;
+    private readonly HashSet<CraftFloor> required = [];
+    private readonly Queue<CraftFloor> pending = new();
+    private readonly Dictionary<CraftFloor, RaphaelRequest> requested = new();
     private Task<RaphaelSolution>? waiting;
     private DateTime timeout;
     private RecipeInfo? firstRisk, firstRescue;
 
     internal CraftFloors(IEnumerable<CraftFloor> jobs)
-        => pending = new(jobs.Where(j => j.Recipe.RequiredQuality > 0).Distinct());
+    {
+        foreach (var job in jobs)
+            if (job.Recipe.RequiredQuality > 0 && required.Add(job)) pending.Enqueue(job);
+    }
 
     internal bool Empty => pending.Count == 0;
+
+    // Stock refreshes can add or remove a recipe. A routine rebuild of the same order must
+    // preserve completed checks and the pending solve's original deadline.
+    internal CraftFloors ForCurrentPlan(CraftFloors current) => required.SetEquals(current.required) ? this : current;
+
+    internal FloorCheck CheckCurrent(DateTime now, Func<CraftFloor, RaphaelRequest?> preview, Func<RaphaelRequest, Task<RaphaelSolution>> solve,
+        Func<uint, int> mask, bool allowExpertRisk)
+    {
+        Task<RaphaelSolution>? Solve(CraftFloor floor)
+        {
+            if (preview(floor) is not { } request) return null;
+            requested[floor] = request;
+            return solve(request);
+        }
+
+        var result = Check(now, Solve, mask, allowExpertRisk);
+        if (result.State != FloorState.Ready) return result;
+        // Gear, supplies and specialist permissions can change while a later recipe is solving.
+        // Never authorise spending stock against a rotation for different inputs.
+        foreach (var (floor, request) in requested)
+            if (preview(floor) != request) return new(FloorState.Unverified, floor.Recipe);
+        return result;
+    }
 
     // Duty allowances are cumulative across a queue. Assume every earlier craft spends its
     // share. The first copies take the remainder, so a batch can need two distinct plans.

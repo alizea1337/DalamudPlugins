@@ -428,16 +428,19 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     }
 
     private CraftFloors? qualityChecks;
+    private Plan? qualityPlan;
     private IReadOnlyList<ScripPool>? previousPools;
 
-    private void CheckBeforeSourcing(IReadOnlyList<ScripPool>? earning = null)
+    private void CheckBeforeSourcing(IReadOnlyList<ScripPool>? earning = null, CraftFloors? pending = null)
     {
         // A rebuild can replace the recipes while an earlier check is still pending.
         previousPools = earning;
+        qualityPlan = plans.Plan;
         // Check the main order before buying or gathering its materials, even if a scrip round comes first.
-        var recipes = plans.Plan.CraftSteps.Where(line => line is { Crafts: > 0, Recipe.RequiredQuality: > 0 })
+        var recipes = qualityPlan.CraftSteps.Where(line => line is { Crafts: > 0, Recipe.RequiredQuality: > 0 })
             .Select(line => new CraftJob(line.Recipe!, line.Crafts, line.Hq, line.IsTarget ? plans.QualityFor(line.Recipe!.RecipeId) : null));
         qualityChecks = Crafter.CheckList(scripPhase ? recipes.Concat(CraftJobs()) : recipes);
+        if (pending != null) qualityChecks = pending.ForCurrentPlan(qualityChecks);
         if (!qualityChecks.Empty)
         {
             Stage = RunStage.CheckRecipes;
@@ -449,6 +452,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     private void StartSourcing()
     {
         qualityChecks = null;
+        qualityPlan = null;
         var earning = previousPools;
         previousPools = null;
         if (earning != null && TurnInDropped(earning)) return;
@@ -576,6 +580,16 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         {
             if (Phase == RunPhase.Pausing) PauseErrand();
             if (Phase != RunPhase.Running) return;
+            if (SettingsChangedSincePlanned || (!hosted && plannedWith.OutOfDate(plans.PlannedSettings)) || ScripFishingDisabled)
+            {
+                PlanAgainForNewSettings();
+                return;
+            }
+            if (!ReferenceEquals(qualityPlan, plans.Plan))
+            {
+                CheckBeforeSourcing(previousPools, qualityChecks);
+                if (qualityChecks == null) return; // No compulsory recipes left. Sourcing has already started.
+            }
             var check = plans.CheckFloors(qualityChecks!);
             if (check.State == FloorState.Waiting) return;
             if (check.State != FloorState.Ready) { Stop(Crafter.QualityMessage(check, plans.Catalog), true, now: true); return; }

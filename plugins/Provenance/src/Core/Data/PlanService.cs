@@ -1251,14 +1251,15 @@ internal sealed class PlanService : IDisposable
 
     /// <summary>Preview a collectable before sourcing its ingredients. Assume ordinary inputs and only supplies on hand.</summary>
     public Task<RaphaelSolution>? CollectableRotation(RecipeInfo recipe, int quality)
-        => PreviewRotation(new(recipe, CraftGoal.Target(recipe, false, quality)));
+        => PreviewRequest(new(recipe, CraftGoal.Target(recipe, false, quality))) is { } request ? raphael.Solve(request) : null;
 
     internal FloorCheck CheckFloors(CraftFloors floors)
     {
-        return floors.Check(DateTime.UtcNow, PreviewRotation, CraftActions.ConditionMask, config().Crafting.ExpertRiskEnabled);
+        return floors.CheckCurrent(DateTime.UtcNow, PreviewRequest, request => raphael.Solve(request),
+            CraftActions.ConditionMask, config().Crafting.ExpertRiskEnabled);
     }
 
-    private Task<RaphaelSolution>? PreviewRotation(CraftFloor floor)
+    private RaphaelRequest? PreviewRequest(CraftFloor floor)
     {
         var recipe = floor.Recipe;
         if (Catalog is not { } catalog || Profile?.Job(recipe.Job.ClassJobId()) is not
@@ -1269,9 +1270,8 @@ internal sealed class PlanService : IDisposable
         if (needs.Specialist && !job.Specialist || job.Source != StatSource.GearOnly &&
             (stats[0] < needs.Craftsmanship || stats[1] < needs.Control)) return null;
         var specialist = !floor.Cosmic && cfg.Crafting.UseSpecialistActions && job.Specialist && GameState.Delineations >= 2;
-        var request = new RaphaelRequest(recipe.RecipeId, job.Level, stats[0], stats[1], stats[2], job.Manipulation,
+        return new RaphaelRequest(recipe.RecipeId, job.Level, stats[0], stats[1], stats[2], job.Manipulation,
             specialist, floor.Target, SteadyHand: floor.SteadyHand);
-        return raphael.Solve(request);
     }
 
     /// <summary>

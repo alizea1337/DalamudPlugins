@@ -166,7 +166,7 @@ internal sealed partial class RunEngine
     private void PlanAgainForNewSettings()
     {
         int? before = bookStop ? booksBeforeStop : null;
-        var earning = scripPhase ? plans.ScripPools : Array.Empty<ScripPool>();
+        var earning = previousPools ?? (scripPhase ? plans.ScripPools : Array.Empty<ScripPool>());
         CancelNodeTrip();
         Gather.Pause();
         Gather.Stop();
@@ -184,12 +184,12 @@ internal sealed partial class RunEngine
         gatheringTally = null;
         Gather.ObserveGatheringSlot = null;
         scripCutShort = false;
-        turnInFirst = false;
         // Rebuilt while still in the scrip phase, so a round under way keeps its collectable, counted again.
         RecountScrips(before);
         ResetForNextPlan();
         TakeAmounts();
         scripPhase = plans.ScripTasks.Count > 0;
+        turnInFirst = turnInFirst && Stage == RunStage.CheckRecipes && scripPhase;
         Add(L("Planning again with the new settings, from what you have now."), false);
         CheckBeforeSourcing(earning);
     }
@@ -388,6 +388,9 @@ internal sealed partial class RunEngine
         // Raphael's serve process (re-planning while crafting) goes with the run, not a few minutes later.
         Crafter.Release("the run ended");
         // The next run plans the order from scratch again.
+        qualityChecks = null;
+        qualityPlan = null;
+        previousPools = null;
         plans.ScripStock.Clear();
         if (!hosted && plans.StockAtRunStart != null)
         {
