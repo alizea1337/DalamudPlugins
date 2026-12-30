@@ -78,7 +78,8 @@ Prefer a shared profile exported from **New from timeline** or the matching enco
 For [FRU P1](DATA.md#fru-p1-revision-3), the 00:50 Utopian Sky light parties or spreads resolve at
 00:50.4. Burnished Glory 1 resolves at 01:26.7. Match Fall of Faith 1/2 and 3/4 to the four damage
 rows, starting at 01:46.3 and 01:51.9 respectively. Link a second wave only if the effect covers it.
-Do not treat the first tether cast as the hit. H2 names a position. Confirm the job before choosing
+Do not treat the first tether cast as the hit. Each event name or time supplied in a table must match
+exactly. A rounded 01:26 or a numbered label can leave the row in review. H2 names a position. Confirm the job before choosing
 Scholar or Sage. Keep the tank LB assignment open until the group identifies the tank.
 
 ## 4. Turn each cell into presses
