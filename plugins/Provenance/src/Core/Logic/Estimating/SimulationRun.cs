@@ -73,6 +73,8 @@ internal sealed class SimulationRun<T> : ISimulationRun where T : struct
                     samples[i] = sample(rng);
                     Volatile.Write(ref this.count, i + 1);
                 }
+                // Keep a final sample that returned, but honour a cancellation requested while it ran.
+                token.ThrowIfCancellationRequested();
                 state = SimulationState.Complete;
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested)

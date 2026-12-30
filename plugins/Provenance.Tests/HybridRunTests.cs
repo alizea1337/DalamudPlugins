@@ -9,8 +9,12 @@ namespace Provenance.Tests;
 
 public class HybridRunTests
 {
-    [Fact]
-    public async Task Cancelling_keeps_every_completed_trial_and_never_appends_an_unfinished_one()
+    [Theory]
+    [InlineData(5000, true, 57)]
+    [InlineData(5000, false, 58)]
+    [InlineData(58, false, 58)]
+    public async Task Cancelling_keeps_every_completed_trial_and_never_appends_an_unfinished_one(
+        int requested, bool sampleChecksCancellation, int expectedResults)
     {
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
@@ -19,31 +23,37 @@ public class HybridRunTests
             if (++calls == 58)
             {
                 held.SetResult();
-                token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5));
-                token.ThrowIfCancellationRequested();
+                if (!token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+                if (sampleChecksCancellation) token.ThrowIfCancellationRequested();
             }
             return calls;
         });
-        using var run = new SimulationRun<int>(5000, Prepare);
-        await held.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        using var run = new SimulationRun<int>(requested, Prepare);
+        // A busy test pool can delay startup. Measure cancellation only once the worker is in a trial.
+        await held.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal(57, run.Results.Length);
         Assert.Equal(SimulationState.Running, run.State);
         run.Cancel();
         run.Cancel();
         await run.Completion.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Equal(SimulationState.Cancelled, run.State);
-        Assert.Equal(Enumerable.Range(1, 57), run.Results.ToArray());
+        Assert.Equal(58, calls);
+        Assert.Equal(Enumerable.Range(1, expectedResults), run.Results.ToArray());
     }
 
     [Fact]
     public async Task Preparing_a_node_can_be_cancelled_before_the_first_sample()
     {
-        static async Task<Func<Random, int>> Wait(CancellationToken token)
+        var preparing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<Func<Random, int>> Wait(CancellationToken token)
         {
+            preparing.SetResult();
             await Task.Delay(TimeSpan.FromSeconds(10), token);
             return _ => 99;
         }
         using var run = new SimulationRun<int>(5000, Wait);
+        await preparing.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(SimulationState.Preparing, run.State);
         run.Cancel();
         await run.Completion.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Equal(SimulationState.Cancelled, run.State);
