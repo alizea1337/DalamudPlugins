@@ -102,7 +102,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
         }
 
         if (!InCombat && CanDraw && preview != null && preview.Available(job, player.Level))
-            IconCount = buttons.Read(JobId, preview.Id, Icons);
+            IconCount = buttons.Read(JobId, preview.Id, Icons, preview: true);
         if (fight == null)
             return;
 

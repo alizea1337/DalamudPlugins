@@ -17,13 +17,17 @@ internal sealed unsafe class VisibleButtons(IGameGui gui)
         "_ActionCross", "_ActionDoubleCrossL", "_ActionDoubleCrossR"
     ];
 
-    public int Read(uint job, uint action, Span<Rect> output)
+    public int Read(uint job, uint action, Span<Rect> output, bool preview = false)
     {
         if (gui.GameUiHidden || action == 0)
             return 0;
         var module = RaptureHotbarModule.Instance();
         if (module == null || !module->ModuleReady || module->PvPHotbarsActive || module->ActiveHotbarClassJobId != job)
             return 0;
+        // A preview locates the button even when the action is dimmed, e.g. Sacred Soil without Aetherflow.
+        var blocked = IconComponentFlags.IsIconLoading | IconComponentFlags.IsBeingDragged | IconComponentFlags.IsMacro;
+        if (!preview)
+            blocked |= IconComponentFlags.IsDisabled;
         int count = 0;
         foreach (var name in Names)
         {
@@ -50,8 +54,6 @@ internal sealed unsafe class VisibleButtons(IGameGui gui)
                 if (!button.Matches(action) || cell.ComponentDragDrop == null)
                     continue;
                 var icon = cell.ComponentDragDrop->AtkComponentIcon;
-                const IconComponentFlags blocked = IconComponentFlags.IsIconLoading | IconComponentFlags.IsBeingDragged |
-                    IconComponentFlags.IsMacro | IconComponentFlags.IsDisabled;
                 if (icon == null || (icon->Flags & blocked) != 0 || icon->IconImage == null ||
                     !Bounds(&icon->IconImage->AtkResNode, bar->RootNode, out var rect) || output[..count].Contains(rect))
                     continue;

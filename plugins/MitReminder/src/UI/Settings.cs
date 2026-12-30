@@ -298,7 +298,8 @@ internal sealed partial class Window
         ImGui.BeginGroup();
         Label($"{skill.Name} · {Seconds(display.LeadMs)} s to press", Accent, true);
         Label($"{(InDuty ? "Lv." : "Plan Lv.")} {Level} · {Seconds(skill.DurationMs)} s effect · {Seconds(skill.RecastMs)} s recast", Muted, true);
-        if (Button(overlay.Preview != null ? "Stop preview" : "Play preview", enabled: !combat && !overlay.Moving))
+        var clicked = Button(overlay.Preview != null ? "Stop preview" : "Play preview", enabled: !combat && !overlay.Moving);
+        if (clicked)
         {
             if (overlay.Preview != null)
                 overlay.Stop();
@@ -308,7 +309,10 @@ internal sealed partial class Window
         Hint(combat ? "Wait until combat ends to preview." :
             overlay.Moving ? "Finish moving the pop-up first." : null);
         ImGui.EndGroup();
-        if (overlay.Preview != null && !overlay.Moving && !hasButton && (frame || buttonTime))
-            Label("No matching visible button. Check the active bar, job and direct action. Macros are skipped.", Warning, true);
+        if (!clicked && overlay.Preview is { } playing && !overlay.Moving && !hasButton && (frame || buttonTime))
+            Label(playerJob == null || !playing.Available(playerJob, playerLevel)
+                ? $"Check your equipped job and level. {playing.Name} is unavailable."
+                : $"Place {playing.Name} directly on a visible hotbar or cross hotbar. Macros are skipped.",
+                Warning, true);
     }
 }

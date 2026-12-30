@@ -77,6 +77,15 @@ try
     Show("M9S", 1402, 550, 1, Scenario.NewProfile);
     Show("M9S", 1280, 720, 1.25f, Scenario.NewProfile);
     Show("TOP", 1402, 705, 1, Scenario.DeleteProfile);
+    var fru = EncounterData.For("FRU").Template() with
+    {
+        Profile = "FRU · Scholar preview",
+        Jobs = new() { ["H2"] = "SCH" },
+        Uses = [new("p1-9cce-1", "H2", "Sacred Soil", -3000, Covers: ["p1-9cce-2"])]
+    };
+    profiles.Remember("FRU", profiles.Add(fru), "H2", false);
+    Show("FRU", 1402, 705, 1);
+    Show("FRU", 1280, 720, 1.25f);
 }
 finally
 {
@@ -196,7 +205,14 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
     }
 
     var encounter = Encounter.Find(name)!;
-    raid.Observe(encounter.Territory, encounter.Duty, name switch { "M9S" => "MCH", "TOP" => "GNB", _ => "RDM" }, 100);
+    var (initialJob, expectedSlot) = name switch
+    {
+        "M9S" => ("MCH", "R2"),
+        "TOP" => ("GNB", "OT"),
+        "FRU" => ("SCH", "H2"),
+        _ => ("RDM", "M1")
+    };
+    raid.Observe(encounter.Territory, encounter.Duty, initialJob, 100);
     window.Open = false;
     Capture(name + "-entry");
     if (scenario == Scenario.Picker)
@@ -213,8 +229,8 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
         changed.Uses[2] = changed.Uses[2] with { Enabled = false };
         profiles.Replace(id, changed);
     }
-    Click(width / 2f + 64, height / 2f + (name is "M9S" or "TOP" ? 160 : 178) * scale);
-    if (raid.Visit.Slot != (name switch { "M9S" => "R2", "TOP" => "OT", _ => "M1" }))
+    Click(width / 2f + 64, height / 2f + (expectedSlot is "M1" or "M2" ? 178 : 160) * scale);
+    if (raid.Visit.Slot != expectedSlot)
         throw new InvalidOperationException($"Role confirmation failed for {name} at {width}.");
     if (scenario == Scenario.ChangeDuringPick)
     {
@@ -223,7 +239,34 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
         profiles.Replace(id, plan);
         return;
     }
+    if (name == "FRU" && raid.Tracking)
+        throw new InvalidOperationException("Confirming Sacred Soil alone must not arm a combat reminder.");
     window.Open = true;
+    if (name == "FRU")
+    {
+        Frame();
+        Frame();
+        ImGui.GetIO().AddMousePosEvent(312, 212);
+        Frame();
+        ImGui.GetIO().AddMouseWheelEvent(0, -2);
+        Frame();
+        ImGui.GetIO().AddMousePosEvent(-1, -1);
+        Capture("FRU");
+        if (!Renderer.HasIcon("Sacred Soil", 2))
+            throw new InvalidOperationException("Sacred Soil should still be available to preview.");
+        if (width == 1402)
+        {
+            Click(1018, 499);
+            Capture("FRU-preview");
+            if (window.Preview?.Name != "Sacred Soil")
+                throw new InvalidOperationException("Previewing a planning-only action failed.");
+            inCombat = true;
+            Frame();
+            if (window.Preview != null)
+                throw new InvalidOperationException("A button preview crossed into combat.");
+        }
+        return;
+    }
     if (scenario == Scenario.MissingTarget)
     {
         Frame();

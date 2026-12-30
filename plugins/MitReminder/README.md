@@ -76,6 +76,9 @@ The pop-up shows the action icon and name above a countdown. **Press now** appea
 The name stays visible while icons load.
 Try **Play preview** outside combat. With the pop-up enabled, choose **Move pop-up**, drag it or use the arrow
 keys, then choose **Done moving**. Use **Reset position** to bring it back. Live notices are click-through.
+A preview can frame a dimmed action on a visible hotbar, cross hotbar or double cross hotbar.
+Equip the job, show the set and place the action directly on the bar. Macros are skipped.
+Planning-only actions such as Sacred Soil can be previewed, but have no combat reminder.
 A countdown can continue while you cast. An immediate press prompt waits for the cast to finish and
 disappears if the safe window closes. A hidden button cannot block a different visible reminder.
 If you change away from the required enemy after a reminder appears, it stops for that use.
