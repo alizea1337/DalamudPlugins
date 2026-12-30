@@ -13,9 +13,9 @@ public sealed record ServeReady(int Ms, int InitialQuality, int RecipeMaxQuality
 public enum ServeOutcome { Solved, NoSolution, Error }
 /// <summary>
 /// A re-plan's answer against the synthesis as it is now: the step and numbers it was asked for (current), the same step
-/// with other numbers (read again), the step data unreadable for a moment (read again next frame), or another step.
+/// with other numbers (read again), unreadable data, another step, or reactions disabled while waiting.
 /// </summary>
-public enum ReplanValidity { Current, ReadAgain, StepChanged, Unreadable }
+public enum ReplanValidity { Current, ReadAgain, StepChanged, Unreadable, Disabled }
 
 /// <summary>Whether a re-plan may be sent from the step as read: yes, wait a frame for readable step data, or not at all.</summary>
 public enum StepDispatch { Send, Wait, Skip }
@@ -142,10 +142,13 @@ public static class Replanning
         => step == requestedStep ? ReplanValidity.Current
             : step < requestedStep && unreadableFor < StepReread ? ReplanValidity.Unreadable : ReplanValidity.StepChanged;
 
-    public static ReplanValidity CheckStep(int requestedStep, CraftReading requested, int step, CraftReading live, TimeSpan unreadableFor)
+    public static ReplanValidity CheckStep(int requestedStep, CraftReading requested, int step, CraftReading live, TimeSpan unreadableFor,
+        bool reactToConditions = true)
     {
         var validity = CheckStepNumber(requestedStep, step, unreadableFor);
-        return validity == ReplanValidity.Current && live != requested ? ReplanValidity.ReadAgain : validity;
+        if (validity != ReplanValidity.Current) return validity;
+        if (!reactToConditions) return ReplanValidity.Disabled;
+        return live != requested ? ReplanValidity.ReadAgain : ReplanValidity.Current;
     }
 
     /// <summary>No solve is sent from an unreadable step: it's read again until <see cref="StepReread"/>, then the step goes without one.</summary>

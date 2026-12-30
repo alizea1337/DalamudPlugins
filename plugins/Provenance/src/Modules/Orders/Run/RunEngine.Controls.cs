@@ -191,10 +191,7 @@ internal sealed partial class RunEngine
         TakeAmounts();
         scripPhase = plans.ScripTasks.Count > 0;
         Add(L("Planning again with the new settings, from what you have now."), false);
-        if (TurnInDropped(earning)) return;
-        if (scripPhase && ScripBuysNow() > 0) { BeginBookStop(); return; }
-        if (scripPhase) LogScripRound("Earning scrips first: ");
-        StartRetainers();
+        CheckBeforeSourcing(earning);
     }
 
     /// <summary>

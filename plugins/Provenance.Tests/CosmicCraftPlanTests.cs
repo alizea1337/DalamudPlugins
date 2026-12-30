@@ -69,6 +69,20 @@ public class CosmicCraftPlanTests
     }
 
     [Fact]
+    public void Gold_from_ordinary_runs_is_not_credited_to_a_mission_just_offering_Material_Miracle()
+    {
+        var m = Chain(45, StellarAction.MaterialMiracle, 1, 36225, 48236, 36227, 48321);
+        Judgement Rank(MissionRecord record) => CosmicCraftPlan.Judge(m, record, _ => 1523,
+            step => Recipe(step, 0), (_, _) => Rotation(750, 1000), new(true, false))!;
+
+        var ordinary = Rank(new() { MinGoldQuality = 720, MiracleGoldQuality = 790 });
+        Assert.Equal(Tier.Gold, ordinary.Tier);
+        Assert.Equal(Basis.Learned, ordinary.Basis);
+        Assert.DoesNotContain("Material Miracle", ordinary.Reason);
+        Assert.Contains("Material Miracle", Rank(new() { MiracleGoldQuality = 750 }).Reason);
+    }
+
+    [Fact]
     public void The_board_cannot_accept_a_risky_mission_after_either_setting_changes_while_waiting()
     {
         var m = Chain(586, StellarAction.MaterialMiracle, 1, 37005, 48753, 37006, 48842);

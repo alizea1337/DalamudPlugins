@@ -16,6 +16,7 @@
 
 **Bugs Fixed**
 
+- Fixed a bug that could change the next crafting action after you switched off **Adapt to crafting conditions** while Provenance was planning.
 - Fixed a bug that could make Cosmic Exploration expect gold from a past Material Miracle result with condition adjustments switched off.
 - Fixed a bug that could let a run carry on after the game failed to confirm a crafting action. If Provenance hands control back, finish the craft yourself and check your bags before restarting.
 

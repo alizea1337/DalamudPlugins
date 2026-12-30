@@ -88,6 +88,25 @@ public class ArchitectureTests
     }
 
     [Fact]
+    public void A_rebuilt_order_checks_required_quality_before_sourcing_again()
+    {
+        var src = Path.Combine(SourceFolder(), "Modules/Orders/Run");
+        var controls = CodeOnly(File.ReadAllText(Path.Combine(src, "RunEngine.Controls.cs")));
+        var replan = Regex.Match(controls, @"private void PlanAgainForNewSettings\(\).*?\n    \}", RegexOptions.Singleline);
+        Assert.True(replan.Success);
+        Assert.DoesNotContain("BeginBookStop(", replan.Value);
+        Assert.DoesNotContain("StartRetainers(", replan.Value);
+        Assert.Contains("CheckBeforeSourcing(", replan.Value);
+        var engine = CodeOnly(File.ReadAllText(Path.Combine(src, "RunEngine.cs")));
+        Assert.Contains("CheckBeforeSourcing();", engine);
+        var check = Regex.Match(engine, @"private void CheckBeforeSourcing\(.*?\n    \}", RegexOptions.Singleline);
+        Assert.True(check.Success);
+        Assert.Contains("qualityChecks = Crafter.CheckList(", check.Value);
+        Assert.Contains("Stage = RunStage.CheckRecipes", check.Value);
+        Assert.Contains("plans.CheckFloors(", engine);
+    }
+
+    [Fact]
     public void Modules_and_the_core_keep_to_themselves()
     {
         var src = SourceFolder();

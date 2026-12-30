@@ -2315,17 +2315,26 @@ internal sealed unsafe partial class Crafter
         var condition = (CraftCondition)requested.ConditionCode;
         var w = watch!;
         var liveStep = SynthesisStep.Read(synth);
-        var validity = Replanning.CheckStep(step, requested, liveStep, liveStep < 0 ? default : ReadStep(synth), UnreadFor(liveStep, step));
+        var validity = Replanning.CheckStep(step, requested, liveStep, liveStep < 0 ? default : ReadStep(synth),
+            UnreadFor(liveStep, step), core.Config.Crafting.ReactToConditions && serveKey != null);
         if (validity == ReplanValidity.Unreadable) { Wait(0.05); return false; }
         if (validity != ReplanValidity.Current)
         {
             raphael.Server.GiveUp(id);
-            EndReplan(validity == ReplanValidity.StepChanged ? "dropped (step changed)" : "dropped (step readings changed)");
+            EndReplan(validity switch
+            {
+                ReplanValidity.StepChanged => "dropped (step changed)",
+                ReplanValidity.Disabled => "dropped (adapting turned off)",
+                _ => "dropped (step readings changed)",
+            });
             if (validity == ReplanValidity.StepChanged)
             {
                 Fail(L("The synthesis step changed while planning. Finish this craft manually."), reviewResult: true);
                 return false;
             }
+            // A refused action already invalidated the old rotation. Otherwise keep it, even if
+            // the solver returned an answer or a shutdown error before the switch took effect.
+            if (refusal && validity == ReplanValidity.Disabled) { HandOverQuality(); return false; }
             if (refusal) { RefusalFallback("the game's numbers changed while planning"); return true; }
             watchedAt = -1;
             return true;

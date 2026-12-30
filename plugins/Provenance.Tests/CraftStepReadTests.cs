@@ -11,6 +11,22 @@ public sealed class CraftStepReadTests
     private static readonly TimeSpan Moment = TimeSpan.FromMilliseconds(300);
 
     [Fact]
+    public void Switching_off_reactions_discards_the_pending_request_before_using_an_answer_or_a_fallback()
+    {
+        Assert.Equal(ReplanValidity.Disabled, Replanning.CheckStep(5, Seen, 5, Seen, Moment, reactToConditions: false));
+        Assert.Equal(ReplanValidity.Disabled, Replanning.CheckStep(5, Seen, 5, Seen with { Quality = 250 }, Moment, reactToConditions: false));
+        Assert.Equal(ReplanValidity.Current, Replanning.CheckStep(5, Seen, 5, Seen, Moment, reactToConditions: true));
+    }
+
+    [Fact]
+    public void Switching_off_reactions_still_requires_a_readable_unchanged_step()
+    {
+        Assert.Equal(ReplanValidity.Unreadable, Replanning.CheckStep(5, Seen, -1, default, Moment, reactToConditions: false));
+        Assert.Equal(ReplanValidity.StepChanged, Replanning.CheckStep(5, Seen, -1, default, Replanning.StepReread, reactToConditions: false));
+        Assert.Equal(ReplanValidity.StepChanged, Replanning.CheckStep(5, Seen, 6, Seen, Moment, reactToConditions: false));
+    }
+
+    [Fact]
     public void The_final_guard_needs_a_readable_current_step()
     {
         Assert.Equal(ReplanValidity.Unreadable, Replanning.CheckStepNumber(5, -1, TimeSpan.Zero));

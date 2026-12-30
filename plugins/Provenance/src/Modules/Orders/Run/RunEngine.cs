@@ -422,6 +422,18 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         scripPhase = plans.ScripTasks.Count > 0;
         bookStop = false;
         turnInFirst = scripPhase && startChecks.BagsAtStart() == FullBagsStart.TurnInFirst;
+        CheckBeforeSourcing();
+        if (Active) Notify(L($"Run started for {plans.Order.Name}."), false);
+        return null;
+    }
+
+    private CraftFloors? qualityChecks;
+    private IReadOnlyList<ScripPool>? previousPools;
+
+    private void CheckBeforeSourcing(IReadOnlyList<ScripPool>? earning = null)
+    {
+        // A rebuild can replace the recipes while an earlier check is still pending.
+        previousPools = earning;
         // Check the main order before buying or gathering its materials, even if a scrip round comes first.
         var recipes = plans.Plan.CraftSteps.Where(line => line is { Crafts: > 0, Recipe.RequiredQuality: > 0 })
             .Select(line => new CraftJob(line.Recipe!, line.Crafts, line.Hq, line.IsTarget ? plans.QualityFor(line.Recipe!.RecipeId) : null));
@@ -432,15 +444,14 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             Headline = L("Checking required quality…");
         }
         else StartSourcing();
-        if (Active) Notify(L($"Run started for {plans.Order.Name}."), false);
-        return null;
     }
-
-    private CraftFloors? qualityChecks;
 
     private void StartSourcing()
     {
         qualityChecks = null;
+        var earning = previousPools;
+        previousPools = null;
+        if (earning != null && TurnInDropped(earning)) return;
         if (turnInFirst)
         {
             // Bags at the free-slot limit with collectables that pay: the appraiser frees the slots before anything else

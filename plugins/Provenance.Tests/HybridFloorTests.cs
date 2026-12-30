@@ -36,6 +36,20 @@ public class HybridFloorTests
     }
 
     [Fact]
+    public void Rebuilding_while_a_check_is_pending_replaces_the_old_minimum()
+    {
+        var previous = new TaskCompletionSource<RaphaelSolution>();
+        var gate = new CraftFloors([new(Part, 500)]);
+        Assert.Equal(FloorState.Waiting, gate.Check(Start, _ => previous.Task, _ => 15, false).State);
+
+        gate = new CraftFloors([new(Final, 501)]);
+        previous.SetResult(Plan);
+        var check = gate.Check(Start, _ => Task.FromResult(Plan), _ => 15, false);
+        Assert.Equal(FloorState.Short, check.State);
+        Assert.Equal(Final, check.Recipe);
+    }
+
+    [Fact]
     public void Missing_faulted_or_unverifiable_results_do_not_spend_stock_and_waits_are_bounded()
     {
         CraftFloors Gate() => new([new(Part, 500)]);

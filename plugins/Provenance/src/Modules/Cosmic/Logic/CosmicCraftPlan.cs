@@ -177,12 +177,12 @@ internal sealed class CosmicCraftPlan(CosmicMission mission, CosmicCraftPolicy p
                 CosmicPicker.CraftSeconds(m, steps)) { CraftPlan = plan };
         }
         var hasMiracle = policy.React && m.Action == StellarAction.MaterialMiracle && m.ActionCharges > 0;
-        var (tier, basis) = CosmicPicker.PredictCraft(final.FinalQuality, final.MaxQuality, record, hasMiracle);
+        var (tier, basis) = CosmicPicker.PredictCraft(final.FinalQuality, final.MaxQuality, record, hasMiracle, out var miracleGold);
         var reason = final.MaxQuality <= 0 ? L("finishing is all it takes")
             : (final.FinalQuality >= final.MaxQuality
                 ? L($"best rotation reaches full quality ({final.MaxQuality:N0})")
                 : L($"best rotation reaches {final.FinalQuality:N0} of {final.MaxQuality:N0} quality"))
-              + (basis == Basis.Learned && tier == Tier.Gold && final.FinalQuality < final.MaxQuality && hasMiracle
+              + (miracleGold && final.FinalQuality < final.MaxQuality
                   ? L(", gold with Material Miracle in earlier runs")
                   : basis == Basis.Learned ? L(", judged from earlier runs") : "");
         return new Judgement(tier, basis, reason, CosmicPicker.CraftSeconds(m, steps)) { CraftPlan = plan };

@@ -282,10 +282,13 @@ public static class CosmicPicker
     /// </summary>
     /// <param name="miracle">The mission lends Material Miracle: runs with it that reached gold from this rotation quality count.</param>
     public static (Tier Tier, Basis Basis) PredictCraft(int quality, int maxQuality, MissionRecord? record, bool miracle = false)
+        => PredictCraft(quality, maxQuality, record, miracle, out _);
+
+    internal static (Tier Tier, Basis Basis) PredictCraft(int quality, int maxQuality, MissionRecord? record, bool miracle, out bool miracleGold)
     {
         var estimate = Estimate(quality, maxQuality);
-        if (miracle && record is { MiracleGoldQuality: > 0 } r && quality >= r.MiracleGoldQuality && quality > r.MiracleBelowGoldQuality)
-            return (Tier.Gold, Basis.Learned);
+        miracleGold = miracle && record is { MiracleGoldQuality: > 0 } r && quality >= r.MiracleGoldQuality && quality > r.MiracleBelowGoldQuality;
+        if (miracleGold) return (Tier.Gold, Basis.Learned);
         if (record != null)
         {
             // Gold from the lowest quality that reached it, but only above every quality that fell short (one lucky run doesn't settle it).
