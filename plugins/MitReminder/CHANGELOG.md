@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0
+
+**New**
+
+- Added the Utopian Sky light parties or spread, all four Fall of Faith hits and the second Burnished Glory to phase one of Futures Rewritten (Ultimate). The towers and the second Burn Mark now have separate rows.
+
+**Changed**
+
+- Changed the timing of the second Powder Mark Trail to 02:10.6 in new FRU plans. Existing profiles keep their times. If you have an enemy reminder at 02:09.9, update it to match the new hit time.
+- Changed the editor to explain which actions you can preview but cannot use for combat reminders. For actions that replace another button, such as Accession, use **Pop-up** to preview them.
+
+**Bugs Fixed**
+
+- Fixed a bug that could cause the FRU timeline to lose sync between the two Burnished Glory casts.
+- Fixed a bug that could make **Play preview** miss dimmed actions on visible hotbars, including double cross hotbars, outside combat.
+
 ## 1.1.0
 
 **New**
