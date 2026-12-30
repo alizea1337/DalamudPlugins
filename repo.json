@@ -107,7 +107,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**New**\n\n- Added more details to the debug log about flights that stood still, slow planning of a way and gathering nodes that didn't open.\n\n**Changed**\n\n- Changed the start of a flight: once your mount is in the air, it sets off towards its goal while it is still turning, instead of turning on the spot first. After climbing straight up it flies on in the same way.\n- Changed flights that get a new way in the air: your mount no longer stops when the new way leads on as before or levels out.\n- Changed gathering in another zone: your character picks the spot to start with where it comes out, before its first step. Timed nodes keep their own order.\n- Changed trips to a gathering node: your character stays with the open node it is heading for, unless it is gone or another one is about three seconds nearer. When the node comes into view where it was expected, the way isn't worked out again.\n- Changed the pauses between crafts: the next recipe of the same class no longer waits for your stats to settle when they haven't changed, and after a change of class the run goes on as soon as the new gearset is on.\n- Changed `/prov flag`: with the map flag in another zone, it now says so.\n\n**Bugs Fixed**\n\n- Fixed a bug that ended a trip when no new way to a goal was found, although the way your character was on already led close enough to it.\n- Fixed a bug that made your character walk on along its old way after it stepped off a ledge and came down in the wrong place. It now works out a new way from there, and stops the trip after three misses.\n- Fixed a bug that pressed a greyed out Yes at the door of a house or apartment. The trip now waits until it can be pressed, and says why if it can't go in.\r\n",
+    "Changelog": "**New**\n\n- Added **Simulate** to the Crafting Log and Gathering Log. Try the selected recipe or a supported mining or botany item up to 5,000 times without using materials or GP. Cancelling keeps the trials that finished.\n- Added `/prov simulate` to open the simulator, `/prov simulate 5000` to run a batch and `/prov simulate cancel` to stop it.\n- Added optional hints for manual crafting. They suggest the next action without pressing it.\n\n**Changed**\n\n- Changed how the Crafter handles difficult level 100 expert recipes. It saves CP for the last synthesis and checks for a guaranteed finish before taking another chance. When the planned rotation falls short, it can use actions that may fail. **You can lose materials.** To switch this off, go to Settings → Crafting → Adapt to crafting conditions and turn off **Allow risky actions on expert recipes**. It starts on.\n- Changed the crafting preview to show when a recipe needs a minimum quality. The Crafter checks the parts as well as the finished item, even with HQ turned off.\n- Changed Cosmic Exploration to share charges between parts and final crafts, and to allow more time for difficult expert recipes.\n\n**Bugs Fixed**\n\n- Fixed a bug that could change the next crafting action after you switched off **Adapt to crafting conditions** while Provenance was planning.\n- Fixed a bug that could make Cosmic Exploration expect gold from a past Material Miracle result with condition adjustments switched off.\n- Fixed a bug that could let a run carry on after the game failed to confirm a crafting action. If Provenance hands control back, finish the craft yourself and check your bags before restarting.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -129,13 +129,13 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.62.0.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.62.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.62.0/latest.zip",
+    "AssemblyVersion": "0.62.1.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.62.1/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.62.1/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1798516787
+    "LastUpdate": 1798626109
   },
   {
     "Author": "alizea1337",
