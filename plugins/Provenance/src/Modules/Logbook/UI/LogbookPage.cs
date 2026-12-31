@@ -347,8 +347,14 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         using var setting = Ui.Setting(L("Gathering log"), L("Choose Miner, Botanist or both."));
         if (Ui.Collecting) return;
         var jobs = Enum.IsDefined(Config.LogbookGatheringJobs) ? (int)Config.LogbookGatheringJobs : 0;
-        if (!Ui.Choice("##logbookGatherers", [L("Both"), L("Miner"), L("Botanist")], ref jobs,
-                Run.Active ? L("Stop Logbook before changing jobs.") : null)) return;
+        string[] labels = [L("Both"), L("Miner"), L("Botanist")];
+        if (Run.Active)
+        {
+            Ui.Text(labels[jobs]);
+            Ui.Wrapped(L("Stop Logbook before changing jobs."), Palette.TextMuted);
+            return;
+        }
+        if (!Ui.Choice("##logbookGatherers", labels, ref jobs)) return;
         ResetList();
         OnFramework(() =>
         {
