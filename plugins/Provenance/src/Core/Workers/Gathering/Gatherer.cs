@@ -119,6 +119,7 @@ internal sealed unsafe class Gatherer
     private (ulong Id, GatheringSpot Spot)? liveDestination;
     /// <summary>The air check of the trip under way (one per trip to a spot; see <see cref="CheckFromAir"/>).</summary>
     private AirCheck? air;
+    private TimedLanding? timedLanding;
     /// <summary>Since when the object table has been usable on this trip's side of the last loading screen; null while it isn't.</summary>
     private DateTime? airSettledSince;
     private DateTime airLastLook;
@@ -803,9 +804,8 @@ internal sealed unsafe class Gatherer
         return site.CanVisit(me?.HomeWorld.RowId ?? 0, me?.CurrentWorld.RowId ?? 0);
     }
 
-    private bool WindowAvailable(GatherPoint p, DateTimeOffset now) => visit is { } v
-        ? v.OpensAt > now || Eorzea.IsUp(p.Mask, now)
-        : TimedWindows.Wait(p.TerritoryId, p.BaseId, p.Mask, now) == TimeSpan.Zero;
+    private bool WindowAvailable(GatherPoint p, DateTimeOffset now)
+        => visit?.OpensAt > now || TimedWindows.Wait(p.TerritoryId, p.BaseId, p.Mask, now) == TimeSpan.Zero;
 
     /// <summary>
     /// Leaves a timed node whose window closed on the way or between its spots, and chooses again: what's up now
@@ -907,6 +907,7 @@ internal sealed unsafe class Gatherer
         var range = AntEggLedge.IsNode(spot.Point, spot.At) ? AntEggLedge.HandoffRange : 2.8f;
         // An ordinary node (stood beside, not at a recorded stand) is left from a varied spot on the side the trip comes from.
         air = null;
+        timedLanding = null;
         var item = Catalog.ItemName(current!.Value.ItemId);
         if (onArrival.FromArrival)
             DebugLog.Write("gather", $"spot chosen again on arrival in zone {node.TerritoryId}: "
@@ -951,7 +952,7 @@ internal sealed unsafe class Gatherer
                         && (includeSkipped || !skipNodes.TryGetValue(o.GameObjectId, out var until) || now >= until));
     }
 
-    private bool ConfirmEmptySite => node is { OncePerWindow: true } && visit == null;
+    private bool ConfirmEmptySite => node is { OncePerWindow: true };
 
     private void TravelTick(IGameObject me)
     {
@@ -996,6 +997,25 @@ internal sealed unsafe class Gatherer
             return;
         }
         var live = LiveNode();
+        if (visit != null && node.Timed)
+        {
+            var now = DateTime.UtcNow;
+            timedLanding ??= new TimedLanding(spot.At, now);
+            var ready = ObjectsReady(node.TerritoryId) && (live != null ||
+                GatherActions.HasStatus(GatherActions.Prospect(node.ClassJobId).Status) &&
+                (!node.OncePerWindow || GatherActions.HasStatus(GatherActions.Truth(node.ClassJobId).Status)));
+            var age = AirCheck.WindowAge(node.Mask, schedule);
+            switch (timedLanding.Observe(now, GameState.AreaLoads.Sequence, me.Position, ready, live != null, age))
+            {
+                case SpotArrival.WaitForNode:
+                    Status = L("Waiting to check the node again");
+                    Wait(0.25);
+                    return;
+                case SpotArrival.Unreachable:
+                    Fail(L("Couldn't check the timed node. Check your gathering actions and try again."));
+                    return;
+            }
+        }
         LogRangeSample(me, live);
         if (ConfirmEmptySite)
         {
@@ -1044,6 +1064,14 @@ internal sealed unsafe class Gatherer
         Go(Step.Approach);
     }
 
+    private static bool ObjectsReady(uint territory)
+    {
+        var c = Services.Condition;
+        return Services.ClientState.TerritoryType == territory && !GameState.AreaLoads.Loading
+            && !c[ConditionFlag.BetweenAreas] && !c[ConditionFlag.BetweenAreas51]
+            && !c[ConditionFlag.OccupiedInCutSceneEvent] && !c[ConditionFlag.WatchingCutscene] && !c[ConditionFlag.WatchingCutscene78];
+    }
+
     /// <summary>
     /// While a trip to a spot is under way, calls the spot empty from the object table once the character is near it and no node
     /// of the group shows (see <see cref="AirCheck"/>), so the run skips it without landing. Every doubt (loading, cutscene,
@@ -1052,11 +1080,8 @@ internal sealed unsafe class Gatherer
     private void CheckFromAir(IGameObject me)
     {
         if (!core.Config.Run.CheckNodesFromTheAir || node == null || area != null || visit != null || liveDestination != null) return;
-        var c = Services.Condition;
         var now = DateTime.UtcNow;
-        var usable = Services.ClientState.TerritoryType == node.TerritoryId && !GameState.AreaLoads.Loading
-            && !c[ConditionFlag.BetweenAreas] && !c[ConditionFlag.BetweenAreas51]
-            && !c[ConditionFlag.OccupiedInCutSceneEvent] && !c[ConditionFlag.WatchingCutscene] && !c[ConditionFlag.WatchingCutscene78];
+        var usable = ObjectsReady(node.TerritoryId);
         // Frames the worker skipped (a loading screen, a pause) mean the table was not watched: start the settling over.
         if (!usable || airLoads != GameState.AreaLoads.Sequence || now - airLastLook > TimeSpan.FromSeconds(1)) airSettledSince = null;
         airLoads = GameState.AreaLoads.Sequence;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Provenance.Core.Logic.Gathering;
 using Provenance.Modules.Logbook.Logic;
 using Xunit;
 
@@ -28,6 +29,48 @@ public sealed class GatheringLogTests
         Assert.Equal((17u, 16u), (both[2].JobId, both[2].OtherJobId));
         var scan = new LogScan(miners).Advance(96, e => e.Id == 13)!;
         Assert.Equal((2, 1, 11u), (scan.Total, scan.Completed, Assert.Single(scan.Missing).Id));
+    }
+
+    [Fact]
+    public void A_second_discovery_at_a_spent_node_waits_for_the_next_window_or_uses_another_site()
+    {
+        // Fireheart Cobalt and Brashgold Ore share point 32987, open at 02–04 and 14–16 ET.
+        var now = DateTimeOffset.UnixEpoch.AddSeconds(400);
+        var site = new GatheringSite(681, 813, Vector3.Zero, 10, true, (3u << 2) | (3u << 14), 16);
+        var other = site with { BaseId = 682, TravelSeconds = 25 };
+        var windows = new TimedNodeWindows();
+        windows.SetCharacter(10, 30);
+        windows.Harvested(site.Territory, site.BaseId, site.Mask, now);
+        Assert.Equal(other, GatheringRoute.Pick([site, other], now, windows: windows)?.Site);
+        var next = GatheringRoute.Pick([site, other], now, new HashSet<uint> { other.BaseId }, windows);
+        Assert.Equal(DateTimeOffset.UnixEpoch.AddSeconds(2450), next?.OpensAt);
+        Assert.Equal(DateTimeOffset.UnixEpoch.AddSeconds(2440), next?.DepartsAt);
+        Assert.Null(GatheringRoute.Pick([site], now.AddSeconds(2050), windows: windows)?.OpensAt);
+        windows.SetCharacter(20, 30);
+        Assert.Null(GatheringRoute.Pick([site], now, windows: windows)?.OpensAt);
+    }
+
+    [Fact]
+    public void An_empty_sweep_waits_for_confirmation_without_extending_the_window()
+    {
+        var site = new GatheringSite(683, 816, Vector3.Zero, 4, true, 1);
+        var windows = new TimedNodeWindows();
+        var now = DateTimeOffset.UnixEpoch.AddSeconds(35);
+        Assert.False(windows.RetryAfterSweep(site.Territory, site.BaseId, site.Mask, now));
+        Assert.Equal(now.AddSeconds(30), GatheringRoute.Pick([site], now, windows: windows)?.OpensAt);
+        Assert.Equal(DateTimeOffset.UnixEpoch.AddSeconds(175), GatheringRoute.Pick([site], now.AddSeconds(30), windows: windows)?.ClosesAt);
+        Assert.True(windows.RetryAfterSweep(site.Territory, site.BaseId, site.Mask, now.AddSeconds(30)));
+        Assert.Equal(DateTimeOffset.UnixEpoch.AddMinutes(70), GatheringRoute.Pick([site], now.AddSeconds(31), windows: windows)?.OpensAt);
+    }
+
+    [Fact]
+    public void A_late_confirmation_needs_enough_time_to_open_the_node()
+    {
+        var site = new GatheringSite(683, 816, Vector3.Zero, 3, true, 1);
+        var windows = new TimedNodeWindows();
+        var now = DateTimeOffset.UnixEpoch.AddSeconds(141);
+        windows.RetryAfterSweep(site.Territory, site.BaseId, site.Mask, now);
+        Assert.Equal(DateTimeOffset.UnixEpoch.AddMinutes(70), GatheringRoute.Pick([site], now, windows: windows)?.OpensAt);
     }
 
     [Fact]

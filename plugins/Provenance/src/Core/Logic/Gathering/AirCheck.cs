@@ -5,6 +5,26 @@ using Provenance.Core.Logic.Timing;
 
 namespace Provenance.Core.Logic.Gathering;
 
+/// <summary>A timed visit can land before the node appears. Only a settled absence in range counts.</summary>
+internal sealed class TimedLanding(Vector3 spot, DateTime started)
+{
+    private readonly AirCheck check = new([spot]);
+    private DateTime? since;
+    private DateTime last;
+    private uint load;
+
+    public SpotArrival Observe(DateTime now, uint sequence, Vector3 position, bool ready, bool visible, TimeSpan? windowAge)
+    {
+        if (ready && visible) return SpotArrival.Approach;
+        if (!ready || sequence != load || now - last > TimeSpan.FromSeconds(1)) since = null;
+        load = sequence;
+        last = now;
+        if (ready) since ??= now;
+        if (check.Observe(position, false, now - since, windowAge) == AirVerdict.Empty) return SpotArrival.Empty;
+        return now - started >= TimeSpan.FromSeconds(45) ? SpotArrival.Unreachable : SpotArrival.WaitForNode;
+    }
+}
+
 /// <summary>What the object table says about a node from where the character is.</summary>
 internal enum AirVerdict
 {

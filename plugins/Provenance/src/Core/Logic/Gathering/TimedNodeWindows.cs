@@ -42,6 +42,10 @@ internal sealed class TimedNodeWindows
         return true;
     }
 
+    // A survey can look ahead without expiring the current character's actual cooldown.
+    public DateTimeOffset? DeferredUntil(uint territory, uint group, uint mask)
+        => resumeAt.TryGetValue((territory, group, mask), out var resume) ? resume : null;
+
     public TimeSpan? Wait(uint territory, uint group, uint mask, DateTimeOffset now)
     {
         var key = (territory, group, mask);
