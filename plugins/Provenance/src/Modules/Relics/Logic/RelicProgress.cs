@@ -12,6 +12,7 @@ internal sealed record RelicNeeds(RelicStage Stage, bool MissingTool, IReadOnlyL
     int CraftsAtBestRating, int MaterialScrips)
 {
     internal IReadOnlyList<(RelicPurchase Offer, int Short)> Materials { get; init; } = [];
+    internal IReadOnlyList<DiademRequest> Diadem { get; init; } = [];
 }
 
 /// <summary>One reading for all classes. Accepted maps a quest to the class that took it.</summary>
@@ -22,6 +23,7 @@ internal sealed record RelicReading(IReadOnlySet<uint> Completed, IReadOnlyDicti
     IReadOnlySet<uint>? CompletedUpgrades = null)
 {
     internal LegacyAccount? Legacy { get; init; }
+    internal IReadOnlySet<uint>? Inspected { get; init; }
 }
 
 internal abstract record RelicReason
@@ -116,7 +118,10 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
     public int? Balance { get; init; }
     public string? BaseProblem { get; init; }
     public string? ClassProblem { get; init; }
-    public DiademRequest? Trip { get; init; }
+    // The stage estimate works with automation off. Only a fresh production preview can order a trip.
+    internal IReadOnlyList<DiademRequest>? ProductionTrips { get; init; }
+    internal IReadOnlyList<DiademRequest> Diadem => ProductionTrips ?? Next?.Diadem ?? [];
+    public DiademRequest? Trip => ProductionProblems.Count == 0 && ProductionTrips is [var first, ..] ? first : null;
     public Plan? ProductionPlan { get; init; }
     public RunWork ProductionWork => ProductionPlan?.Count(Supply.Fish) > 0 ? RunWork.Fishing : RunWork.None;
     public IReadOnlyList<string> ProductionProblems { get; init; } = [];
@@ -213,7 +218,7 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
         CanStart && consent.CanStart && Next!.Stage == consent.Next!.Stage
         && Plan!.Coffer == consent.Plan!.Coffer && Plan.UpdatesGearset == consent.Plan.UpdatesGearset
         && Orders.SequenceEqual(consent.Orders) && Plan.Purchase == consent.Plan.Purchase && CheckStorage == consent.CheckStorage
-        && Unapproved(prior).SequenceEqual(consent.Unapproved(prior));
+        && Diadem.SequenceEqual(consent.Diadem) && Unapproved(prior).SequenceEqual(consent.Unapproved(prior));
 
     private IEnumerable<RelicOrder> Unapproved(RelicApproval? prior) =>
         Purchases.Where(p => prior?.Allows(p.Item, p.Count, p.Price) != true);
@@ -227,6 +232,8 @@ internal sealed record RelicStatus(RelicNeeds? Next, IReadOnlyList<RelicReason> 
         var text = RelicExchange.Consent(previous, itemName(stage.Tool));
         if (Plan!.Coffer != 0)
             text = CofferNotice(itemName(Plan.Coffer), job, previous) + "\n" + text;
+        foreach (var request in Diadem)
+            text += "\n" + RelicSupply.Describe(request, itemName);
         foreach (var (item, count, price) in Purchases)
             text += "\n" + L($"Planned purchase of {count:N0} × {itemName(item)} for {(long)count * price:N0} gil.");
         return continuing ? PurchaseReminder + "\n" + text : text;
@@ -329,7 +336,7 @@ internal static class RelicProgress
             && reading.CompletedStages?.GetValueOrDefault(line.ClassJob) is > 0 and var earned && earned <= line.Stages.Count)
             firstStage = line.Stages.FirstOrDefault(s => s.Number <= earned && s.StoryGates.Any(q => MissingGate(s, q)))
                 ?.Number ?? earned + 1;
-        var next = Next(line.Stages, reading.Held, reading.Collectables, firstStage);
+        var next = Next(line.Stages, reading.Held, reading.Collectables, firstStage, reading.Inspected);
         if (next == null) return new(null, []);
 
         var missing = new List<RelicReason>();
@@ -408,7 +415,7 @@ internal static class RelicProgress
 
     /// <summary>Use the exact tools held for one class. A replica or another class's quest completion cannot count.</summary>
     public static RelicNeeds? Next(IReadOnlyList<RelicStage> stages, IReadOnlyDictionary<uint, int> held,
-        IReadOnlyList<RatedItem> collectables, int firstStage = 1)
+        IReadOnlyList<RatedItem> collectables, int firstStage = 1, IReadOnlySet<uint>? inspected = null)
     {
         var completed = stages.Where(s => held.GetValueOrDefault(s.Tool) > 0).Select(s => s.Number).DefaultIfEmpty().Max();
         var next = stages.Where(s => s.Number > completed && s.Number >= firstStage).MinBy(s => s.Number);
@@ -419,14 +426,23 @@ internal static class RelicProgress
         int crafts = 0, scrips = 0;
         var sky = next.Series == RelicSeries.Skysteel;
         var supplies = new List<(RelicPurchase, int)>();
+        var diadem = new List<DiademRequest>();
+        var approved = new Dictionary<uint, int>();
         var remaining = new Dictionary<uint, int>();
         foreach (var need in missing)
         {
+            // A direct barter already deducted both finished parts and free raw materials.
+            if (sky && need.ToProduce > 0 && need.Component.Barter is { Diadem: true } raw)
+                diadem.Add(new(raw.Item, need.ToProduce, MainHand: next.RequiredTool));
             var recipe = sky ? need.Component.CraftingRecipe
                 : need.Component.Sources is [var source] ? source.Recipe : null;
             if (recipe == null) continue;
             var count = AtBestRating(need);
             crafts += count;
+            if (sky && inspected != null)
+                foreach (var ingredient in recipe.Ingredients)
+                    if (inspected.Contains(ingredient.ItemId))
+                        approved[ingredient.ItemId] = approved.GetValueOrDefault(ingredient.ItemId) + count * ingredient.Amount;
             if (recipe.SelectMaterial is not { } material) continue;
             // Splendorous estimates each collectable independently, without a list of materials to bring.
             if (!sky)
@@ -442,7 +458,12 @@ internal static class RelicProgress
             if (shortfall > 0) supplies.Add((material, shortfall));
             scrips += shortfall * material.Cost;
         }
-        return new(next, held.GetValueOrDefault(next.Previous) <= 0, missing, crafts, scrips) { Materials = supplies };
+        foreach (var (item, count) in approved)
+        {
+            var shortfall = count - held.GetValueOrDefault(item);
+            if (shortfall > 0) diadem.Add(new(item, shortfall, Inspected: true));
+        }
+        return new(next, held.GetValueOrDefault(next.Previous) <= 0, missing, crafts, scrips) { Materials = supplies, Diadem = diadem };
     }
 
     private static int AtBestRating(RelicShortfall need)

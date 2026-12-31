@@ -51,15 +51,15 @@ internal sealed partial class RelicRun
         var problems = new List<string>();
         if (status.GilBait is { } bait && !core.Config.Fishing.BuyBait)
             problems.Add(L($"You need at least {bait.Short} more × {ItemName(bait.Item)}. Allow extra bait for missed catches."));
-        DiademRequest? trip = null;
+        var trips = new List<DiademRequest>();
         bool SuppliedSeparately(PlanLine line)
         {
             if (status.Work?.Buying(line.ItemId) == true) return true;
             if (Selected is not { } data || RelicSupply.Need(stage, line, data.Inspected) is not { } request)
                 return false;
+            trips.Add(request);
             if (RelicSupply.Preflight(core.DiademSupply, request, ItemName(request.ItemId)) is { } reason)
                 problems.Add(reason);
-            else trip ??= request;
             return true;
         }
         if (RelicProduction.Preview(core, plan, used, SuppliedSeparately, stage.Series == RelicSeries.Skysteel)
@@ -70,7 +70,7 @@ internal sealed partial class RelicRun
         problems.AddRange(preview.Problems);
         return status.WithProduction(preview.Plan, problems,
             core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun, spent, current?.VendorQuotes, current?.ApprovedOrders)
-            with { Trip = trip };
+            with { ProductionTrips = trips };
     }
 
     private RelicSupply? supply;

@@ -36,6 +36,10 @@ internal sealed class RelicSupply(IDiademSupply supply, IActivity owner, DiademR
     internal static string? Preflight(IDiademSupply supply, DiademRequest request, string item) =>
         supply.Refusal(request) is { } why ? L($"Bring {request.Count:N0} more × {item} yourself. {why}") : null;
 
+    internal static string Describe(DiademRequest request, Func<uint, string> itemName) => request.Inspected
+        ? L($"The Diadem · {request.Count:N0} more × {itemName(request.ItemId)} after inspection.")
+        : L($"The Diadem · {request.Count:N0} more × {itemName(request.ItemId)}.");
+
     internal static DiademRequest? Need(RelicStage stage, PlanLine line, IReadOnlySet<uint> inspected)
     {
         if (line.Remaining <= 0) return null;

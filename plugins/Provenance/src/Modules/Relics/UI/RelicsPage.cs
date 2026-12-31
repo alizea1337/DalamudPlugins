@@ -436,6 +436,8 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
             foreach (var (offer, count) in next.Materials)
                 Ui.Note(FontAwesomeIcon.Box, Palette.TextMuted,
                     L($"For crafting, bring {count:N0} × {catalog.ItemName(offer.Item)}. At the exchange this costs {count * offer.Cost:N0} {catalog.ItemNamePlural(offer.Currency)}."));
+            foreach (var request in status.Diadem)
+                Ui.Note(FontAwesomeIcon.Box, Palette.Text, RelicSupply.Describe(request, catalog.ItemName));
         }
         if (status.GilBait is { } bait && (!Settings.AllowExchange || !Settings.MakeMissingItems || Config.Fishing.BuyBait))
             DrawReason(bait, catalog, relics, job, false, status);
@@ -449,8 +451,6 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         }
         if (!Settings.AllowExchange || status.Next == null) return;
         if (problem != null) Ui.Note(FontAwesomeIcon.Lock, Palette.Warn, problem);
-        if (status.Trip is { } trip)
-            Ui.Note(FontAwesomeIcon.Box, Palette.Text, L($"The Diadem · {trip.Count:N0} more × {catalog.ItemName(trip.ItemId)}."));
         foreach (var reason in status.ProductionProblems) Ui.Note(FontAwesomeIcon.Lock, Palette.Warn, reason);
         if (why != null && why != problem && !status.ProductionProblems.Contains(why))
             Ui.Note(FontAwesomeIcon.Clock, Palette.TextMuted, why);
@@ -793,7 +793,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                 var stock = L($"{catalog.ItemName(need.Component.Item)} · {held} of {need.Component.Quantity} on you.");
                 var trader = relics.Vendors[status.Next!.Stage.Trader];
                 var more = need.Component.Barter is { } barter
-                    ? need.ToProduce == 0 ? L($"Exchange your materials with {trader} for the remaining {need.ToHandIn}.")
+                    ? need.ToProduce == 0 || barter.Diadem ? L($"Exchange your materials with {trader} for the remaining {need.ToHandIn}.")
                         : L($"You need {need.ToProduce:N0} more × {catalog.ItemName(barter.Item)} to exchange with {trader}.")
                     : need.Component.Hq ? L($"You need {need.ToProduce} more in high quality.")
                     : convert == 0 ? L($"You need {need.ToProduce} more.")
