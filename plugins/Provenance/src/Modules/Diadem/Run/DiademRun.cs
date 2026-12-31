@@ -125,6 +125,8 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         if (Crossing)
             access.PauseArrival(now, DiademWindows.Ready && Services.PlayerState.ContentId == character
                 ? Services.ClientState.TerritoryType : 0u);
+        else if (step == Step.Gather && DiademAccess.Inside && Services.PlayerState.ContentId == character)
+            gatherer.ObserveNode();
         tool?.Pause(now);
     }
 

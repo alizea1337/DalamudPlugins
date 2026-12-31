@@ -395,13 +395,13 @@ internal sealed unsafe class Gatherer
         return departure;
     }
 
-    public static LeaveGathering LeaveNode(GatheringDeparture departure, DateTimeOffset now)
+    public static LeaveGathering LeaveNode(GatheringDeparture departure, DateTimeOffset now, bool observeOnly = false)
     {
         var c = Services.Condition;
         var readable = Services.Framework.IsInFrameworkUpdateThread && Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded
             && Services.Objects.LocalPlayer is { IsDead: false } && !c[ConditionFlag.BetweenAreas] && !c[ConditionFlag.BetweenAreas51]
             && !c[ConditionFlag.LoggingOut];
-        var safe = readable && !c[ConditionFlag.ExecutingGatheringAction] && !Scene.Busy;
+        var safe = !observeOnly && readable && !c[ConditionFlag.ExecutingGatheringAction] && !Scene.Busy;
         var action = departure.Next(now, safe, readable && c[ConditionFlag.Gathering], readable && Interact.IsOpen("Gathering"),
             readable && Interact.IsOpen("GatheringMasterpiece"), readable ? Services.Targets.Target?.GameObjectId : null, readable);
         if (action == LeaveGathering.CloseCollectable) Interact.Close("GatheringMasterpiece");

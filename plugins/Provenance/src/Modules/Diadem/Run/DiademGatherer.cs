@@ -162,6 +162,9 @@ internal sealed class DiademGatherer(CoreContext core)
 
     public void ObserveNode()
     {
+        // Once the quota is met, departure holds the interaction. A window that closes during
+        // a scene must not lend its confirmation to the next window, even at the same node.
+        if (departure != null) { TickDeparture(observeOnly: true); return; }
         land?.ObserveNode();
         if (land is { OwnsNode: true, NodeWindowOpen: true }) sawNode = true;
     }
@@ -321,16 +324,19 @@ internal sealed class DiademGatherer(CoreContext core)
 
     private void TickRelease()
     {
-        if (DateTime.UtcNow < augerSettled) return;
-        if (departure != null)
-        {
-            var action = Gatherer.LeaveNode(departure, DateTimeOffset.UtcNow);
-            if (action == LeaveGathering.NeedsReview) { SafetyStop = true; Failure = GatheringDeparture.ManualClose; stopping = true; }
-            if (action is not (LeaveGathering.Done or LeaveGathering.NeedsReview)) return;
-            departure = null;
-        }
+        if (DateTime.UtcNow < augerSettled || !TickDeparture(observeOnly: false)) return;
         if (rod is { Idle: false }) { rod.Tick(); return; }
         FinishRelease();
+    }
+
+    private bool TickDeparture(bool observeOnly)
+    {
+        if (departure == null) return true;
+        var action = Gatherer.LeaveNode(departure, DateTimeOffset.UtcNow, observeOnly);
+        if (action == LeaveGathering.NeedsReview) { SafetyStop = true; Failure = GatheringDeparture.ManualClose; stopping = true; }
+        if (action is not (LeaveGathering.Done or LeaveGathering.NeedsReview)) return false;
+        departure = null;
+        return true;
     }
 
     private void FinishRelease()
