@@ -117,7 +117,15 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
             if (step == Step.Gather && DiademAccess.Inside) gatherer.ObserveNode();
             if (CheckTool(now, scene: true) && Crossing) UpdateAccess(now, observeOnly: true);
         }
-        else tool?.Pause(now);
+        else PauseForLoad(now);
+    }
+
+    private void PauseForLoad(DateTime now)
+    {
+        if (Crossing)
+            access.PauseArrival(now, DiademWindows.Ready && Services.PlayerState.ContentId == character
+                ? Services.ClientState.TerritoryType : 0u);
+        tool?.Pause(now);
     }
 
     public string? Start(DiademRequest? request = null)
@@ -225,7 +233,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
             Services.ClientState.TerritoryType == 0 || GameState.CurrentJob == 0 || !Stock.BagsReady())
         {
             ingredient?.OwnerWaiting(now);
-            tool?.Pause(now);
+            PauseForLoad(now);
             if (loadingBy == default) loadingBy = now + DiademOrder.LoadLimit;
             if (now >= loadingBy) Stop(L("The area did not finish loading."), true, true);
             return;

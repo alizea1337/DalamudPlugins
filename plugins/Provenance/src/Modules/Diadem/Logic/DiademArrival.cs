@@ -12,6 +12,14 @@ internal sealed class DiademArrival
     private DateTime last;
     public bool Seen => seenAt.HasValue;
 
+    // The owner withholds ticks while bags, job or player data load. A known destination still counts,
+    // but no part of an unavailable frame counts towards the two seconds of stable objects.
+    public void Pause(DateTime now, DateTime deadline, bool atDestination)
+    {
+        area.Ready(default, loading: true, now);
+        if (atDestination && now < deadline) seenAt ??= now;
+    }
+
     public Result Observe(DateTime now, DateTime deadline, (uint Territory, uint Load) current, uint destination,
         bool busy, bool boundByDuty)
     {
@@ -19,7 +27,7 @@ internal sealed class DiademArrival
         // A hosted trip can still see the player while the game clears the territory between frames.
         if (current.Territory == 0)
         {
-            area.Ready(current, loading: true, now);
+            Pause(now, deadline, atDestination: false);
             return Result.Settling;
         }
         if (current.Territory != destination) return Seen ? Result.Changed : Result.Travelling;

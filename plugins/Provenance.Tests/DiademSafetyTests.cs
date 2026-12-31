@@ -60,6 +60,42 @@ public class DiademSafetyTests
         Assert.Equal(DiademArrival.Result.TimedOut, stuck.Observe(by, by, (0, 1), destination, true, false));
     }
 
+    [Theory]
+    [InlineData(939)]
+    [InlineData(886)]
+    public void A_withheld_frame_restarts_settling_without_losing_the_destination_or_extending_its_limit(uint destination)
+    {
+        var arrival = new DiademArrival();
+        var by = Now + DiademOrder.LoadLimit;
+        DiademArrival.Result Frame(int s) => arrival.Observe(Now.AddSeconds(s), by, (destination, 2),
+            destination, busy: false, boundByDuty: destination == 939);
+
+        Assert.Equal(DiademArrival.Result.Settling, Frame(118));
+        arrival.Pause(Now.AddSeconds(119), by, atDestination: false);
+        Assert.True(arrival.Seen);
+        Assert.Equal(DiademArrival.Result.Settling, Frame(120));
+        Assert.Equal(DiademArrival.Result.Arrived, Frame(122));
+        arrival.Pause(Now.AddSeconds(177), by, atDestination: true);
+        Assert.Equal(DiademArrival.Result.TimedOut, Frame(178));
+    }
+
+    [Fact]
+    public void The_destination_can_be_seen_before_the_bags_are_ready_but_never_after_the_deadline()
+    {
+        var by = Now + DiademOrder.LoadLimit;
+        var early = new DiademArrival();
+        early.Pause(Now.AddSeconds(118), by, atDestination: true);
+        Assert.True(early.Seen);
+        Assert.Equal(DiademArrival.Result.Settling, early.Observe(Now.AddSeconds(121), by, (939, 2), 939, false, true));
+        Assert.Equal(DiademArrival.Result.Arrived, early.Observe(Now.AddSeconds(123), by, (939, 2), 939, false, true));
+
+        var late = new DiademArrival();
+        late.Pause(Now.AddSeconds(118), by, atDestination: false);
+        late.Pause(by, by, atDestination: true);
+        Assert.False(late.Seen);
+        Assert.Equal(DiademArrival.Result.TimedOut, late.Observe(Now.AddSeconds(121), by, (939, 2), 939, false, true));
+    }
+
     [Fact]
     public void Arrival_needs_the_expected_territory_and_does_not_restart_registration_after_a_zone_change()
     {

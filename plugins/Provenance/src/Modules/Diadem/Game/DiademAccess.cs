@@ -85,15 +85,20 @@ internal sealed unsafe class DiademAccess
         Status = L("Leaving the Diadem");
     }
 
+    private bool Leaving => step is Step.Exit or Step.Leaving;
+    private uint Destination => Leaving ? Travel.Firmament : Territory;
+
+    public void PauseArrival(DateTime now, uint territory) => arrival.Pause(now, deadline, territory == Destination);
+
     public void Tick(DateTime now, bool observeOnly)
     {
         if (step is Step.Idle or Step.Done or Step.Failed) return;
         if (!DiademWindows.Ready) return; // the owning run bounds unavailable frames
-        var leaving = step is Step.Exit or Step.Leaving;
+        var leaving = Leaving;
         var territory = Services.ClientState.TerritoryType;
         var seen = arrival.Seen;
         var crossing = arrival.Observe(now, deadline, (territory, GameState.AreaLoads.Sequence),
-            leaving ? Travel.Firmament : Territory, observeOnly || QuestSteps.InCutscene || Scene.Busy, DiademWindows.InDuty);
+            Destination, observeOnly || QuestSteps.InCutscene || Scene.Busy, DiademWindows.InDuty);
         if (!seen && arrival.Seen)
             DebugLog.Write("diadem", $"[{step}] reached territory {territory}, load {GameState.AreaLoads.Sequence}, duty flag {DiademWindows.InDuty}, scene {Scene.Busy || QuestSteps.InCutscene}");
         if (crossing == DiademArrival.Result.Settling)
