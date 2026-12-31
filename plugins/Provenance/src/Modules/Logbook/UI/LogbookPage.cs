@@ -113,8 +113,9 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         Ui.Heading(L("Logbook"), Vistas == null ? L("Fill missing crafting, gathering and fishing entries or choose a Hunting Log target.")
             : L("Fill missing crafting, gathering and fishing entries, choose a Hunting Log target or visit a vista."));
         ImGui.Dummy(new Vector2(0, 2 * s));
-        if (Ui.Collecting) { DrawOptions(width); return; }
-        if (Ui.Segmented("Logbook logs", Tabs, ref tab, MathF.Min(width, (Vistas == null ? 580 : 720) * s))) ResetList();
+        if (Ui.Collecting) { DrawGatheringJobs(); DrawOptions(width); return; }
+        using (Ui.Anchor(LogTabs))
+            if (Ui.Segmented("Logbook logs", Tabs, ref tab, MathF.Min(width, (Vistas == null ? 580 : 720) * s))) ResetList();
         ImGui.Dummy(new Vector2(0, 2 * s));
         if (OnVistas)
         {
@@ -337,6 +338,27 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
 
     // ------------------------------------------------------------------ progress and jobs
 
+    private static Ui.SettingRef LogTabs => new(L("Logbook"));
+
+    private void DrawGatheringJobs()
+    {
+        using var visible = Ui.Reveal(Selected == LogKind.Gathering, LogTabs, L("Select Gathering to choose your gathering class."));
+        if (!visible) return;
+        using var setting = Ui.Setting(L("Gathering log"), L("Choose Miner, Botanist or both."));
+        if (Ui.Collecting) return;
+        var jobs = Enum.IsDefined(Config.LogbookGatheringJobs) ? (int)Config.LogbookGatheringJobs : 0;
+        if (!Ui.Choice("##logbookGatherers", [L("Both"), L("Miner"), L("Botanist")], ref jobs,
+                Run.Active ? L("Stop Logbook before changing jobs.") : null)) return;
+        ResetList();
+        OnFramework(() =>
+        {
+            if (Run.Active) return;
+            Config.LogbookGatheringJobs = (GatheringLogJobs)jobs;
+            Config.Save();
+            module.Rescan(LogKind.Gathering);
+        });
+    }
+
     private void DrawProgress(LogProgress? snapshot, float width)
     {
         var s = Ui.S;
@@ -347,22 +369,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
             LogKind.Gathering => L("Gathering log"),
             _ => L("Fish Guide, rod and spearfishing"),
         });
-        if (Selected == LogKind.Gathering)
-        {
-            var jobs = Enum.IsDefined(Config.LogbookGatheringJobs) ? (int)Config.LogbookGatheringJobs : 0;
-            if (Ui.Choice("##logbookGatherers", [L("Both"), L("Miner"), L("Botanist")], ref jobs,
-                    Run.Active ? L("Stop Logbook before changing jobs.") : null))
-            {
-                ResetList();
-                OnFramework(() =>
-                {
-                    if (Run.Active) return;
-                    Config.LogbookGatheringJobs = (GatheringLogJobs)jobs;
-                    Config.Save();
-                    module.Rescan(LogKind.Gathering);
-                });
-            }
-        }
+        DrawGatheringJobs();
         if (snapshot == null || snapshot.Total == 0)
         {
             Ui.Wrapped(!module.LoggedIn ? L("Log in to see your progress.") : snapshot == null ? L("Reading your log…") : L("The game has supplied no entries for this log."));
