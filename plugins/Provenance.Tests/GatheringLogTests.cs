@@ -10,6 +10,19 @@ namespace Provenance.Tests;
 public sealed class GatheringLogTests
 {
     [Fact]
+    public void The_idle_compact_card_and_its_Start_button_follow_the_selected_log_without_old_counts()
+    {
+        var miner = GatheringLogJobs.Miner;
+        var both = GatheringLogJobs.Both;
+        Assert.Equal((LogKind.Gathering, false), LogJobs.Compact(LogKind.Gathering, LogKind.Crafting, false, miner, both));
+        Assert.Equal((LogKind.Gathering, false), LogJobs.Compact(LogKind.Gathering, LogKind.Gathering, false, miner, both));
+        Assert.Equal((LogKind.Gathering, true), LogJobs.Compact(LogKind.Gathering, LogKind.Gathering, false, miner, miner));
+        Assert.Equal((LogKind.Crafting, true), LogJobs.Compact(LogKind.Gathering, LogKind.Crafting, true, miner, both));
+        Assert.Equal((LogKind.Gathering, true), LogJobs.Compact(LogKind.Fishing, LogKind.Gathering, true, miner, miner));
+        Assert.Equal((LogKind.Fishing, true), LogJobs.Compact(null, LogKind.Fishing, false, miner, both));
+    }
+
+    [Fact]
     public void The_gathering_job_limits_both_the_log_and_the_sites_for_a_shared_discovery()
     {
         var ore = new GatheringDiscovery(11, 101, 2, "Ore", 101, 0, 0, false);

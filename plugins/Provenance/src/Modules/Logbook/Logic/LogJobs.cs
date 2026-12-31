@@ -10,9 +10,17 @@ internal readonly record struct JobTally(uint JobId, int Total, int Missing, int
     public bool Complete => Total > 0 && Completed == Total;
 }
 
-/// <summary>The crafting log by job: which jobs' logs a run works through, and how far along each one is.</summary>
+/// <summary>The selected log and jobs, and progress on each crafter.</summary>
 internal static class LogJobs
 {
+    // Sightseeing is another activity. Keep the last Logbook selection while its tab is open.
+    public static (LogKind Kind, bool SameRun) Compact(LogKind? selected, LogKind run, bool active,
+        GatheringLogJobs picked, GatheringLogJobs started)
+    {
+        var kind = active ? run : selected ?? run;
+        return (kind, active || kind == run && (kind != LogKind.Gathering || picked == started));
+    }
+
     /// <summary>The crafter jobs (Carpenter to Culinarian), in the game's order.</summary>
     public static readonly uint[] Crafters = [8, 9, 10, 11, 12, 13, 14, 15];
 
