@@ -9,6 +9,28 @@ namespace Provenance.Tests;
 public sealed class GatheringLogTests
 {
     [Fact]
+    public void The_gathering_job_limits_both_the_log_and_the_sites_for_a_shared_discovery()
+    {
+        var ore = new GatheringDiscovery(11, 101, 2, "Ore", 101, 0, 0, false);
+        var leaf = new GatheringDiscovery(12, 102, 3, "Leaf", 102, 0, 0, false);
+        var shard = new GatheringDiscovery(13, 2, 1, "Fire Shard", 2, 0, 0, false);
+        var book = new GatheringBook([(0, 0, ore), (80, 0, leaf), (80, 0, shard), (0, 0, shard)]);
+
+        var miners = book.ForJobs(GatheringLogJobs.Miner);
+        Assert.Collection(miners, e => Assert.Equal(11u, e.Id), e => Assert.Equal(13u, e.Id));
+        Assert.All(miners, e => Assert.Equal((16u, 0u), (e.JobId, e.OtherJobId)));
+        var botanists = book.ForJobs(GatheringLogJobs.Botanist);
+        Assert.Collection(botanists, e => Assert.Equal(12u, e.Id), e => Assert.Equal(13u, e.Id));
+        Assert.All(botanists, e => Assert.Equal((17u, 0u), (e.JobId, e.OtherJobId)));
+
+        var both = book.ForJobs(default);
+        Assert.Equal(3, both.Count);
+        Assert.Equal((17u, 16u), (both[2].JobId, both[2].OtherJobId));
+        var scan = new LogScan(miners).Advance(96, e => e.Id == 13)!;
+        Assert.Equal((2, 1, 11u), (scan.Total, scan.Completed, Assert.Single(scan.Missing).Id));
+    }
+
+    [Fact]
     public void Reaching_the_precise_end_of_a_window_waits_for_the_next_opening()
     {
         var now = DateTimeOffset.UnixEpoch.AddTicks(5_000);

@@ -344,9 +344,25 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         using (Ui.F.Strong.Push()) Ui.Text(Selected switch
         {
             LogKind.Crafting => L("Crafting log"),
-            LogKind.Gathering => L("Gathering log, Miner and Botanist"),
+            LogKind.Gathering => L("Gathering log"),
             _ => L("Fish Guide, rod and spearfishing"),
         });
+        if (Selected == LogKind.Gathering)
+        {
+            var jobs = Enum.IsDefined(Config.LogbookGatheringJobs) ? (int)Config.LogbookGatheringJobs : 0;
+            if (Ui.Choice("##logbookGatherers", [L("Both"), L("Miner"), L("Botanist")], ref jobs,
+                    Run.Active ? L("Stop Logbook before changing jobs.") : null))
+            {
+                ResetList();
+                OnFramework(() =>
+                {
+                    if (Run.Active) return;
+                    Config.LogbookGatheringJobs = (GatheringLogJobs)jobs;
+                    Config.Save();
+                    module.Rescan(LogKind.Gathering);
+                });
+            }
+        }
         if (snapshot == null || snapshot.Total == 0)
         {
             Ui.Wrapped(!module.LoggedIn ? L("Log in to see your progress.") : snapshot == null ? L("Reading your log…") : L("The game has supplied no entries for this log."));

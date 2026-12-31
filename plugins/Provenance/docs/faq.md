@@ -604,6 +604,12 @@ item or bringing it out of storage does not earn that record. Logbook can use ma
 If two crafters have recipes for the same item, each recipe earns its own check mark. A shared Miner and
 Botanist discovery counts once.
 
+### Can I fill the Gathering Log with just one job?
+
+Choose **Miner** or **Botanist** on **Logbook** → **Gathering**. The count, missing entries and
+run follow your choice. For a shared entry, the run uses only the job you picked. **Both** is
+the default and lets the run choose either job. Stop the run before changing jobs.
+
 ### How do I work on the Hunting Log?
 
 Choose a class or your Grand Company on the **Hunting Log** tab. It shows the current rank and the

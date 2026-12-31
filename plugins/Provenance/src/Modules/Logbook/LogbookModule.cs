@@ -100,6 +100,7 @@ internal sealed class LogbookModule : IModule, IFrameObserver
     /// <summary>Reads a log again at the next look (its entries changed, e.g. voyages left out).</summary>
     public void Rescan(LogKind kind)
     {
+        snapshots.Remove(kind);
         readAfter.Remove(kind);
         if (scanning == kind) scan = null;
     }

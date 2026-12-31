@@ -38,7 +38,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
 
     public static CatalogPart GameData => CatalogPart.Of(GatheringBookReader.Read);
 
-    public IReadOnlyList<LogEntry> Entries(GameCatalog catalog) => catalog.Part<GatheringBook>().Entries;
+    public IReadOnlyList<LogEntry> Entries(GameCatalog catalog) => catalog.Part<GatheringBook>().ForJobs(core.Config.LogbookGatheringJobs);
 
     public string Status { get; private set; } = "";
     public bool Finished { get; private set; } = true;

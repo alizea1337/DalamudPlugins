@@ -39,6 +39,7 @@ public sealed class Configuration : IPluginConfiguration
     public bool ChatUpdates { get; set; } = true;
     /// <summary>The crafter jobs (ClassJob rows) whose crafting logs Logbook works through; empty: all of them.</summary>
     public List<uint> LogbookCraftJobs { get; set; } = new();
+    public Modules.Logbook.Logic.GatheringLogJobs LogbookGatheringJobs { get; set; }
     /// <summary>The fishing log leaves out the catches only an Ocean Fishing voyage gives (count, list and run).</summary>
     public bool LogbookLeaveOutVoyages { get; set; }
     public Modules.Ocean.OceanSettings Ocean { get; set; } = new();
