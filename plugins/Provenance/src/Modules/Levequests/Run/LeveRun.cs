@@ -68,6 +68,9 @@ internal sealed unsafe class LeveRun : IActivity
     private List<PickedStack> picks = new();
     /// <summary>Per slot this run picked in the current hand-over window: the picker's reading (an unlinked copy is safe, what else it listed).</summary>
     private readonly Dictionary<int, PickerChoice> pickedHere = new();
+    private HandOverWindow handOver = new(0);
+    private string fillWait = "";
+    private FillAction? fillAction;
     /// <summary>This run talked to the leve's recipient in this visit: only then is a hand-over window its own.</summary>
     private bool talkedToRecipient;
     /// <summary>"Decide later." was taken for an adopted leve short of its next set: once the talk is over, the set is made.</summary>
@@ -511,6 +514,12 @@ internal sealed unsafe class LeveRun : IActivity
         }
         // A stop already waits for production to end its action: the deadline doesn't stop it twice.
         if (guard.Expired(now) && stopAfterAction == null) { TimedOut(); return; }
+        // Check even during the delay after a press. A later Request can ask for the very same items.
+        if (phase == Phase.Fill && !handOver.Owns(Interact.VisibleWindow("Request")))
+        {
+            Stop(L("The hand-over window closed or changed. Check your journal before continuing."), true);
+            return;
+        }
         if (now < waitUntil) return;
         switch (phase)
         {
@@ -593,6 +602,8 @@ internal sealed unsafe class LeveRun : IActivity
             Phase.Confirm => L("The journal didn't show the leve in time after accepting. Check your journal, then press Continue."),
             Phase.Leave => L("The conversation at the counter didn't end."),
             Phase.TalkRecipient => L("The recipient's hand-over window didn't open."),
+            Phase.Fill when fillAction == FillAction.WaitForClose => L("Close the open item list, then press Continue."),
+            Phase.Fill when fillAction is FillAction.WaitForList or FillAction.Pick => L("The item list didn't load. Close the hand-over window, then press Continue."),
             Phase.Fill => L("The hand-over window couldn't be filled in time."),
             Phase.Handed => L("The bags didn't show the set handed in. Check your bags, then press Continue."),
             Phase.Reward => RewardForPlayer(),
@@ -1139,13 +1150,7 @@ internal sealed unsafe class LeveRun : IActivity
 
     private void TickTalkRecipient()
     {
-        if (Interact.Ready("Request") != null)
-        {
-            if (!talkedToRecipient) { Stop(L("A hand-over window Provenance didn't open is up. Close it, then press Continue."), true); return; }
-            ContinueResolved();
-            Enter(Phase.Fill, TalkLimit, L("Filling the hand-over window"));
-            return;
-        }
+        if (StartFill()) return;
         if (Scene.Busy) return;
         if (UnknownQuestion("recipient talk")) return;
         if (Interact.Menu() is { Count: > 0 } menu)
@@ -1183,16 +1188,33 @@ internal sealed unsafe class LeveRun : IActivity
         }
     }
 
+    private bool StartFill()
+    {
+        var request = Interact.Ready("Request");
+        if (request == null) return false;
+        if (!talkedToRecipient) { Stop(L("A hand-over window Provenance didn't open is up. Close it, then press Continue."), true); return true; }
+        handOver = new HandOverWindow(request->Id);
+        fillWait = "initialising";
+        fillAction = null;
+        ContinueResolved();
+        Enter(Phase.Fill, TalkLimit, L("Filling the hand-over window"));
+        // As with quests, allow the request and its agent to populate before the first press.
+        Wait(0.6);
+        return true;
+    }
+
     private void TickFill()
     {
-        if (Scene.Busy) return;
+        fillAction = null;
+        if (Scene.Busy) { fillWait = "scene busy"; return; }
         if (UnknownQuestion("hand-over window")) return;
         var state = Mine!;
         var leve = entry!.Info;
-        var asked = LeveGame.Requested();
+        var asked = LeveGame.Requested(out fillWait);
         if (asked == null) return;
         // Exactly the set's slots, item by item and count by count; anything else isn't this leve's window.
-        if (asked.Count != leve.Slots.Count || asked.Zip(leve.Slots).Any(p => p.First.ItemId != p.Second.ItemId || p.First.Count != p.Second.Count))
+        if (asked.Count != leve.Slots.Count || asked.Zip(leve.Slots).Any(p => p.First.ItemId != p.Second.ItemId || p.First.Count != p.Second.Count)
+            || picks.Count != 0 && !asked.Select(s => s.HighQuality).SequenceEqual(askedHq))
         {
             Note($"[!] hand-over window asks [{string.Join(",", asked.Select(a => $"{a.ItemId}x{a.Count}{(a.HighQuality ? "HQ" : "")}"))}]");
             Stop(L("The hand-over window asks for different items than the leve. Nothing was handed in."), true);
@@ -1200,6 +1222,7 @@ internal sealed unsafe class LeveRun : IActivity
         }
         // Slots as the window asks for them (a high-quality wish counts).
         var slots = asked;
+        fillWait = "reading main bags";
         if (picks.Count == 0 && !PickSet(slots)) return;
 
         // Fill the next slot from its picked stack: at most two presses per slot action. A slot the game (or the player)
@@ -1210,16 +1233,18 @@ internal sealed unsafe class LeveRun : IActivity
             var staged = LeveGame.StagedAt(i);
             fill.Add(new FillSlot(staged != null, pickedHere.ContainsKey(i), staged is { } st && StagedItem.LinksTo(Staged(st), Picked(picks[i]))));
         }
-        if (HandOverFill.NextSlot(fill) is var at and >= 0)
+        var at = HandOverFill.NextSlot(fill);
+        fillAction = LeveGame.NextAction(handOver, at, out fillWait);
+        if (fillAction is FillAction.WaitForList or FillAction.WaitForClose) return;
+        if (at >= 0)
         {
             var pick = picks[at];
             if (fill[at].Staged && prefilled.Add(at) && LeveGame.StagedAt(at) is { } earlier)
                 Note($"slot {at}: already filled ({earlier.ItemId}x{earlier.Count}{(earlier.Hq ? " HQ" : "")} linked {earlier.Linked} {earlier.Bag}/{earlier.BagSlot}) with a stack the run didn't choose; picking the chosen one");
-            if (Interact.IsOpen("ContextIconMenu"))
+            if (fillAction == FillAction.Pick)
             {
-                if (LeveGame.PickerSlot != at) return;
                 if (!May($"pick {at}")) return;
-                if (!LeveGame.PickStack(pick, out var choice, out var why))
+                if (!LeveGame.PickStack(handOver, pick, out var choice, out var why))
                 {
                     // Not ready yet: nothing was fired, nothing counts.
                     if (why.Length == 0) return;
@@ -1229,15 +1254,21 @@ internal sealed unsafe class LeveRun : IActivity
                 }
                 Fired($"pick {at}");
                 pickedHere[at] = choice;
+                Note($"slot {at}: chose entry {choice.At} of {choice.Tally.Entries}");
                 Wait(0.4);
                 return;
             }
             // One open in flight at a time: the next is fired only after the picker had its 3 s to appear.
             if (!May($"open {at}")) return;
-            if (LeveGame.OpenPicker(at)) Fired($"open {at}");
+            if (LeveGame.OpenPicker(handOver, at))
+            {
+                Fired($"open {at}");
+                Note($"slot {at}: opened item list");
+            }
             Wait(0.4);
             return;
         }
+        fillWait = "waiting for hand-over button";
         if (Interact.IsOpen("ContextIconMenu") || !ItemRequest.CanHandOver) return;
 
         // Every slot filled: check each staged item is the stack picked for it, then the stacks once more.
@@ -1271,13 +1302,14 @@ internal sealed unsafe class LeveRun : IActivity
             }
         }
         var set = SetCounts(leve);
+        fillWait = "reading bag counts before hand-over";
         if (LeveGame.Counts(set.Keys) is not { } before) return;
         if (!May("hand over", 1)) return;
         state.BeginHandIn(before);
         core.Config.Save();
         gilBefore = LeveGame.Gil();
         Step($"handing in set {state.ConfirmedSets + 1} of leve {state.Leve}: {string.Join(", ", picks.Select(p => $"slot {p.Slot} {p.ItemId}{(p.Hq ? " HQ" : "")} x{p.Count} from {p.Bag}/{p.BagSlot}"))}");
-        if (!ItemRequest.HandOver())
+        if (!handOver.Owns(Interact.VisibleWindow("Request")) || Interact.IsOpen("ContextIconMenu") || !ItemRequest.HandOver())
         {
             // Nothing was pressed: undone, and saved once with the stop.
             state.Clear();
@@ -1428,13 +1460,7 @@ internal sealed unsafe class LeveRun : IActivity
     {
         var state = Mine!;
         if (LeveDone(state)) return;
-        if (Interact.Ready("Request") != null)
-        {
-            if (!talkedToRecipient) { Stop(L("A hand-over window Provenance didn't open is up. Close it, then press Continue."), true); return; }
-            ContinueResolved();
-            Enter(Phase.Fill, TalkLimit, L("Filling the hand-over window"));
-            return;
-        }
+        if (StartFill()) return;
         if (Scene.Busy) return;
         if (UnknownQuestion("after the set")) return;
         if (Interact.IsOpen("JournalResult")) { Enter(Phase.Reward, RewardLimit, L("Waiting for the reward")); return; }
@@ -1625,6 +1651,7 @@ internal sealed unsafe class LeveRun : IActivity
             state.StopReason = reason ?? L("Stopped.");
             core.Config.Save();
         }
+        if (phase == Phase.Fill) Note($"hand-over: {fillWait}, {pickedHere.Count} chosen, {prefilled.Count} pre-filled");
         Step($"stopped in {phase}: {(problem ? "problem" : "by request")}");
         End(reason ?? L("Stopped."), problem);
     }

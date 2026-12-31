@@ -1,0 +1,27 @@
+namespace Provenance.Modules.Levequests.Logic;
+
+internal enum FillAction { Open, WaitForList, Pick, WaitForClose, CheckOffer }
+
+/// <summary>One visit to Request. A visible menu is not evidence that we opened it.
+/// Press limits and the deadline for the whole visit belong to the run's phase guard.</summary>
+internal sealed class HandOverWindow(ushort id)
+{
+    private int opened = -1;
+
+    public bool Owns(ushort current) => id != 0 && current == id;
+
+    public static bool RequestReady(int displayed, int requested, int capacity)
+        => requested > 0 && requested <= capacity && requested == displayed;
+
+    /// <summary>Record only callbacks actually sent. Never reuse a choice while the old list is closing.</summary>
+    public void Opened(int slot) => opened = slot;
+    public void Picked() => opened = -1;
+
+    public FillAction Next(int slot, bool visible, int selected, int options, int capacity)
+    {
+        if (!visible) return slot < 0 ? FillAction.CheckOffer : FillAction.Open;
+        if (slot < 0 || opened != slot) return FillAction.WaitForClose;
+        // The signed count can still be zero when the menu becomes visible. Never index a partial list.
+        return selected == slot && options > 0 && options <= capacity ? FillAction.Pick : FillAction.WaitForList;
+    }
+}

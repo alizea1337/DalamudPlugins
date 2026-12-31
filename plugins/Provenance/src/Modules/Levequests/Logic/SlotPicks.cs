@@ -214,7 +214,7 @@ internal static class PickerScan
             if (e.Symbolic) symbolic++;
             else if (!e.MainBag) outside++;
             else if (e.Protected) locked++;
-            if (!e.Symbolic && e.Bag == pick.Bag && e.Slot == pick.BagSlot) at = i;
+            else if (e.Bag == pick.Bag && e.Slot == pick.BagSlot) at = i;
         }
         var safe = unreadable == 0 && symbolic == 0 && outside == 0 && locked == 0;
         return new PickerChoice(at, safe, new PickerTally(entries.Count, unreadable, same, other, outside, locked, symbolic));

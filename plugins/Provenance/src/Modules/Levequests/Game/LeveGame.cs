@@ -185,19 +185,30 @@ internal static unsafe class LeveGame
     // ------------------------------------------------------------------ hand-over window
 
     /// <summary>What the hand-over window asks for, slot by slot (item, count, high quality only), or null when it isn't open.</summary>
-    public static List<LeveSlot>? Requested()
+    public static List<LeveSlot>? Requested(out string waiting)
     {
-        if (Interact.Ready("Request") == null) return null;
+        waiting = "request or trade agent not ready";
+        var request = (AddonRequest*)Interact.Ready("Request");
+        if (request == null) return null;
         var ui = UIState.Instance();
         var trade = AgentNpcTrade.Instance();
         if (ui == null || trade == null || !trade->IsAgentActive()) return null;
-        var requests = ui->NpcTrade.Requests;
-        var slots = new List<LeveSlot>();
+        ref var requests = ref ui->NpcTrade.Requests;
+        if (!HandOverWindow.RequestReady(request->EntryCount, requests.Count, requests.Items.Length))
+        {
+            waiting = $"request entries {request->EntryCount}, trade entries {requests.Count}";
+            return null;
+        }
+        var slots = new List<LeveSlot>(requests.Count);
         for (var i = 0; i < requests.Count; i++)
         {
             ref readonly var asked = ref requests.Items[i];
-            if (asked.WantCollectible) return null;
-            slots.Add(new LeveSlot(asked.ItemId, (int)asked.RequiredQuantity, asked.WantHQ));
+            if (asked.WantCollectible || asked.ItemId == 0 || asked.RequiredQuantity <= 0)
+            {
+                waiting = $"request slot {i}: {asked.ItemId}x{asked.RequiredQuantity}, collectable {asked.WantCollectible}";
+                return null;
+            }
+            slots.Add(new LeveSlot(asked.ItemId, asked.RequiredQuantity, asked.WantHQ));
         }
         return slots;
     }
@@ -222,14 +233,27 @@ internal static unsafe class LeveGame
         return new Staged(source->ItemId, source->Quantity, source->IsHighQuality(), true, bag, (short)item->LinkedItemSlot);
     }
 
-    /// <summary>The slot whose picker is open (-1: none).</summary>
-    public static int PickerSlot => AgentNpcTrade.Instance() is var t && t != null ? t->SelectedTurnInSlot : -1;
+    public static FillAction NextAction(HandOverWindow window, int slot, out string waiting)
+    {
+        var trade = AgentNpcTrade.Instance();
+        if (trade == null || !trade->IsAgentActive())
+        {
+            waiting = "trade agent unavailable";
+            return FillAction.WaitForList;
+        }
+        var action = window.Next(slot, Interact.IsOpen("ContextIconMenu"), trade->SelectedTurnInSlot,
+            trade->SelectedTurnInSlotItemOptions, trade->SelectedTurnInSlotItemOptionValues.Length);
+        waiting = $"{action}: slot {slot}, selected {trade->SelectedTurnInSlot}, options {trade->SelectedTurnInSlotItemOptions}";
+        return action;
+    }
 
     /// <summary>Opens a slot's item picker. Only while the game isn't busy.</summary>
-    public static bool OpenPicker(int slot)
+    public static bool OpenPicker(HandOverWindow window, int slot)
     {
-        if (Scene.Busy || Interact.Ready("Request") is var request && request == null) return false;
+        var request = Interact.Ready("Request");
+        if (Scene.Busy || request == null || !window.Owns(request->Id) || Interact.IsOpen("ContextIconMenu")) return false;
         Callback.Fire(request, false, OpenPickerValue, slot, 0, 0);
+        window.Opened(slot);
         return true;
     }
 
@@ -238,16 +262,17 @@ internal static unsafe class LeveGame
     /// <paramref name="choice"/> says whether an unlinked copy staged for it can only stand for an eligible stack
     /// (<see cref="PickerScan.Find"/>) and what else the picker listed, for the debug log.
     /// </summary>
-    public static bool PickStack(PickedStack pick, out PickerChoice choice, out string why)
+    public static bool PickStack(HandOverWindow window, PickedStack pick, out PickerChoice choice, out string why)
     {
         why = "";
         choice = default;
-        if (Scene.Busy) return false;
+        if (Scene.Busy || !window.Owns(Interact.VisibleWindow("Request"))) return false;
         var menu = Interact.Ready("ContextIconMenu");
         var trade = AgentNpcTrade.Instance();
         var gearsets = RaptureGearsetModule.Instance();
-        if (menu == null || trade == null || gearsets == null || trade->SelectedTurnInSlot != pick.Slot) return false;
-        var options = Math.Min((int)trade->SelectedTurnInSlotItemOptions, 140);
+        if (menu == null || trade == null || gearsets == null || !trade->IsAgentActive()) return false;
+        var options = trade->SelectedTurnInSlotItemOptions;
+        if (window.Next(pick.Slot, true, trade->SelectedTurnInSlot, options, trade->SelectedTurnInSlotItemOptionValues.Length) != FillAction.Pick) return false;
         var entries = new List<PickerEntry?>(options);
         for (var i = 0; i < options; i++)
         {
@@ -260,11 +285,12 @@ internal static unsafe class LeveGame
                 : new PickerEntry(item->ItemId, item->IsHighQuality(), false, item->Container is >= InventoryType.Inventory1 and <= InventoryType.Inventory4,
                     !Unprotected(item, gearsets), (int)item->Container, item->Slot));
         }
-        // Entries past the ones read can't be checked: as an unreadable entry, they make an unlinked copy unsafe.
-        if (trade->SelectedTurnInSlotItemOptions > 140) entries.Add(null);
         choice = PickerScan.Find(entries, new StagedPick(pick.ItemId, pick.Count, pick.Hq, (int)pick.Bag, pick.BagSlot));
+        if (choice.At < 0 && choice.Tally.Unreadable != 0) return false;
         if (choice.At < 0) { why = "the picked stack isn't in the picker"; return false; }
+        if (!StackStill(pick, pick.Count)) { why = "the stack changed while the picker was open"; return false; }
         Callback.Fire(menu, true, PickEntryValue, choice.At, PickerMenuId, 0, 0);
+        window.Picked();
         return true;
     }
 }
