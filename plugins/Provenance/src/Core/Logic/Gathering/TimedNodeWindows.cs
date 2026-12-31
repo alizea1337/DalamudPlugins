@@ -86,7 +86,13 @@ internal sealed class TimedNodeWindows
     {
         var key = (territory, group, mask);
         if (!sweeps.TryGetValue(key, out var sweep) || now >= sweep.Close)
+        {
+            // Logbook may travel before the opening. Count a failed approach against that window,
+            // even though UpFor would be zero right now. Match Eorzea's millisecond clock.
+            if (Eorzea.UntilOpen(mask, now) is { } wait && wait > TimeSpan.Zero)
+                now = now.AddMilliseconds(Math.Round(wait.TotalMilliseconds));
             sweeps[key] = sweep = new(Closing(mask, now));
+        }
         return sweep;
     }
 
