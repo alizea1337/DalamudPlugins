@@ -96,6 +96,31 @@ public class DiademSafetyTests
         Assert.Equal(DiademArrival.Result.TimedOut, late.Observe(Now.AddSeconds(121), by, (939, 2), 939, false, true));
     }
 
+    [Theory]
+    [InlineData(939)]
+    [InlineData(886)]
+    public void Seeing_the_destination_during_a_long_load_preserves_the_full_settling_budget(uint destination)
+    {
+        var by = Now + DiademOrder.LoadLimit;
+        var arrival = new DiademArrival();
+        DiademArrival.Result Frame(int s, bool busy) =>
+            arrival.Observe(Now.AddSeconds(s), by, (destination, 2), destination, busy, destination == 939);
+
+        arrival.Pause(Now.AddSeconds(5), by, atDestination: true);
+        Assert.True(arrival.Seen);
+        arrival.Pause(Now.AddSeconds(119), by, atDestination: false);
+        Assert.Equal(DiademArrival.Result.Settling, Frame(121, true));
+        Assert.Equal(DiademArrival.Result.Settling, Frame(165, false));
+        Assert.Equal(DiademArrival.Result.Arrived, Frame(167, false));
+        Assert.Equal(DiademArrival.Result.TimedOut, Frame(181, true));
+
+        var stuck = new DiademArrival();
+        stuck.Pause(Now.AddSeconds(5), by, atDestination: true);
+        stuck.Pause(Now.AddSeconds(119), by, atDestination: true);
+        Assert.Equal(DiademArrival.Result.TimedOut,
+            stuck.Observe(Now.AddSeconds(125), by, (destination, 2), destination, false, false));
+    }
+
     [Fact]
     public void Arrival_needs_the_expected_territory_and_does_not_restart_registration_after_a_zone_change()
     {

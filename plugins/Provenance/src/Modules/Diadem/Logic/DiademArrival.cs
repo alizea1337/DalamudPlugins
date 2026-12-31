@@ -1,5 +1,6 @@
 using System;
 using Provenance.Core.Logic.Quests;
+using Provenance.Core.Logic.Run;
 
 namespace Provenance.Modules.Diadem.Logic;
 
@@ -8,7 +9,7 @@ internal sealed class DiademArrival
 {
     public enum Result { Travelling, Settling, Arrived, Changed, TimedOut }
     private readonly QuestAreaSettle area = new();
-    private DateTime? seenAt;
+    private DateTime? seenAt, settlingSince;
     private DateTime last;
     public bool Seen => seenAt.HasValue;
 
@@ -23,7 +24,7 @@ internal sealed class DiademArrival
     public Result Observe(DateTime now, DateTime deadline, (uint Territory, uint Load) current, uint destination,
         bool busy, bool boundByDuty)
     {
-        if (Seen ? now - seenAt >= DiademSafety.Bound : now >= deadline) return Result.TimedOut;
+        if (Expired(now, deadline)) return Result.TimedOut;
         // A hosted trip can still see the player while the game clears the territory between frames.
         if (current.Territory == 0)
         {
@@ -32,10 +33,20 @@ internal sealed class DiademArrival
         }
         if (current.Territory != destination) return Seen ? Result.Changed : Result.Travelling;
         seenAt ??= now;
+        settlingSince ??= now;
         // A delegated run may withhold ticks through a scene or a load.
         if (now - last > TimeSpan.FromSeconds(2)) area.Ready(current, loading: true, now);
         last = now;
         var leaving = destination != DiademNodes.CurrentTerritory;
         return area.Ready(current, busy || leaving && boundByDuty, now) ? Result.Arrived : Result.Settling;
+    }
+
+    // The destination can be published before the loading screen clears. Only the first usable
+    // destination frame starts the scene allowance. Neither timer restarts after an interruption.
+    private bool Expired(DateTime now, DateTime deadline)
+    {
+        if (settlingSince is { } ready) return now - ready >= DiademSafety.Bound;
+        if (seenAt is { } seen) return now - seen >= DiademOrder.LoadLimit;
+        return now >= deadline;
     }
 }

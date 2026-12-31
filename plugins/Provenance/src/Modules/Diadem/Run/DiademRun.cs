@@ -124,7 +124,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     private void PauseForLoad(DateTime now)
     {
         if (Crossing)
-            access.PauseArrival(now, DiademWindows.Ready && Services.PlayerState.ContentId == character
+            access.PauseArrival(now, DiademWindows.CharacterLoaded && Services.PlayerState.ContentId == character
                 ? Services.ClientState.TerritoryType : 0u);
         else if (GatheringOrLeavingNode && DiademAccess.Inside && Services.PlayerState.ContentId == character)
             gatherer.ObserveNode();

@@ -353,8 +353,9 @@ internal sealed unsafe class DiademAccess
 
 internal static unsafe class DiademWindows
 {
-    public static bool Ready => Services.Framework.IsInFrameworkUpdateThread && Services.ClientState.IsLoggedIn
-        && Services.PlayerState.IsLoaded && Services.Objects.LocalPlayer != null && !Services.Condition[ConditionFlag.LoggingOut]
+    public static bool CharacterLoaded => Services.Framework.IsInFrameworkUpdateThread && Services.ClientState.IsLoggedIn
+        && Services.PlayerState.IsLoaded && !Services.Condition[ConditionFlag.LoggingOut];
+    public static bool Ready => CharacterLoaded && Services.Objects.LocalPlayer != null
         && !Services.Condition[ConditionFlag.BetweenAreas] && !Services.Condition[ConditionFlag.BetweenAreas51];
     public static bool InDuty => Services.Condition[ConditionFlag.BoundByDuty] || Services.Condition[ConditionFlag.BoundByDuty56]
         || Services.Condition[ConditionFlag.BoundByDuty95];
