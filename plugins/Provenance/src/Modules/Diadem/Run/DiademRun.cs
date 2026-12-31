@@ -109,7 +109,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     void IDiademTrip.OwnerWaiting(DateTime now)
     {
         // The owner withholds the entire trip tick during a scene. Only observe the tool wait.
-        if (DiademWindows.Ready && GameState.CurrentJob != 0 && Scene.Busy && Stock.BagsReady())
+        if (DiademWindows.Ready && Services.PlayerState.ContentId == character && GameState.CurrentJob != 0 && Scene.Busy && Stock.BagsReady())
             CheckTool(now, scene: true);
         else tool?.Pause(now);
     }

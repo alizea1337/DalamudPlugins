@@ -294,6 +294,35 @@ public class SkysteelTests
     }
 
     [Fact]
+    public void A_delegated_trip_survives_a_temporary_missing_character_without_acting_or_restarting()
+    {
+        var source = new Supply();
+        var trip = new RelicSupply(source, new Expedition(), new(31991, 88, true), 0);
+        Assert.Equal(RelicSupply.Traveller.Waiting, trip.CheckCharacter(50, 42, 0, true, true));
+        trip.Tick(50, waiting: true);
+        Assert.Equal(RelicSupply.Traveller.Waiting, trip.CheckCharacter(76000, 42, 0, true, false));
+        trip.Tick(76000, waiting: true);
+        Assert.Equal(DiademResult.Working, trip.Order.Result);
+        Assert.Equal(0, source.Received);
+        Assert.Equal(RelicSupply.Traveller.Waiting, trip.CheckCharacter(77000, 42, 42, true, true));
+        Assert.Equal(RelicSupply.Traveller.Ready, trip.CheckCharacter(78000, 42, 42, true, false));
+        trip.Tick(78000, waiting: false);
+        Assert.Single(source.Requests);
+        Assert.Equal(DiademResult.Done, trip.Order.Result);
+    }
+
+    [Fact]
+    public void A_missing_character_is_bounded_and_never_excuses_a_logout_or_a_different_character()
+    {
+        var trip = new RelicSupply(new Supply(), new Expedition(), new(31991, 88, true), 0);
+        Assert.Equal(RelicSupply.Traveller.Waiting, trip.CheckCharacter(100, 42, 0, true, false));
+        Assert.Equal(RelicSupply.Traveller.Changed, trip.CheckCharacter(200, 42, 99, true, true));
+        Assert.Equal(RelicSupply.Traveller.Changed, trip.CheckCharacter(200, 42, 0, false, true));
+        Assert.Equal(RelicSupply.Traveller.Changed, trip.CheckCharacter(200, 42, 42, false, true));
+        Assert.Equal(RelicSupply.Traveller.TimedOut, trip.CheckCharacter(120100, 42, 0, true, true));
+    }
+
+    [Fact]
     public void StoppingASupplyTripForcesAnImmediateStopAndKeepsTheProblemFlag()
     {
         var source = new Supply();

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
@@ -93,16 +94,28 @@ internal sealed partial class RelicRun
         Enter(Phase.Diadem, supply.Status, RelicGuard.ProductionLimit);
     }
 
+    private RelicSupply.Traveller TripCharacter(RelicSupply trip, long now, ulong who)
+    {
+        var online = Services.ClientState.IsLoggedIn && !Services.Condition[ConditionFlag.LoggingOut]
+            && Services.Objects.LocalPlayer is not { IsDead: true };
+        var loading = who == 0 || QuestSteps.Loading || Services.Objects.LocalPlayer == null || GameState.CurrentJob == 0
+            || Services.ClientState.TerritoryType == 0 || !Stock.BagsReady();
+        return trip.CheckCharacter(now, Character, who, online, loading);
+    }
+
     private void TickTrip(long now)
     {
         var trip = supply!;
+        var traveller = TripCharacter(trip, now, Who);
+        if (traveller == RelicSupply.Traveller.Changed) { Stop(now: true); return; }
+        if (traveller == RelicSupply.Traveller.TimedOut)
+        { Stop(L("The area did not finish loading."), problem: true, now: true); return; }
         if (!CanProduce)
         {
             Stop(L("Making items for relic tools is switched off."));
             return;
         }
-        var loading = QuestSteps.Loading || Services.Objects.LocalPlayer == null || GameState.CurrentJob == 0;
-        trip.Tick(now, loading || Scene.Busy);
+        trip.Tick(now, traveller == RelicSupply.Traveller.Waiting || Scene.Busy);
         Status = trip.Status;
         if (trip.Order.Result == DiademResult.Working) return;
         supply = null;

@@ -11,10 +11,27 @@ namespace Provenance.Modules.Relics.Logic;
 internal sealed class RelicSupply(IDiademSupply supply, IActivity owner, DiademRequest request, long now)
 {
     private readonly long deadline = now + RelicGuard.ProductionLimit;
+    private long? loadBy;
     private bool expired;
     internal uint Item => request.ItemId;
     internal DiademOrder Order { get; } = supply.GatherFor(owner, request);
     internal string Status => expired ? L("The Diadem trip took too long.") : Order.Status;
+
+    internal enum Traveller { Ready, Waiting, Changed, TimedOut }
+
+    // Both the frame observer and the active trip see the temporary zero while the player is loading.
+    internal Traveller CheckCharacter(long at, ulong expected, ulong current, bool connected, bool loading)
+    {
+        if (!connected || expected == 0 || current != 0 && current != expected) return Traveller.Changed;
+        if (at >= loadBy) return Traveller.TimedOut;
+        if (current == 0 || loading)
+        {
+            loadBy ??= at + 120_000;
+            return Traveller.Waiting;
+        }
+        loadBy = null;
+        return Traveller.Ready;
+    }
 
     internal static string? Preflight(IDiademSupply supply, DiademRequest request, string item) =>
         supply.Refusal(request) is { } why ? L($"Bring {request.Count:N0} more × {item} yourself. {why}") : null;
