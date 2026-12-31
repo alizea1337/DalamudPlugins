@@ -41,6 +41,25 @@ public class DiademSafetyTests
         Assert.Equal(DiademArrival.Result.Arrived, Frame(124, false));
     }
 
+    [Theory]
+    [InlineData(939)]
+    [InlineData(886)]
+    public void A_transient_zero_territory_keeps_the_observed_crossing_but_restarts_settling(uint destination)
+    {
+        var arrival = new DiademArrival();
+        var by = Now + DiademOrder.LoadLimit;
+        DiademArrival.Result Frame(int s, uint zone) => arrival.Observe(Now.AddSeconds(s), by, (zone, 2),
+            destination, busy: zone == 0, boundByDuty: destination == 939);
+
+        Assert.Equal(DiademArrival.Result.Settling, Frame(118, destination));
+        Assert.Equal(DiademArrival.Result.Settling, Frame(119, 0));
+        Assert.Equal(DiademArrival.Result.Settling, Frame(120, destination));
+        Assert.Equal(DiademArrival.Result.Arrived, Frame(122, destination));
+        var stuck = new DiademArrival();
+        Assert.Equal(DiademArrival.Result.Settling, stuck.Observe(Now, by, (0, 1), destination, true, false));
+        Assert.Equal(DiademArrival.Result.TimedOut, stuck.Observe(by, by, (0, 1), destination, true, false));
+    }
+
     [Fact]
     public void Arrival_needs_the_expected_territory_and_does_not_restart_registration_after_a_zone_change()
     {

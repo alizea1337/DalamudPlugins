@@ -15,10 +15,15 @@ internal sealed class DiademArrival
     public Result Observe(DateTime now, DateTime deadline, (uint Territory, uint Load) current, uint destination,
         bool busy, bool boundByDuty)
     {
-        if (!Seen && now >= deadline) return Result.TimedOut;
+        if (Seen ? now - seenAt >= DiademSafety.Bound : now >= deadline) return Result.TimedOut;
+        // A hosted trip can still see the player while the game clears the territory between frames.
+        if (current.Territory == 0)
+        {
+            area.Ready(current, loading: true, now);
+            return Result.Settling;
+        }
         if (current.Territory != destination) return Seen ? Result.Changed : Result.Travelling;
         seenAt ??= now;
-        if (now - seenAt >= DiademSafety.Bound) return Result.TimedOut;
         // A delegated run may withhold ticks through a scene or a load.
         if (now - last > TimeSpan.FromSeconds(2)) area.Ready(current, loading: true, now);
         last = now;
