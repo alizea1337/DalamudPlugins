@@ -160,10 +160,16 @@ internal sealed class DiademGatherer(CoreContext core)
         else Gather(goal, catalog.Part<DiademResources>(), now);
     }
 
+    public void ObserveNode()
+    {
+        land?.ObserveNode();
+        if (land is { OwnsNode: true, NodeWindowOpen: true }) sawNode = true;
+    }
+
     private void Gather(DiademTarget goal, DiademResources data, DateTime now)
     {
-        if (Scene.Busy) land?.ObserveNode();
-        if (Scene.Busy || now < augerSettled) return;
+        if (Scene.Busy) { ObserveNode(); return; }
+        if (now < augerSettled) return;
         if (relic != null && !relic.CanGather(Services.ClientState.TerritoryType, GameState.CurrentJob,
             QuestSteps.Accepted(SkysteelRoute.Quest) ? QuestSteps.AcceptJob(SkysteelRoute.Quest) : 0, GameState.Wearing(relic.Tool)))
         {

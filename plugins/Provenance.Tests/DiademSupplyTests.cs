@@ -1,4 +1,5 @@
 using System;
+using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Diadem.Logic;
 using Xunit;
@@ -14,8 +15,10 @@ public class DiademSupplyTests
         public string? Failure { get; set; }
         public int Received { get; set; }
         public bool Crossing { get; set; }
+        public Action<DateTime>? ObserveNode { get; init; }
+        public bool NeedsObservation => Crossing || ObserveNode != null;
         public DateTime? PausedAt { get; private set; }
-        public void OwnerWaiting(DateTime now) => PausedAt = now;
+        public void OwnerWaiting(DateTime now) { PausedAt = now; ObserveNode?.Invoke(now); }
         public void Tick() => Active = false;
         public void Stop(bool now) => Active = !now;
     }
@@ -42,6 +45,26 @@ public class DiademSupplyTests
         new DiademOrder(new(42, 1), ordinary).OwnerWaiting(DateTime.UnixEpoch);
         Assert.Null(ordinary.PausedAt);
         Assert.True(ordinary.Active);
+    }
+
+    [Fact]
+    public void A_hosted_node_can_open_and_close_during_a_scene_without_losing_or_reusing_ownership()
+    {
+        var start = DateTime.UnixEpoch;
+        var click = new GatheringInteraction(42, start);
+        var open = true;
+        var trip = new Trip { ObserveNode = now => click.Observe(now, open, 42) };
+        var order = new DiademOrder(new(31991, 88, Inspected: true), trip);
+        order.OwnerWaiting(start.AddMilliseconds(500));
+        Assert.True(click.Confirmed);
+        order.OwnerWaiting(start.AddSeconds(3));
+        Assert.True(click.Confirmed);
+        open = false;
+        order.OwnerWaiting(start.AddSeconds(4));
+        Assert.False(click.Active);
+        Assert.Equal(NodeAccess.Foreign, click.Observe(start.AddSeconds(5), true, 42));
+        Assert.True(trip.Active);
+        Assert.Equal(DiademResult.Working, order.Result);
     }
 
     [Fact]

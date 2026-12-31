@@ -38,7 +38,7 @@ internal enum DiademResult { Working, Done, Unavailable, Interrupted }
 internal interface IDiademTrip
 {
     bool Active { get; }
-    bool Crossing => false;
+    bool NeedsObservation => false;
     string Status { get; }
     string? Failure { get; }
     bool NeedsReview => false;
@@ -95,7 +95,7 @@ internal sealed class DiademOrder
     public void OwnerWaiting(DateTime now)
     {
         lastTick = now;
-        if (Result != DiademResult.Working || start != null || trip == null || request.MainHand == 0 && !trip.Crossing) return;
+        if (Result != DiademResult.Working || start != null || trip == null || request.MainHand == 0 && !trip.NeedsObservation) return;
         trip.OwnerWaiting(now);
         Check(trip);
     }

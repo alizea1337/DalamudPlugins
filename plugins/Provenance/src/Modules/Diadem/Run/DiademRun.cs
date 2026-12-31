@@ -64,7 +64,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     public string Name => Key;
     public string BusyMessage => L("The Diadem expedition is running.");
     public bool Active => step != Step.Idle;
-    public bool Crossing => step is Step.Enter or Step.Leave;
+    private bool Crossing => step is Step.Enter or Step.Leave;
     public bool Paused => false;
     public bool Working => Active;
     private bool ForSkyward => goal == DiademGoal.Skyward || owner is DiademRun { goal: DiademGoal.Skyward };
@@ -104,6 +104,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     string? IDiademTrip.Failure => Problem ? Status : null;
     bool IDiademTrip.NeedsReview => needsReview;
     bool IDiademTrip.SafetyStop => safetyStop;
+    bool IDiademTrip.NeedsObservation => Crossing || step == Step.Gather;
     int IDiademTrip.Received => approved?.Received ?? GameState.BagCount(selectedItem, false) - rawAtStart;
     void IDiademTrip.Stop(bool now) => Stop(now: now);
     void IDiademTrip.Stop(bool now, bool problem) => Stop(problem: problem, now: now);
@@ -113,6 +114,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         // A scene can span the last seconds of a zone change. Keep observing without driving the queue or Leave menu.
         if (DiademWindows.Ready && Services.PlayerState.ContentId == character && GameState.CurrentJob != 0 && Scene.Busy && Stock.BagsReady())
         {
+            if (step == Step.Gather && DiademAccess.Inside) gatherer.ObserveNode();
             if (CheckTool(now, scene: true) && Crossing) UpdateAccess(now, observeOnly: true);
         }
         else tool?.Pause(now);
