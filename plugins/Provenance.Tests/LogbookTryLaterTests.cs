@@ -1,5 +1,9 @@
 using System;
 using System.Linq;
+using System.Numerics;
+using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Logic.Timing;
 using Provenance.Modules.Logbook.Logic;
 using Xunit;
 
@@ -91,6 +95,44 @@ public partial class LogbookSessionTests
         Frames(run, Now.AddMilliseconds(chosenAfter));
 
         Assert.Equal(timedFirst ? Timed.Id : Near.Id, worker.Starts[0].Id);
+    }
+
+    [Fact]
+    public void Deferring_a_failed_timed_sweep_preserves_the_reason_and_the_session_limit()
+    {
+        var windows = new TimedNodeWindows();
+        var site = new GatherPoint(1, 10, 2, 16, 1, true, Eorzea.Window(0, 400), 0, 0, false, true);
+        var worker = new Worker();
+        var run = Make(worker, Near);
+        var time = DateTimeOffset.UnixEpoch;
+        Frames(run, time);
+        for (var attempt = 1; attempt <= LogSession.TryLaterTimes; ++attempt)
+        {
+            Assert.Equal(attempt, worker.Starts.Count);
+            windows.FailedApproach(site, new(1, Vector3.Zero), time, NoLanding);
+            var sweep = windows.FinishSweep(site, time);
+            Assert.True(sweep.Closed);
+            Assert.Equal(NoLanding, sweep.Failure);
+            Assert.True(windows.Wait(2, 10, site.Mask, time) > TimeSpan.Zero);
+            worker.Failure = sweep.Failure;
+            worker.TryLater = worker.Finished = true;
+            Frames(run, time.AddSeconds(1));
+            Frames(run, time = time.AddMinutes(70));
+        }
+        Assert.Equal(LogSession.TryLaterTimes, worker.Starts.Count);
+        Assert.True(run.Paused);
+        Assert.Equal($"Copper Ore — {NoLanding}", run.Status);
+    }
+
+    [Fact]
+    public void The_first_empty_sweep_and_a_natural_closing_do_not_count_as_failed_visits()
+    {
+        var windows = new TimedNodeWindows();
+        var site = new GatherPoint(1, 10, 2, 16, 1, true, Eorzea.Window(0, 400), 0, 0, false, true);
+        var time = DateTimeOffset.UnixEpoch;
+        Assert.Equal((false, (string?)null), windows.FinishSweep(site, time));
+        Assert.Equal((true, (string?)null), windows.FinishSweep(site, time.AddSeconds(30)));
+        Assert.Equal((false, (string?)null), windows.FinishSweep(site, time.AddMinutes(13)));
     }
 
     [Fact]

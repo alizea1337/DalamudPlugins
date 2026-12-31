@@ -113,6 +113,14 @@ internal sealed class TimedNodeWindows
         sweep.Failure = reason;
     }
 
+    // Exhausting the spots closes a visit only on an approach failure or a second empty sweep.
+    // The first empty sweep gets a short confirmation wait without charging the caller a retry.
+    public (bool Closed, string? Failure) FinishSweep(GatherPoint site, DateTimeOffset now)
+    {
+        if (DeferFailedSweep(site, now) is { } why) return (true, why);
+        return (RetryAfterSweep(site.TerritoryId, site.BaseId, site.Mask, now), null);
+    }
+
     // Called after exhausting the recorded spots. Keep this failure out of the scheduler until a fresh
     // opening, even if the gatherer's normal group cooldown is shorter than the rest of this window.
     public string? DeferFailedSweep(GatherPoint site, DateTimeOffset now)

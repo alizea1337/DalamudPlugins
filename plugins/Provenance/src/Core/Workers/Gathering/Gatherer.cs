@@ -862,17 +862,21 @@ internal sealed unsafe class Gatherer
                 }
                 if (ConfirmEmptySite)
                 {
-                    if (TimedWindows.DeferFailedSweep(node, now) is { } why)
-                    {
-                        GiveUpGroup(why, nextOpening: true);
-                        return;
-                    }
                     if (spots.Count == 0 || node.Mask == Eorzea.AllHours)
                     {
                         GiveUpGroup(L($"Couldn't confirm the spawn spots and next opening for {Catalog.ItemName(current.Value.ItemId)}."));
                         return;
                     }
-                    if (TimedWindows.RetryAfterSweep(node.TerritoryId, node.BaseId, node.Mask, now))
+                    var sweep = TimedWindows.FinishSweep(node, now);
+                    if (sweep.Closed && visit != null)
+                    {
+                        // A pinned visit ends here. Its owner counts retries across visits and can try another group.
+                        FailedItems = TryAgain = [current.Value.ItemId];
+                        Fail(sweep.Failure ?? L($"Could not find an available node for {Catalog.ItemName(current.Value.ItemId)}."));
+                        return;
+                    }
+                    if (sweep.Failure is { } why) { GiveUpGroup(why, nextOpening: true); return; }
+                    if (sweep.Closed)
                         log(L($"No node found at the {Catalog.ItemName(current.Value.ItemId)} spawn spots this window. Trying again at its next opening."), false);
                     Go(Step.Choose);
                     return;
