@@ -68,6 +68,18 @@ internal sealed class TimedNodeWindows
         return retry == null ? wait : $"{wait.TrimEnd('.')}. {retry}";
     }
 
+    // The log can award credit while the gathering action is still ending. Keep the original site,
+    // opening and owner until the handover confirms the node actually closed.
+    public Action? HarvestOnClose(GatherPoint? site, DateTimeOffset? openedAt, bool finalSwing)
+    {
+        if (!finalSwing || site is not { OncePerWindow: true } || openedAt is not { } opened) return null;
+        var who = owner;
+        return () =>
+        {
+            if (owner == who) Harvested(site.TerritoryId, site.BaseId, site.Mask, opened);
+        };
+    }
+
     // At the end of this opening the sheet supplies the next opening, including windows across midnight.
     public void Harvested(uint territory, uint group, uint mask, DateTimeOffset opened)
     {

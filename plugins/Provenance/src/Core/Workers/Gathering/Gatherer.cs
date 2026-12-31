@@ -390,7 +390,8 @@ internal sealed unsafe class Gatherer
     /// <summary>Stops gathering now. Only an interaction this worker sent can claim a window for closing.</summary>
     public GatheringDeparture StopAtNode(DateTimeOffset now, bool landWorker = true)
     {
-        var departure = new GatheringDeparture(now, interaction, landWorker);
+        var onClosed = TimedWindows.HarvestOnClose(node, rareOpenedAt, landWorker && wasOnNode && lastRareSwing && OnNode);
+        var departure = new GatheringDeparture(now, interaction, landWorker, onClosed);
         Stop();
         return departure;
     }

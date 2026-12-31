@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Modules.Logbook.Logic;
 using Xunit;
@@ -61,6 +62,48 @@ public sealed class GatheringLogTests
         Assert.Null(GatheringRoute.Pick([site], now.AddSeconds(2050), windows: windows)?.OpensAt);
         windows.SetCharacter(20, 30);
         Assert.Null(GatheringRoute.Pick([site], now, windows: windows)?.OpensAt);
+    }
+
+    [Fact]
+    public void Credit_before_the_gathering_stance_ends_carries_the_last_swing_into_the_next_survey()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddSeconds(400);
+        var point = new GatherPoint(32987, 681, 813, 16, 80, true, (3u << 2) | (3u << 14), 0, 0, false, true);
+        var site = new GatheringSite(681, 813, Vector3.Zero, 10, true, point.Mask, 16);
+        var windows = new TimedNodeWindows();
+        windows.SetCharacter(10, 30);
+        var click = new GatheringInteraction(31, now);
+        Assert.Equal(NodeAccess.Owned, click.Observe(now, true, 31));
+        var departure = new GatheringDeparture(now, click, onClosed: windows.HarvestOnClose(point, now, finalSwing: true));
+
+        Assert.Equal(LeaveGathering.Wait, departure.Next(now, false, true, true, false, 31));
+        Assert.Null(windows.DeferredUntil(813, 681, point.Mask));
+        Assert.Equal(LeaveGathering.Done, departure.Next(now.AddSeconds(1), true, false, false, false, null));
+        Assert.Equal(DateTimeOffset.UnixEpoch.AddSeconds(2450),
+            GatheringRoute.Pick([site], now.AddSeconds(1), windows: windows)?.OpensAt);
+    }
+
+    [Theory]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, true, false, true)]
+    public void Partial_visits_repeatable_sites_unconfirmed_departures_and_different_worlds_do_not_spend_a_window(
+        bool finalSwing, bool once, bool replaced, bool worldChanged)
+    {
+        var now = DateTimeOffset.UnixEpoch.AddSeconds(400);
+        var point = new GatherPoint(32987, 681, 813, 16, 80, true, 3u << 2, 0, 0, false, once);
+        var windows = new TimedNodeWindows();
+        windows.SetCharacter(10, 30);
+        var click = new GatheringInteraction(31, now);
+        Assert.Equal(NodeAccess.Owned, click.Observe(now, true, 31));
+        var departure = new GatheringDeparture(now, click, onClosed: windows.HarvestOnClose(point, now, finalSwing));
+        if (worldChanged) windows.SetCharacter(10, 31);
+        if (replaced)
+            Assert.Equal(LeaveGathering.NeedsReview, departure.Next(now.AddSeconds(1), true, true, true, false, 32));
+        else
+            Assert.Equal(LeaveGathering.Done, departure.Next(now.AddSeconds(1), true, false, false, false, null));
+        Assert.Null(windows.DeferredUntil(813, 681, point.Mask));
     }
 
     [Fact]
