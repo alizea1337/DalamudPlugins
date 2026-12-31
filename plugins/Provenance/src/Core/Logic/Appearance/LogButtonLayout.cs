@@ -16,11 +16,11 @@ internal static class LogButtonLayout
         var space = target.Anchor;
         if (!space.IsEmpty && target.Window.Contains(space))
         {
-            var button = Centred(space, size);
+            var button = BottomCentre(space, size);
             if (space.Contains(button) && Free(button, area, occupied, gap)) return button;
             if (compactSize > 0)
             {
-                button = Centred(space, new(compactSize));
+                button = BottomCentre(space, new(compactSize));
                 if (space.Contains(button) && Free(button, area, occupied, gap)) return button;
             }
         }
@@ -29,8 +29,8 @@ internal static class LogButtonLayout
         return Place(target.Window, area, size, gap, occupied);
     }
 
-    private static RectangleF Centred(RectangleF space, Vector2 size)
-        => new(space.Left + (space.Width - size.X) / 2, space.Top + (space.Height - size.Y) / 2, size.X, size.Y);
+    private static RectangleF BottomCentre(RectangleF space, Vector2 size)
+        => new(space.Left + (space.Width - size.X) / 2, space.Bottom - size.Y, size.X, size.Y);
 
     public static RectangleF Place(RectangleF window, RectangleF area, Vector2 size, float gap,
         ReadOnlySpan<RectangleF> occupied = default, RectangleF title = default, float compactSize = 0)

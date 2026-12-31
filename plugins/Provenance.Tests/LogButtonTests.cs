@@ -18,6 +18,7 @@ public sealed class LogButtonTests
 
         Assert.Equal(110, button.Width);
         Assert.True(new RectangleF(203, 585, 327, 65).Contains(button));
+        Assert.Equal(649, button.Bottom);
         Assert.InRange(button.Left + button.Width / 2, 365, 369);
         Assert.False(new RectangleF(26, 26, 888, 31).IntersectsWith(button));
     }
@@ -27,7 +28,7 @@ public sealed class LogButtonTests
     [InlineData(1f, 1.5f)]
     [InlineData(1.5f, 1f)]
     [InlineData(2f, 2f)]
-    public void The_button_centres_in_the_remaining_space_when_the_game_and_plugin_scale_independently(float game, float ui)
+    public void The_button_stays_at_the_bottom_centre_when_the_game_and_plugin_scale_independently(float game, float ui)
     {
         var window = new RectangleF(60, 110, 900 * game, 650 * game);
         var space = new RectangleF(60 + 189 * game, 110 + 556 * game, 320 * game, 70 * game);
@@ -37,7 +38,7 @@ public sealed class LogButtonTests
         Assert.True(space.Contains(button));
         Assert.Equal(130 * ui, button.Width);
         Assert.Equal(space.Left + space.Width / 2, button.Left + button.Width / 2, 2);
-        Assert.Equal(space.Top + space.Height / 2, button.Top + button.Height / 2, 2);
+        Assert.Equal(space.Bottom, button.Bottom, 2);
     }
 
     [Fact]
@@ -48,7 +49,7 @@ public sealed class LogButtonTests
         var gathering = new RectangleF(510, 100, 800, 700);
         var button = LogButtonLayout.ForLog(craft, Screen, new(130, 40), 6, [gathering], 40);
 
-        Assert.Equal(new RectangleF(449, 691, 40, 40), button);
+        Assert.Equal(new RectangleF(449, 706, 40, 40), button);
         Assert.False(RectangleF.Inflate(button, 6, 6).IntersectsWith(gathering));
     }
 
