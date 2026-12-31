@@ -85,6 +85,8 @@ internal sealed class DiademGatherer(CoreContext core)
         if (target is not { } goal) return;
         var now = DateTime.UtcNow;
         var busy = BusyFlag();
+        if (busy == null && !releasing && departure == null && land == null && rod == null && Scene.Busy)
+            busy = "scene";
         // A wait is one unbroken run of scene frames; a gap (the run skipped this worker while loading) starts it again.
         if (waitingSince != null && now - lastWait > TimeSpan.FromSeconds(2)) waitingSince = null;
         var verdict = DiademSafety.Classify(Services.Framework.IsInFrameworkUpdateThread && DiademAccess.Inside,

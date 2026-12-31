@@ -126,7 +126,9 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } other) return other;
         if (core.PlaceTest.Running) return L("Finish the trip on the Places page first.");
         if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0
-            || Loading || Services.Objects.LocalPlayer is not { IsDead: false }) return L("Wait for your character to finish loading.");
+            || Loading || Services.ClientState.TerritoryType == 0 || Services.Objects.LocalPlayer is not { IsDead: false }
+            || GameState.CurrentJob == 0) return L("Wait for your character to finish loading.");
+        if (!Stock.BagsReady()) return L("Wait for your bags to finish loading.");
         if (InOtherDuty) return L("Leave your current duty before starting the Diadem expedition.");
         if (Fisher.GearInUse || core.Angler.Active || core.Activities.All.Any(a => a.ReelingIn)) return L("Put away your fishing gear first.");
         if (core.Plans.Catalog is not { } catalog) return L("The game data is still loading.");
@@ -207,12 +209,14 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         if (!Services.ClientState.IsLoggedIn || Services.Condition[ConditionFlag.LoggingOut] ||
             Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != 0 && Services.PlayerState.ContentId != character)
         { Stop(L("The character changed or logged out."), true, true); return; }
-        if (Loading || !Services.PlayerState.IsLoaded || goal == DiademGoal.Skyward && Services.PlayerState.ContentId == 0 || Services.Objects.LocalPlayer == null ||
-            (owner != null || goal == DiademGoal.Skyward && step is not (Step.Choose or Step.Enter)) && !Stock.BagsReady())
+        if (Services.Objects.LocalPlayer is { IsDead: true })
+        { Stop(L("Your character can no longer continue this expedition."), true, true); return; }
+        if (Loading || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0 || Services.Objects.LocalPlayer == null ||
+            Services.ClientState.TerritoryType == 0 || GameState.CurrentJob == 0 || !Stock.BagsReady())
         {
             ingredient?.OwnerWaiting(now);
             tool?.Pause(now);
-            if (loadingBy == default) loadingBy = now.AddMinutes(2);
+            if (loadingBy == default) loadingBy = now + DiademArrival.LoadLimit;
             if (now >= loadingBy) Stop(L("The area did not finish loading."), true, true);
             return;
         }
@@ -220,7 +224,9 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         if (step == Step.Stopping) { WindDown(); return; }
         var minutes = core.Config.Security.MaxRunMinutes;
         if (minutes > 0 && now - started >= TimeSpan.FromMinutes(minutes)) { Stop(L("The expedition reached your run time limit."), owner != null); return; }
-        if ((InOtherDuty && !access.Entering && step != Step.Ingredient) || Services.Objects.LocalPlayer.IsDead)
+        // The duty flags can outlast the return to 886. Access still waits for them to clear there.
+        var returning = step == Step.Leave && Services.ClientState.TerritoryType == Travel.Firmament;
+        if (InOtherDuty && !access.Entering && !returning && step != Step.Ingredient)
         { Stop(L("Your character can no longer continue this expedition."), true, true); return; }
         if (!CheckTool(now)) return;
         if (goal == DiademGoal.Skyward) scoreWeather.Observe(DiademAccess.Inside ? DiademGatherer.CurrentWeather() : 0);

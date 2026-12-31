@@ -9,6 +9,64 @@ public class DiademSafetyTests
     private static readonly DateTime Now = new(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]
+    public void A_late_Diadem_arrival_waits_out_the_opening_scene_before_the_first_worker()
+    {
+        var arrival = new DiademArrival();
+        var by = Now + DiademArrival.LoadLimit;
+        DiademArrival.Result Frame(int s, uint zone, bool busy = false, uint load = 2) =>
+            arrival.Observe(Now.AddSeconds(s), by, (zone, load), 939, busy, boundByDuty: true);
+
+        Assert.Equal(DiademArrival.Result.Travelling, Frame(0, 886));
+        Assert.Equal(DiademArrival.Result.Settling, Frame(76, 939));
+        Assert.True(arrival.Seen);
+        Assert.Equal(DiademArrival.Result.Settling, Frame(77, 939, true));
+        Assert.Equal(DiademArrival.Result.Settling, Frame(81, 939));
+        Assert.Equal(DiademArrival.Result.Settling, Frame(82, 939, load: 3));
+        Assert.Equal(DiademArrival.Result.Settling, Frame(83, 939, load: 3));
+        Assert.Equal(DiademArrival.Result.Arrived, Frame(84, 939, load: 3));
+    }
+
+    [Fact]
+    public void The_Firmament_can_load_before_the_duty_flag_clears()
+    {
+        var arrival = new DiademArrival();
+        var by = Now + DiademArrival.LoadLimit;
+        DiademArrival.Result Frame(int s, bool bound) =>
+            arrival.Observe(Now.AddSeconds(s), by, (886, 1), 886, busy: false, bound);
+
+        Assert.Equal(DiademArrival.Result.Settling, Frame(118, true));
+        Assert.Equal(DiademArrival.Result.Settling, Frame(121, true));
+        Assert.Equal(DiademArrival.Result.Settling, Frame(122, false));
+        Assert.Equal(DiademArrival.Result.Arrived, Frame(124, false));
+    }
+
+    [Fact]
+    public void Arrival_needs_the_expected_territory_and_does_not_restart_registration_after_a_zone_change()
+    {
+        var arrival = new DiademArrival();
+        var by = Now + DiademArrival.LoadLimit;
+        DiademArrival.Result Frame(int s, uint zone) =>
+            arrival.Observe(Now.AddSeconds(s), by, (zone, 1), 939, false, false);
+
+        Assert.Equal(DiademArrival.Result.Travelling, Frame(1, 901));
+        Assert.Equal(DiademArrival.Result.Travelling, Frame(2, 929));
+        Assert.False(arrival.Seen);
+        Assert.Equal(DiademArrival.Result.Settling, Frame(3, 939));
+        Assert.Equal(DiademArrival.Result.Changed, Frame(4, 886));
+    }
+
+    [Fact]
+    public void Loading_and_a_never_ending_opening_scene_each_have_a_hard_limit()
+    {
+        var by = Now + DiademArrival.LoadLimit;
+        var arrival = new DiademArrival();
+        Assert.Equal(DiademArrival.Result.TimedOut, arrival.Observe(by, by, (886, 1), 939, false, false));
+        var scene = new DiademArrival();
+        Assert.Equal(DiademArrival.Result.Settling, scene.Observe(Now, by, (939, 2), 939, true, true));
+        Assert.Equal(DiademArrival.Result.TimedOut, scene.Observe(Now + DiademSafety.Bound, by, (939, 2), 939, true, true));
+    }
+
+    [Fact]
     public void A_scene_right_after_entering_the_Diadem_is_waited_out()
         => Assert.Equal(DiademSafety.Verdict.Wait, DiademSafety.Classify(inside: true, alive: true, loggingOut: false,
             busy: true, Now, waitingSince: null));
