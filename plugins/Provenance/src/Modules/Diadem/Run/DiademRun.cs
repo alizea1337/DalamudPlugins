@@ -64,6 +64,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     public string Name => Key;
     public string BusyMessage => L("The Diadem expedition is running.");
     public bool Active => step != Step.Idle;
+    public bool Crossing => step is Step.Enter or Step.Leave;
     public bool Paused => false;
     public bool Working => Active;
     private bool ForSkyward => goal == DiademGoal.Skyward || owner is DiademRun { goal: DiademGoal.Skyward };
@@ -109,9 +110,11 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
 
     void IDiademTrip.OwnerWaiting(DateTime now)
     {
-        // The owner withholds the entire trip tick during a scene. Only observe the tool wait.
+        // A scene can span the last seconds of a zone change. Keep observing without driving the queue or Leave menu.
         if (DiademWindows.Ready && Services.PlayerState.ContentId == character && GameState.CurrentJob != 0 && Scene.Busy && Stock.BagsReady())
-            CheckTool(now, scene: true);
+        {
+            if (CheckTool(now, scene: true) && Crossing) UpdateAccess(now, observeOnly: true);
+        }
         else tool?.Pause(now);
     }
 
@@ -221,7 +224,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         {
             ingredient?.OwnerWaiting(now);
             tool?.Pause(now);
-            if (loadingBy == default) loadingBy = now + DiademArrival.LoadLimit;
+            if (loadingBy == default) loadingBy = now + DiademOrder.LoadLimit;
             if (now >= loadingBy) Stop(L("The area did not finish loading."), true, true);
             return;
         }
@@ -243,10 +246,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
             case Step.Equip: Equip(now); break;
             case Step.Enter:
             case Step.Leave:
-                access.Tick();
-                Status = access.Status;
-                if (access.Failure is { } why) { ClassFailure(why, access.SafetyStop, review: true); break; }
-                if (!access.Done) break;
+                if (!UpdateAccess(now, observeOnly: false)) break;
                 if (step == Step.Enter && goal == DiademGoal.Skyward) Move(Step.Choose, access.Status);
                 else if (step == Step.Enter && tool != null) PrepareGear();
                 else if (step == Step.Enter) Gather();
@@ -316,6 +316,15 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
                 else RequestScore(ScoreStep.AfterTrade);
                 break;
         }
+    }
+
+    private bool UpdateAccess(DateTime now, bool observeOnly)
+    {
+        access.Tick(now, observeOnly);
+        Status = access.Status;
+        if (access.Failure is not { } why) return access.Done;
+        ClassFailure(why, access.SafetyStop, review: true);
+        return false;
     }
 
     private void ClassFailure(string reason, bool safety = false, bool review = false)

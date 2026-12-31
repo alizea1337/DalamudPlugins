@@ -7,7 +7,6 @@ namespace Provenance.Modules.Diadem.Logic;
 internal sealed class DiademArrival
 {
     public enum Result { Travelling, Settling, Arrived, Changed, TimedOut }
-    public static readonly TimeSpan LoadLimit = TimeSpan.FromMinutes(2);
     private readonly QuestAreaSettle area = new();
     private DateTime? seenAt;
     private DateTime last;

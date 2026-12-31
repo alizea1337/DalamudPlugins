@@ -1,5 +1,6 @@
 using System;
 using Provenance.Core.Logic.Run;
+using Provenance.Modules.Diadem.Logic;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -12,6 +13,7 @@ public class DiademSupplyTests
         public string Status { get; set; } = "trip";
         public string? Failure { get; set; }
         public int Received { get; set; }
+        public bool Crossing { get; set; }
         public DateTime? PausedAt { get; private set; }
         public void OwnerWaiting(DateTime now) => PausedAt = now;
         public void Tick() => Active = false;
@@ -40,6 +42,28 @@ public class DiademSupplyTests
         new DiademOrder(new(42, 1), ordinary).OwnerWaiting(DateTime.UnixEpoch);
         Assert.Null(ordinary.PausedAt);
         Assert.True(ordinary.Active);
+    }
+
+    [Fact]
+    public void An_inspected_order_keeps_watching_arrival_during_a_scene_without_advancing_the_worker()
+    {
+        var trip = new Trip { Crossing = true };
+        var order = new DiademOrder(new(31991, 100, Inspected: true), trip);
+        var arrival = new DiademArrival();
+        var start = DateTime.UnixEpoch;
+        var by = start.AddMinutes(2);
+        order.OwnerWaiting(start.AddSeconds(118));
+        Assert.Equal(start.AddSeconds(118), trip.PausedAt);
+        Assert.Equal(DiademArrival.Result.Settling, arrival.Observe(trip.PausedAt!.Value, by, (939, 4), 939, true, true));
+        Assert.Equal(DiademArrival.Result.Settling, arrival.Observe(start.AddSeconds(123), by, (939, 4), 939, false, true));
+        Assert.Equal(DiademArrival.Result.Arrived, arrival.Observe(start.AddSeconds(125), by, (939, 4), 939, false, true));
+        Assert.True(trip.Active);
+        Assert.Equal(DiademResult.Working, order.Result);
+        trip.Active = false;
+        trip.Failure = "The destination stayed busy.";
+        order.OwnerWaiting(start.AddSeconds(178));
+        Assert.Equal(DiademResult.Unavailable, order.Result);
+        Assert.Equal(trip.Failure, order.Status);
     }
 
     [Fact]

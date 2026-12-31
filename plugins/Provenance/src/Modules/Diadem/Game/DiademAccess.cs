@@ -19,6 +19,7 @@ using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Duties;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Run;
 using Provenance.Modules.Diadem.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -84,16 +85,15 @@ internal sealed unsafe class DiademAccess
         Status = L("Leaving the Diadem");
     }
 
-    public void Tick()
+    public void Tick(DateTime now, bool observeOnly)
     {
         if (step is Step.Idle or Step.Done or Step.Failed) return;
-        var now = DateTime.UtcNow;
         if (!DiademWindows.Ready) return; // the owning run bounds unavailable frames
         var leaving = step is Step.Exit or Step.Leaving;
         var territory = Services.ClientState.TerritoryType;
         var seen = arrival.Seen;
         var crossing = arrival.Observe(now, deadline, (territory, GameState.AreaLoads.Sequence),
-            leaving ? Travel.Firmament : Territory, QuestSteps.InCutscene || Scene.Busy, DiademWindows.InDuty);
+            leaving ? Travel.Firmament : Territory, observeOnly || QuestSteps.InCutscene || Scene.Busy, DiademWindows.InDuty);
         if (!seen && arrival.Seen)
             DebugLog.Write("diadem", $"[{step}] reached territory {territory}, load {GameState.AreaLoads.Sequence}, duty flag {DiademWindows.InDuty}, scene {Scene.Busy || QuestSteps.InCutscene}");
         if (crossing == DiademArrival.Result.Settling)
@@ -114,6 +114,7 @@ internal sealed unsafe class DiademAccess
             Fail(L($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}."));
             return;
         }
+        if (observeOnly) return;
         if (leaving)
         {
             if (!Inside) { Fail(L("The character left the Diadem for another area.")); return; }
@@ -195,7 +196,7 @@ internal sealed unsafe class DiademAccess
             !registration.ClaimClick(queue.PoppedQueueEntry.Id, queue.QueueReadyTimestamp, time)) return;
         MoveIntent.Expect(50, "entering the Diadem");
         new AddonMaster.ContentsFinderConfirm((nint)confirm).Commence();
-        if (step != Step.Entering) deadline = now + DiademArrival.LoadLimit;
+        if (step != Step.Entering) deadline = now + DiademOrder.LoadLimit;
         step = Step.Entering;
         Status = L("Entering the Diadem");
     }
@@ -247,7 +248,7 @@ internal sealed unsafe class DiademAccess
                 ExitLog($"answered Yes to '{question}'");
                 MoveIntent.Expect(50, "returning from the Diadem");
                 step = Step.Leaving;
-                deadline = now + DiademArrival.LoadLimit;
+                deadline = now + DiademOrder.LoadLimit;
                 return;
             case DiademExit.Step.Open:
                 var module = AgentModule.Instance();

@@ -1,4 +1,5 @@
 using System;
+using Provenance.Core.Logic.Run;
 using Provenance.Modules.Diadem.Logic;
 using Xunit;
 
@@ -12,7 +13,7 @@ public class DiademSafetyTests
     public void A_late_Diadem_arrival_waits_out_the_opening_scene_before_the_first_worker()
     {
         var arrival = new DiademArrival();
-        var by = Now + DiademArrival.LoadLimit;
+        var by = Now + DiademOrder.LoadLimit;
         DiademArrival.Result Frame(int s, uint zone, bool busy = false, uint load = 2) =>
             arrival.Observe(Now.AddSeconds(s), by, (zone, load), 939, busy, boundByDuty: true);
 
@@ -30,7 +31,7 @@ public class DiademSafetyTests
     public void The_Firmament_can_load_before_the_duty_flag_clears()
     {
         var arrival = new DiademArrival();
-        var by = Now + DiademArrival.LoadLimit;
+        var by = Now + DiademOrder.LoadLimit;
         DiademArrival.Result Frame(int s, bool bound) =>
             arrival.Observe(Now.AddSeconds(s), by, (886, 1), 886, busy: false, bound);
 
@@ -44,7 +45,7 @@ public class DiademSafetyTests
     public void Arrival_needs_the_expected_territory_and_does_not_restart_registration_after_a_zone_change()
     {
         var arrival = new DiademArrival();
-        var by = Now + DiademArrival.LoadLimit;
+        var by = Now + DiademOrder.LoadLimit;
         DiademArrival.Result Frame(int s, uint zone) =>
             arrival.Observe(Now.AddSeconds(s), by, (zone, 1), 939, false, false);
 
@@ -58,7 +59,7 @@ public class DiademSafetyTests
     [Fact]
     public void Loading_and_a_never_ending_opening_scene_each_have_a_hard_limit()
     {
-        var by = Now + DiademArrival.LoadLimit;
+        var by = Now + DiademOrder.LoadLimit;
         var arrival = new DiademArrival();
         Assert.Equal(DiademArrival.Result.TimedOut, arrival.Observe(by, by, (886, 1), 939, false, false));
         var scene = new DiademArrival();

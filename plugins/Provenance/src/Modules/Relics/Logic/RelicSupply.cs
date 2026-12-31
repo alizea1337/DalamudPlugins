@@ -26,7 +26,7 @@ internal sealed class RelicSupply(IDiademSupply supply, IActivity owner, DiademR
         if (at >= loadBy) return Traveller.TimedOut;
         if (current == 0 || loading)
         {
-            loadBy ??= at + 120_000;
+            loadBy ??= at + (long)DiademOrder.LoadLimit.TotalMilliseconds;
             return Traveller.Waiting;
         }
         loadBy = null;
