@@ -827,7 +827,7 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
         using (Ui.F.Strong.Push()) Ui.Text(Title);
         Ui.Wrapped(L("Missing at the start of this Diadem trip"), Palette.TextMuted);
         foreach (var request in materials)
-            Ui.Note(FontAwesomeIcon.Box, Palette.Text, RelicSupply.Describe(request, catalog.ItemName));
+            Ui.Note(FontAwesomeIcon.Box, Palette.Text, L($"{request.Count} × {catalog.ItemName(request.ItemId)}"));
         if (Ui.LinkButton(L("Open Relics"), Palette.Accent, Icon)) Context.Main.Select(this);
         Ui.EndCard();
     }
