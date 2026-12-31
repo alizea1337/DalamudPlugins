@@ -19,7 +19,7 @@ internal sealed record DiademPick(DiademNode Node, uint Item, Vector3 Position, 
 }
 
 /// <summary>Each of the four ordinary paths has six chains sharing one active step. Harvesting advances that path only.</summary>
-internal sealed class DiademNodes(IReadOnlySet<uint> unconfirmed)
+internal sealed class DiademNodes(IReadOnlySet<uint> unconfirmed, SkysteelRoute? relic = null)
 {
     public const uint CurrentTerritory = 939;
     private readonly Dictionary<int, int> active = new(), previous = new();
@@ -58,8 +58,13 @@ internal sealed class DiademNodes(IReadOnlySet<uint> unconfirmed)
     public DiademPick? Choose(IReadOnlyList<DiademNode> nodes, DiademTarget target, int level, uint weather,
         Vector3 from, Dictionary<uint, Vector3> live)
     {
-        if (Refusal(unconfirmed, target.ItemId) != null || target.Level > level ||
-            target.Weather != 0 && target.Weather != weather) return null;
+        if (target.Level > level || target.Weather != 0 && target.Weather != weather) return null;
+        if (relic != null)
+        {
+            if (target != relic.Target) return null;
+            nodes = relic.Points;
+        }
+        else if (Refusal(unconfirmed, target.ItemId) != null) return null;
         foreach (var point in live.Keys)
         {
             var path = Path(point);
@@ -67,10 +72,10 @@ internal sealed class DiademNodes(IReadOnlySet<uint> unconfirmed)
         }
         (int Rank, float Distance) best = (int.MaxValue, float.MaxValue);
         DiademPick? result = null;
-        var skysteel = nodes.Any(n => n.Territory == CurrentTerritory && Skysteel(n.Point) && n.Slots.Any(slot => slot.Item == target.ItemId));
+        var skysteel = relic != null || nodes.Any(n => n.Territory == CurrentTerritory && Skysteel(n.Point) && n.Slots.Any(slot => slot.Item == target.ItemId));
         foreach (var node in nodes)
         {
-            if (node.Territory != CurrentTerritory || Skysteel(node.Point) != skysteel) continue;
+            if (relic == null && (node.Territory != CurrentTerritory || Skysteel(node.Point) != skysteel)) continue;
             if (node.Job != target.Job || node.Weather != target.Weather || missed.Contains(node.Point)) continue;
             var path = Path(node.Point);
             var expected = -1;
@@ -78,7 +83,7 @@ internal sealed class DiademNodes(IReadOnlySet<uint> unconfirmed)
             uint item = 0;
             foreach (var slot in node.Slots)
             {
-                if (slot.Level > level || unconfirmed.Contains(slot.Item)) continue;
+                if (slot.Level > level || relic == null && unconfirmed.Contains(slot.Item)) continue;
                 if (slot.Item == target.ItemId) { item = slot.Item; break; }
                 if (item == 0) item = slot.Item;
             }

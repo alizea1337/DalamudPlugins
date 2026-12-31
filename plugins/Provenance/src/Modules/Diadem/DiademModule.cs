@@ -54,7 +54,8 @@ internal sealed class DiademModule : IModule, IFrameObserver, ISelfCheckPart, ID
     {
         if (core.Plans.Catalog is not { } catalog) return L("The game data is still loading.");
         var item = request.Inspected ? DiademInspection.RawFor(request.ItemId) : request.ItemId;
-        return DiademNodes.Refusal(catalog.Part<DiademResources>().Unconfirmed, item);
+        var data = catalog.Part<DiademResources>();
+        return SkysteelRoute.For(request, data.RelicPoints, catalog.ItemName) != null ? null : DiademNodes.Refusal(data.Unconfirmed, item);
     }
 
     public DiademOrder GatherFor(IActivity activity, DiademRequest request)

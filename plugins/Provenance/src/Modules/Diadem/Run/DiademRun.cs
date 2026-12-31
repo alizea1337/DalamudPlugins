@@ -39,6 +39,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     private uint recipe, selectedItem;
     private DiademTarget? target;
     private DiademTool? tool;
+    private SkysteelRoute? relic;
     private int quantity, goalCount, beforeInspection, rawAtStart, inspectLimit;
     private bool gathered, inspect, stay, stoppingFortune;
     private ulong character;
@@ -138,11 +139,15 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         goal = chosenGoal;
         selectedItem = request?.ItemId ?? Settings.GatherItem;
         if (request is { Inspected: true } && DiademInspection.RawFor(selectedItem) is > 0 and var raw) selectedItem = raw;
+        var resources = catalog.Part<DiademResources>();
+        relic = owner == null ? null : SkysteelRoute.For(request, resources.RelicPoints, catalog.ItemName);
         target = goal is DiademGoal.Gather or DiademGoal.Shopping
-            ? DiademGatherer.Targets(catalog).FirstOrDefault(t => t.ItemId == selectedItem) : null;
+            ? relic?.Target ?? resources.Targets.FirstOrDefault(t => t.ItemId == selectedItem) : null;
         if (goal == DiademGoal.Skyward && PrepareSkyward(catalog) is { } problem) return problem;
-        if (request != null && DiademNodes.Refusal(catalog.Part<DiademResources>().Unconfirmed, selectedItem) is { } refusal)
+        if (request != null && relic == null && DiademNodes.Refusal(resources.Unconfirmed, selectedItem) is { } refusal)
             return refusal;
+        if (relic != null && (!QuestSteps.Accepted(SkysteelRoute.Quest) || QuestSteps.AcceptJob(SkysteelRoute.Quest) != relic.Target.Job))
+            return L("Accept the final Skysteel quest on the matching gathering class first.");
         if (goal == DiademGoal.Gather && target == null) return L("Choose an item to gather first.");
         if (goal == DiademGoal.Gather && target != null && !CanEquip(target)) return L("The selected item needs a higher level or a saved gathering gearset.");
         tool = request is { MainHand: > 0 } orderTool && target != null
@@ -502,7 +507,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     {
         if (target == null || !DiademAccess.Inside) { ClassFailure(L("Could not enter the Diadem.")); return; }
         Move(Step.Gather, L($"Gathering {target.Name}"));
-        gatherer.Start(target, quantity, forScore: ForSkyward);
+        gatherer.Start(target, quantity, forScore: ForSkyward, relic: relic);
     }
 
     private void Inspect()

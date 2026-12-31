@@ -1646,7 +1646,8 @@ internal sealed unsafe class Gatherer
         }
 
         var (useSkills, slot) = PickSlot(slots);
-        if (slot == null || (visit != null && !wantHidden && slot.ItemId != current?.ItemId))
+        // A pinned Diadem point may never fall back to another slot, even if a different source hides the item.
+        if (slot == null || (visit != null && (area != null || !wantHidden) && slot.ItemId != current?.ItemId))
         {
             Interact.Close("Gathering");
             lastIntegrity = -1; // left, not used up: it stays where it is

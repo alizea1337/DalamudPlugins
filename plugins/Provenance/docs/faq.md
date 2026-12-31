@@ -128,6 +128,12 @@ full batches. Add an item from Enie to the shopping list to earn and spend Skybu
 In *Kupo of Fortune*, choose an eligible delivery to earn a voucher or use vouchers you already hold.
 Pick the left stamp for second to fourth prize, the right side for a chance at first or fifth, or *Choose in game* to keep the voucher.
 
+For the final Skysteel stage, *Relics* lists the Diadem materials you still need, even if you gather them yourself.
+To have Provenance fetch them, turn on *Let Provenance exchange relic tools* and *Make missing items for the stage*,
+then review the stage before starting. Provenance checks your bags after each trip. Crafters need two approved
+materials. For Miner or Botanist, accept the final quest on that class and equip the matching Skysung tool.
+Oddly Delicate Raw Jade and Oddly Delicate Birch Logs go straight to the exchange without inspection.
+
 ### Can I queue several orders?
 
 On **Plan**, open **Order queue** and add favourite orders in the order you want to run them. With an empty order, the first favourite becomes the current one. Start the current order as usual. The queue keeps a copy of each favourite. While something is running, a favourite you load or a Teamcraft list you import to replace the order goes to the queue instead. A failed or stopped order holds the remaining queue for you. The time, gil and knock-out limits cover the whole queue. A pause at the end of an order holds the queue. Use **Load next order** on Plan to continue when ready. The trip home follows the last order, or a blocked order when the character can still travel safely.

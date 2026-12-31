@@ -9,6 +9,7 @@ using Lumina.Excel.Sheets;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Planning;
@@ -29,6 +30,7 @@ internal sealed class DiademGatherer(CoreContext core)
     public static IReadOnlyList<DiademTarget> Targets(GameCatalog catalog) => catalog.Part<DiademResources>().Targets;
     private static readonly IReadOnlySet<uint> NoReductions = new HashSet<uint>();
     private DiademTarget? target;
+    private SkysteelRoute? relic;
     private Gatherer? land;
     private Fisher? rod;
     private GatheringDeparture? departure;
@@ -50,7 +52,7 @@ internal sealed class DiademGatherer(CoreContext core)
     public bool Unavailable { get; private set; }
     public bool SafetyStop { get; private set; }
 
-    public void Start(DiademTarget selected, int quantity, bool forScore = false)
+    public void Start(DiademTarget selected, int quantity, bool forScore = false, SkysteelRoute? relic = null)
     {
         if (!Finished) return;
         Failure = null;
@@ -59,13 +61,14 @@ internal sealed class DiademGatherer(CoreContext core)
         if (!DiademSafety.MayStart(Services.Framework.IsInFrameworkUpdateThread && DiademAccess.Inside, Services.Objects.LocalPlayer is { IsDead: false },
                 Services.Condition[ConditionFlag.LoggingOut], BusyFlag() != null)
             || core.Plans.Catalog is not { } catalog) { FailStart(L("Enter the Diadem before gathering.")); return; }
-        var known = Targets(catalog).FirstOrDefault(t => t.ItemId == selected.ItemId);
-        if (known == null || quantity < 1) { FailStart(L("Choose a Diadem material and an amount to gather.")); return; }
+        var known = relic?.Target ?? Targets(catalog).FirstOrDefault(t => t.ItemId == selected.ItemId);
+        if (known == null || known.ItemId != selected.ItemId || quantity < 1) { FailStart(L("Choose a Diadem material and an amount to gather.")); return; }
         if (GameState.JobLevel(known.Job) < Math.Max(10, known.Level)) { FailStart(L($"This material needs gatherer level {Math.Max(10, known.Level)}.")); return; }
         if (GameState.CurrentJob != known.Job && GameState.BestGearset(known.Job) < 0) { FailStart(L("Save a gearset for this gathering job.")); return; }
         if (core.Angler.Active || Fisher.GearInUse || Interact.IsOpen("Gathering") || Interact.IsOpen("GatheringMasterpiece"))
         { SafetyStop = true; FailStart(L("Finish your current gathering or fishing interaction first.")); return; }
         target = known;
+        this.relic = relic;
         this.forScore = forScore;
         amount = quantity;
         startingCount = lastCount = GameState.BagCount(known.ItemId);
@@ -161,7 +164,14 @@ internal sealed class DiademGatherer(CoreContext core)
     {
         if (Scene.Busy) land?.ObserveNode();
         if (Scene.Busy || now < augerSettled) return;
-        route ??= new DiademNodes(data.Unconfirmed);
+        if (relic != null && !relic.CanGather(Services.ClientState.TerritoryType, GameState.CurrentJob,
+            QuestSteps.Accepted(SkysteelRoute.Quest) ? QuestSteps.AcceptJob(SkysteelRoute.Quest) : 0, GameState.Wearing(relic.Tool)))
+        {
+            SafetyStop = true;
+            Fail(L("Check the active Skysteel quest, your gathering class and the equipped Skysung tool."));
+            return;
+        }
+        route ??= new DiademNodes(data.Unconfirmed, relic);
         if (land != null && pick != null)
         {
             if (land.OwnsNode && land.NodeWindowOpen) sawNode = true;
@@ -209,7 +219,7 @@ internal sealed class DiademGatherer(CoreContext core)
             }
             return;
         }
-        if (core.Config.Diadem.UseAuger && !augerUsed && DiademAuger.TryUse(goal, core.Config.Security.MinFreeSlots))
+        if (relic == null && core.Config.Diadem.UseAuger && !augerUsed && DiademAuger.TryUse(goal, core.Config.Security.MinFreeSlots))
         {
             augerUsed = true;
             augerSettled = now.AddSeconds(5);
