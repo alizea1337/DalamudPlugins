@@ -19,7 +19,7 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Relics.UI;
 
-internal sealed class RelicsPage(CoreContext core, RelicObserver observer, RelicsModule module) : Page(core), ICompactView
+internal sealed class RelicsPage(CoreContext core, RelicObserver observer, RelicsModule module) : Page(core), ICompactView, IPlanSection
 {
     private int achievementLine;
     private static readonly uint[] Jobs = [.. ClassJobs.Crafters, .. ClassJobs.Gatherers];
@@ -814,6 +814,22 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                     : L($"You need about {scrips.SuppliesShort:N0} more {currency} for supplies."));
                 break;
         }
+    }
+
+    // ------------------------------------------------------------------ Plan page
+
+    bool IPlanSection.Shows => module.Run.Active && module.Run.DiademPlan.Count > 0;
+    void IPlanSection.Draw(GameCatalog catalog)
+    {
+        var materials = module.Run.DiademPlan;
+        if (materials.Count == 0) return;
+        Ui.BeginCard(width: MathF.Min(ImGui.GetContentRegionAvail().X, 760 * Ui.S));
+        using (Ui.F.Strong.Push()) Ui.Text(Title);
+        Ui.Wrapped(L("Missing at the start of this Diadem trip"), Palette.TextMuted);
+        foreach (var request in materials)
+            Ui.Note(FontAwesomeIcon.Box, Palette.Text, RelicSupply.Describe(request, catalog.ItemName));
+        if (Ui.LinkButton(L("Open Relics"), Palette.Accent, Icon)) Context.Main.Select(this);
+        Ui.EndCard();
     }
 
     // ------------------------------------------------------------------ compact window and Run page

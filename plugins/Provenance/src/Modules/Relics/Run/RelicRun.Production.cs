@@ -74,8 +74,9 @@ internal sealed partial class RelicRun
     }
 
     private RelicSupply? supply;
+    public IReadOnlyList<DiademRequest> DiademPlan => supply?.Plan ?? [];
 
-    private void BeginTrip(DiademRequest request, RelicStock stock, Plan preview)
+    private void BeginTrip(DiademRequest request, RelicStock stock, Plan preview, IReadOnlyList<DiademRequest> materials)
     {
         if (!CanProduce || run.Supplied.Contains(request.ItemId))
         {
@@ -90,7 +91,7 @@ internal sealed partial class RelicRun
         }
         if (!run.BeginSupply(request)) { Stop(); return; }
         core.Config.Save();
-        supply = new RelicSupply(core.DiademSupply, this, request, Environment.TickCount64);
+        supply = new RelicSupply(core.DiademSupply, this, request, Environment.TickCount64, materials);
         Enter(Phase.Diadem, supply.Status, RelicGuard.ProductionLimit);
     }
 

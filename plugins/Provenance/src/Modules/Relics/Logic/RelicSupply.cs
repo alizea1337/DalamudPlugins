@@ -8,13 +8,16 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Modules.Relics.Logic;
 
 /// <summary>One expedition for the shortfall in this reading. Re-read stock before requesting another.</summary>
-internal sealed class RelicSupply(IDiademSupply supply, IActivity owner, DiademRequest request, long now)
+internal sealed class RelicSupply(IDiademSupply supply, IActivity owner, DiademRequest request, long now,
+    IReadOnlyList<DiademRequest>? materials = null)
 {
     private readonly long deadline = now + RelicGuard.ProductionLimit;
+    private readonly DiademRequest[] atDeparture = materials?.ToArray() ?? [request];
     private long? loadBy;
     private bool expired;
     internal uint Item => request.ItemId;
     internal DiademOrder Order { get; } = supply.GatherFor(owner, request);
+    internal IReadOnlyList<DiademRequest> Plan => Order.Result == DiademResult.Working ? atDeparture : [];
     internal string Status => expired ? L("The Diadem trip took too long.") : Order.Status;
 
     internal enum Traveller { Ready, Waiting, Changed, TimedOut }

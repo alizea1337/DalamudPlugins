@@ -457,6 +457,28 @@ public class SkysteelTests
     }
 
     [Fact]
+    public void The_active_trip_keeps_the_stage_list_for_the_Plan_page_but_only_orders_one_item()
+    {
+        var source = new Supply();
+        var first = new DiademRequest(31991, 88, Inspected: true);
+        var second = new DiademRequest(31995, 100, Inspected: true);
+        var stage = new List<DiademRequest> { first, second };
+        var trip = new RelicSupply(source, new Expedition(), first, 0, stage);
+        stage.Clear();
+        Assert.Equal(new[] { first, second }, trip.Plan);
+        Assert.Equal(first, Assert.Single(source.Requests));
+        trip.Tick(1, waiting: true);
+        Assert.Equal(2, trip.Plan.Count);
+        trip.Tick(2, waiting: false);
+        Assert.Empty(trip.Plan);
+        var next = new RelicSupply(source, new Expedition(), second, 3);
+        Assert.Equal(second, Assert.Single(next.Plan));
+        next.Stop(problem: false);
+        Assert.Empty(next.Plan);
+        Assert.Equal(new[] { first, second }, source.Requests);
+    }
+
+    [Fact]
     public void The_preview_and_consent_list_all_shortfalls_but_only_one_trip_starts_at_a_time()
     {
         var stage = Carpenter().Stages[4];

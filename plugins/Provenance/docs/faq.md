@@ -133,6 +133,7 @@ To have Provenance fetch them, turn on *Let Provenance exchange relic tools* and
 then review the stage before starting. Provenance checks your bags after each trip. Crafters need two approved
 materials. For Miner or Botanist, accept the final quest on that class and equip the matching Skysung tool.
 Oddly Delicate Raw Jade and Oddly Delicate Birch Logs go straight to the exchange without inspection.
+During a relic trip, **Plan** also shows what was missing at departure when no order is open.
 
 ### Can I queue several orders?
 

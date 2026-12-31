@@ -608,7 +608,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
                     && GameState.Equip(required)) Fired("productionTool");
                 return;
             }
-            if (status.Trip is { } request) BeginTrip(request, stock, preview);
+            if (status.Trip is { } request) BeginTrip(request, stock, preview, status.Diadem);
             else BeginProduction(plan, stock, preview);
         }
         else if (plan.Trade != null) Go(Phase.Shop);
