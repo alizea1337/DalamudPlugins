@@ -119,6 +119,40 @@ public class RelicRunSafetyTests
     }
 
     [Fact]
+    public void A_tool_changing_pages_cannot_disappear_in_a_partial_storage_read()
+    {
+        var storage = new RelicStorage();
+        Assert.True(storage.ObservePages(0, [[38715], [], [], []]));
+        Assert.True(storage.Complete(4, [], 0));
+        Assert.False(storage.ObservePages(0, [[], null, [], []]));
+        Assert.False(storage.Complete(4, [], 0));
+        Assert.Contains(38715u, storage.Stored);
+
+        Assert.False(storage.ObservePages(0, [[], []]));
+        Assert.False(storage.Complete(4, [], 0));
+        Assert.Contains(38715u, storage.Stored);
+        Assert.True(storage.ObservePages(0, [[], [38715], [], []]));
+        Assert.True(storage.Complete(4, [], 0));
+        Assert.True(storage.ObservePages(0, [[], [], [], []]));
+        Assert.Empty(storage.Stored);
+    }
+
+    [Fact]
+    public void A_partial_retainer_view_preserves_positive_evidence_until_every_page_is_read_again()
+    {
+        var storage = new RelicStorage();
+        Assert.True(storage.ObservePages(0, [[], []]));
+        Assert.True(storage.ObservePages(11, [[], [38715]]));
+        Assert.False(storage.ObservePages(11, [[38716], null]));
+        Assert.Contains(38715u, storage.Stored);
+        Assert.Contains(38716u, storage.Stored);
+        Assert.False(storage.Complete(2, [11], 2));
+        Assert.True(storage.ObservePages(11, [[38716], []]));
+        Assert.DoesNotContain(38715u, storage.Stored);
+        Assert.True(storage.Complete(2, [11], 2));
+    }
+
+    [Fact]
     public void StorageNeedsEveryPageOfEveryRetainerThisSessionAndKeepsPositiveReads()
     {
         var storage = new RelicStorage();

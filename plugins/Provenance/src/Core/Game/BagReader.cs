@@ -17,7 +17,8 @@ internal static unsafe class BagReader
     {
         var state = Page(page, type);
         // Retainers and crystals use smaller pages. Crystal slots keep an item ID even at zero.
-        return type is InventoryType.Crystals or InventoryType.RetainerCrystals or >= InventoryType.RetainerPage1 and <= InventoryType.RetainerPage7
+        return type is InventoryType.Crystals or InventoryType.RetainerCrystals or InventoryType.RetainerEquippedItems
+            or >= InventoryType.RetainerPage1 and <= InventoryType.RetainerPage7
             ? state.Loaded && state.Storage && state.Size is > 0 and <= BagPage.Slots
             : state.Ready;
     }

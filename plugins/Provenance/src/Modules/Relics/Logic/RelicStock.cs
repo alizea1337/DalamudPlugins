@@ -17,9 +17,30 @@ internal sealed class RelicStorage
     private readonly DateTime session = DateTime.UtcNow;
     private readonly Dictionary<ulong, DateTime> checkedAt = new();
     private readonly Dictionary<ulong, HashSet<uint>> deposits = new();
+    private readonly HashSet<ulong> incomplete = [];
 
     internal void Observe(ulong owner, int page, HashSet<uint> bases) => pages[(owner, page)] = bases;
     internal HashSet<uint> Stored => pages.Values.Concat(deposits.Values).SelectMany(items => items).ToHashSet();
+
+    // A transfer can empty the source before the destination is readable. Until all pages
+    // agree, keep known tools and add only positive evidence from this observation.
+    internal bool ObservePages(ulong owner, IReadOnlyList<HashSet<uint>?> current)
+    {
+        if (current.Count == 0 || current.Any(page => page == null) || pages.ContainsKey((owner, current.Count)))
+        {
+            incomplete.Add(owner);
+            for (var i = 0; i < current.Count; i++)
+                if (current[i] is { Count: > 0 } seen)
+                {
+                    if (!pages.TryGetValue((owner, i), out var known)) pages[(owner, i)] = known = [];
+                    known.UnionWith(seen);
+                }
+            return false;
+        }
+        incomplete.Remove(owner);
+        for (var i = 0; i < current.Count; i++) Observe(owner, i, current[i]!);
+        return true;
+    }
 
     // The bell can see a later deposit while Relics is closed. Its cache cannot certify every page.
     internal void ObserveCache(ulong owner, DateTime seen, IEnumerable<uint> bases)
@@ -38,7 +59,7 @@ internal sealed class RelicStorage
     internal bool Complete(int bags, IReadOnlyList<ulong>? retainers, int perRetainer) =>
         retainers != null && Seen(0, bags) && retainers.All(id => id != 0 && Seen(id, perRetainer));
 
-    private bool Seen(ulong id, int count) => Enumerable.Range(0, count).All(page => pages.ContainsKey((id, page)));
+    private bool Seen(ulong id, int count) => !incomplete.Contains(id) && Enumerable.Range(0, count).All(page => pages.ContainsKey((id, page)));
 }
 
 internal readonly record struct RelicGearset(int Index, uint Job, uint Tool);
