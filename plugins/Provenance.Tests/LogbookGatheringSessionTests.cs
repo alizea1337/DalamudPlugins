@@ -335,6 +335,34 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
+    public void A_node_that_opened_during_the_survey_overtakes_ordinary_work()
+    {
+        var worker = new GatheringWorker { InSections = true };
+        worker.Routes[Orange.Id] = new(25, Seven.AddSeconds(1), DepartsAt: Seven.AddSeconds(-24));
+        worker.Routes[Near.Id] = new(3);
+        var run = InSections(worker, new SaleVisit(), Orange, Near);
+        run.Tick(Seven, 134);
+        Assert.Empty(worker.Starts);
+        worker.Routes[Orange.Id] = new(25, ClosesAt: Seven.AddMinutes(8));
+        Go(run, Seven.AddSeconds(1));
+        Assert.Equal(Orange, run.Current);
+    }
+
+    [Fact]
+    public void An_open_node_that_became_a_closed_early_trip_during_the_survey_loses_priority()
+    {
+        var worker = new GatheringWorker { InSections = true };
+        worker.Routes[Orange.Id] = new(25, ClosesAt: Seven.AddMinutes(4));
+        worker.Routes[Timed.Id] = new(10, ClosesAt: Seven.AddMinutes(5));
+        var run = InSections(worker, new SaleVisit(), Orange, Timed);
+        run.Tick(Seven, 134);
+        Assert.Empty(worker.Starts);
+        worker.Routes[Orange.Id] = new(25, Seven.AddSeconds(30), DepartsAt: Seven.AddSeconds(5));
+        Go(run, Seven.AddSeconds(6));
+        Assert.Equal(Timed, run.Current);
+    }
+
+    [Fact]
     public void A_third_further_trip_cannot_hide_the_first_actual_opening()
     {
         var worker = new GatheringWorker { InSections = true };

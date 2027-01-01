@@ -333,7 +333,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             return;
         }
         if (worker is IGatheringLogWorker && (opportunity.OpensAt != null || opportunity.ClosesAt != null))
-            timedEntries.Add((entry, opportunity.OpensAt));
+            timedEntries.Add((entry, opportunity.OpensAt > now ? opportunity.OpensAt : null));
         if (!WaitForWindow(entry, opportunity, now, runUntil)) ready.Enqueue(entry, RankOf(entry, opportunity, now));
     }
 
@@ -434,8 +434,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private void Choose(DateTimeOffset now, DateTimeOffset? runUntil)
     {
         if (batcher != null) { ChooseBatch(batcher, now, runUntil); return; }
-        // It became time to set off for a window while the log was looked through: it goes before what can be had at any time.
-        if (NextWindow != null && !windowIsRest && now >= nextDeparture) { NewSurvey(); return; }
+        // An early trip may already be queued behind ordinary work when its node opens during the survey.
+        if (NextWindow != null && (!windowIsRest || worker is IGatheringLogWorker) && now >= nextDeparture
+            || timedEntries.Any(t => t.Opens <= now)) { NewSurvey(); return; }
         var early = ready.TryPeek(out _, out var first) && first.Section == EarlyTrip;
         if (early && NextWindow < first.Window && now < nextDeparture) { NothingToStart(now, runUntil); return; }
         if (!early && SectionDone(now, runUntil)) return;
@@ -445,6 +446,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             if (worker.Recorded(entry) != false) return;
             var opportunity = worker.Inspect(entry, now);
             if (opportunity.Blocked != null || WaitForWindow(entry, opportunity, now, runUntil)) return;
+            if (worker is IGatheringLogWorker && RankOf(entry, opportunity, now).Section != rank.Section)
+            {
+                NewSurvey();
+                return;
+            }
             if (beforeEntry?.Invoke() is { } busy) { Hold(busy); return; }
             Current = entry;
             phase = Phase.Work;
@@ -996,8 +1002,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void CheckOtherWindows(IGatheringLogWorker land, LogEntry current, DateTimeOffset now)
     {
-        if (timedEntries.Count < 2 || now < checkAlternativesAt || land.WaitingAt is not { } here || yieldedSites.Contains(here)) return;
+        if (timedEntries.Count < 2 || now < checkAlternativesAt) return;
         checkAlternativesAt = now.AddSeconds(1);
+        if (land.WaitingAt is not { } here || yieldedSites.Contains(here)) return;
         // The survey predates travel. A second item at this same spawn is not another destination.
         foreach (var (entry, opens) in timedEntries)
         {
