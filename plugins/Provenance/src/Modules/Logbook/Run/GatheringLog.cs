@@ -170,9 +170,9 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         }
         busySince = null;
         visitedNode |= gatherer.OwnsNode;
-        // The bag update can precede notebook credit. LogSession checks credit every frame. Keep the
-        // window open without another click only for the lifetime of the last click (at most three seconds).
-        if (gatherer.OtherDiscoveries != null)
+        // Bags and the window can update before the notebook. Give its entry up to three seconds
+        // without another click or trip. LogSession still checks for credit every frame.
+        if (gatherer.AwaitingVisitResult)
         {
             gatherer.ObserveNode();
             nextCheck = default;

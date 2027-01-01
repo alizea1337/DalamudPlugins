@@ -215,6 +215,11 @@ internal sealed unsafe class Gatherer
     public GatheringOffer? OtherDiscoveries => Running && wasOnNode && OnNode && leaving == null && ClickedItem == CurrentItem
         && interaction.Confirmed ? offered : null;
 
+    // The last swing can close the window before the game publishes the notebook entry.
+    // An expired or closed window never grants permission to interact or to claim items.
+    public bool AwaitingVisitResult => OtherDiscoveries != null || (visit != null && wasOnNode && !OnNode
+        && lastClick.Item == CurrentItem && DateTime.UtcNow <= lastClick.Until);
+
     public bool ContinueVisit(uint item)
     {
         if (OtherDiscoveries is not { } available || !available.Items.Contains(item) || !RoomForDiscovery) return false;
