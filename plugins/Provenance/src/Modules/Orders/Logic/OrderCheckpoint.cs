@@ -49,6 +49,8 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     Dictionary<uint, int> Retainers, bool Saddlebag, uint Job, DateTime StartedUtc)
 {
     public Dictionary<uint, long> Timed { get; set; } = new();
+    // Older checkpoints tracked the normal saddlebag flag but not the extra pair of pages.
+    public bool? PremiumSaddlebag { get; set; }
     public Dictionary<uint, int> Exchanged { get; set; } = new();
     // Retainer IDs remembered when the run began (no names). Null in older checkpoints.
     public List<ulong>? KnownRetainers { get; set; }

@@ -12,6 +12,19 @@ namespace Provenance.Tests;
 
 public sealed class RecoveryTests
 {
+    [Fact]
+    public void Checkpoints_keep_the_original_saddlebag_flag_and_optional_premium_page_state()
+    {
+        var old = new OrderCheckpoint(new Order(), new(), new(), new(), true, 8, DateTime.UnixEpoch);
+        Assert.Null(DalamudConfigJson.Reload(old).PremiumSaddlebag);
+        foreach (var premium in new[] { false, true })
+        {
+            var saved = DalamudConfigJson.Reload(old with { PremiumSaddlebag = premium });
+            Assert.True(saved.Saddlebag);
+            Assert.Equal(premium, saved.PremiumSaddlebag);
+        }
+    }
+
     // The test project compiles the saved Logic types, without the Dalamud plugin host.
     private sealed class OrderSettings
     {

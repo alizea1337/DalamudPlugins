@@ -292,14 +292,15 @@ internal sealed class PlanService : IDisposable
     /// thread). The saddlebag only when <paramref name="withSaddlebag"/> says (null: when the game has it now), so a
     /// saddlebag the game only loads later in the run doesn't count as gained. Null when the inventory can't be read.
     /// </summary>
-    public RunStock? StockEverywhere(bool? withSaddlebag = null, IReadOnlyCollection<ulong>? knownRetainers = null)
+    public RunStock? StockEverywhere(bool? withSaddlebag = null, IReadOnlyCollection<ulong>? knownRetainers = null, bool? premium = null)
     {
-        if ((withSaddlebag ?? Stock.SaddlebagLoaded()) is not { } saddlebag) return null;
+        if (Stock.PagesForRun(withSaddlebag, premium) is not { } pages) return null;
         var hq = new Dictionary<uint, int>();
         var retainers = new Dictionary<uint, int>();
-        if (Stock.Everywhere(config(), hq, retainers, saddlebag, knownRetainers) is not { } all) return null;
+        if (Stock.Everywhere(config(), hq, retainers, pages, knownRetainers) is not { } all) return null;
         var byRetainer = RetainerCache.ByRetainer(config(), knownRetainers);
-        return new RunStock(all, hq, retainers, saddlebag) { ByRetainer = byRetainer, KnownRetainers = byRetainer.Keys.ToArray(), Gear = Stock.Gear() };
+        return new RunStock(all, hq, retainers, pages > 0)
+            { PremiumSaddlebag = pages == 4, ByRetainer = byRetainer, KnownRetainers = byRetainer.Keys.ToArray(), Gear = Stock.Gear() };
     }
 
     /// <summary>
@@ -435,7 +436,7 @@ internal sealed class PlanService : IDisposable
         gearGained = null;
         if (temporaryOrder == null && stockAtRunStart is { } start)
         {
-            var now = StockEverywhere(start.Saddlebag, start.KnownRetainers);
+            var now = StockEverywhere(start.Saddlebag, start.KnownRetainers, start.PremiumSaddlebag);
             runGains = start.Gains(now);
             if (now != null) gearGained = (item, hq) => start.GearGained(now, item, hq);
         }

@@ -31,6 +31,7 @@ internal sealed partial class RunEngine
         {
             var saved = OrderCheckpoint.Capture(plans.Order, start.All, start.Hq, start.Retainers,
                 start.Saddlebag, GameState.CurrentJob, DateTime.UtcNow, core.Config.OrderQueue.Prepared, start.KnownRetainers, start.Gear);
+            saved.PremiumSaddlebag = start.PremiumSaddlebag;
             saved.Timed = CurrentTimed(owner);
             saved.Exchanged = start.Exchanged;
             if (saved.SeenNewRetainers != null) saved.SeenNewRetainers = start.SeenNewRetainers;
@@ -68,7 +69,7 @@ internal sealed partial class RunEngine
     {
         if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != core.Recovery.Owner
             || GameState.CurrentJob == 0 || GameState.AreaLoads.Loading || !Stock.BagsReady()
-            || plans.StockEverywhere(saved.Saddlebag, saved.KnownRetainers) is not { } now) return null;
+            || plans.StockEverywhere(saved.Saddlebag, saved.KnownRetainers, saved.PremiumSaddlebag) is not { } now) return null;
         var countedHigh = new Dictionary<uint, int>();
         if (Stock.Snapshot(core.Config, countedHigh) is not { } counted) return null;
         return new(saved, saved.Compare(now.All, now.Hq, now.Retainers, counted, countedHigh, now.ByRetainer, now.Gear), GameState.CurrentJob,
@@ -132,10 +133,14 @@ internal sealed partial class RunEngine
 
         // Rebuild the ordinary plan from the beginning of this exact order. No worker, queue cursor,
         // vendor confirmation or hand-in is restored. The player explicitly authorised a fresh budget.
+        if (plans.StockEverywhere(saved.Saddlebag, saved.KnownRetainers, saved.PremiumSaddlebag) is not { } now)
+        {
+            Notify(L("Wait for your bags to finish loading."), true);
+            return;
+        }
         plans.StockAtRunStart = new RunStock(saved.All, saved.Hq, saved.Retainers, saved.Saddlebag)
-            { Exchanged = saved.Exchanged, KnownRetainers = saved.KnownRetainers, SeenNewRetainers = saved.SeenNewRetainers ??= new(),
-                Gear = saved.GearAtStart() };
-        if (plans.StockEverywhere(saved.Saddlebag, saved.KnownRetainers) is { } now) plans.StockAtRunStart = plans.StockAtRunStart.OthersFrom(now);
+            { PremiumSaddlebag = now.PremiumSaddlebag, Exchanged = saved.Exchanged, KnownRetainers = saved.KnownRetainers,
+                SeenNewRetainers = saved.SeenNewRetainers ??= new(), Gear = saved.GearAtStart() }.OthersFrom(now);
         try
         {
             plans.RebuildCountingScripsAgain();

@@ -56,12 +56,12 @@ internal static unsafe class Stock
 
     /// <summary>
     /// Everything owned as far as can be seen, as <see cref="Snapshot"/> counts it but whatever the stock settings: the
-    /// bags and crystals, the saddlebag (with <paramref name="withSaddlebag"/>) and the retainers as last seen. A run
+    /// bags and crystals, the first <paramref name="pages"/> saddlebag pages and the retainers as last seen. A run
     /// counts what it gained from these, so moving items between them is no gain. Null when the inventory can't be read.
     /// </summary>
     /// <param name="hq">Filled with the high-quality ones in the bags and saddlebag.</param>
     /// <param name="retainers">Filled with the retainers' part (quality isn't known there).</param>
-    public static Dictionary<uint, int>? Everywhere(Configuration config, Dictionary<uint, int> hq, Dictionary<uint, int> retainers, bool withSaddlebag,
+    public static Dictionary<uint, int>? Everywhere(Configuration config, Dictionary<uint, int> hq, Dictionary<uint, int> retainers, int pages,
         IReadOnlyCollection<ulong>? knownRetainers = null)
     {
         hq.Clear();
@@ -69,7 +69,7 @@ internal static unsafe class Stock
         var counts = new Dictionary<uint, int>();
         var manager = BagReader.Manager;
         if (manager == null || !Add(manager, Bags, counts, hq)) return null;
-        if (withSaddlebag && !AddSaddlebag(manager, counts, hq, required: true)) return null;
+        if (pages != 0 && !Add(manager, Saddlebags.AsSpan(0, pages), counts, hq)) return null;
         foreach (var (id, n) in RetainerCache.Totals(config, knownRetainers, skippedToo: true))
         {
             counts[id] = counts.GetValueOrDefault(id) + n;
@@ -129,11 +129,11 @@ internal static unsafe class Stock
         return true;
     }
 
-    /// <summary>False before loading, null while the pages disagree. An unreadable baseline cannot measure gains.</summary>
-    public static bool? SaddlebagLoaded()
+    /// <summary>Zero before loading, null while the pages disagree. An unreadable baseline cannot measure gains.</summary>
+    public static int? PagesForRun(bool? included, bool? premium)
     {
         var manager = BagReader.Manager;
-        return manager != null && SaddlebagPages(manager) is { } count ? count != 0 : null;
+        return manager != null ? BagPage.ForRun(SaddlebagPages(manager), included, premium) : null;
     }
 
     private static int? SaddlebagPages(InventoryManager* manager)
@@ -143,9 +143,9 @@ internal static unsafe class Stock
     }
 
     private static bool AddSaddlebag(InventoryManager* manager, Dictionary<uint, int> counts, Dictionary<uint, int>? hq,
-        Func<uint, bool>? collectable = null, bool required = false)
+        Func<uint, bool>? collectable = null)
     {
-        if (SaddlebagPages(manager) is { } pages && (!required || pages > 0))
+        if (SaddlebagPages(manager) is { } pages)
             return Add(manager, Saddlebags.AsSpan(0, pages), counts, hq, collectable: collectable);
         hq?.Clear();
         return false;

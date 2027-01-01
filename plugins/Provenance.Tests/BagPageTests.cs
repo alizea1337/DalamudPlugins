@@ -31,6 +31,25 @@ public sealed class BagPageTests
     }
 
     [Fact]
+    public void Only_the_pages_counted_at_the_start_may_contribute_to_order_gains()
+    {
+        Assert.Equal(0, BagPage.ForRun(4, false, false));
+        Assert.Equal(2, BagPage.ForRun(4, true, false));
+        Assert.Equal(4, BagPage.ForRun(4, true, true));
+        Assert.Null(BagPage.ForRun(2, true, true));
+        Assert.Null(BagPage.ForRun(0, true, false));
+        Assert.Null(BagPage.ForRun(null, true, false));
+        Assert.Null(BagPage.ForRun(null, null, null));
+        Assert.Equal(0, BagPage.ForRun(0, null, null));
+        Assert.Equal(2, BagPage.ForRun(2, null, null));
+        Assert.Equal(4, BagPage.ForRun(4, null, null));
+        // A legacy checkpoint did not record premium access. It still needs at least the normal pages.
+        Assert.Null(BagPage.ForRun(0, true, null));
+        Assert.Equal(2, BagPage.ForRun(2, true, null));
+        Assert.Equal(4, BagPage.ForRun(4, true, null));
+    }
+
+    [Fact]
     public void Only_count_complete_saddlebag_pairs_and_keep_premium_optional()
     {
         Assert.Equal(0, BagPage.SaddlebagPages(default, default, default, default));

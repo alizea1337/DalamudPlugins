@@ -25,4 +25,13 @@ internal readonly record struct BagPage(bool Loaded, bool Storage, int Size)
         if (!premiumFirst.Loaded && !premiumSecond.Loaded) return 2;
         return premiumFirst.Ready && premiumSecond.Ready ? 4 : null;
     }
+
+    /// <summary>Compare the same pages throughout an order. Older saves only recorded whether the bag was counted.</summary>
+    public static int? ForRun(int? loaded, bool? included, bool? premium)
+    {
+        if (included == false) return 0;
+        if (included == null) return loaded;
+        if (loaded is not (2 or 4) || premium == true && loaded != 4) return null;
+        return premium == false ? 2 : loaded;
+    }
 }
