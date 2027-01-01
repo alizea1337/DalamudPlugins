@@ -160,7 +160,7 @@ internal static unsafe class Stock
         var manager = BagReader.Manager;
         if (manager == null || SaddlebagPages(manager) is not { } loaded) return null;
         // Wait for newly loaded pairs to enter the baseline before crediting any gain.
-        return BagPage.ForRun(loaded, included, premium) == loaded ? loaded : null;
+        return BagPage.Compare(loaded, included, premium).Comparable;
     }
 
     public static SaddlebagAddition? AdditionalPages(bool included, bool? premium)
@@ -168,7 +168,7 @@ internal static unsafe class Stock
         if (included && premium != false) return null; // Already complete, or a legacy checkpoint awaiting resume.
         var manager = BagReader.Manager;
         if (manager == null || SaddlebagPages(manager) is not { } loaded ||
-            BagPage.ForRun(loaded, included, premium) is not { } previous || loaded <= previous) return null;
+            BagPage.Compare(loaded, included, premium).AdditionalFrom is not { } previous) return null;
         var all = new Dictionary<uint, int>();
         var hq = new Dictionary<uint, int>();
         return Add(manager, Saddlebags.AsSpan(previous, loaded - previous), all, hq)
@@ -181,7 +181,7 @@ internal static unsafe class Stock
     {
         var manager = BagReader.Manager;
         // An unopened bag is unknown. A whole pair can disappear at once during a reload.
-        if (manager == null || expectedPages is not (2 or 4) || SaddlebagPages(manager) != expectedPages) return null;
+        if (manager == null || !BagPage.KnownStorage(SaddlebagPages(manager), expectedPages)) return null;
         var count = 0;
         for (var i = 0; i < expectedPages; i++)
         {

@@ -57,7 +57,7 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     {
         All = added.Include(All, high: false, targetsOnly: true),
         Hq = added.Include(Hq, high: true, targetsOnly: true),
-        Saddlebag = true, PremiumSaddlebag = added.Pages == 4,
+        Saddlebag = true, PremiumSaddlebag = added.IncludesPremium,
     };
 
     /// <summary>A legacy order acquires the observed page count on its first successful resume only.</summary>

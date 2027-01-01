@@ -28,20 +28,43 @@ internal readonly record struct BagPage(bool Loaded, bool Storage, int Size)
         return premiumFirst.Ready && premiumSecond.Ready ? 4 : null;
     }
 
+    /// <summary>The minimum page count for this order, or null outside a run.</summary>
+    public static int? RequiredPages(bool? included, bool? premium) => included switch
+    {
+        null => null,
+        false => 0,
+        true => premium == true ? 4 : 2,
+    };
+
     /// <summary>The prefix already counted by this order. Earlier saves only recorded whether the bag was counted.</summary>
     public static int? ForRun(int? loaded, bool? included, bool? premium)
     {
-        if (included == false) return 0;
-        if (included == null) return loaded;
-        if (loaded is not (2 or 4) || premium == true && loaded != 4) return null;
-        return premium == false ? 2 : loaded;
+        var required = RequiredPages(included, premium);
+        if (required == null) return loaded;
+        if (required == 0) return 0;
+        if (loaded is not (2 or 4) || loaded < required) return null;
+        return premium == null ? loaded : required;
     }
+
+    /// <summary>Compare equal page sets or extend the baseline first. When a pair is
+    /// missing or incomplete, neither operation is safe.</summary>
+    public static (int? Comparable, int? AdditionalFrom) Compare(int? loaded, bool? included, bool? premium)
+    {
+        if (loaded is not (0 or 2 or 4)) return default;
+        var counted = ForRun(loaded, included, premium);
+        return counted == loaded ? (loaded, null) : (null, counted);
+    }
+
+    // Unlike ordinary order planning, unique ownership requires seeing at least the normal pages.
+    public static bool KnownStorage(int? loaded, int expected) => expected is 2 or 4 && loaded == expected;
 }
 
 /// <summary>What was already on the additional pages when the game first made them readable.
 /// Add only this part to the starting stock, so a transfer is neutral and earlier gains survive.</summary>
-internal sealed record SaddlebagAddition(int Pages, Dictionary<uint, int> All, Dictionary<uint, int> Hq)
+internal sealed record SaddlebagAddition(int TotalPages, Dictionary<uint, int> All, Dictionary<uint, int> Hq)
 {
+    public bool IncludesPremium => TotalPages == 4;
+
     public Dictionary<uint, int> Include(IReadOnlyDictionary<uint, int> start, bool high, bool targetsOnly = false)
     {
         var counts = new Dictionary<uint, int>(start);

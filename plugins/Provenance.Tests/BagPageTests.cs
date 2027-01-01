@@ -9,6 +9,52 @@ public sealed class BagPageTests
     private static readonly BagPage Loading = new(true, false, 35);
 
     [Theory]
+    [InlineData(14)]
+    [InlineData(18)]
+    [InlineData(25)]
+    [InlineData(35)]
+    [InlineData(50)]
+    public void A_physical_page_has_exactly_the_expected_number_of_slots(int slots)
+    {
+        Assert.True(new BagPage(true, true, slots).HasSlots(slots));
+        Assert.False(new BagPage(true, true, slots - 1).HasSlots(slots));
+        Assert.False(new BagPage(true, true, slots + 1).HasSlots(slots));
+        Assert.False(new BagPage(false, true, slots).HasSlots(slots));
+        Assert.False(new BagPage(true, false, slots).HasSlots(slots));
+    }
+
+    [Theory]
+    [InlineData(null, false, false, null, null)]
+    [InlineData(0, false, false, 0, null)]
+    [InlineData(2, false, false, null, 0)]
+    [InlineData(4, false, null, null, 0)]
+    [InlineData(0, true, false, null, null)]
+    [InlineData(2, true, false, 2, null)]
+    [InlineData(4, true, false, null, 2)]
+    [InlineData(null, true, true, null, null)]
+    [InlineData(2, true, true, null, null)]
+    [InlineData(4, true, true, 4, null)]
+    [InlineData(0, true, null, null, null)]
+    [InlineData(2, true, null, 2, null)]
+    [InlineData(4, true, null, 4, null)]
+    [InlineData(2, null, null, 2, null)]
+    public void Only_compare_identical_pages_or_identify_where_new_stock_begins(
+        int? loaded, bool? included, bool? premium, int? comparable, int? additionalFrom)
+    {
+        var view = BagPage.Compare(loaded, included, premium);
+        Assert.Equal(comparable, view.Comparable);
+        Assert.Equal(additionalFrom, view.AdditionalFrom);
+    }
+
+    [Fact]
+    public void A_transfer_needs_the_same_complete_pages_before_and_after_the_purchase()
+    {
+        foreach (var before in new[] { 0, 2, 4 })
+            foreach (var loaded in new int?[] { null, 0, 2, 4 })
+                Assert.Equal(before != 0 && before == loaded, BagPage.KnownStorage(loaded, before));
+    }
+
+    [Theory]
     [InlineData(false, true, 35)]
     [InlineData(true, false, 35)]
     [InlineData(true, true, -1)]

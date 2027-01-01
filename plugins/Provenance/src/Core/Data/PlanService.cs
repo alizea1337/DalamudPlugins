@@ -13,6 +13,7 @@ using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.Estimating;
 using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Planning;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -87,13 +88,7 @@ internal sealed class PlanService : IDisposable
     private int? requiredPages;
     public void TrackSaddlebag(RunStock? start)
     {
-        int? pages = start switch
-        {
-            null => null,
-            { Saddlebag: false } => 0,
-            { PremiumSaddlebag: true } => 4,
-            _ => 2,
-        };
+        var pages = BagPage.RequiredPages(start?.Saddlebag, start?.PremiumSaddlebag);
         if (pages > requiredPages)
         {
             // The last poll covered fewer pages. Rebuild before another worker can act on its quantities.

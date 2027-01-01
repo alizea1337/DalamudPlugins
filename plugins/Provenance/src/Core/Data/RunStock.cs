@@ -17,7 +17,7 @@ internal sealed record RunStock(IReadOnlyDictionary<uint, int> All, IReadOnlyDic
     {
         All = added.Include(All, high: false),
         Hq = added.Include(Hq, high: true),
-        Saddlebag = true, PremiumSaddlebag = added.Pages == 4,
+        Saddlebag = true, PremiumSaddlebag = added.IncludesPremium,
     };
 
     public Dictionary<uint, int> Exchanged { get; init; } = new();
