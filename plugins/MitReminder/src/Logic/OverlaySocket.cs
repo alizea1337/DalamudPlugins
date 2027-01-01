@@ -8,6 +8,7 @@ internal sealed class OverlaySocket : IAsyncDisposable
 {
     public const int DefaultPort = 10501;
     public static bool ValidPort(int port) => port is >= 1 and <= 65535;
+    public static string Address(int port) => $"ws://127.0.0.1:{port}/ws";
 
     private static readonly byte[] Subscription = """{"call":"subscribe","events":["LogLine"]}"""u8.ToArray();
     private readonly CancellationTokenSource deadline = new();
@@ -62,7 +63,7 @@ internal sealed class OverlaySocket : IAsyncDisposable
         if (!ValidPort(port))
             throw new ArgumentOutOfRangeException(nameof(port));
         deadline.CancelAfter(TimeSpan.FromSeconds(4));
-        await socket.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/ws"), http, deadline.Token).ConfigureAwait(false);
+        await socket.ConnectAsync(new Uri(Address(port)), http, deadline.Token).ConfigureAwait(false);
         await socket.SendAsync(request, WebSocketMessageType.Text, true, deadline.Token).ConfigureAwait(false);
     }
 

@@ -231,6 +231,37 @@ internal sealed partial class Window
         }
 
         float button = Math.Max(ButtonWidth("Apply"), ButtonWidth("Test"));
+        PortInput(right, button);
+        bool valid = int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out int port) &&
+            OverlaySocket.ValidPort(port);
+        bool edit = !valid || port != profiles.ActPort;
+        ImGui.SameLine();
+        if (edit)
+        {
+            if (Button("Apply", valid, width: button, enabled: valid))
+                Try(() => ApplyPort(port));
+        }
+        else if (Button("Test", width: button, enabled: serverCheck?.IsCompleted != false))
+            StartServerCheck(port);
+        Hint(ProfileLock ?? (edit ? "Save this port on this device." : $"Ask {OverlaySocket.Address(port)} for its version."));
+        ImGui.EndDisabled();
+
+        if (!valid)
+            Label("Enter a port from 1 to 65535. The default is 10501.", Warning, true);
+        else if (edit)
+            Label($"Apply to use {OverlaySocket.Address(port)} for the next pull.", Muted, true);
+        else if (serverCheck == null)
+            Label("Start the WebSocket server in OverlayPlugin or IINACT.", Muted, true);
+        else if (!serverCheck.IsCompleted)
+            Label($"Checking port {port}...", Muted, true);
+        else if (serverCheck.IsCompletedSuccessfully && serverCheck.Result)
+            Label($"Server replied at {OverlaySocket.Address(port)}.", Accent, true);
+        else
+            Label("No valid reply. Start the server and check the port.", Warning, true);
+    }
+
+    private void PortInput(float right, float button)
+    {
         float field = Math.Max(64 * S, ImGui.CalcTextSize("65535").X + ImGui.GetStyle().FramePadding.X * 2 + 2 * S);
         float gap = ImGui.GetStyle().ItemSpacing.X;
         float width = ImGui.CalcTextSize("Port").X + field + button + 2 * gap;
@@ -246,42 +277,21 @@ internal sealed partial class Window
         if (ImGui.InputText("##ws-port", ref portText, 16, ImGuiInputTextFlags.CharsDecimal | ImGuiInputTextFlags.AutoSelectAll))
             CancelServerCheck();
         Hint(ProfileLock ?? "Use the same port as the local WebSocket server. The default is 10501.");
-        bool valid = int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out int port) &&
-            OverlaySocket.ValidPort(port);
-        bool edit = !valid || port != profiles.ActPort;
-        ImGui.SameLine();
-        if (edit)
-        {
-            if (Button("Apply", valid, width: button, enabled: valid))
-                Try(() =>
-                {
-                    profiles.SetActPort(port);
-                    ResetPort();
-                    Report("WebSocket port saved on this device.");
-                });
-        }
-        else if (Button("Test", width: button, enabled: serverCheck?.IsCompleted != false))
-        {
-            CancelServerCheck();
-            checkStop = new CancellationTokenSource();
-            var token = checkStop.Token;
-            serverCheck = Task.Run(() => OverlaySocket.Test(port, token));
-        }
-        Hint(ProfileLock ?? (edit ? "Save this port on this device." : $"Ask ws://127.0.0.1:{port}/ws for its version."));
-        ImGui.EndDisabled();
+    }
 
-        if (!valid)
-            Label("Enter a port from 1 to 65535. The default is 10501.", Warning, true);
-        else if (edit)
-            Label($"Apply to use ws://127.0.0.1:{port}/ws for the next pull.", Muted, true);
-        else if (serverCheck == null)
-            Label("Start the WebSocket server in OverlayPlugin or IINACT.", Muted, true);
-        else if (!serverCheck.IsCompleted)
-            Label($"Checking port {port}...", Muted, true);
-        else if (serverCheck.IsCompletedSuccessfully && serverCheck.Result)
-            Label($"Server replied at ws://127.0.0.1:{port}/ws.", Accent, true);
-        else
-            Label("No valid reply. Start the server and check the port.", Warning, true);
+    private void ApplyPort(int port)
+    {
+        profiles.SetActPort(port);
+        ResetPort();
+        Report("WebSocket port saved on this device.");
+    }
+
+    private void StartServerCheck(int port)
+    {
+        CancelServerCheck();
+        checkStop = new CancellationTokenSource();
+        var token = checkStop.Token;
+        serverCheck = Task.Run(() => OverlaySocket.Test(port, token));
     }
 
     private void ReturnToRow()
