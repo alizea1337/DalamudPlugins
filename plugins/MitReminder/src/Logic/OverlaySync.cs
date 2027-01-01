@@ -3,7 +3,7 @@ using System.Threading.Channels;
 
 namespace MitReminder.Logic;
 
-internal enum ActState { Off, Connecting, Connected, Delayed, Retrying, Unavailable }
+internal enum ActState { Off, Connecting, Connected, Received, Delayed, Retrying, Unavailable }
 
 // One background reader per tracked pull. Only numeric events cross to the framework thread.
 internal sealed class OverlaySync : IDisposable
@@ -81,7 +81,7 @@ internal sealed class OverlaySync : IDisposable
                 continue;
             }
             previous = entry;
-            state = ActState.Connected;
+            state = ActState.Received;
             events.Writer.TryWrite(entry);
         }
     }

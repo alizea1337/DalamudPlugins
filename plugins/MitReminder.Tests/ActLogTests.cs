@@ -59,6 +59,23 @@ public sealed class ActLogTests
             Assert.Null(ActEntry.FromMessage(Encoding.UTF8.GetBytes(message)));
     }
 
+    [Theory]
+    [InlineData("\r\n")]
+    [InlineData("\n")]
+    [InlineData("\r")]
+    public void One_message_must_not_join_a_truncated_cast_to_another_line(string newline)
+    {
+        string cast = Line().TrimEnd();
+        string truncated = cast[..cast.IndexOf("|0|0|0|0|", StringComparison.Ordinal)];
+        string joined = truncated + "|" + newline + Line("00");
+        foreach (var packet in new object[] { new { type = "LogLine", rawLine = joined },
+                     new { type = "LogLine", line = joined.Split('|') },
+                     new { type = "LogLine", rawLine = cast + newline + cast } })
+            Assert.Null(ActEntry.FromMessage(JsonSerializer.SerializeToUtf8Bytes(packet)));
+        Assert.NotNull(ActEntry.FromMessage(JsonSerializer.SerializeToUtf8Bytes(
+            new { type = "LogLine", rawLine = cast + newline })));
+    }
+
     [Fact]
     public void Ignores_chat_player_actions_malformed_and_partial_lines()
     {
@@ -75,15 +92,18 @@ public sealed class ActLogTests
         using var server = new OverlayServer();
         using var sync = new OverlaySync(Fight, server.Port);
         using var socket = await Subscribe(server);
+        await Until(() => sync.State == ActState.Connected);
+        await server.Send(socket, new { type = "CombatData" });
         var rawLine = Line(at: DateTimeOffset.UtcNow).TrimEnd();
         var packet = JsonSerializer.SerializeToUtf8Bytes(new { type = "LogLine", line = rawLine.Split('|'), rawLine });
         await socket.SendAsync(packet.AsMemory(0, 17), WebSocketMessageType.Text, false, server.Token);
         Assert.False(sync.TryRead(out _));
+        Assert.Equal(ActState.Connected, sync.State);
         await socket.SendAsync(packet.AsMemory(17), WebSocketMessageType.Text, true, server.Token);
         ActEntry observed = default;
         await Until(() => sync.TryRead(out observed));
         Assert.Equal(ActEntry.Parse(Encoding.UTF8.GetBytes(rawLine)), observed);
-        Assert.Equal(ActState.Connected, sync.State);
+        Assert.Equal(ActState.Received, sync.State);
         var clock = new Timeline(Fight.Phases, Fight.Hits);
         clock.Begin(0);
         var signal = observed.Resolve(19167, observed.UnixMs + 400);
@@ -194,7 +214,7 @@ public sealed class ActLogTests
         });
         Assert.Equal([45956u, 45943u, 45956u], entries.Select(x => x.ActionId));
         Assert.Equal([4700, 0, 0], entries.Select(x => x.DurationMs));
-        Assert.Equal(ActState.Connected, sync.State);
+        Assert.Equal(ActState.Received, sync.State);
     }
 
     [Fact]

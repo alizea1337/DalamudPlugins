@@ -491,6 +491,8 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
         }
         inCombat = true;
         raid.ActStatus = ActState.Connected;
+        Capture("Server-open");
+        raid.ActStatus = ActState.Received;
         Capture("Server-live");
         if (!HasFeedback(Kit.Accent))
             throw new InvalidOperationException("The live server status should replace setup instructions during combat.");
@@ -584,7 +586,7 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
             !Renderer.HasColour(Kit.Accent, 65 * scale, 86 * scale, 148 * scale, 328 * scale) ||
             !Renderer.HasColour(0x59BFFF, 0, width * .4f, 148 * scale, 328 * scale))
             throw new InvalidOperationException("The live timeline did not follow the observed cast.");
-        raid.ActStatus = ActState.Connected;
+        raid.ActStatus = ActState.Received;
         raid.Update(77200, true, true, [], [new ActSignal(45947, 9020, 98, 700)]);
         Capture("ACT");
         if (!raid.FromAct || raid.Position is not { ActorId: 45, TimeMs: 76200 })

@@ -99,6 +99,10 @@ internal readonly record struct ActEntry(long UnixMs, uint ActorId, uint ActionI
     {
         if (line.Length < 4 || line[0] != '2' || line[1] is < (byte)'0' or > (byte)'2' || line[2] != '|')
             return null;
+        // One event represents one record. A second line must not complete a truncated cast.
+        line = line.TrimEnd("\r\n"u8);
+        if (line.ContainsAny((byte)'\r', (byte)'\n'))
+            return null;
         bool cast = line[1] == '0';
         Span<Range> first = stackalloc Range[9];
         int count = 0;

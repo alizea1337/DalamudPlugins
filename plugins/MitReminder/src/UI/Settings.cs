@@ -250,7 +250,7 @@ internal sealed partial class Window
         {
             int colour = raid.ActStatus switch
             {
-                ActState.Connected => Accent,
+                ActState.Connected or ActState.Received => Accent,
                 ActState.Connecting or ActState.Off => Muted,
                 _ => Warning
             };

@@ -419,6 +419,7 @@ internal sealed partial class Window : IDisposable
     private string ConnectionStatus => raid.ActStatus switch
     {
         ActState.Connected => "WebSocket connected",
+        ActState.Received => "Timing data received",
         ActState.Delayed => "WebSocket delayed",
         ActState.Connecting => "Connecting to WebSocket",
         ActState.Retrying => "WebSocket retrying",

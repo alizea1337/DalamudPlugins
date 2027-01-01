@@ -71,8 +71,9 @@ Sync starts off on new installs. Upgrading keeps your previous ACT setting and s
 MitReminder no longer reads ACT log files. The setting and port stay on this device.
 
 While following the confirmed profile in combat, the footer shows the connection state.
-**(WebSocket)** beside a mechanic means an accepted event supplied the last timing signal.
-The client retries automatically after a disconnect.
+**WebSocket connected** means the connection is open. **Timing data received** means a recent cast
+or effect matched an action in this duty. **(WebSocket)** beside a mechanic means the timeline accepted
+the event as its last timing signal. The client retries automatically after a disconnect.
 Boss casts remain active if the server is unavailable or events arrive late. The live feed may include
 chat and names. MitReminder discards unrelated messages and saves no log lines.
 
