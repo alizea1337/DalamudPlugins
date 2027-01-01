@@ -62,6 +62,24 @@ public sealed class HuntEngagementTests
     }
 
     [Fact]
+    public void Failed_and_repeated_stops_cannot_close_a_different_retainers_windows()
+    {
+        foreach (var step in new[] { RetainerStep.RetainerMenu, RetainerStep.Withdraw, RetainerStep.Dismiss })
+        {
+            Assert.Equal(RetainerCleanup.Inventory, RetainerWithdrawal.Cleanup(step, inventoryVisible: true, sameRetainer: true));
+            Assert.Equal(RetainerCleanup.None, RetainerWithdrawal.Cleanup(step, inventoryVisible: true, sameRetainer: false));
+            Assert.Equal(RetainerCleanup.None, RetainerWithdrawal.Cleanup(step, inventoryVisible: false, sameRetainer: true));
+        }
+        foreach (var step in new[] { RetainerStep.Idle, RetainerStep.Travel, RetainerStep.Done, RetainerStep.Failed })
+        {
+            Assert.Equal(RetainerCleanup.None, RetainerWithdrawal.Cleanup(step, inventoryVisible: true, sameRetainer: true));
+            Assert.Equal(RetainerCleanup.None, RetainerWithdrawal.Cleanup(step, inventoryVisible: false, sameRetainer: false));
+        }
+        Assert.Equal(RetainerCleanup.List, RetainerWithdrawal.Cleanup(RetainerStep.CloseList, inventoryVisible: false, sameRetainer: false));
+        Assert.Equal(RetainerCleanup.None, RetainerWithdrawal.Cleanup(RetainerStep.CloseList, inventoryVisible: true, sameRetainer: false));
+    }
+
+    [Fact]
     public void Stopping_a_retainer_visit_requires_review_until_the_menu_and_transfer_are_resolved()
     {
         foreach (var step in new[] { RetainerStep.RetainerMenu, RetainerStep.Withdraw, RetainerStep.Dismiss, RetainerStep.CloseList })

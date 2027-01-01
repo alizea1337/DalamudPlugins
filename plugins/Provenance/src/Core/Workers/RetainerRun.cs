@@ -128,15 +128,26 @@ internal sealed unsafe class RetainerRun
 
     public void Cancel()
     {
-        NeedsReview |= NeedsReviewOnStop;
-        if (step == Step.Withdraw && current is { } open) Data.RetainerCache.Capture(core.Config, open.Retainer);
-        if (step == Step.Home) home.Cancel();
-        if (step == Step.Talk) Interact.StopApproach();
+        if (Finished || step == Step.Idle) return;
+        var atBell = NeedsReviewOnStop;
+        NeedsReview |= atBell;
+        var cancelled = step;
+        step = Step.Idle;
+        if (cancelled == Step.Withdraw && current is { } open) Data.RetainerCache.Capture(core.Config, open.Retainer);
+        if (cancelled == Step.Home) home.Cancel();
+        if (cancelled == Step.Talk) Interact.StopApproach();
         travel.Cancel();
-        if (Scene.Busy || step == Step.Withdraw && !WithRetainer()) return;
-        Interact.Close("InventoryRetainerLarge");
-        Interact.Close("InventoryRetainer");
-        Interact.Close("RetainerList");
+        if (Scene.Busy || !atBell) return;
+        var inventory = OpenInventory();
+        switch (RetainerWithdrawal.Cleanup(cancelled, inventory != null, inventory != null && WithRetainer()))
+        {
+            case RetainerCleanup.Inventory:
+                Interact.Close(inventory!);
+                break;
+            case RetainerCleanup.List:
+                Interact.Close("RetainerList");
+                break;
+        }
     }
 
     public void Tick()
@@ -508,13 +519,18 @@ internal sealed unsafe class RetainerRun
         return active != null && active->RetainerId != 0 && active->RetainerId == expected.Retainer;
     }
 
+    private static string? OpenInventory()
+        => Interact.IsOpen("InventoryRetainerLarge") ? "InventoryRetainerLarge"
+            : Interact.IsOpen("InventoryRetainer") ? "InventoryRetainer" : null;
+
     private void Dismiss()
     {
-        Interact.Close("InventoryRetainerLarge");
-        Interact.Close("InventoryRetainer");
-        if (Interact.Ready("RetainerList") != null) { current = null; Go(Step.PickRetainer, 10); return; }
+        var inventory = OpenInventory();
+        if (inventory == null && Interact.Ready("RetainerList") != null) { current = null; Go(Step.PickRetainer, 10); return; }
         // Before the menu: an entry that does nothing would otherwise be chosen again without end.
         if (DateTime.UtcNow > deadline) { Fail(L("Couldn't dismiss the retainer.")); return; }
+        if (!WithRetainer()) { Wait(0.3); return; }
+        if (inventory != null) { Interact.Close(inventory); Wait(0.3); return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var menu = Interact.Menu();
         if (menu != null && menu.Count > 0) { menu[^1].Select(); Wait(1); return; } // last entry: Quit
