@@ -166,6 +166,9 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   the Fish Guide and the Hunting Log. On the first three tabs choose *Start missing entries*.
   Provenance uses your character's in-game records. It makes each missing recipe on its own class,
   gathers nearby discoveries, and uses the target fish's bait, time and weather.
+  The Gathering Log can use remaining attempts at the same point for several ordinary discoveries.
+  It gives priority to open points that close within ten minutes, even at higher levels, and can
+  come back to a missing point while working on other entries.
   The Crafting Log groups up to ten missing recipes at a time, favouring
   shared materials and gathering points. It checks the combined ingredient list against your bags and any
   retainer withdrawals. Move saddlebag ingredients into your bags first. If you tick *Craft here* on the
@@ -173,7 +176,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   It checks the spot before it starts crafting and when it resumes. Between timed nodes, it allows for
   the return trip and, if you're elsewhere, the trip to the crafting place.
   When a timed node stays closed for a while and nothing else is left to do for the batch, it works on other recipes meanwhile.
-  The Crafting Log, Gathering Log and Fish Guide each go ten levels at a time, the Crafting Log for all the jobs you
+  The Crafting Log, Gathering Log and Fish Guide normally go ten levels at a time, the Crafting Log for all the jobs you
   picked together, and sell what is left over to an NPC vendor after each ten, or with fewer than 10 bag slots free.
   *Sell spare Logbook items* is on by default for crafting, gathering and fishing. *Start a Fish Guide voyage* chooses a
   sailing where you can catch a missing fish. The fourth tab, *Hunting Log*, groups remaining targets by area

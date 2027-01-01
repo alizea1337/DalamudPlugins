@@ -617,6 +617,19 @@ Choose **Miner** or **Botanist** on **Logbook** → **Gathering**. The count, mi
 run follow your choice. For a shared entry, the run uses only the job you picked. **Both** is
 the default and lets the run choose either job. Stop the run before changing jobs.
 
+### Can Logbook gather several missing items at one point?
+
+Yes. Once the game marks an item as gathered, Logbook can use the remaining attempts for other
+ordinary items missing from your log at that same point. It checks your chosen job and free bag
+space before continuing. Hidden items and collectables need their own visit.
+
+### What if a timed gathering point is missing?
+
+Logbook can leave an empty spot for another open timed point and come back later. If the gathering
+window opens but the item doesn't appear, Logbook gives it three seconds to load. It can try that
+entry again after 30 seconds and work on others in the meantime. A used-up point waits for its next
+opening. If three attempts fail, Logbook keeps the reason for you to check.
+
 ### How do I work on the Hunting Log?
 
 Choose a class or your Grand Company on the **Hunting Log** tab. It shows the current rank and the
@@ -711,8 +724,11 @@ materials used to make other ingredients. Materials that only a later level need
 again when their turn comes. So are the materials of a recipe Logbook had to leave out.
 It doesn't sell bait or gear it bought, items bought with scrips or items fetched from retainers.
 
-The Gathering Log and the Fish Guide go ten levels at a time too: first what they can get now from levels 1 to 10, then
-11 to 20 and so on. Within those levels, an item or fish whose time is over in ten minutes, or that it is time to set off for, goes before the others. They sell what they gathered or caught after every ten levels and with fewer than 10 bag slots free.
+The Gathering Log and the Fish Guide normally go ten levels at a time, starting with levels 1 to 10.
+The Gathering Log gives priority to reachable points that close within ten minutes, even at higher
+levels. It only sets off early for a closed point when nothing else is ready. The Fish Guide gives
+priority within each group of levels to fish whose window closes soon or that it is time to set off for.
+Both sell what they gathered or caught after every ten levels and with fewer than 10 bag slots free.
 They keep what your current order needs, but nothing for the Crafting Log, which gathers its materials itself. Items and
 fish waiting for their time or weather don't hold the next levels up. When Logbook goes back for one from levels it has
 already sold after, there is no trip to the shop just for that: it goes with the next sale, at the latest once there is
