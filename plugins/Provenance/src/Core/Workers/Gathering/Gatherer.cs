@@ -1017,6 +1017,8 @@ internal sealed unsafe class Gatherer
                     Wait(0.25);
                     return;
                 case SpotArrival.Unreachable:
+                    TimedWindows.RetryUnconfirmed(node.TerritoryId, node.BaseId, node.Mask, schedule);
+                    FailedItems = TryAgain = [current!.Value.ItemId];
                     Fail(L("Couldn't check the timed node. Check your gathering actions and try again."));
                     return;
             }

@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using Provenance.Core.Logic.Run;
 using static Provenance.Core.Logic.Text.Loc;
-using Rank = (int Section, int Turn, double Cost, int Level, uint Job, uint Id);
+using Rank = (int Section, int Turn, System.DateTimeOffset Window, double Cost, int Level, uint Job, uint Id);
 
 namespace Provenance.Modules.Logbook.Logic;
 
@@ -329,8 +329,21 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (!WaitForWindow(entry, opportunity, now, runUntil)) ready.Enqueue(entry, RankOf(entry, opportunity, now));
     }
 
+    // Take a short opening before the ordinary sections. Only set off early for a closed site with nothing else ready.
+    private const int OpenNode = -1, EarlyTrip = int.MaxValue;
+
     private Rank RankOf(LogEntry entry, LogOpportunity opportunity, DateTimeOffset now)
-        => (worker.InSections ? LogSection.Of(entry.Level) : 0, CantWait(opportunity, now) ? 0 : 1, stillDue.Contains(entry) ? -1 : opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+    {
+        if (worker is IGatheringLogWorker)
+        {
+            if (opportunity.OpensAt is { } opens && opens > now)
+                return (EarlyTrip, 0, opens, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+            if (opportunity.ClosesAt is { } closes && closes <= now + ClosingSoon)
+                return (OpenNode, 0, closes, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+        }
+        return (worker.InSections ? LogSection.Of(entry.Level) : 0, CantWait(opportunity, now) ? 0 : 1, default,
+            stillDue.Contains(entry) ? -1 : opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+    }
 
     /// <summary>
     /// Goes before what can be had at any time, however far it is: a window that closes soon, or one it is time to set off for
@@ -342,7 +355,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// <summary>Where an entry of the last batch goes back into the queue.</summary>
     private Rank RankAgain(LogEntry entry) => batchFacts.TryGetValue(entry, out var f) ? f.Rank : FirstOf(entry);
 
-    private static Rank FirstOf(LogEntry entry) => (LogSection.Of(entry.Level), 1, 0, entry.Level, entry.JobId, entry.Id);
+    private static Rank FirstOf(LogEntry entry) => (LogSection.Of(entry.Level), 1, default, 0, entry.Level, entry.JobId, entry.Id);
 
     /// <summary>A parked entry whose node is about to open: it leads the next batch, or leaves its group when it can't be made now.</summary>
     private void TakeDue(LogEntry entry, LogOpportunity opportunity, DateTimeOffset now)
@@ -412,8 +425,10 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (batcher != null) { ChooseBatch(batcher, now, runUntil); return; }
         // It became time to set off for a window while the log was looked through: it goes before what can be had at any time.
         if (NextWindow != null && !windowIsRest && now >= nextDeparture) { NewSurvey(); return; }
-        if (SectionDone(now, runUntil)) return;
-        if (ready.TryDequeue(out var entry, out _))
+        var early = ready.TryPeek(out _, out var first) && first.Section == EarlyTrip;
+        if (early && NextWindow < first.Window && now < nextDeparture) { NothingToStart(now, runUntil); return; }
+        if (!early && SectionDone(now, runUntil)) return;
+        if (ready.TryDequeue(out var entry, out var rank))
         {
             consumed = true;
             if (worker.Recorded(entry) != false) return;
@@ -425,7 +440,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             workerStopping = stoppingForBags = false;
             confirmedKill = false;
             deadline = now.Add(ActionTime);
-            begun = Math.Max(begun, LogSection.Of(entry.Level));
+            // A timed detour doesn't finish the ordinary levels we passed over.
+            if (rank.Section is not (OpenNode or EarlyTrip)) begun = Math.Max(begun, LogSection.Of(entry.Level));
             leftovers = worker.InSections;
             worker.Begin(entry, startingGil);
             Status = worker.Status;
@@ -1033,7 +1049,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             var times = later.GetValueOrDefault(entry).Times + 1;
             if (worker.TryLater && times < TryLaterTimes)
             {
-                later[entry] = (now + TryLaterAfter, times);
+                // Count the attempt but let the survey use the site's own clock and any other open sites.
+                later[entry] = (worker is IGatheringLogWorker { SiteDeferred: true } ? now : now + TryLaterAfter, times);
                 notes.Add(L($"{failure.TrimEnd('.')}. Trying {entry.Name} again later."));
             }
             else

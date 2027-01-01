@@ -167,6 +167,15 @@ internal sealed class TimedNodeWindows
     public bool WasEmpty(GatherPoint site, GatheringSpot spot, DateTimeOffset now)
         => sweeps.TryGetValue((site.TerritoryId, site.BaseId, site.Mask), out var sweep) && now < sweep.Close && sweep.Empty.Contains(spot);
 
+    // A landing without a readable node is no evidence of depletion. Let other sites go first,
+    // including other sources of this item, without shortening an existing rest for a spent node.
+    public void RetryUnconfirmed(uint territory, uint group, uint mask, DateTimeOffset now)
+    {
+        var key = (territory, group, mask);
+        var retry = now.AddSeconds(30);
+        if (resumeAt.GetValueOrDefault(key) < retry) resumeAt[key] = retry;
+    }
+
     public bool RetryAfterSweep(uint territory, uint group, uint mask, DateTimeOffset now)
     {
         if (!Eorzea.IsUp(mask, now)) return false;
@@ -179,7 +188,7 @@ internal sealed class TimedNodeWindows
         }
         sweep.Empty.Clear();
         sweep.Confirming = true;
-        resumeAt[(territory, group, mask)] = now.AddSeconds(30);
+        RetryUnconfirmed(territory, group, mask, now);
         return false;
     }
 }

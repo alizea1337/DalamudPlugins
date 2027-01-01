@@ -44,7 +44,8 @@ internal static class GatheringRoute
     private static (TimeSpan Wait, DateTimeOffset Closes)? ReachableWindow(GatheringSite site, DateTimeOffset now, DateTimeOffset? deferred)
     {
         var mask = site.Mask & Eorzea.AllHours;
-        if (!site.Timed || mask == Eorzea.AllHours) return (TimeSpan.Zero, DateTimeOffset.MaxValue);
+        if (!site.Timed) return (TimeSpan.Zero, DateTimeOffset.MaxValue);
+        if (mask == Eorzea.AllHours) return (deferred > now ? deferred.Value - now : TimeSpan.Zero, DateTimeOffset.MaxValue);
         if (mask == 0) return null;
         // Travel can overlap a confirmation wait. Opening the node cannot.
         var arrival = now.AddSeconds(site.TravelSeconds);

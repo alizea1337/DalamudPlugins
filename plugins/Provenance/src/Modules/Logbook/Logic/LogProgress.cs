@@ -84,6 +84,13 @@ internal interface ILogWorker
     void Cancel();
 }
 
+/// <summary>Land gathering can use a short opening across level brackets and visit a closed node early when idle.</summary>
+internal interface IGatheringLogWorker : ILogWorker
+{
+    /// <summary>The site already has a retry time shared by all its items. Other sites are still usable.</summary>
+    bool SiteDeferred { get; }
+}
+
 /// <summary>
 /// A worker that plans several entries together (the crafting log): one run gathers for all of them, entries that can't go
 /// are left out, and the run can hand the character back while a timed node is closed.

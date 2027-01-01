@@ -17,7 +17,7 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Run;
 
-internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
+internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IGatheringLogWorker
 {
     private static readonly IReadOnlySet<uint> NoCollectables = new HashSet<uint>();
     private readonly Gatherer gatherer = new(core, (message, _) => DebugLog.Write(LogbookRun.Key, message)) { LeaveRatherThanRetry = true };
@@ -48,6 +48,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     public string? TakeRepairProblem() => gatherer.TakeRepairProblem();
     public bool WindowClosed { get; private set; }
     public bool TryLater { get; private set; }
+    public bool SiteDeferred { get; private set; }
     private static readonly TimeSpan BusyLimit = TimeSpan.FromSeconds(30);
     private DateTimeOffset? busySince;
     public bool OwnsOutput(LogOutputAction action, uint itemId)
@@ -87,7 +88,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     public void Begin(LogEntry entry, int startingGil)
     {
         pendingFailure = null;
-        NeedsReview = WindowClosed = TryLater = visitedNode = stopping = false;
+        NeedsReview = WindowClosed = TryLater = SiteDeferred = visitedNode = stopping = false;
         busySince = null;
         Finished = true;
         Status = L($"Gathering {entry.Name}");
@@ -152,7 +153,9 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         else if (gatherer.Failure is { } why)
         {
             pendingFailure = why;
-            Failed(current.Id, site.BaseId);
+            SiteDeferred = site.Timed && gatherer.TryAgain.Count > 0
+                && gatherer.TimedWindows.DeferredUntil(site.Territory, site.BaseId, site.Mask) > GameState.ScheduleNow;
+            if (!SiteDeferred) Failed(current.Id, site.BaseId);
             // Another place to gather it that hasn't been tried is worth another go, whatever was wrong with this one.
             TryLater = gatherer.TryAgain.Count > 0 || new GatheringSurvey(core, core.Plans.Catalog!, failedGroups, gatherer.TimedWindows)
                 .Inspect(current, GameState.ScheduleNow).Site is { } next && !failedGroups[current.Id].Contains(next.BaseId);
