@@ -85,21 +85,34 @@ no Coffinfiller fired. An action can resolve with zero targets. These observatio
 snapshots, a guaranteed safe press deadline or live log delivery latency. Only aggregate findings and
 anonymous, relative test values are included.
 
-## Optional ACT corroboration
+## Optional WebSocket timing
 
-The game adapter resolves every source against the current duty's NPCs on the framework thread.
-The worker opens the latest standard network log at the end and passes only numeric values through a
-bounded queue. It skips any backlog over 512 KiB, checks new files every two seconds and discards a partial
-line over 8 KiB. Records from before tracking began, future records and delays above 1.5 s are excluded.
-The game does not wait on disk reads.
+[OverlayPlugin](https://overlayplugin.github.io/OverlayPlugin/devs/) and
+[IINACT](https://github.com/marzent/IINACT/blob/5f94185ed68da6327640df8a62bdb51c7e5a31e4/OverlayPlugin.Core/WebSocket/OverlaySession.cs#L24-L37)
+share the modern `/ws` endpoint. MitReminder is a client on IPv4 loopback only. The port defaults to 10501.
+A custom port stays in `websocket-port.txt` beside the profile archive. The archive and group format are unchanged.
+The connection test requests `getVersion` with a sequence number and checks the matching reply.
+
+During a tracked pull, a background worker subscribes only to
+[LogLine](https://overlayplugin.github.io/OverlayPlugin/devs/event_types) and reads either `rawLine` or the
+split `line` fields. See the event definitions in
+[OverlayPlugin](https://github.com/OverlayPlugin/OverlayPlugin/blob/e5b01e22c18f7e9da940f24f34014ec4640e1538/OverlayPlugin.Core/EventSources/FFXIVOptionalEventSource.cs#L163-L171)
+and [IINACT](https://github.com/marzent/IINACT/blob/5f94185ed68da6327640df8a62bdb51c7e5a31e4/OverlayPlugin.Core/EventSources/FFXIVOptionalEventSource.cs#L162-L169).
+The worker limits messages to 32 KiB and lines to 8 KiB. It discards imports, chat, player actions,
+events from before the connection attempt, future timestamps and records over 1.5 s old.
+
+A per-connection queue holds at most 32 numeric events, dropping the oldest first. The framework thread
+matches each actor to a live NPC in the current duty and checks the age again. Connection attempts time out
+after four seconds. A disconnect or 30 seconds without a complete message triggers a new subscription,
+with retry delays from one to eight seconds. Ending the pull cancels the worker and any pending retry.
 
 - A matching line 20 can supply a missed cast start. The action, actor type, duration, phase, pull window and
   uniqueness checks still apply. Direct observation takes precedence. Only a game cast advances an established phase.
 - Lines 21 and 22 can adjust an existing phase by at most 750 ms. They must match the source, action and one
   non-conditional event. Repeated targets cannot apply the same correction twice. Selected M9S helper actions
   marked `syncEffect` are eligible for timing only. They never assign a new boss or make a helper a safe target.
-- Check actual disk latency, clock skew and source visibility on the installed client before relying on this
-  option. A paused or missing log is compatible with normal boss-cast tracking.
+- Check delivery latency and NPC visibility on the installed client before relying on this option.
+  Boss-cast tracking continues during server outages.
 
 ## Actions
 
@@ -130,7 +143,7 @@ hit that may consume the shield. It cannot tell how much of a shield survived a 
 
 ## In-game verification checklist
 
-These live checks remain open. Simulated casts cover missed pull starts with both native and ACT signals.
+These live checks remain open. Simulated casts cover missed pull starts with both native and WebSocket signals.
 If the last out-of-combat update was more than 2.5 seconds ago, the clock waits for an unambiguous cast
 before trusting the timeline.
 
@@ -145,3 +158,5 @@ before trusting the timeline.
 4. Measure framework update time and allocations in a busy encounter. Verify action readiness and successful
    use on the intended entity. Keep countdown reminders off until cancellation and remote countdown state
    have been verified. Do not retain player names, raw plans or network links in diagnostic logs.
+5. Test ACT with OverlayPlugin and IINACT separately. Check the version reply, an accepted live event,
+   server restart during a pull, recovery on the next cast, and cancellation on a wipe and duty exit.
