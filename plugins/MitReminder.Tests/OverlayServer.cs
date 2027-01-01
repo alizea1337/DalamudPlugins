@@ -17,6 +17,17 @@ internal sealed class OverlayServer : IDisposable
 
     public OverlayServer() => listener.Start();
 
+    public bool Pending => listener.Pending();
+
+    public async Task Redirect(int port)
+    {
+        using var stream = new NetworkStream(await listener.AcceptSocketAsync(Token), ownsSocket: true);
+        using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+        while (await reader.ReadLineAsync(Token) is { Length: > 0 }) { }
+        await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 302 Found\r\n" +
+            $"Location: http://127.0.0.1:{port}/ws\r\nContent-Length: 0\r\n\r\n"), Token);
+    }
+
     public async Task<WebSocket> Accept()
     {
         var stream = new NetworkStream(await listener.AcceptSocketAsync(Token), ownsSocket: true);

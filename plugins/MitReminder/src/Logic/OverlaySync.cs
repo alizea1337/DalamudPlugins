@@ -59,9 +59,9 @@ internal sealed class OverlaySync : IDisposable
 
     private async Task Listen(int port, HashSet<uint> starts, HashSet<uint> effects, CancellationToken token)
     {
-        using var socket = new OverlaySocket(token);
+        await using var socket = new OverlaySocket();
         long started = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        await socket.Subscribe(port).ConfigureAwait(false);
+        await socket.Subscribe(port, token).ConfigureAwait(false);
         var events = Channel.CreateBounded<ActEntry>(new BoundedChannelOptions(32)
         {
             SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest

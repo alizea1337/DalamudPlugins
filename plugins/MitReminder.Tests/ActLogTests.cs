@@ -84,11 +84,49 @@ public sealed class ActLogTests
         await Until(() => sync.TryRead(out observed));
         Assert.Equal(ActEntry.Parse(Encoding.UTF8.GetBytes(rawLine)), observed);
         Assert.Equal(ActState.Connected, sync.State);
+        var clock = new Timeline(Fight.Phases, Fight.Hits);
+        clock.Begin(0);
+        var signal = observed.Resolve(19167, observed.UnixMs + 400);
+        Assert.NotNull(signal);
+        Assert.Equal(new Position("P1", 5600, observed.ActorId), clock.Update(5700, [], [signal.Value]));
+        Assert.True(clock.FromAct);
+        Assert.Equal("Killer Voice", clock.LastSignal);
         sync.Dispose();
         sync.Dispose();
         await sync.Completion.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(ActState.Off, sync.State);
         Assert.False(sync.TryRead(out _));
+        var close = await socket.ReceiveAsync(new byte[256].AsMemory(), server.Token);
+        Assert.Equal(WebSocketMessageType.Close, close.MessageType);
+        Assert.Equal(WebSocketCloseStatus.NormalClosure, socket.CloseStatus);
+    }
+
+    [Theory]
+    [InlineData("9CC9")]
+    [InlineData("9CCC")]
+    public async Task A_websocket_cast_can_correct_Fall_of_Faith_and_keep_the_second_Burnished_Glory(string element)
+    {
+        var fru = EncounterData.For("FRU");
+        using var server = new OverlayServer();
+        using var sync = new OverlaySync(fru, server.Port);
+        using var socket = await Subscribe(server);
+        var rawLine = Line(skill: element, duration: "8.700", at: DateTimeOffset.UtcNow).TrimEnd();
+        await server.Send(socket, new { type = "LogLine", line = rawLine.Split('|'), rawLine });
+        ActEntry cast = default;
+        await Until(() => sync.TryRead(out cast));
+
+        var clock = new Timeline(fru.Phases, fru.Hits);
+        clock.Begin(0);
+        clock.Update(7500, [new BossCast(0x9CD4, 17819, cast.ActorId, 0, 6500)]);
+        clock.Update(81700, [new BossCast(0x9CEA, 17819, cast.ActorId, 0, 5000)]);
+        var signal = cast.Resolve(17819, cast.UnixMs + 200);
+        Assert.NotNull(signal);
+        clock.Update(93500, [], [signal.Value]);
+        Assert.True(clock.FromAct);
+        Assert.Equal(new Position("P1", 117050, cast.ActorId), clock.Update(117050, []));
+        Assert.Equal(new Position("P1", 117100, cast.ActorId),
+            clock.Update(117100, [new BossCast(0x9CEA, 17819, cast.ActorId, 0, 5000)]));
+        Assert.False(clock.FromAct);
     }
 
     [Fact]
@@ -103,6 +141,9 @@ public sealed class ActLogTests
         int rseq = request.GetProperty("rseq").GetInt32();
         await server.Send(socket, new { rseq, version = "1.0.0" });
         Assert.True(await check);
+        var close = await socket.ReceiveAsync(new byte[256].AsMemory(), server.Token);
+        Assert.Equal(WebSocketMessageType.Close, close.MessageType);
+        Assert.Equal(WebSocketCloseStatus.NormalClosure, socket.CloseStatus);
     }
 
     [Fact]
@@ -111,9 +152,15 @@ public sealed class ActLogTests
         using var server = new OverlayServer();
         using var sync = new OverlaySync(Fight, server.Port);
         using (var first = await Subscribe(server))
+        {
+            await server.Send(first, new { type = "LogLine", rawLine = Line(at: DateTimeOffset.UtcNow) });
+            await server.Send(first, new { type = "LogLine", rawLine = Line() });
+            await Until(() => sync.State == ActState.Delayed);
             await first.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", server.Token);
+        }
         await Until(() => sync.State == ActState.Retrying);
         Assert.False(sync.Completion.IsCompleted);
+        Assert.False(sync.TryRead(out _));
         using var second = await Subscribe(server);
         var line = Line("22", "B377", at: DateTimeOffset.UtcNow).TrimEnd().Split('|');
         await server.Send(second, new { type = "LogLine", line });
@@ -195,6 +242,17 @@ public sealed class ActLogTests
         }
         foreach (int port in new[] { 0, 65536, -1 })
             Assert.False(await OverlaySocket.Test(port, server.Token));
+    }
+
+    [Fact]
+    public async Task The_overlay_cannot_redirect_the_client_to_another_port()
+    {
+        using var server = new OverlayServer();
+        using var other = new OverlayServer();
+        var check = OverlaySocket.Test(server.Port, server.Token);
+        await server.Redirect(other.Port);
+        Assert.False(await check.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(other.Pending);
     }
 
     [Fact]

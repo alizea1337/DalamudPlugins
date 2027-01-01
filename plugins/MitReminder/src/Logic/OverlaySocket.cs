@@ -4,13 +4,15 @@ using System.Text.Json;
 namespace MitReminder.Logic;
 
 // Modern OverlayPlugin and IINACT endpoint. Only a local port is configurable.
-internal sealed class OverlaySocket(CancellationToken stop) : IDisposable
+internal sealed class OverlaySocket : IAsyncDisposable
 {
     public const int DefaultPort = 10501;
     public static bool ValidPort(int port) => port is >= 1 and <= 65535;
 
     private static readonly byte[] Subscription = """{"call":"subscribe","events":["LogLine"]}"""u8.ToArray();
-    private readonly CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+    private readonly CancellationTokenSource deadline = new();
+    private CancellationTokenRegistration shutdown;
+    private Task? closing;
     private readonly HttpMessageInvoker http = new(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
@@ -20,7 +22,13 @@ internal sealed class OverlaySocket(CancellationToken stop) : IDisposable
     private readonly ClientWebSocket socket = new();
     private readonly byte[] buffer = new byte[32768];
 
-    public Task Subscribe(int port) => Open(port, Subscription);
+    public async Task Subscribe(int port, CancellationToken stop)
+    {
+        using (stop.Register(deadline.Cancel))
+            await Open(port, Subscription).ConfigureAwait(false);
+        // Cancelling ReceiveAsync directly aborts the socket. Send a close frame first on a wipe.
+        shutdown = stop.Register(() => closing = Close());
+    }
 
     // No LogLine subscription outside a tracked pull. Both APIs echo rseq on a getVersion reply.
     public static async Task<bool> Test(int port, CancellationToken token)
@@ -29,7 +37,8 @@ internal sealed class OverlaySocket(CancellationToken stop) : IDisposable
             return false;
         try
         {
-            using var peer = new OverlaySocket(token);
+            await using var peer = new OverlaySocket();
+            using var abort = token.Register(peer.deadline.Cancel);
             await peer.Open(port, """{"call":"getVersion","rseq":1}"""u8.ToArray()).ConfigureAwait(false);
             int size = await peer.Receive().ConfigureAwait(false);
             using var reply = JsonDocument.Parse(peer.buffer.AsMemory(0, size),
@@ -81,8 +90,28 @@ internal sealed class OverlaySocket(CancellationToken stop) : IDisposable
         throw new WebSocketException(WebSocketError.Faulted);
     }
 
-    public void Dispose()
+    private async Task Close()
     {
+        try
+        {
+            if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
+            {
+                using var limit = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+                await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, limit.Token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or IOException or InvalidOperationException)
+        {
+            // The server can disappear between checking its state and sending the close frame.
+        }
+        finally { deadline.Cancel(); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        // Wait for a concurrent stop callback to publish its close task before releasing the socket.
+        await shutdown.DisposeAsync().ConfigureAwait(false);
+        await (closing ?? Close()).ConfigureAwait(false);
         socket.Dispose();
         http.Dispose();
         deadline.Dispose();
