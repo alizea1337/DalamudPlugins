@@ -10,6 +10,10 @@ internal sealed class HandOverWindow(ushort id)
 
     public bool Owns(ushort current) => id != 0 && current == id;
 
+    // Not all menus report a parent. If one is supplied, the trade slot alone isn't proof of ownership.
+    public bool MayUseMenu(ushort parent, ushort blockedParent, ushort host)
+        => id != 0 && (parent == 0 && blockedParent == 0 && host == 0 || parent == id || blockedParent == id || host == id);
+
     public static bool RequestReady(int displayed, int requested, int capacity)
         => requested > 0 && requested <= capacity && requested == displayed;
 

@@ -1271,6 +1271,9 @@ internal sealed unsafe class LeveRun : IActivity
         fillWait = "waiting for hand-over button";
         if (Interact.IsOpen("ContextIconMenu") || !ItemRequest.CanHandOver) return;
 
+        var set = SetCounts(leve);
+        fillWait = "reading bag counts before hand-over";
+        if (LeveGame.Stacks(set.Keys) is not { } bags) return;
         // Every slot filled: check each staged item is the stack picked for it, then the stacks once more.
         for (var i = 0; i < slots.Count; i++)
         {
@@ -1280,7 +1283,7 @@ internal sealed unsafe class LeveRun : IActivity
             // An unlinked copy counts only from the run's own pick with every possible source eligible (SafeCopies). That
             // holds for a slot pre-filled before the pick too: whether the copy is the old one or the run's, it can only
             // stand for an eligible stack of the item and quality, as the picker opened on that very slot listed them.
-            if (staged is not { } s || !StagedItem.Matches(Staged(s), Picked(pick), picker.SafeCopies))
+            if (staged is not { } s || !StagedItem.Matches(Staged(s), Picked(pick), picker.SafeCopies, bags))
             {
                 // Expected against read, so the next report shows which part disagreed (ids, counts and bag slots only).
                 Note($"[!] slot {i}: staged {staged?.ItemId}x{staged?.Count}{(staged?.Hq == true ? " HQ" : "")} linked {staged?.Linked} {staged?.Bag}/{staged?.BagSlot}, "
@@ -1290,20 +1293,13 @@ internal sealed unsafe class LeveRun : IActivity
                 return;
             }
         }
-        foreach (var group in picks.GroupBy(p => (p.Bag, p.BagSlot)))
+        if (!SlotPicks.LeavesReserved(picks.Select(Picked), bags, ReservedByOthers(set.Keys))
+            || picks.GroupBy(p => (p.Bag, p.BagSlot)).Any(group => !LeveGame.StackStill(group.First(), group.Sum(p => p.Count))))
         {
-            var first = group.First();
-            var take = group.Sum(p => p.Count);
-            var held = core.Reservations.Current.Held(first.ItemId, first.Hq, Owner);
-            if (!LeveGame.StackStill(first, take) || !Core.Logic.Inventory.ItemReservations.CanSpend(GameState.BagCount(first.ItemId, first.Hq), held, take))
-            {
-                Stop(L("A chosen stack changed or is held for another activity. Nothing was handed in."), true);
-                return;
-            }
+            Stop(L("A chosen stack changed or is held for another activity. Nothing was handed in."), true);
+            return;
         }
-        var set = SetCounts(leve);
-        fillWait = "reading bag counts before hand-over";
-        if (LeveGame.Counts(set.Keys) is not { } before) return;
+        var before = bags.GroupBy(b => b.ItemId).ToDictionary(g => g.Key, g => g.Sum(b => b.Count));
         if (!May("hand over", 1)) return;
         state.BeginHandIn(before);
         core.Config.Save();
