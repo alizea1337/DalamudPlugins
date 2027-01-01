@@ -16,6 +16,7 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
 {
     private CompanyGearOrder? pending;
     private readonly Queue<CompanyGearMove> received = new();
+    private int storagePages;
     private (InventoryType Bag, int Slot) destination;
 
     public uint NextItem => received.TryPeek(out var move) ? move.Item : 0;
@@ -32,6 +33,7 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
     {
         pending = null;
         received.Clear();
+        storagePages = 0;
         destination = default;
     }
 
@@ -56,10 +58,13 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
         if (!requested || !CompanyOfficer.IsEquipment(item)) return true;
         foreach (var move in received)
             if (move.Item == item) return false;
-        if (Stock.ArmourySlots(item) is not { } chest || !Stock.CurrencyReady() || Total(item) is not { } owned
+        if (Stock.ArmourySlots(item) is not { } chest || !Stock.CurrencyReady() || !Stock.BagsReady(verifyCollectables: true)
             || GameState.ArmouryCount(item) > 0) return false;
-        if (owned == 0 && count == 1 && price > 0 && chest.Empty != 0 && GameState.StackSize(item) == 1
-            && core.Reservations.Current.HeldAnyQuality(item) == 0)
+        // A normal purchase can still go directly into the bags. Only moving it out of the
+        // chest needs a complete, stable view of the same storage throughout the purchase.
+        if (received.Count == 0) storagePages = Stock.PagesForRun(null, null) ?? 0;
+        if (count == 1 && price > 0 && chest.Empty != 0 && GameState.StackSize(item) == 1
+            && core.Reservations.Current.HeldAnyQuality(item) == 0 && Total(item) == 0)
             pending = new(new VendorPurchase(item, 1, price, 0, 0, 0, GameState.BagCount(1)), (int)chest.Part, chest.Empty, Environment.TickCount64);
         return true;
     }
@@ -97,7 +102,7 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
         if (manager == null || !Stock.BagsReady(verifyCollectables: true)) return null;
         var equipped = manager->GetInventoryContainer(InventoryType.EquippedItems);
         if (!BagReader.Ready(equipped, InventoryType.EquippedItems)) return null;
-        return Stock.StoredCopies(core.Config, item)
+        return Stock.StoredCopies(core.Config, item, storagePages)
             + manager->GetInventoryItemCount(item, false, true, true) + manager->GetInventoryItemCount(item, true, true, true);
     }
 

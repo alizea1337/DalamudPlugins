@@ -163,12 +163,13 @@ internal static unsafe class Stock
 
     /// <summary>Known copies outside the main bags and gear. For identifying new equipment,
     /// even a retainer left out of planning is evidence that the player may own another piece.</summary>
-    public static int? StoredCopies(Configuration config, uint item)
+    public static int? StoredCopies(Configuration config, uint item, int expectedPages)
     {
         var manager = BagReader.Manager;
-        if (manager == null || SaddlebagPages(manager) is not { } loaded) return null;
+        // An unopened bag is unknown. A whole pair can disappear at once during a reload.
+        if (manager == null || expectedPages is not (2 or 4) || SaddlebagPages(manager) != expectedPages) return null;
         var count = 0;
-        for (var i = 0; i < loaded; i++)
+        for (var i = 0; i < expectedPages; i++)
         {
             var type = Saddlebags[i];
             var page = manager->GetInventoryContainer(type);
@@ -273,7 +274,7 @@ internal static unsafe class Stock
             : gear.FingerR > 0 || gear.FingerL > 0 ? InventoryType.ArmoryRings : null;
         if (part is not { } type) return null;
         var container = manager->GetInventoryContainer(type);
-        if (!BagReader.ArmouryReady(container, type)) return null;
+        if (!BagReader.Ready(container, type)) return null;
         ulong empty = 0;
         for (var i = 0; i < container->Size; i++)
         {

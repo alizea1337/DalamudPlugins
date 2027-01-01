@@ -21,6 +21,7 @@ internal static unsafe class BagReader
         {
             InventoryType.Crystals or InventoryType.RetainerCrystals => state.HasSlots(18),
             InventoryType.EquippedItems or InventoryType.RetainerEquippedItems => state.HasSlots(14),
+            InventoryType.ArmoryMainHand or InventoryType.ArmoryRings => state.HasSlots(50),
             >= InventoryType.RetainerPage1 and <= InventoryType.RetainerPage7 => state.HasSlots(25),
             _ => state.Ready,
         };
@@ -33,13 +34,9 @@ internal static unsafe class BagReader
         return inventory == null ? null : Slot(inventory->GetInventoryContainer(bag), bag, slot);
     }
 
-    /// <summary>Armoury sections have different capacities. Each slot must fit the 64-bit free-slot mask.</summary>
-    public static bool ArmouryReady(InventoryContainer* page, InventoryType type)
-        => page != null && page->Type == type && page->IsLoaded && page->Items != null && page->Size is > 0 and <= 64;
-
     public static InventoryItem* ArmourySlot(InventoryContainer* page, InventoryType type, int index)
     {
-        if (!ArmouryReady(page, type) || index < 0 || index >= page->Size) return null;
+        if (!Ready(page, type) || index < 0 || index >= page->Size) return null;
         var item = page->GetInventorySlot(index);
         if (item == null || item->IsSymbolic) return null;
         if (item->ItemId == 0) return item->Quantity == 0 ? item : null;

@@ -6383,6 +6383,7 @@
  "{0}: can't be called, so its items don't count. Open it at a summoning bell to count them again.": "{0}: kann nicht gerufen werden, darum zählen seine Gegenstände nicht. Öffne ihn an einer Rufglocke, damit sie wieder zählen.",
  "{0} is in your Armoury Chest. Move it to your bags, then start again.": "{0} liegt in deinem Arsenal. Lege es in deine Taschen und starte dann erneut.",
  "Check your Armoury Chest for {0}. Move only the pieces you want to hand in to your bags, then start again.": "Schau in deinem Arsenal nach {0}. Lege nur die Teile ins Inventar, die du abgeben möchtest, und starte dann erneut.",
+ "Before future purchases, open your chocobo saddlebag so Provenance can check for other copies.": "Öffne vor künftigen Käufen deine Chocobo-Satteltasche, damit Provenance nach weiteren Exemplaren suchen kann.",
  "Moving {0} into your bags": "Lege {0} ins Inventar",
  "Couldn't confirm the equipment transfer. Check your bags and Armoury Chest before restarting.": "Die Verschiebung der Ausrüstung wurde nicht bestätigt. Prüfe vor dem Neustart dein Inventar und dein Arsenal.",
  "Done, except for what couldn't be got: {0}.": "Fertig, bis auf das, was nicht zu bekommen war: {0}.",

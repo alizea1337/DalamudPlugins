@@ -192,7 +192,7 @@ internal static unsafe class RelicReader
                 _ => RelicPlace.Bag,
             };
             var container = inventory->GetInventoryContainer(type);
-            if (place == RelicPlace.Chest ? !BagReader.ArmouryReady(container, type) : !BagReader.Ready(container, type)) return false;
+            if (!BagReader.Ready(container, type)) return false;
             for (var i = 0; i < container->Size; i++)
             {
                 var slot = container->GetInventorySlot(i);
