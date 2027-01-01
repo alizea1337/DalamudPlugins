@@ -116,7 +116,7 @@ internal static unsafe class LeveGame
 
     /// <summary>
     /// The main bags' stacks of these items, keyed so they can be found again (bag × 1000 + slot), each marked protected
-    /// when it must never be handed in: registered to a gearset, melded, collectable, or a symbolic copy. Null while a bag
+    /// when it must never be handed in: registered to a gearset, modified, collectable, or a symbolic copy. Null while a bag
     /// isn't loaded (unknown, not empty).
     /// </summary>
     public static List<BagStack>? Stacks(IReadOnlyCollection<uint> items)
@@ -134,7 +134,7 @@ internal static unsafe class LeveGame
                 var item = BagReader.Slot(container, type, i);
                 if (item == null) return null;
                 if (item->ItemId == 0 || !items.Contains(item->ItemId)) continue;
-                stacks.Add(new BagStack(Key(type, (short)i), item->ItemId, item->IsHighQuality(), item->Quantity, !Unprotected(item, gearsets)));
+                stacks.Add(new BagStack(Key(type, (short)i), item->ItemId, item->IsHighQuality(), item->Quantity, !Gearsets.CanHandIn(item, gearsets)));
             }
         }
         return stacks;
@@ -143,16 +143,13 @@ internal static unsafe class LeveGame
     public static int Key(InventoryType bag, short slot) => (int)bag * 1000 + slot;
     public static (InventoryType Bag, short Slot) FromKey(int key) => ((InventoryType)(key / 1000), (short)(key % 1000));
 
-    private static bool Unprotected(InventoryItem* item, RaptureGearsetModule* gearsets)
-        => !item->IsSymbolic && !item->IsCollectable() && !item->Materia.ContainsAnyExcept((ushort)0) && !gearsets->IsItemRegisteredToGearset(item);
-
     /// <summary>The stack still holds at least <paramref name="count"/> unprotected copies of the item in that quality.</summary>
     public static bool StackStill(PickedStack pick, int count)
     {
         var gearsets = RaptureGearsetModule.Instance();
         if (gearsets == null) return false;
         var item = BagReader.MainSlot(pick.Bag, pick.BagSlot);
-        return item != null && item->ItemId == pick.ItemId && item->IsHighQuality() == pick.Hq && item->Quantity >= count && Unprotected(item, gearsets);
+        return item != null && item->ItemId == pick.ItemId && item->IsHighQuality() == pick.Hq && item->Quantity >= count && Gearsets.CanHandIn(item, gearsets);
     }
 
     // ------------------------------------------------------------------ counter window
@@ -313,7 +310,7 @@ internal static unsafe class LeveGame
             return new PickerEntry(option->ItemId, HighQuality(option), false, false, true, (int)bag, slot);
         var source = BagReader.MainSlot(bag, slot);
         if (source == null || source->ItemId != option->ItemId || HighQuality(source) != HighQuality(option)) return null;
-        return new PickerEntry(source->ItemId, HighQuality(source), false, true, !Unprotected(source, gearsets), (int)bag, slot);
+        return new PickerEntry(source->ItemId, HighQuality(source), false, true, !Gearsets.CanHandIn(source, gearsets), (int)bag, slot);
     }
 
     private static bool HighQuality(InventoryItem* item) => (item->Flags & InventoryItem.ItemFlags.HighQuality) != 0;

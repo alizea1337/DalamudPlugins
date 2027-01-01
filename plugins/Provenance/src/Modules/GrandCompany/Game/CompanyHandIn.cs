@@ -75,11 +75,7 @@ internal sealed unsafe partial class CompanyOfficer
     }
 
     private static bool Unprotected(InventoryItem* item)
-    {
-        if (item->IsCollectable() || item->Materia.ContainsAnyExcept((ushort)0)) return false;
-        var gearsets = RaptureGearsetModule.Instance();
-        return gearsets != null && !gearsets->IsItemRegisteredToGearset(item);
-    }
+        => Gearsets.CanHandIn(item, RaptureGearsetModule.Instance());
 
     public void BeginDelivery(CompanyRequest expected, bool highQuality)
     {

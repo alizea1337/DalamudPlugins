@@ -118,10 +118,7 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
     private static bool Pristine(InventoryItem* slot, uint item)
         => slot != null && !slot->IsSymbolic && slot->ItemId == item && slot->Quantity == 1
             && slot->Flags == InventoryItem.ItemFlags.None && slot->CrafterContentId == 0 && slot->Condition == 30000
-            && slot->SpiritbondOrCollectability == 0 && slot->GlamourId == 0
-            && !slot->Materia.ContainsAnyExcept((ushort)0) && !slot->Stains.ContainsAnyExcept((byte)0)
-            && RaptureGearsetModule.Instance() is var sets && sets != null && sets->CharacterContentId != 0
-            && sets->CharacterContentId == Services.PlayerState.ContentId && !sets->IsItemRegisteredToGearset(slot);
+            && slot->SpiritbondOrCollectability == 0 && Gearsets.CanHandIn(slot, RaptureGearsetModule.Instance());
 
     private static (InventoryType Bag, int Slot)? EmptySlot(InventoryManager* manager)
     {
