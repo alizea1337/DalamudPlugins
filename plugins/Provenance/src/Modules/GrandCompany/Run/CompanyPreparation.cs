@@ -52,15 +52,16 @@ internal sealed partial class CompanyPreparation
     private bool CheckingHunt => step == Step.Hunt || step == Step.Plan && hunter.PostDrop;
 
     private Shopper? ActiveShopper => step == Step.Shop ? shopper : fisher?.ActiveShopper;
+    public bool VerifyingTransfer => step == Step.Shop && equipment.Verifying;
 
     /// <summary>
     /// A craft, a catch, a fight or a visit to a vendor under way: a stop lets it end first (<see cref="PauseToStop"/>). Walking,
     /// travelling or going to a vendor, a trip for bait too, stops at once.
     /// </summary>
-    public bool FinishesActionFirst => ActiveShopper is { } buying ? buying.OnStop != StopShopping.EndNow
-        : step is Step.Craft or Step.Fish or Step.ReelIn || CheckingHunt;
+    public bool FinishesActionFirst => VerifyingTransfer || (ActiveShopper is { } buying ? buying.OnStop != StopShopping.EndNow
+        : step is Step.Craft or Step.Fish or Step.ReelIn || CheckingHunt);
     /// <summary>A stop that waits for the vendor to be left can end now, on a second one: nothing is ordered any more.</summary>
-    public bool CanEndNow => leavingVendor && ActiveShopper is { } buying && StopShoppingRule.EndsOnSecondStop(buying.OnStop);
+    public bool CanEndNow => leavingVendor && !VerifyingTransfer && ActiveShopper is { } buying && StopShoppingRule.EndsOnSecondStop(buying.OnStop);
     private DateTime deadline, nextSafety, nextFieldCheck;
     private readonly VendorSpending spending = new();
     private long startGil;
@@ -125,6 +126,15 @@ internal sealed partial class CompanyPreparation
     public void Tick()
     {
         if (step is Step.Idle or Step.Finished || Paused) return;
+        // A sent move has its own ten-second deadline. Check both ends even if the destination
+        // filled the last allowed slot. No new move or shop action on this update.
+        if (VerifyingTransfer)
+        {
+            equipment.Observe();
+            if (equipment.Tick() == GearMoveStep.Stop) TransferFailed();
+            nextSafety = default;
+            return;
+        }
         var postDrop = CheckingHunt && hunter.ObserveDrops();
         var now = DateTime.UtcNow;
         // Only asked once the deadline has passed: it scans the object table.
@@ -284,7 +294,7 @@ internal sealed partial class CompanyPreparation
     public void PauseToStop()
     {
         Pause();
-        if (leavingVendor || ActiveShopper is not { } buying) return;
+        if (VerifyingTransfer || leavingVendor || ActiveShopper is not { } buying) return;
         buying.RequestPause(beforeNextPurchase: true);
         // The step's own limit is far longer, and a game that stays busy keeps the shopper from ending by itself.
         leavingVendor = true;
@@ -337,8 +347,9 @@ internal sealed partial class CompanyPreparation
         Status = L("Paused");
     }
 
-    private void TransferFailed()
-        => End(L("Couldn't confirm the equipment transfer. Check your bags and Armoury Chest before restarting."), review: true);
+    public static string TransferProblem => L("Couldn't confirm the equipment transfer. Check your bags and Armoury Chest before restarting.");
+
+    private void TransferFailed() => End(TransferProblem, review: true);
 
     public void InterruptQuiet()
     {

@@ -387,7 +387,15 @@ internal sealed class CompanyRun : IActivity
 
     private void Finish(string text, bool problem)
     {
-        if (phase == Phase.Prepare) preparation.Cancel();
+        if (phase == Phase.Prepare)
+        {
+            if (preparation.VerifyingTransfer)
+            {
+                text += " " + CompanyPreparation.TransferProblem;
+                problem = true;
+            }
+            preparation.Cancel();
+        }
         else officer.Cancel();
         phase = Phase.Idle;
         Paused = Pausing = false;
