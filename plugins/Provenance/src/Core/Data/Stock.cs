@@ -161,6 +161,30 @@ internal static unsafe class Stock
         return manager != null ? BagPage.ForRun(SaddlebagPages(manager), included, premium) : null;
     }
 
+    /// <summary>Known copies outside the main bags and gear. For identifying new equipment,
+    /// even a retainer left out of planning is evidence that the player may own another piece.</summary>
+    public static int? StoredCopies(Configuration config, uint item)
+    {
+        var manager = BagReader.Manager;
+        if (manager == null || SaddlebagPages(manager) is not { } loaded) return null;
+        var count = 0;
+        for (var i = 0; i < loaded; i++)
+        {
+            var type = Saddlebags[i];
+            var page = manager->GetInventoryContainer(type);
+            if (!BagReader.Ready(page, type)) return null;
+            for (var j = 0; j < page->Size; j++)
+            {
+                var slot = BagReader.Slot(page, type, j);
+                if (slot == null) return null;
+                if (slot->ItemId == item) count += slot->Quantity;
+            }
+        }
+        if (RetainerCache.For(config, Services.PlayerState.ContentId) is { } known)
+            foreach (var stock in known.Values) count += stock.Items.GetValueOrDefault(item);
+        return count;
+    }
+
     private static int? SaddlebagPages(InventoryManager* manager)
     {
         BagPage Page(InventoryType type) => BagReader.Page(manager->GetInventoryContainer(type), type);

@@ -90,14 +90,15 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
         return true;
     }
 
-    /// <summary>All normal and high-quality copies, including those worn or stored in the chest.</summary>
-    private static int? Total(uint item)
+    /// <summary>All known copies of either quality, including equipped and stored pieces.</summary>
+    private int? Total(uint item)
     {
         var manager = BagReader.Manager;
         if (manager == null || !Stock.BagsReady(verifyCollectables: true)) return null;
         var equipped = manager->GetInventoryContainer(InventoryType.EquippedItems);
-        if (equipped == null || equipped->Type != InventoryType.EquippedItems || !equipped->IsLoaded || equipped->Items == null || equipped->Size <= 0) return null;
-        return manager->GetInventoryItemCount(item, false, true, true) + manager->GetInventoryItemCount(item, true, true, true);
+        if (!BagReader.ArmouryReady(equipped, InventoryType.EquippedItems)) return null;
+        return Stock.StoredCopies(core.Config, item)
+            + manager->GetInventoryItemCount(item, false, true, true) + manager->GetInventoryItemCount(item, true, true, true);
     }
 
     private static InventoryItem* Source(ArmourySlot source)
@@ -113,7 +114,8 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
             && slot->Flags == InventoryItem.ItemFlags.None && slot->CrafterContentId == 0 && slot->Condition == 30000
             && slot->SpiritbondOrCollectability == 0 && slot->GlamourId == 0
             && !slot->Materia.ContainsAnyExcept((ushort)0) && !slot->Stains.ContainsAnyExcept((byte)0)
-            && RaptureGearsetModule.Instance() is var sets && sets != null && !sets->IsItemRegisteredToGearset(slot);
+            && RaptureGearsetModule.Instance() is var sets && sets != null && sets->CharacterContentId != 0
+            && sets->CharacterContentId == Services.PlayerState.ContentId && !sets->IsItemRegisteredToGearset(slot);
 
     private static (InventoryType Bag, int Slot)? EmptySlot(InventoryManager* manager)
     {
