@@ -157,7 +157,7 @@ internal sealed unsafe class LogbookOutputs
         if (!Ready) return;
         var now = DateTimeOffset.UtcNow;
         // The bags first: a stack that only moved is known in its new slot before its old one is reported empty.
-        Refresh(now);
+        if (!Refresh(now)) return; // A missed observation already discarded the pending evidence.
         foreach (var entry in changes)
         {
             var item = entry.Item;

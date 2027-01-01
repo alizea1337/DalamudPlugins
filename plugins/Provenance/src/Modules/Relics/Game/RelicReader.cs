@@ -162,10 +162,27 @@ internal static unsafe class RelicReader
             for (var i = 0; i < pages.Length; ++i)
             {
                 var type = pages[i];
-                if (!Loaded(inventory->GetInventoryContainer(type))) { complete = false; continue; }
+                var page = inventory->GetInventoryContainer(type);
+                if (!Loaded(page)) { complete = false; continue; }
                 var stored = new HashSet<uint>();
-                foreach (var item in tools)
-                    if (inventory->GetItemCountInContainer(item, type) > 0) stored.Add(item);
+                if (owner == 0)
+                {
+                    // A saddlebag page being moved must not erase the last complete observation.
+                    if (!BagReader.Ready(page, type)) { complete = false; continue; }
+                    var slot = 0;
+                    for (; slot < page->Size; slot++)
+                    {
+                        var item = BagReader.Slot(page, type, slot);
+                        if (item == null) break;
+                        if (tools.Contains(item->ItemId)) stored.Add(item->ItemId);
+                    }
+                    if (slot != page->Size) { complete = false; continue; }
+                }
+                else
+                {
+                    foreach (var item in tools)
+                        if (inventory->GetItemCountInContainer(item, type) > 0) stored.Add(item);
+                }
                 storage.Observe(owner, i, stored);
             }
             return complete;
