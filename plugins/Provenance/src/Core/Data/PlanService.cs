@@ -294,7 +294,7 @@ internal sealed class PlanService : IDisposable
     /// </summary>
     public RunStock? StockEverywhere(bool? withSaddlebag = null, IReadOnlyCollection<ulong>? knownRetainers = null)
     {
-        var saddlebag = withSaddlebag ?? Stock.SaddlebagLoaded();
+        if ((withSaddlebag ?? Stock.SaddlebagLoaded()) is not { } saddlebag) return null;
         var hq = new Dictionary<uint, int>();
         var retainers = new Dictionary<uint, int>();
         if (Stock.Everywhere(config(), hq, retainers, saddlebag, knownRetainers) is not { } all) return null;
@@ -405,11 +405,13 @@ internal sealed class PlanService : IDisposable
     private void RefreshStock()
     {
         nextStockCheck = DateTime.UtcNow.AddSeconds(1);
-        if (Services.Framework.IsInFrameworkUpdateThread) hasDelineations = GameState.Delineations >= 2;
+        if (!Services.Framework.IsInFrameworkUpdateThread || !Services.PlayerState.IsLoaded || GameState.AreaLoads.Loading) return;
+        hasDelineations = GameState.Delineations >= 2;
         RetainerCache.Tick(config());
         var hq = new Dictionary<uint, int>();
         // Collectable copies are materials only for an order that wants the collectable itself.
         var snapshot = Stock.Snapshot(config(), hq, lessReserved: true, collectable: NeedsCollectable);
+        if (snapshot == null) return; // Keep both parts of the last complete reading during transfers.
         if (SameCounts(snapshot, owned) && SameCounts(hq, ownedHq)) return;
         owned = snapshot;
         ownedHq = hq;
@@ -629,7 +631,8 @@ internal sealed class PlanService : IDisposable
         if (!config().Stock.Saddlebag || LogStock != null || !Services.ClientState.IsLoggedIn) return options;
         Dictionary<uint, int>? saddlebag = null;
         var counts = owned;
-        return options with { BookOnHand = id => Math.Max(0, counts.GetValueOrDefault(id) - (saddlebag ??= Stock.InSaddlebag()).GetValueOrDefault(id)) };
+        return options with { BookOnHand = id => (saddlebag ??= Stock.InSaddlebag()) is { } held
+            ? Math.Max(0, counts.GetValueOrDefault(id) - held.GetValueOrDefault(id)) : 0 };
     }
 
     /// <summary>The character's recipe, source and bait choices, also used to plan a separate expedition.</summary>

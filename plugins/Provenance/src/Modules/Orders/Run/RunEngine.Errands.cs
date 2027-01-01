@@ -52,6 +52,7 @@ internal sealed partial class RunEngine
         scripVisit = null;
         visitBags = null;
         var work = core.Config.Stock.Retainers ? RetainerWork() : new();
+        if (work == null) { Stop(L("Wait for your bags to finish loading."), true, now: true); return; }
         if (work.Count == 0) { StartLearning(); return; }
         if (scripPhase && plans.LogStock != null)
         {
@@ -82,8 +83,7 @@ internal sealed partial class RunEngine
             notGot.UnionWith(plans.Plan.Lines.Where(l => l.IsTarget && l.Remaining > 0 && l.Supply is Supply.Exchange or Supply.Learn or Supply.Manual
                 && (l.Supply == Supply.Learn || plans.CountFinishedTargets || !MakesMore(l.ItemId))).Select(l => l.ItemId));
         }
-        if (RetainerWork().Count > 0) StartRetainers(again: true);
-        else StartLearning();
+        StartRetainers(again: true);
     }
 
     /// <summary>The same for a Logbook batch, before its entries are settled: true when another retainer is asked.</summary>
@@ -95,7 +95,7 @@ internal sealed partial class RunEngine
         stock.ReceiveScripDelivery(bags, before, left);
         plans.Invalidate();
         plans.Tick();
-        if (RetainerWork().Count == 0) return false;
+        if (RetainerWork() is not { Count: > 0 }) return false;
         StartRetainers(again: true);
         return true;
     }
@@ -150,12 +150,13 @@ internal sealed partial class RunEngine
     /// What to take from which retainer: for every item the plan counts as owned, the part that isn't
     /// in the bags or saddlebag, taken from the retainers that hold it (as last seen).
     /// </summary>
-    private List<(ulong Retainer, string Name, List<(uint Item, int Amount)> Items)> RetainerWork()
+    private List<(ulong Retainer, string Name, List<(uint Item, int Amount)> Items)>? RetainerWork()
     {
         var result = new Dictionary<ulong, (string Name, List<(uint, int)> Items)>();
         if (!Services.PlayerState.IsLoaded || RetainerCache.Counted(core.Config, Services.PlayerState.ContentId) is not { } retainers) return new();
         var logStock = plans.LogStock;
         var onHand = logStock == null ? Stock.OnHand(core.Config, plans.NeedsCollectable) : null;
+        if (logStock == null && onHand == null) return null;
         foreach (var line in ActivePlan.Lines)
         {
             var need = logStock?.ToWithdraw(line) ?? (Math.Min(line.Needed, line.FromStock) - onHand!.GetValueOrDefault(line.ItemId) - plans.InArmoury(line.ItemId));

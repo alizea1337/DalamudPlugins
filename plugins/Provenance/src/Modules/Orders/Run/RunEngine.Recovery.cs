@@ -67,10 +67,10 @@ internal sealed partial class RunEngine
     private RecoveryPreview? Compare(OrderCheckpoint saved)
     {
         if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != core.Recovery.Owner
-            || GameState.CurrentJob == 0 || GameState.AreaLoads.Loading || !Stock.BagsReady() || saved.Saddlebag && !Stock.SaddlebagLoaded()
+            || GameState.CurrentJob == 0 || GameState.AreaLoads.Loading || !Stock.BagsReady()
             || plans.StockEverywhere(saved.Saddlebag, saved.KnownRetainers) is not { } now) return null;
         var countedHigh = new Dictionary<uint, int>();
-        var counted = Stock.Snapshot(core.Config, countedHigh);
+        if (Stock.Snapshot(core.Config, countedHigh) is not { } counted) return null;
         return new(saved, saved.Compare(now.All, now.Hq, now.Retainers, counted, countedHigh, now.ByRetainer, now.Gear), GameState.CurrentJob,
             core.Config.Security.MaxGilPerRun, PlanService.SettingsOf(core.Config) with { CountFinishedItems = plans.CountFinishedTargets },
             CurrentTimed(core.Recovery.Owner));

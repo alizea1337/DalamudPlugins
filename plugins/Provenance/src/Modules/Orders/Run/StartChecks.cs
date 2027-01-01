@@ -25,7 +25,7 @@ internal sealed class StartChecks
     private readonly PlanService plans;
     private readonly IActivity run;
     private readonly Func<Plan> activePlan;
-    private readonly Func<int> retainerStops;
+    private readonly Func<int?> retainerStops;
     private readonly Func<uint?> dropWithoutSpot;
 
     /// <param name="run">The order run as the activity it is, to ask whether another activity is under way.</param>
@@ -35,7 +35,7 @@ internal sealed class StartChecks
     /// A monster drop without a spawn area the combat job can handle and the character can reach, or null (the run's
     /// <c>HuntOrders</c>).
     /// </param>
-    public StartChecks(CoreContext core, PlanService plans, IActivity run, Func<Plan> activePlan, Func<int> retainerStops, Func<uint?> dropWithoutSpot)
+    public StartChecks(CoreContext core, PlanService plans, IActivity run, Func<Plan> activePlan, Func<int?> retainerStops, Func<uint?> dropWithoutSpot)
     {
         this.core = core;
         this.plans = plans;
@@ -70,8 +70,13 @@ internal sealed class StartChecks
         var craft = plan.CraftSteps.Any(l => l.Crafts > 0);
         if (StartRules.NothingToDo(plan, gather, craft) is { } nothing) return nothing;
 
-        if ((gather || scripGather || plan.Count(Supply.Vendor) > 0 || plan.Learn.Any(l => l.WillBuy) || (core.Config.Stock.Retainers && retainerStops() > 0))
-            && Navigator.CantMove is { } cantMove) return cantMove;
+        var travels = gather || scripGather || plan.Count(Supply.Vendor) > 0 || plan.Learn.Any(l => l.WillBuy);
+        if (!travels && core.Config.Stock.Retainers)
+        {
+            if (retainerStops() is not { } stops) return L("Wait for your bags to finish loading.");
+            travels = stops > 0;
+        }
+        if (travels && Navigator.CantMove is { } cantMove) return cantMove;
         if (FishBlocker() is { } fish) return fish;
         if (HuntBlocker() is { } hunt) return hunt;
         if (UnreachableVendorItem() is { } unreachable)

@@ -237,7 +237,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         Fish = new Core.Workers.Fishing.Fisher(core, Add, () => GilLeft, angler, automaticReduction: !hosted, spending: vendorSpending ?? limits.Vendors)
             { ProtectManualGear = hosted };
         cleanup = new ExtrasCleanup(Add, id => core.Plans.Catalog?.ItemName(id) ?? L($"item {id}"), id => core.Reservations.Current.Held(id, false));
-        startChecks = new StartChecks(core, plans, owner ?? this, () => ActivePlan, () => RetainerWork().Count, () => { HuntOrders(out var noSpot); return noSpot; });
+        startChecks = new StartChecks(core, plans, owner ?? this, () => ActivePlan, () => RetainerWork()?.Count, () => { HuntOrders(out var noSpot); return noSpot; });
         // Every read of a retainer, so stock seen in one first opened mid-run stays old stock after it is taken out.
         if (!hosted) RetainerCache.Captured += ObserveRetainer;
     }
@@ -368,6 +368,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         {
             if (recovery == null && plans.StockAtRunStart != null) plans.StockAtRunStart = null;
             stockAtRunStart = recovery == null ? plans.StockEverywhere() : plans.StockAtRunStart;
+            if (stockAtRunStart == null) return L("Wait for your character and bags to load.");
             startedBy = Services.PlayerState.ContentId;
             openAtRunStart = plans.Order.OpenAmounts();
             if (SaveCheckpoint(recovery) is { } problem) return problem;
