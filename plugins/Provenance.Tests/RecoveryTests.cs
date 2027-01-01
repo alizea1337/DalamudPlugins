@@ -13,6 +13,18 @@ namespace Provenance.Tests;
 public sealed class RecoveryTests
 {
     [Fact]
+    public void The_first_resume_of_a_legacy_checkpoint_pins_its_pages_across_a_second_interruption()
+    {
+        var saved = new OrderCheckpoint(new Order(), new(), new(), new(), true, 8, DateTime.UnixEpoch);
+        Assert.False(saved.PinPremium(null));
+        Assert.True(saved.PinPremium(false));
+        var next = DalamudConfigJson.Reload(saved);
+        Assert.False(next.PinPremium(true));
+        Assert.False(next.PremiumSaddlebag);
+        Assert.Equal(2, Provenance.Core.Logic.Inventory.BagPage.ForRun(4, next.Saddlebag, next.PremiumSaddlebag));
+    }
+
+    [Fact]
     public void Checkpoints_keep_the_original_saddlebag_flag_and_optional_premium_page_state()
     {
         var old = new OrderCheckpoint(new Order(), new(), new(), new(), true, 8, DateTime.UnixEpoch);

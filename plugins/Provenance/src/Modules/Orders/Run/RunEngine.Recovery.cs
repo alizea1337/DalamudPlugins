@@ -38,6 +38,7 @@ internal sealed partial class RunEngine
             core.Config.InterruptedOrders[owner] = saved;
             core.Config.Save();
         }
+        else if (previous.PinPremium(start.PremiumSaddlebag)) core.Config.Save();
         checkpointOwner = owner;
         Review = null;
         return null;

@@ -137,6 +137,23 @@ internal static unsafe class Stock
         return true;
     }
 
+    /// <summary>Check again on the dispatch frame. A drag can start after the planner's last poll.</summary>
+    public static bool ReadyForDispatch(bool countSaddlebag, bool? initialPremium)
+    {
+        if (!BagsReady(verifyCollectables: true)) return false;
+        if (!countSaddlebag && !initialPremium.HasValue) return true;
+        var manager = BagReader.Manager;
+        if (manager == null || SaddlebagPages(manager) is not { } loaded) return false;
+        if (initialPremium.HasValue && BagPage.ForRun(loaded, true, initialPremium) == null) return false;
+        for (var i = 0; i < loaded; i++)
+        {
+            var type = Saddlebags[i];
+            var page = manager->GetInventoryContainer(type);
+            if (!BagReader.Page(page, type).Complete(slot => BagReader.Slot(page, type, slot) != null)) return false;
+        }
+        return true;
+    }
+
     /// <summary>Zero before loading, null while the pages disagree. An unreadable baseline cannot measure gains.</summary>
     public static int? PagesForRun(bool? included, bool? premium)
     {

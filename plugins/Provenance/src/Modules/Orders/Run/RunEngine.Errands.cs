@@ -16,7 +16,7 @@ internal sealed partial class RunEngine
     // Pair each dispatch with the bags on this tick. Never send the worker shopping on an unreadable inventory.
     private bool StockReadyToDispatch()
     {
-        if (plans.StockReady) return true;
+        if (plans.CanDispatch()) return true;
         Stop(L("Wait for your bags to finish loading."), true, now: true);
         return false;
     }

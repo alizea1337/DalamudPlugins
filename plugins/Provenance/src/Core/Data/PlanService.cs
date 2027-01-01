@@ -81,6 +81,9 @@ internal sealed class PlanService : IDisposable
     private bool stockAvailable;
     /// <summary>The last complete counts remain visible while loading. Never dispatch a purchase from them.</summary>
     public bool StockReady => LogStock != null || !Services.ClientState.IsLoggedIn || (stockSource ?? this).stockAvailable;
+
+    public bool CanDispatch() => StockReady && Stock.ReadyForDispatch(LogStock == null && config().Stock.Saddlebag,
+        stockAtRunStart is { Saddlebag: true } start ? start.PremiumSaddlebag : null);
     // PerCraft also runs from Draw. Only the framework update checks the bags for its estimate.
     private volatile bool hasDelineations;
     private DateTime nextStockCheck = DateTime.MinValue;
