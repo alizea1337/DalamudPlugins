@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 
 namespace MitReminder.Tests;
 
@@ -27,6 +28,36 @@ public sealed class ActLogTests : IDisposable
         Assert.Null(record.Value.Resolve(19167, Zero + 1501));
         Assert.Null(record.Value.Resolve(19167, Zero - 1));
         Assert.Null(record.Value.Resolve(0, Zero));
+    }
+
+    [Fact]
+    public void OverlayPlugin_and_IINACT_deliver_the_same_numeric_cast_as_the_network_line()
+    {
+        var rawLine = Line().TrimEnd().Replace("Example NPC", "Enemy \"X\"");
+        var line = rawLine.Split('|');
+        var expected = new ActEntry(Zero, 0x40001234, 45956, 4700);
+        foreach (var packet in new object[] { new { type = "LogLine", line, rawLine },
+                     new { rawLine, type = "LogLine" }, new { type = "LogLine", line } })
+            Assert.Equal(expected, ActEntry.FromMessage(JsonSerializer.SerializeToUtf8Bytes(packet)));
+    }
+
+    [Fact]
+    public void Ignores_imported_or_invalid_messages_even_if_they_contain_a_live_looking_line()
+    {
+        var rawLine = Line().TrimEnd();
+        var fields = rawLine.Split('|');
+        fields[3] = "Extra|field";
+        foreach (var packet in new object[] { new { type = "ImportedLogLines", rawLine },
+                     new { type = "LogLine", rawLine, isImported = true }, new { type = "LogLine", isImport = true, rawLine },
+                     new { type = "CombatData", rawLine }, new { rawLine }, new { type = "LogLine", line = fields },
+                     new { type = "LogLine", rawLine = Line("00") }, new { type = "LogLine", rawLine = Line(source: "10001234") },
+                     new { type = "LogLine", line = new[] { rawLine } }, new { type = "LogLine", rawLine = rawLine + new string('a', 8192) } })
+            Assert.Null(ActEntry.FromMessage(JsonSerializer.SerializeToUtf8Bytes(packet)));
+
+        var json = JsonSerializer.Serialize(new { type = "LogLine", rawLine });
+        foreach (var message in new[] { json + "{}", json[..^1], "[{}]", "null", "", json[..^1] + ",\"type\":\"LogLine\"}",
+                     json[..^1] + ",\"rawLine\":\"bad\"}", json.Replace("Example NPC", "\\uD800") })
+            Assert.Null(ActEntry.FromMessage(Encoding.UTF8.GetBytes(message)));
     }
 
     [Fact]
