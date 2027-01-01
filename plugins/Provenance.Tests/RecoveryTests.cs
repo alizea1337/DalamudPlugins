@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
@@ -12,6 +13,36 @@ namespace Provenance.Tests;
 
 public sealed class RecoveryTests
 {
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(false, 4)]
+    [InlineData(true, 4)]
+    public void Moving_old_items_from_newly_visible_pages_preserves_only_actual_gains_after_a_reload(bool hadNormal, int pages)
+    {
+        var saved = OrderCheckpoint.Capture(new Order { Lines = [new(Lumber, 6)] },
+            new Dictionary<uint, int> { [Lumber] = 3 }, new Dictionary<uint, int> { [Lumber] = 1 },
+            new Dictionary<uint, int>(), hadNormal, 8, DateTime.UnixEpoch, knownRetainers: [17]);
+        saved.PremiumSaddlebag = false;
+        saved.Exchanged[Lumber] = 1;
+        var opened = new SaddlebagAddition(pages, new() { [Lumber] = 5, [Bow] = 6 }, new() { [Lumber] = 2 });
+        var updated = saved.WithSaddlebag(opened);
+        Assert.Equal(3, saved.All[Lumber]);
+        Assert.Equal(1, saved.Hq[Lumber]);
+        Assert.Same(saved.Exchanged, updated.Exchanged);
+        Assert.Same(saved.SeenNewRetainers, updated.SeenNewRetainers);
+        Assert.DoesNotContain(Bow, updated.All.Keys);
+        var next = DalamudConfigJson.Reload(updated);
+        Assert.True(next.Saddlebag);
+        Assert.Equal(pages == 4, next.PremiumSaddlebag);
+
+        // Two items were made before opening, one HQ. Moving all five old items changes neither gain.
+        var all = new Dictionary<uint, int> { [Lumber] = 10 };
+        var high = new Dictionary<uint, int> { [Lumber] = 4 };
+        var result = Assert.Single(next.Compare(all, high, new Dictionary<uint, int>(), all, high));
+        Assert.Equal(2, result.Gain);
+        Assert.Equal(1, result.HighGain);
+    }
+
     [Fact]
     public void The_first_resume_of_a_legacy_checkpoint_pins_its_pages_across_a_second_interruption()
     {

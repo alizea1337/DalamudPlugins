@@ -138,13 +138,13 @@ internal static unsafe class Stock
     }
 
     /// <summary>Check again on the dispatch frame. A drag can start after the planner's last poll.</summary>
-    public static bool ReadyForDispatch(bool countSaddlebag, bool? initialPremium)
+    public static bool ReadyForDispatch(bool countSaddlebag, int? requiredPages)
     {
         if (!BagsReady(verifyCollectables: true)) return false;
-        if (!countSaddlebag && !initialPremium.HasValue) return true;
+        if (!countSaddlebag && !requiredPages.HasValue) return true;
         var manager = BagReader.Manager;
         if (manager == null || SaddlebagPages(manager) is not { } loaded) return false;
-        if (initialPremium.HasValue && BagPage.ForRun(loaded, true, initialPremium) == null) return false;
+        if (requiredPages.HasValue && requiredPages != loaded) return false;
         for (var i = 0; i < loaded; i++)
         {
             var type = Saddlebags[i];
@@ -158,7 +158,21 @@ internal static unsafe class Stock
     public static int? PagesForRun(bool? included, bool? premium)
     {
         var manager = BagReader.Manager;
-        return manager != null ? BagPage.ForRun(SaddlebagPages(manager), included, premium) : null;
+        if (manager == null || SaddlebagPages(manager) is not { } loaded) return null;
+        // Wait for newly loaded pairs to enter the baseline before crediting any gain.
+        return BagPage.ForRun(loaded, included, premium) == loaded ? loaded : null;
+    }
+
+    public static SaddlebagAddition? AdditionalPages(bool included, bool? premium)
+    {
+        if (included && premium != false) return null; // Already complete, or a legacy checkpoint awaiting resume.
+        var manager = BagReader.Manager;
+        if (manager == null || SaddlebagPages(manager) is not { } loaded ||
+            BagPage.ForRun(loaded, included, premium) is not { } previous || loaded <= previous) return null;
+        var all = new Dictionary<uint, int>();
+        var hq = new Dictionary<uint, int>();
+        return Add(manager, Saddlebags.AsSpan(previous, loaded - previous), all, hq)
+            ? new SaddlebagAddition(loaded, all, hq) : null;
     }
 
     /// <summary>Known copies outside the main bags and gear. For identifying new equipment,

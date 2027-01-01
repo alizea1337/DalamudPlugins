@@ -82,13 +82,29 @@ internal sealed class PlanService : IDisposable
     /// <summary>The last complete counts remain visible while loading. Never dispatch a purchase from them.</summary>
     public bool StockReady => LogStock != null || !Services.ClientState.IsLoggedIn || (stockSource ?? this).stockAvailable;
 
-    // The ordinary order already needs its initial pages during recipe checks, before any
-    // replan enables TargetGained. Null means no pair required, false the first pair, true both.
-    private bool? requiredPremium;
+    // Null outside a run. Even a run that began with zero pages must notice the first pair
+    // before comparing gains or dispatching work against the previous plan.
+    private int? requiredPages;
     public void TrackSaddlebag(RunStock? start)
-        => requiredPremium = start is { Saddlebag: true } ? start.PremiumSaddlebag ?? false : null;
+    {
+        int? pages = start switch
+        {
+            null => null,
+            { Saddlebag: false } => 0,
+            { PremiumSaddlebag: true } => 4,
+            _ => 2,
+        };
+        if (pages > requiredPages)
+        {
+            // The last poll covered fewer pages. Rebuild before another worker can act on its quantities.
+            stockAvailable = false;
+            nextStockCheck = DateTime.MinValue;
+            dirty = true;
+        }
+        requiredPages = pages;
+    }
 
-    public bool CanDispatch() => StockReady && Stock.ReadyForDispatch(LogStock == null && config().Stock.Saddlebag, requiredPremium);
+    public bool CanDispatch() => StockReady && Stock.ReadyForDispatch(LogStock == null && config().Stock.Saddlebag, requiredPages);
     // PerCraft also runs from Draw. Only the framework update checks the bags for its estimate.
     private volatile bool hasDelineations;
     private DateTime nextStockCheck = DateTime.MinValue;
@@ -426,7 +442,7 @@ internal sealed class PlanService : IDisposable
     {
         nextStockCheck = DateTime.UtcNow.AddSeconds(1);
         if (!Services.Framework.IsInFrameworkUpdateThread || !Services.PlayerState.IsLoaded || GameState.AreaLoads.Loading
-            || requiredPremium.HasValue && Stock.PagesForRun(true, requiredPremium) == null)
+            || requiredPages.HasValue && Stock.PagesForRun(null, null) != requiredPages)
         {
             stockAvailable = false;
             nextStockCheck = DateTime.MinValue;

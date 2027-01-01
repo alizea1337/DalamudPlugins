@@ -56,6 +56,32 @@ internal sealed partial class RunEngine
         nextReview = default;
     }
 
+    // Observe even when paused or the review window is closed. Once these pages have
+    // loaded, moving an old stack into the main bags must not finish the order.
+    private void ObserveSaddlebag()
+    {
+        if (hosted) return;
+        var owner = Active ? startedBy : core.Recovery.Owner;
+        if (owner == 0 || !Services.PlayerState.IsLoaded || owner != Services.PlayerState.ContentId) return;
+        var start = Active ? stockAtRunStart : null;
+        var saved = !Active || checkpointOwner == owner ? core.Config.InterruptedOrders.GetValueOrDefault(owner) : null;
+        if (start == null && saved == null) return;
+        var added = start != null ? Stock.AdditionalPages(start.Saddlebag, start.PremiumSaddlebag)
+            : Stock.AdditionalPages(saved!.Saddlebag, saved.PremiumSaddlebag);
+        if (added == null) return;
+        if (start != null)
+        {
+            stockAtRunStart = start.WithSaddlebag(added);
+            plans.TrackSaddlebag(stockAtRunStart);
+            if (plans.StockAtRunStart != null) plans.StockAtRunStart = stockAtRunStart;
+        }
+        if (saved == null) return;
+        core.Config.InterruptedOrders[owner] = saved.WithSaddlebag(added);
+        Review = null;
+        nextReview = default;
+        core.Config.Save();
+    }
+
     private void ObserveReview()
     {
         if (hosted) return;

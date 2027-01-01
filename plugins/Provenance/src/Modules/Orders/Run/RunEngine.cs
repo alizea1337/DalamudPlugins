@@ -504,6 +504,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             if (Phase == RunPhase.Finished) AdvanceQueue(character);
             return;
         }
+        ObserveSaddlebag();
         if (!Active) { ObserveReview(); return; }
         if (checkpointOwner != 0 && Services.PlayerState.IsLoaded && checkpointOwner != Services.PlayerState.ContentId)
         {

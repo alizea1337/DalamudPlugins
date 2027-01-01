@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
 
@@ -51,6 +52,13 @@ public sealed record OrderCheckpoint(Order Original, Dictionary<uint, int> All, 
     public Dictionary<uint, long> Timed { get; set; } = new();
     // Older checkpoints tracked the normal saddlebag flag but not the extra pair of pages.
     public bool? PremiumSaddlebag { get; set; }
+
+    internal OrderCheckpoint WithSaddlebag(SaddlebagAddition added) => this with
+    {
+        All = added.Include(All, high: false, targetsOnly: true),
+        Hq = added.Include(Hq, high: true, targetsOnly: true),
+        Saddlebag = true, PremiumSaddlebag = added.Pages == 4,
+    };
 
     /// <summary>A legacy order acquires the observed page count on its first successful resume only.</summary>
     internal bool PinPremium(bool? observed)
