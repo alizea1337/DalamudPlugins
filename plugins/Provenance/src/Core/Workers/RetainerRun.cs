@@ -76,6 +76,8 @@ internal sealed unsafe class RetainerRun
     public bool NeedsReview { get; private set; }
     /// <summary>The order's own stock sources can become unavailable on the journey to the bell.</summary>
     public Func<bool>? StockReady { private get; init; }
+    /// <summary>Recheck the order after new stock appears. Null from the check means the bags are unreadable.</summary>
+    public Func<uint, bool?>? StillNeeded { private get; init; }
     public bool Finished => step is Step.Done or Step.Failed;
     /// <summary>A retainer of this visit couldn't be called: another one may hold what was asked of it.</summary>
     public bool Skipped { get; private set; }
@@ -461,6 +463,16 @@ internal sealed unsafe class RetainerRun
         foreach (var (item, amount) in items)
         {
             if (movedThisRetainer.GetValueOrDefault(item) >= amount) continue;
+            if (StillNeeded != null)
+            {
+                var needed = StillNeeded(item);
+                if (needed == null)
+                {
+                    if (DateTime.UtcNow >= deadline) Fail(L("Wait for your bags to finish loading."));
+                    return;
+                }
+                if (!needed.Value) continue;
+            }
             var crystal = Items.IsCrystal(item);
             var pages = crystal ? new[] { InventoryType.RetainerCrystals } : RetainerPages;
             foreach (var page in pages)

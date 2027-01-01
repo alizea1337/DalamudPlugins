@@ -138,7 +138,11 @@ internal sealed partial class RunEngine
     }
 
     /// <summary>The run's current stage took its amounts from the plan as it is now.</summary>
-    private void TakeAmounts() => plannedWith.Take(plans.PlannedSettings);
+    private void TakeAmounts()
+    {
+        moreSaddlebagStock = false;
+        plannedWith.Take(plans.PlannedSettings);
+    }
 
     /// <summary>The planning settings differ from those the run's current amounts were taken with (the order's own runs only).</summary>
     private bool SettingsChangedSincePlanned => !hosted && plannedWith.OutOfDate(plans.CurrentSettings);

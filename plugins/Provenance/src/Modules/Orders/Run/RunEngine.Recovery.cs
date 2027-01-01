@@ -71,6 +71,7 @@ internal sealed partial class RunEngine
         if (added == null) return;
         if (start != null)
         {
+            if (core.Config.Stock.Saddlebag && added.All.Count > 0) moreSaddlebagStock = true;
             stockAtRunStart = start.WithSaddlebag(added);
             plans.TrackSaddlebag(stockAtRunStart);
             if (plans.StockAtRunStart != null) plans.StockAtRunStart = stockAtRunStart;

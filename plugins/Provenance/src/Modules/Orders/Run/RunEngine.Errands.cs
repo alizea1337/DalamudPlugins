@@ -13,6 +13,24 @@ namespace Provenance.Modules.Orders.Run;
 // The order run: the stops before gathering (retainers, vendors, monster drops) and what each has to do.
 internal sealed partial class RunEngine
 {
+    // These workers hold a list from the start of their visit. Recheck it against
+    // the rebuilt plan if another pair of saddlebag pages loaded on the journey.
+    private bool moreSaddlebagStock;
+
+    private string? PurchaseBlocker(uint item, int left, uint _)
+    {
+        if (!plans.CanDispatch()) return L("Wait for your bags to finish loading.");
+        return moreSaddlebagStock ? StartRules.RecheckPurchase(ActivePlan[item], left) : null;
+    }
+
+    private bool? StillNeeded(uint item)
+    {
+        if (!moreSaddlebagStock) return true;
+        if (ActivePlan[item] is not { } line) return false;
+        if (Stock.OnHand(core.Config, plans.NeedsCollectable) is not { } stock) return null;
+        return StartRules.FromRetainers(line, stock.GetValueOrDefault(item), plans.InArmoury(item)) > 0;
+    }
+
     // Pair each dispatch with the bags on this tick. Never send the worker shopping on an unreadable inventory.
     private bool StockReadyToDispatch()
     {
@@ -169,7 +187,7 @@ internal sealed partial class RunEngine
         if (logStock == null && onHand == null) return null;
         foreach (var line in ActivePlan.Lines)
         {
-            var need = logStock?.ToWithdraw(line) ?? (Math.Min(line.Needed, line.FromStock) - onHand!.GetValueOrDefault(line.ItemId) - plans.InArmoury(line.ItemId));
+            var need = logStock?.ToWithdraw(line) ?? StartRules.FromRetainers(line, onHand!.GetValueOrDefault(line.ItemId), plans.InArmoury(line.ItemId));
             foreach (var (id, stock) in retainers.Where(r => !RetainerCache.WouldNotOpen(r.Key)).OrderByDescending(r => r.Value.Items.GetValueOrDefault(line.ItemId)))
             {
                 if (need <= 0) break;

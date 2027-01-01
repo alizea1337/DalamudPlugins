@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Provenance.Core.Logic.Planning;
 using static Provenance.Core.Logic.Text.Loc;
@@ -12,6 +13,15 @@ namespace Provenance.Modules.Orders.Logic;
 public static class StartRules
 {
     private static string MissingItems => L("Get the missing items first; they are listed at the top of the plan.");
+
+    // A vendor's list can predate the first sight of the saddlebag. A material may even
+    // have fallen out of the plan altogether when an intermediate craft was found.
+    internal static string? RecheckPurchase(PlanLine? line, int outstanding)
+        => line is { Supply: Supply.Vendor } && line.Remaining >= outstanding ? null
+            : L("Your saddlebag changed the shopping list. Restart the order to use the new quantities.");
+
+    internal static int FromRetainers(PlanLine line, int onHand, int armoury)
+        => Math.Max(0, Math.Min(line.Needed, line.FromStock) - onHand - armoury);
 
     /// <summary>After a replan a purchase can lose its source of scrips while other parts of the order remain runnable.</summary>
     public static string? MissingPurchase(Plan plan)

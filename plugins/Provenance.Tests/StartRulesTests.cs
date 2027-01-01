@@ -64,6 +64,32 @@ public class StartRulesTests
         => new(lines.ToDictionary(l => l.ItemId), new List<PlanLine>(), new List<PlanTreeNode>());
 
     [Fact]
+    public void A_queued_purchase_must_still_fit_the_rebuilt_plan_after_new_stock_loads()
+    {
+        var vendor = Line(42, Supply.Vendor, 6, fromStock: 4);
+        Assert.Null(StartRules.RecheckPurchase(vendor, 2));
+        Assert.Null(StartRules.RecheckPurchase(vendor, 1));
+        Assert.NotNull(StartRules.RecheckPurchase(vendor, 3));
+        Assert.NotNull(StartRules.RecheckPurchase(Line(42, Supply.Gather, 6), 1));
+        Assert.NotNull(StartRules.RecheckPurchase(null, 1));
+        vendor.FromStock = 6;
+        Assert.NotNull(StartRules.RecheckPurchase(vendor, 1));
+    }
+
+    [Theory]
+    [InlineData(2, 0, 0, 2)]
+    [InlineData(2, 1, 0, 1)]
+    [InlineData(2, 1, 1, 0)]
+    [InlineData(2, 4, 0, 0)]
+    [InlineData(5, 1, 0, 2)]
+    [InlineData(0, 0, 0, 0)]
+    public void Only_the_share_still_missing_from_bags_saddlebag_and_armoury_is_withdrawn(int stock, int onHand, int armoury, int remaining)
+    {
+        var line = Line(42, Supply.Vendor, 3, fromStock: stock);
+        Assert.Equal(remaining, StartRules.FromRetainers(line, onHand, armoury));
+    }
+
+    [Fact]
     public void A_mixed_order_cannot_resume_with_an_exchange_that_no_longer_has_a_source_of_scrips()
     {
         var ore = Line(1, Supply.Gather, 3);
