@@ -16,7 +16,7 @@ public sealed class MapLoadingLayoutTests
         var bar = MapLoadingLayout.Place(new(1920, 1080), new Vector2(110, 14) * scale, scale);
         Assert.Equal(960, bar.Offset.X + bar.Size.X / 2);
         Assert.Equal(16 * scale, bar.Offset.Y);
-        Assert.Equal(new Vector2(400, 32) * scale, bar.Size);
+        Assert.Equal(new Vector2(336, 48) * scale, bar.Size);
     }
 
     [Fact]
@@ -32,18 +32,17 @@ public sealed class MapLoadingLayoutTests
     }
 
     [Fact]
-    public void TheProgressBarUsesOnlyFreeSpaceToTheRightOfTheLabel()
+    public void TheTrackSitsBelowTheStageAndStaysInsideTheCardAtBothWidths()
     {
         var standard = MapLoadingLayout.Place(new(1920, 1080), new(120, 20), 1);
-        Assert.Equal(144, standard.TrackWidth);
-        Assert.Equal(MathF.PI / 2, standard.SpinnerSweep(0.5f));
-        var biggerText = MapLoadingLayout.Place(new(1920, 1080), new(245, 24), 1);
-        Assert.InRange(biggerText.TrackWidth, 48, biggerText.CaptionWidth - 245 - 16);
+        Assert.Equal(304, standard.TrackWidth);
+        Assert.True(standard.TrackY >= standard.RowCentre + 10 + 4);
+        Assert.True(standard.TrackY + 6 < standard.Size.Y);
+        Assert.True(standard.FitsPercent(120, 32));
         var narrow = MapLoadingLayout.Place(new(200, 300), new(130, 20), 1);
-        Assert.Equal(0, narrow.TrackWidth);
-        Assert.Equal(MathF.PI / 2, narrow.SpinnerSweep(0));
-        Assert.Equal(MathF.PI, narrow.SpinnerSweep(0.5f));
-        Assert.True(narrow.SpinnerSweep(0.99f) < MathF.Tau);
+        Assert.Equal(152, narrow.TrackWidth);
+        Assert.False(narrow.FitsPercent(130, 32));
+        Assert.True(narrow.TrackY >= narrow.RowCentre + 10 + 4);
     }
 
     [Fact]
@@ -54,10 +53,17 @@ public sealed class MapLoadingLayoutTests
     }
 
     [Fact]
-    public void TheRingTurnsOnceASecondAndStaysStillWithReducedMotion()
+    public void ThreeDotsRiseInSequenceAndStayStillWithReducedMotion()
     {
-        Assert.Equal(MathF.PI / 2, MapLoadingLayout.SpinnerStart(40.25, false));
-        Assert.Equal(MathF.PI, MapLoadingLayout.SpinnerStart(40.5, false));
-        Assert.Equal(MapLoadingLayout.SpinnerStart(0, true), MapLoadingLayout.SpinnerStart(40.5, true));
+        for (var i = 0; i < 3; i++)
+        {
+            var peak = i * 0.15;
+            Assert.Equal(1f, MapLoadingLayout.DotLift(peak, i, false), 4);
+            Assert.True(MapLoadingLayout.DotLift(peak, (i + 1) % 3, false) < 0.6f);
+            Assert.Equal(1f, MapLoadingLayout.DotLift(peak + 1.2, i, false), 4);
+            Assert.Equal(0f, MapLoadingLayout.DotLift(peak + 0.6, i, false));
+            Assert.Equal(0f, MapLoadingLayout.DotLift(peak, i, true));
+            Assert.Equal(0f, MapLoadingLayout.DotLift(peak + 0.4, i, true));
+        }
     }
 }
