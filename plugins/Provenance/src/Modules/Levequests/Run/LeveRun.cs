@@ -8,6 +8,7 @@ using Lumina.Excel.Sheets;
 using Provenance.Core;
 using Provenance.Core.Game;
 using Provenance.Core.Game.Quests;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Text;
 using Provenance.Modules.Levequests.Data;

@@ -22,6 +22,13 @@ internal static unsafe class BagReader
             : state.Ready;
     }
 
+    public static InventoryItem* MainSlot(InventoryType bag, int slot)
+    {
+        if (bag is < InventoryType.Inventory1 or > InventoryType.Inventory4) return null;
+        var inventory = Manager;
+        return inventory == null ? null : Slot(inventory->GetInventoryContainer(bag), bag, slot);
+    }
+
     public static InventoryItem* Slot(InventoryContainer* page, InventoryType type, int index)
     {
         if (!Ready(page, type) || index < 0 || index >= page->Size) return null;

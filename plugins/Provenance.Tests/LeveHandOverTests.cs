@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Modules.Levequests.Logic;
 using Xunit;
 

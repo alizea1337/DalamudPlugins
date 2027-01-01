@@ -1,9 +1,9 @@
-namespace Provenance.Modules.Levequests.Logic;
+namespace Provenance.Core.Logic.Inventory;
 
 internal enum FillAction { Open, WaitForList, Pick, WaitForClose, CheckOffer }
 
 /// <summary>One visit to Request. A visible menu is not evidence that we opened it.
-/// Press limits and the deadline for the whole visit belong to the run's phase guard.</summary>
+/// Press limits and deadlines belong to the activity.</summary>
 internal sealed class HandOverWindow(ushort id)
 {
     private int opened = -1;

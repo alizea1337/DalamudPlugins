@@ -205,7 +205,9 @@ internal sealed unsafe partial class CompanyOfficer
         {
             var picker = Interact.Ready("ContextIconMenu");
             if (picker == null) return true;
-            if (!RequestMatches()) return false;
+            var parent = Interact.Ready("Request");
+            if (parent == null || !handOver.Owns(parent->Id) || !handOver.MayUseMenu(picker->ParentId, picker->BlockedParentId, picker->HostId)
+                || RequestMatches(parent) != true) return false;
             if (Dismiss(picker)) Interact.Close("ContextIconMenu");
             return true;
         }
@@ -213,7 +215,7 @@ internal sealed unsafe partial class CompanyOfficer
         {
             var trade = Interact.Ready("Request");
             if (trade == null) return true;
-            if (!RequestMatches()) return false;
+            if (!handOver.Owns(trade->Id) || RequestMatches(trade) != true) return false;
             var cancel = ((AddonRequest*)trade)->CancelButton;
             if (Interact.ButtonReady(cancel) && Dismiss(trade)) cancel->ClickAddonButton(trade);
             return true;

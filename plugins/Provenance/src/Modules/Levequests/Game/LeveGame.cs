@@ -10,6 +10,7 @@ using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Modules.Levequests.Logic;
 using Provenance.Core.Logic.Text;
 
@@ -145,19 +146,12 @@ internal static unsafe class LeveGame
     private static bool Unprotected(InventoryItem* item, RaptureGearsetModule* gearsets)
         => !item->IsSymbolic && !item->IsCollectable() && !item->Materia.ContainsAnyExcept((ushort)0) && !gearsets->IsItemRegisteredToGearset(item);
 
-    private static InventoryItem* BagSlot(InventoryType bag, int slot)
-    {
-        if (bag is < InventoryType.Inventory1 or > InventoryType.Inventory4) return null;
-        var inventory = BagReader.Manager;
-        return inventory == null ? null : BagReader.Slot(inventory->GetInventoryContainer(bag), bag, slot);
-    }
-
     /// <summary>The stack still holds at least <paramref name="count"/> unprotected copies of the item in that quality.</summary>
     public static bool StackStill(PickedStack pick, int count)
     {
         var gearsets = RaptureGearsetModule.Instance();
         if (gearsets == null) return false;
-        var item = BagSlot(pick.Bag, pick.BagSlot);
+        var item = BagReader.MainSlot(pick.Bag, pick.BagSlot);
         return item != null && item->ItemId == pick.ItemId && item->IsHighQuality() == pick.Hq && item->Quantity >= count && Unprotected(item, gearsets);
     }
 
@@ -237,7 +231,7 @@ internal static unsafe class LeveGame
         // only an ordinary copy is empty at item id 0.
         if (!item->IsSymbolic) return item->ItemId == 0 ? null : new Staged(item->ItemId, item->Quantity, HighQuality(item), false, default, -1);
         var bag = (InventoryType)item->LinkedInventoryType;
-        var source = BagSlot(bag, item->LinkedItemSlot);
+        var source = BagReader.MainSlot(bag, item->LinkedItemSlot);
         if (source == null || source->ItemId == 0) return null;
         // A linked copy stands for its source stack: the source's quantity is what counts (as the Grand Company hand-in reads it).
         return new Staged(source->ItemId, source->Quantity, source->IsHighQuality(), true, bag, (short)item->LinkedItemSlot);
@@ -308,7 +302,7 @@ internal static unsafe class LeveGame
         if (option == null) return null;
         if (option->IsSymbolic)
         {
-            var linked = BagSlot((InventoryType)option->LinkedInventoryType, option->LinkedItemSlot);
+            var linked = BagReader.MainSlot((InventoryType)option->LinkedInventoryType, option->LinkedItemSlot);
             return linked == null || linked->ItemId == 0 ? null :
                 new PickerEntry(linked->ItemId, HighQuality(linked), true, false, true, (int)option->Container, option->Slot);
         }
@@ -317,7 +311,7 @@ internal static unsafe class LeveGame
         var slot = option->Slot;
         if (bag is < InventoryType.Inventory1 or > InventoryType.Inventory4)
             return new PickerEntry(option->ItemId, HighQuality(option), false, false, true, (int)bag, slot);
-        var source = BagSlot(bag, slot);
+        var source = BagReader.MainSlot(bag, slot);
         if (source == null || source->ItemId != option->ItemId || HighQuality(source) != HighQuality(option)) return null;
         return new PickerEntry(source->ItemId, HighQuality(source), false, true, !Unprotected(source, gearsets), (int)bag, slot);
     }
