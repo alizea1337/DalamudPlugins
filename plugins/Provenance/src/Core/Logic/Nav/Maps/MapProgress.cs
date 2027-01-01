@@ -61,10 +61,10 @@ public readonly record struct MapProgress(uint Territory, MapPhase Phase, int Ti
     /// <summary>The stage shown at the top of the screen, only while this zone's map is being made.</summary>
     public string? LoadingLabel => Territory == 0 ? null : Phase switch
     {
-        MapPhase.Reading => L("Loading assets"),
-        MapPhase.Building when Flight == FlightState.Building => L("Building flight map"),
-        MapPhase.Building when TilesTotal > 0 && TilesDone >= TilesTotal => L("Finishing map"),
-        MapPhase.Building => L("Building meshes"),
+        MapPhase.Reading => L("Loading assets…"),
+        MapPhase.Building when Flight == FlightState.Building => L("Building flight map…"),
+        MapPhase.Building when TilesTotal > 0 && TilesDone >= TilesTotal => L("Finishing map…"),
+        MapPhase.Building => L("Building meshes…"),
         _ => null,
     };
 

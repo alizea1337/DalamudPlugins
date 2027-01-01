@@ -32,6 +32,21 @@ public sealed class MapLoadingLayoutTests
     }
 
     [Fact]
+    public void TheProgressBarUsesOnlyFreeSpaceToTheRightOfTheLabel()
+    {
+        var standard = MapLoadingLayout.Place(new(1920, 1080), new(120, 20), 1);
+        Assert.Equal(144, standard.TrackWidth);
+        Assert.Equal(MathF.PI / 2, standard.SpinnerSweep(0.5f));
+        var biggerText = MapLoadingLayout.Place(new(1920, 1080), new(245, 24), 1);
+        Assert.InRange(biggerText.TrackWidth, 48, biggerText.CaptionWidth - 245 - 16);
+        var narrow = MapLoadingLayout.Place(new(200, 300), new(130, 20), 1);
+        Assert.Equal(0, narrow.TrackWidth);
+        Assert.Equal(MathF.PI / 2, narrow.SpinnerSweep(0));
+        Assert.Equal(MathF.PI, narrow.SpinnerSweep(0.5f));
+        Assert.True(narrow.SpinnerSweep(0.99f) < MathF.Tau);
+    }
+
+    [Fact]
     public void TheFullLabelFitsAtFractionalScalesWithoutRoundingDown()
     {
         var bar = MapLoadingLayout.Place(new(530, 80), new(230, 40), 0.5f);

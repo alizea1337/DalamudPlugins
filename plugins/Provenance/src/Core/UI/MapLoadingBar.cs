@@ -11,12 +11,19 @@ namespace Provenance.Core.UI;
 /// <summary>Draw directly over the game so the loading bar never takes focus or catches a click.</summary>
 internal static class MapLoadingBar
 {
+    private static uint lastTerritory;
+
     public static void Draw(WindowSettings window, MapProgress progress)
     {
-        if (progress.LoadingLabel is not { } label) return;
+        if (progress.LoadingLabel is not { } label)
+        {
+            lastTerritory = 0;
+            return;
+        }
 
         // The main window may be closed for the whole build.
         Palette.Apply(window);
+        Ui.ReduceMotion = window.ReduceMotion;
         Ui.F.SetScale(window.TextScaleFactor, window.ScaleFactor);
         Ui.F.Update();
         if (!Ui.F.Title.Available) return;
@@ -32,21 +39,23 @@ internal static class MapLoadingBar
         var dl = ImGui.GetForegroundDrawList();
         dl.AddRectFilled(pos, pos + bar.Size, Palette.U32(Palette.Surface), height / 2);
 
+        // Never ease from the previous zone or a previous build.
+        var fraction = progress.Percent / 100f;
+        var id = ImGui.GetID("##ProvenanceMapLoading");
+        if (lastTerritory != progress.Territory || fraction == 0) Ui.Snap(id, fraction);
+        lastTerritory = progress.Territory;
+        var fill = Ui.Ease(id, fraction, 10f);
+
         var centre = pos + new Vector2(16 * s, height / 2);
         var start = MapLoadingLayout.SpinnerStart(ImGui.GetTime(), window.ReduceMotion);
         dl.AddCircle(centre, 8 * s, Palette.U32(Palette.Line), 32, 2 * s);
-        dl.PathArcTo(centre, 8 * s - 0.5f, start, start + MathF.PI / 2, 12);
+        dl.PathArcTo(centre, 8 * s - 0.5f, start, start + bar.SpinnerSweep(fill), 32);
         dl.PathStroke(Palette.U32(Palette.Accent), ImDrawFlags.None, 2 * s);
-        var caption = pos + new Vector2(bar.CaptionX, (height - text.Y) / 2 - s);
+        var caption = pos + new Vector2(bar.CaptionX, (height - text.Y) / 2);
         dl.AddText(caption, Palette.U32(Palette.Text), Ui.Fit(label, bar.CaptionWidth));
 
-        // Reading the assets has no measured progress. Only fill the line as tiles are completed.
-        var percent = progress.Percent;
-        if (percent > 0)
-        {
-            var line = pos + new Vector2(bar.CaptionX, height - 5 * s);
-            dl.AddRectFilled(line, line + new Vector2(bar.CaptionWidth, 2 * s), Palette.U32(Palette.Line), s);
-            dl.AddRectFilled(line, line + new Vector2(bar.CaptionWidth * percent / 100, 2 * s), Palette.U32(Palette.Accent), s);
-        }
+        if (fraction == 0 || bar.TrackWidth == 0) return;
+        var track = pos + new Vector2(bar.CaptionX + bar.CaptionWidth - bar.TrackWidth, height / 2 - 3 * s);
+        Ui.DrawBar(dl, track, new(bar.TrackWidth, 6 * s), fill, Palette.Accent);
     }
 }

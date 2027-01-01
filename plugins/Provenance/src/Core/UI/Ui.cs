@@ -664,11 +664,18 @@ internal static partial class Ui
         var s = S;
         var h = height * s;
         var pos = ImGui.GetCursorScreenPos();
-        var f = Ease(ImGui.GetID(id), Math.Clamp(fraction, 0f, 1f), 10f);
-        var dl = ImGui.GetWindowDrawList();
-        dl.AddRectFilled(pos, pos + new Vector2(width, h), Palette.U32(Palette.Raised), h / 2);
-        if (f > 0.001f) dl.AddRectFilled(pos, pos + new Vector2(MathF.Max(h, width * f), h), Palette.U32(color), h / 2);
-        ImGui.Dummy(new Vector2(width, h));
+        var fill = Ease(ImGui.GetID(id), Math.Clamp(fraction, 0f, 1f), 10f);
+        var size = new Vector2(width, h);
+        DrawBar(ImGui.GetWindowDrawList(), pos, size, fill, color);
+        ImGui.Dummy(size);
+    }
+
+    /// <summary>The same bar on a draw list, without requiring a window or moving its cursor.</summary>
+    public static void DrawBar(ImDrawListPtr dl, Vector2 pos, Vector2 size, float fill, Vector4 color)
+    {
+        var h = size.Y;
+        dl.AddRectFilled(pos, pos + size, Palette.U32(Palette.Raised), h / 2);
+        if (fill > 0.001f) dl.AddRectFilled(pos, pos + new Vector2(MathF.Max(h, size.X * fill), h), Palette.U32(color), h / 2);
     }
 
     // ------------------------------------------------------------------ cards
