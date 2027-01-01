@@ -238,7 +238,7 @@ internal sealed partial class Window
         ImGui.SameLine();
         if (edit)
         {
-            if (Button("Apply", valid, width: button, enabled: valid))
+            if (Button("Apply", width: button, enabled: valid))
                 Try(() => ApplyPort(port));
         }
         else if (Button("Test", width: button, enabled: serverCheck?.IsCompleted != false))
@@ -246,18 +246,47 @@ internal sealed partial class Window
         Hint(ProfileLock ?? (edit ? "Save this port on this device." : $"Ask {OverlaySocket.Address(port)} for its version."));
         ImGui.EndDisabled();
 
-        if (!valid)
-            Label("Enter a port from 1 to 65535. The default is 10501.", Warning, true);
+        if (combat && profiles.ActPort != 0)
+        {
+            int colour = raid.ActStatus switch
+            {
+                ActState.Connected => Accent,
+                ActState.Connecting or ActState.Off => Muted,
+                _ => Warning
+            };
+            ServerStatus(ConnectionStatus, colour, OverlaySocket.Address(profiles.ActPort));
+        }
+        else if (!valid)
+            Label($"Enter a port from 1 to 65535. The default is {OverlaySocket.DefaultPort}.", Warning, true);
         else if (edit)
             Label($"Apply to use {OverlaySocket.Address(port)} for the next pull.", Muted, true);
         else if (serverCheck == null)
             Label("Start the WebSocket server in OverlayPlugin or IINACT.", Muted, true);
         else if (!serverCheck.IsCompleted)
-            Label($"Checking port {port}...", Muted, true);
+            ServerStatus("Checking", Muted, OverlaySocket.Address(port));
         else if (serverCheck.IsCompletedSuccessfully && serverCheck.Result)
-            Label($"Server replied at {OverlaySocket.Address(port)}.", Accent, true);
+            ServerStatus("Test passed", Accent, OverlaySocket.Address(port));
         else
-            Label("No valid reply. Start the server and check the port.", Warning, true);
+            ServerStatus("Test failed", Warning, "Start the server and check the port.");
+    }
+
+    private static void ServerStatus(string state, int colour, string detail)
+    {
+        float height = ImGui.GetFrameHeight();
+        var pos = ImGui.GetCursorScreenPos();
+        var size = new Vector2(ImGui.CalcTextSize(state).X + 30 * S, height);
+        var draw = ImGui.GetWindowDrawList();
+        draw.AddRectFilled(pos, pos + size, U(colour, .14f), height / 2);
+        draw.AddCircleFilled(pos + new Vector2(11 * S, height / 2), 3.5f * S, U(colour));
+        draw.AddText(pos + new Vector2(21 * S, ImGui.GetStyle().FramePadding.Y), U(colour), state);
+        bool beside = Space >= size.X + ImGui.GetStyle().ItemSpacing.X + ImGui.CalcTextSize(detail).X;
+        ImGui.Dummy(size);
+        if (beside)
+        {
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+        }
+        Label(detail, Muted, true);
     }
 
     private void PortInput(float right, float button)
@@ -276,7 +305,7 @@ internal sealed partial class Window
         ImGui.SetNextItemWidth(field);
         if (ImGui.InputText("##ws-port", ref portText, 16, ImGuiInputTextFlags.CharsDecimal | ImGuiInputTextFlags.AutoSelectAll))
             CancelServerCheck();
-        Hint(ProfileLock ?? "Use the same port as the local WebSocket server. The default is 10501.");
+        Hint(ProfileLock ?? $"Use the same port as the local WebSocket server. The default is {OverlaySocket.DefaultPort}.");
     }
 
     private void ApplyPort(int port)

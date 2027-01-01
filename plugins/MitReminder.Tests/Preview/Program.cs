@@ -449,45 +449,54 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
         Capture("WebSocket");
         if (!profiles.Display.UseAct || profiles.ActPort != 10501)
             throw new InvalidOperationException("The default endpoint must be available after opting in.");
-        if (!scaled)
+        int inputX = scaled ? 1106 : 1255, buttonX = scaled ? 1196 : 1334, rowY = scaled ? 538 : 436;
+        bool HasFeedback(int colour) => scaled ? Renderer.HasColour(colour, 812, 1225, 561, 604) :
+            Renderer.HasColour(colour, 885, 1355, 454, 492);
+        Click(inputX, rowY);
+        TypeText("65536");
+        Capture("Invalid-port");
+        if (!HasFeedback(Kit.Warning) || profiles.ActPort != 10501)
+            throw new InvalidOperationException("An invalid server port needs an inline warning.");
+        Click(buttonX, rowY);
+        Click(inputX, rowY);
+        using var server = new OverlayServer();
+        TypeText(server.Port.ToString());
+        Capture("Apply-port");
+        if (Renderer.HasColour(Kit.Accent, buttonX - 32, buttonX + 32, rowY - 19, rowY + 19))
+            throw new InvalidOperationException("Apply must stay secondary to the main profile action.");
+        inCombat = true;
+        Click(buttonX, rowY);
+        if (profiles.ActPort != 10501)
+            throw new InvalidOperationException("The active endpoint changed in combat.");
+        inCombat = false;
+        Click(buttonX, rowY);
+        if (new Profiles(temp).ActPort != server.Port)
+            throw new InvalidOperationException("The custom server port did not persist.");
+        foreach (bool success in new[] { true, false })
         {
-            Click(1255, 436);
-            TypeText("65536");
-            Capture("Invalid-port");
-            if (!Renderer.HasColour(Kit.Warning, 885, 1355, 454, 492) || profiles.ActPort != 10501)
-                throw new InvalidOperationException("An invalid server port needs an inline warning.");
-            Click(1334, 436);
-            Click(1255, 436);
-            using var server = new OverlayServer();
-            TypeText(server.Port.ToString());
-            Capture("Apply-port");
-            inCombat = true;
-            Click(1334, 436);
-            if (profiles.ActPort != 10501)
-                throw new InvalidOperationException("The active endpoint changed in combat.");
-            inCombat = false;
-            Click(1334, 436);
-            if (new Profiles(temp).ActPort != server.Port)
-                throw new InvalidOperationException("The custom server port did not persist.");
-            foreach (bool success in new[] { true, false })
-            {
-                Click(1334, 436);
-                using var socket = server.Accept().GetAwaiter().GetResult();
-                var request = server.Request(socket).GetAwaiter().GetResult();
-                if (request.GetProperty("call").GetString() != "getVersion" || request.TryGetProperty("events", out _))
-                    throw new InvalidOperationException("The test button must only check the server version.");
-                server.Send(socket, new { rseq = request.GetProperty("rseq"), version = success ? "1.0" : "" })
-                    .AsTask().GetAwaiter().GetResult();
-                if (!SpinWait.SpinUntil(() =>
-                    {
-                        Frame();
-                        return Renderer.HasColour(success ? Kit.Accent : Kit.Warning, 885, 1355, 454, 492);
-                    }, 2500))
-                    throw new InvalidOperationException("The server test result was not shown.");
-                Capture(success ? "Server-ok" : "Server-error");
-            }
-            profiles.SetActPort(10501);
+            Click(buttonX, rowY);
+            using var socket = server.Accept().GetAwaiter().GetResult();
+            var request = server.Request(socket).GetAwaiter().GetResult();
+            if (request.GetProperty("call").GetString() != "getVersion" || request.TryGetProperty("events", out _))
+                throw new InvalidOperationException("The test button must only check the server version.");
+            server.Send(socket, new { rseq = request.GetProperty("rseq"), version = success ? "1.0" : "" })
+                .AsTask().GetAwaiter().GetResult();
+            if (!SpinWait.SpinUntil(() =>
+                {
+                    Frame();
+                    return HasFeedback(success ? Kit.Accent : Kit.Warning);
+                }, 2500))
+                throw new InvalidOperationException("The server test result was not shown.");
+            Capture(success ? "Server-ok" : "Server-error");
         }
+        inCombat = true;
+        raid.ActStatus = ActState.Connected;
+        Capture("Server-live");
+        if (!HasFeedback(Kit.Accent))
+            throw new InvalidOperationException("The live server status should replace setup instructions during combat.");
+        inCombat = false;
+        raid.ActStatus = ActState.Off;
+        profiles.SetActPort(10501);
         Click(scaled ? 832 : 902, scaled ? 538 : 440);
         if (profiles.Display.UseAct || raid.ProfileId != id || Exchange.Write(profiles.Copy(id)) != original)
             throw new InvalidOperationException("Server settings must leave the active profile intact.");

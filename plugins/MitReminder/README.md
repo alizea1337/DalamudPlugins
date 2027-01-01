@@ -70,8 +70,9 @@ Boss casts work on their own. For extra timing signals, choose **one** local Web
 Sync starts off on new installs. Upgrading keeps your previous ACT setting and switches it to WebSocket.
 MitReminder no longer reads ACT log files. The setting and port stay on this device.
 
-During a tracked pull the footer shows the connection state. **(WebSocket)** beside a mechanic means an
-accepted event supplied the last timing signal. The client retries automatically after a disconnect.
+While following the confirmed profile in combat, the footer shows the connection state.
+**(WebSocket)** beside a mechanic means an accepted event supplied the last timing signal.
+The client retries automatically after a disconnect.
 Boss casts remain active if the server is unavailable or events arrive late. The live feed may include
 chat and names. MitReminder discards unrelated messages and saves no log lines.
 

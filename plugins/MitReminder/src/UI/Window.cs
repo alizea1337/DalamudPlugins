@@ -416,21 +416,23 @@ internal sealed partial class Window : IDisposable
         Hint(status);
     }
 
+    private string ConnectionStatus => raid.ActStatus switch
+    {
+        ActState.Connected => "WebSocket connected",
+        ActState.Delayed => "WebSocket delayed",
+        ActState.Connecting => "Connecting to WebSocket",
+        ActState.Retrying => "WebSocket retrying",
+        ActState.Unavailable => "WebSocket unavailable",
+        _ => "WebSocket off"
+    };
+
     private string CombatStatus()
     {
         if (raid.ProfileId == null)
             return "Reminders off · Confirm a role to follow the fight.";
         if (!raid.WatchTimeline)
             return "Open the confirmed group profile to follow the fight. Saving and importing are paused.";
-        string act = raid.ActStatus switch
-        {
-            ActState.Connected => " · WebSocket connected",
-            ActState.Delayed => " · WebSocket delayed",
-            ActState.Connecting => " · Connecting to WebSocket",
-            ActState.Retrying => " · WebSocket offline, retrying",
-            ActState.Unavailable => " · WebSocket unavailable",
-            _ => ""
-        };
+        string act = raid.ActStatus == ActState.Off ? "" : " · " + ConnectionStatus;
         if (raid.Position is not { } position)
             return (raid.LastSignal == null ? "Waiting for a matching boss cast" :
                 $"Sync paused after {raid.LastSignal}. Waiting for another confirmed cast") + act;
