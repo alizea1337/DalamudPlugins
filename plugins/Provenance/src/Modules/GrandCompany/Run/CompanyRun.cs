@@ -300,6 +300,7 @@ internal sealed class CompanyRun : IActivity
                 Finish(L("Your requests changed. Start again to read the current list."), true);
                 break;
             case CompanyStep.Short:
+                if (preparation.ArmouryProblem(decision.Requests) is { } armoury) { Finish(armoury, true); break; }
                 var missing = string.Join(", ", decision.Requests.Select(r => core.Plans.Catalog!.ItemName(r.ItemId)));
                 Finish(L($"Still needed for hand-in: {missing}.") + (preparationProblem == null ? "" : " " + preparationProblem), true);
                 break;

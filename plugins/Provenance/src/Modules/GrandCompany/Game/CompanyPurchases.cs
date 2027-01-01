@@ -1,0 +1,152 @@
+using System;
+using System.Collections.Generic;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.UI.Misc;
+using Provenance.Core;
+using Provenance.Core.Data;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Run;
+using Provenance.Modules.GrandCompany.Logic;
+
+namespace Provenance.Modules.GrandCompany.Game;
+
+/// <summary>Only equipment bought for this visit. A purchase can land in the Armoury Chest.
+/// Move it after the shop closes so the ordinary bag, reservation and delivery checks still apply.</summary>
+internal sealed unsafe class CompanyPurchases(CoreContext core)
+{
+    private CompanyGearOrder? pending;
+    private readonly Queue<CompanyGearMove> received = new();
+    private (InventoryType Bag, int Slot) destination;
+
+    public uint NextItem => received.TryPeek(out var move) ? move.Item : 0;
+    public bool Expired => received.TryPeek(out var move) && move.Expired(Environment.TickCount64);
+
+    public void Interrupt()
+    {
+        pending = null;
+        if (received.TryPeek(out var move)) move.Interrupt();
+    }
+
+    public void Clear()
+    {
+        pending = null;
+        received.Clear();
+        destination = default;
+    }
+
+    /// <summary>While the vendor is closing, losing sight of a piece invalidates the batch even if it reappears.</summary>
+    public void Observe()
+    {
+        foreach (var move in received)
+        {
+            if (move.SentRequest) continue;
+            if (Pristine(Source(move.Source), move.Item) && core.Reservations.Current.HeldAnyQuality(move.Item) == 0) continue;
+            Interrupt();
+            return;
+        }
+    }
+
+    /// <summary>A duplicate can appear between planning and opening the shop. Check again directly before the order.</summary>
+    public bool Before(uint item, int count, uint price, bool requested)
+    {
+        pending = null;
+        if (!requested || !CompanyOfficer.IsEquipment(item)) return true;
+        foreach (var move in received)
+            if (move.Item == item) return false;
+        if (Stock.ArmourySlots(item) is not { } chest || !Stock.CurrencyReady() || Total(item) is not { } owned
+            || GameState.ArmouryCount(item) > 0) return false;
+        if (owned == 0 && count == 1 && price > 0 && chest.Empty != 0 && GameState.StackSize(item) == 1
+            && core.Reservations.Current.HeldAnyQuality(item) == 0)
+            pending = new(new VendorPurchase(item, 1, price, 0, 0, 0, GameState.BagCount(1)), (int)chest.Part, chest.Empty);
+        return true;
+    }
+
+    /// <summary>Called only by this shopper after it has seen a receipt. A gain alone cannot authorise a move.</summary>
+    public bool Received(uint item, int count)
+    {
+        var order = pending;
+        pending = null;
+        if (order == null || !Stock.CurrencyReady() || Stock.ArmourySlots(item) is not { } chest
+            || order.NewSlot((int)chest.Part, chest.Empty) is not { } source)
+            return false;
+        if (!order.Received(item, count, Total(item), GameState.BagCount(1), source) || !Pristine(Source(source), item)) return false;
+        received.Enqueue(new CompanyGearMove(item, source, Environment.TickCount64));
+        return true;
+    }
+
+    /// <summary>All normal and high-quality copies, including those worn or stored in the chest.</summary>
+    private static int? Total(uint item)
+    {
+        var manager = BagReader.Manager;
+        if (manager == null || !Stock.BagsReady(verifyCollectables: true)) return null;
+        var equipped = manager->GetInventoryContainer(InventoryType.EquippedItems);
+        if (equipped == null || equipped->Type != InventoryType.EquippedItems || !equipped->IsLoaded || equipped->Items == null || equipped->Size <= 0) return null;
+        return manager->GetInventoryItemCount(item, false, true, true) + manager->GetInventoryItemCount(item, true, true, true);
+    }
+
+    private static InventoryItem* Source(ArmourySlot source)
+    {
+        var manager = BagReader.Manager;
+        if (manager == null) return null;
+        var part = (InventoryType)source.Page;
+        var chest = manager->GetInventoryContainer(part);
+        if (chest == null || !chest->IsLoaded || chest->Items == null || chest->Type != part || chest->Size is <= 0 or > 64
+            || source.Slot < 0 || source.Slot >= chest->Size) return null;
+        var item = chest->GetInventorySlot(source.Slot);
+        if (item == null || item->IsSymbolic) return null;
+        return item->Container == part && item->Slot == source.Slot ? item : null;
+    }
+
+    private static bool Pristine(InventoryItem* slot, uint item)
+        => slot != null && !slot->IsSymbolic && slot->ItemId == item && slot->Quantity == 1
+            && slot->Flags == InventoryItem.ItemFlags.None && slot->CrafterContentId == 0 && slot->Condition == 30000
+            && slot->SpiritbondOrCollectability == 0 && slot->GlamourId == 0
+            && !slot->Materia.ContainsAnyExcept((ushort)0) && !slot->Stains.ContainsAnyExcept((byte)0)
+            && RaptureGearsetModule.Instance() is var sets && sets != null && !sets->IsItemRegisteredToGearset(slot);
+
+    private static (InventoryType Bag, int Slot)? EmptySlot(InventoryManager* manager)
+    {
+        for (var bag = InventoryType.Inventory1; bag <= InventoryType.Inventory4; bag++)
+        {
+            var page = manager->GetInventoryContainer(bag);
+            if (!BagReader.Ready(page, bag)) return null;
+            for (var slot = 0; slot < page->Size; slot++)
+            {
+                var item = BagReader.Slot(page, bag, slot);
+                if (item == null) return null;
+                if (item->ItemId == 0) return item->Container == bag && item->Slot == slot ? (bag, slot) : null;
+            }
+        }
+        return null;
+    }
+
+    public GearMoveStep Tick()
+    {
+        if (!received.TryPeek(out var move)) return GearMoveStep.Done;
+        var now = Environment.TickCount64;
+        var manager = BagReader.Manager;
+        if (manager == null || core.Reservations.Current.HeldAnyQuality(move.Item) > 0) return GearMoveStep.Stop;
+        var source = Source(move.Source);
+        if (move.SentRequest)
+        {
+            var target = BagReader.Slot(manager->GetInventoryContainer(destination.Bag), destination.Bag, destination.Slot);
+            var result = move.Check(now, source != null && source->ItemId == 0 && source->Quantity == 0, Pristine(target, move.Item), Total(move.Item));
+            if (result != GearMoveStep.Done) return result;
+            DebugLog.Write("grandcompany", $"item {move.Item}: confirmed transfer into {destination.Bag}/{destination.Slot}");
+            received.Dequeue();
+            return received.Count == 0 ? GearMoveStep.Done : GearMoveStep.Wait;
+        }
+
+        var idle = !GameState.Occupied && GameState.ItemUseBlocker() == ItemBusy.None && !Core.Game.Quests.QuestSteps.InCombat
+            && !CounterVisit.AnyOpen(CounterVisit.Vendor) && !Interact.IsOpen("SelectYesno") && !Interact.IsOpen("ArmouryBoard")
+            && !Interact.IsOpen("InventoryBuddy") && !Interact.IsOpen("InventoryContext") && !Interact.IsOpen("InputNumeric");
+        var step = move.Next(now, idle, Pristine(source, move.Item) && Total(move.Item) == 1, Stock.FreeSlots() > core.Config.Security.MinFreeSlots);
+        if (step != GearMoveStep.Send) return step;
+        if (EmptySlot(manager) is not { } free || Scene.Busy) return GearMoveStep.Stop;
+        destination = free;
+        move.Sent(now);
+        manager->MoveItemSlot((InventoryType)move.Source.Page, (ushort)move.Source.Slot, free.Bag, (ushort)free.Slot, true);
+        DebugLog.Write("grandcompany", $"item {move.Item}: requested transfer from {move.Source.Page}/{move.Source.Slot} to {free.Bag}/{free.Slot}");
+        return GearMoveStep.Send;
+    }
+}

@@ -218,8 +218,12 @@ internal static unsafe class Stock
 
     /// <summary>The part of the Armoury Chest this piece of gear goes to and the free places there; null for anything else, or while it can't be read.</summary>
     public static (int Part, int Free)? ArmouryRoom(uint itemId)
+        => ArmourySlots(itemId) is { } section ? ((int)section.Part, System.Numerics.BitOperations.PopCount(section.Empty)) : null;
+
+    /// <summary>One bit per empty slot, to identify new gear after a purchase without retaining pointers.</summary>
+    public static (InventoryType Part, ulong Empty)? ArmourySlots(uint itemId)
     {
-        var manager = InventoryManager.Instance();
+        var manager = BagReader.Manager;
         if (manager == null || Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(itemId)?.EquipSlotCategory.ValueNullable is not { } gear) return null;
         InventoryType? part = gear.MainHand > 0 ? InventoryType.ArmoryMainHand : gear.OffHand > 0 ? InventoryType.ArmoryOffHand
             : gear.Head > 0 ? InventoryType.ArmoryHead : gear.Body > 0 ? InventoryType.ArmoryBody : gear.Gloves > 0 ? InventoryType.ArmoryHands
@@ -228,11 +232,15 @@ internal static unsafe class Stock
             : gear.FingerR > 0 || gear.FingerL > 0 ? InventoryType.ArmoryRings : null;
         if (part is not { } type) return null;
         var container = manager->GetInventoryContainer(type);
-        if (container == null || !container->IsLoaded) return null;
-        var free = 0;
+        if (container == null || container->Type != type || !container->IsLoaded || container->Items == null || container->Size is <= 0 or > 64) return null;
+        ulong empty = 0;
         for (var i = 0; i < container->Size; i++)
-            if (container->GetInventorySlot(i) is var slot && slot != null && slot->ItemId == 0) free++;
-        return ((int)type, free);
+        {
+            var slot = container->GetInventorySlot(i);
+            if (slot == null || slot->IsSymbolic) return null;
+            if (slot->ItemId == 0 && slot->Quantity == 0) empty |= 1UL << i;
+        }
+        return (type, empty);
     }
 
     /// <summary>Empty slots across the four main bags (for the 2-slot safety stop).</summary>

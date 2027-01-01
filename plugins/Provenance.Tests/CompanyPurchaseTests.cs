@@ -1,0 +1,85 @@
+using Provenance.Core.Logic.Run;
+using Provenance.Modules.GrandCompany.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public sealed class CompanyPurchaseTests
+{
+    private static readonly VendorPurchase Order = new(2468, 1, 240, 0, 0, 0, 1000);
+    private static readonly ArmourySlot Source = new(3500, 42);
+    private static readonly CompanyGearOrder Expected = new(Order, Source.Page, 1UL << Source.Slot);
+
+    [Fact]
+    public void Match_the_one_new_piece_and_the_exact_gil_debit_to_a_previously_empty_slot()
+    {
+        Assert.True(Expected.Received(2468, 1, 1, 760, Source));
+        Assert.False(Expected.Received(2468, 1, 1, 761, Source));
+        Assert.False(Expected.Received(2468, 1, 1, null, Source));
+        Assert.False(Expected.Received(2468, 1, 2, 760, Source));
+        Assert.False(Expected.Received(2468, 1, null, 760, Source));
+        Assert.False(Expected.Received(2468, 2, 1, 760, Source));
+        Assert.False(Expected.Received(1958, 1, 1, 760, Source));
+        Assert.False(Expected.Received(2468, 1, 1, 760, null));
+        Assert.False(Expected.Received(2468, 1, 1, 760, Source with { Page = 3501 }));
+        foreach (var slot in new[] { -22, -1, 0, 41, 43, 64, 106 })
+            Assert.False(Expected.Received(2468, 1, 1, 760, Source with { Slot = slot }));
+        Assert.False((Expected with { Order = Order with { Before = 1 } }).Received(2468, 1, 2, 760, Source));
+        Assert.False((Expected with { Order = Order with { Count = 2 } }).Received(2468, 2, 2, 520, Source));
+    }
+
+    [Fact]
+    public void The_slot_proof_rejects_busy_or_rearranged_sections_and_invalid_pages()
+    {
+        var order = Expected with { EmptySlots = Expected.EmptySlots | 1UL };
+        Assert.Equal(Source, order.NewSlot(Source.Page, 1UL));
+        Assert.Null(order.NewSlot(Source.Page + 1, 1UL));
+        Assert.Null(order.NewSlot(Source.Page, 0));
+        Assert.Null(order.NewSlot(Source.Page, order.EmptySlots));
+        Assert.Null(order.NewSlot(Source.Page, 3UL));
+        Assert.Equal(new ArmourySlot(Source.Page, 63), (Expected with { EmptySlots = 1UL << 63 }).NewSlot(Source.Page, 0));
+    }
+
+    [Fact]
+    public void A_pending_transfer_cannot_outlive_a_loading_screen_or_busy_scene()
+    {
+        var move = new CompanyGearMove(2468, Source, 1500);
+        Assert.False(move.Expired(31499));
+        Assert.True(move.Expired(31500));
+        move.Sent(1800);
+        Assert.False(move.Expired(11799));
+        Assert.True(move.Expired(11800));
+        move.Interrupt();
+        Assert.True(move.Expired(2100));
+        Assert.Equal(GearMoveStep.Stop, move.Check(2100, true, true, 1));
+    }
+
+    [Fact]
+    public void Dispatch_once_then_wait_for_both_sides_of_the_move_in_either_order()
+    {
+        foreach (var destinationFirst in new[] { true, false })
+        {
+            var move = new CompanyGearMove(2468, Source, 1000);
+            Assert.Equal(GearMoveStep.Wait, move.Next(1250, idle: false, safeSource: true, room: true));
+            Assert.Equal(GearMoveStep.Send, move.Next(1500, idle: true, safeSource: true, room: true));
+            move.Sent(1500);
+            Assert.Equal(GearMoveStep.Wait, move.Next(1600, true, true, true));
+            Assert.Equal(GearMoveStep.Wait, move.Check(1650, !destinationFirst, destinationFirst, destinationFirst ? 2 : 0));
+            Assert.Equal(GearMoveStep.Wait, move.Check(1750, true, true, 2));
+            Assert.Equal(GearMoveStep.Done, move.Check(1850, true, true, 1));
+        }
+    }
+
+    [Fact]
+    public void No_dispatch_with_lost_ownership_no_room_or_an_expired_receipt_and_no_retry_on_timeout()
+    {
+        var move = new CompanyGearMove(1958, Source, 1000);
+        Assert.Equal(GearMoveStep.Stop, move.Next(1001, true, false, true));
+        Assert.Equal(GearMoveStep.Stop, move.Next(1001, true, true, false));
+        Assert.Equal(GearMoveStep.Stop, move.Next(31000, true, true, true));
+        move.Sent(1800);
+        Assert.Equal(GearMoveStep.Stop, move.Check(11800, false, true, 1));
+        Assert.Equal(GearMoveStep.Stop, move.Check(11800, true, false, 1));
+        Assert.Equal(GearMoveStep.Stop, move.Next(11800, true, true, true));
+    }
+}

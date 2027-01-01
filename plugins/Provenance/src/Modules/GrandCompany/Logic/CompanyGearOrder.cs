@@ -1,0 +1,56 @@
+using System.Numerics;
+using Provenance.Core.Logic.Run;
+
+namespace Provenance.Modules.GrandCompany.Logic;
+
+internal readonly record struct ArmourySlot(int Page, int Slot);
+
+/// <summary>One unstackable supply item. No earlier copy, the shop receipt, the exact payment
+/// and a new piece in a previously empty slot must all agree.</summary>
+internal sealed record CompanyGearOrder(VendorPurchase Order, int Page, ulong EmptySlots)
+{
+    public ArmourySlot? NewSlot(int page, ulong empty)
+    {
+        var added = EmptySlots & ~empty;
+        if (page != Page || (empty & ~EmptySlots) != 0 || !BitOperations.IsPow2(added)) return null;
+        return new(Page, BitOperations.TrailingZeroCount(added));
+    }
+
+    public bool Received(uint item, int amount, int? owned, int? gil, ArmourySlot? source)
+        => item != 0 && item == Order.Item && amount == 1 && Order.Count == 1 && Order.Before == 0 && Order.Received(owned, gil)
+            && source is { Slot: >= 0 and < 64 } at && at.Page == Page && (EmptySlots & (1UL << at.Slot)) != 0;
+}
+
+internal enum GearMoveStep { Wait, Send, Done, Stop }
+
+/// <summary>One purchase, one move. Both ends can update on different frames. Time is in milliseconds.</summary>
+internal sealed class CompanyGearMove(uint item, ArmourySlot source, long receivedAt)
+{
+    public uint Item { get; } = item;
+    public ArmourySlot Source { get; } = source;
+    public bool SentRequest { get; private set; }
+    private long deadline = receivedAt + 30_000;
+
+    public bool Expired(long now) => now >= deadline;
+    public void Interrupt() => deadline = long.MinValue;
+
+    public GearMoveStep Next(long now, bool idle, bool safeSource, bool room)
+    {
+        if (Expired(now)) return GearMoveStep.Stop;
+        if (SentRequest) return GearMoveStep.Wait;
+        if (!safeSource || !room) return GearMoveStep.Stop;
+        return idle ? GearMoveStep.Send : GearMoveStep.Wait;
+    }
+
+    public void Sent(long now)
+    {
+        SentRequest = true;
+        deadline = now + 10_000;
+    }
+
+    public GearMoveStep Check(long now, bool sourceEmpty, bool arrived, int? total)
+    {
+        if (!SentRequest || Expired(now)) return GearMoveStep.Stop;
+        return sourceEmpty && arrived && total == 1 ? GearMoveStep.Done : GearMoveStep.Wait;
+    }
+}
