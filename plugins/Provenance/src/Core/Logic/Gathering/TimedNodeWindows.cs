@@ -167,12 +167,14 @@ internal sealed class TimedNodeWindows
     public bool WasEmpty(GatherPoint site, GatheringSpot spot, DateTimeOffset now)
         => sweeps.TryGetValue((site.TerritoryId, site.BaseId, site.Mask), out var sweep) && now < sweep.Close && sweep.Empty.Contains(spot);
 
+    public static readonly TimeSpan RecheckAfter = TimeSpan.FromSeconds(30);
+
     // A landing without a readable node is no evidence of depletion. Let other sites go first,
     // including other sources of this item, without shortening an existing rest for a spent node.
     public void RetryUnconfirmed(uint territory, uint group, uint mask, DateTimeOffset now)
     {
         var key = (territory, group, mask);
-        var retry = now.AddSeconds(30);
+        var retry = now + RecheckAfter;
         if (resumeAt.GetValueOrDefault(key) < retry) resumeAt[key] = retry;
     }
 

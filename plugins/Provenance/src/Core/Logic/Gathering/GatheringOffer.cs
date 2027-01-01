@@ -1,0 +1,30 @@
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Provenance.Core.Logic.Gathering;
+
+/// <summary>One item slot of the gathering window.</summary>
+internal sealed record GatherSlot(int Index, uint ItemId, int Yield, int BoonChance, bool Bonus, bool GivingLand, bool Collectable, bool Hidden, bool Rare)
+{
+    public bool Ordinary => ItemId != 0 && Yield > 0 && !Collectable && !Hidden && !Rare;
+}
+
+/// <summary>Other discoveries seen at the last swing. Keep item IDs only, never a window or slot index.</summary>
+internal sealed record GatheringOffer(uint Point, int Integrity, IReadOnlyList<uint> Items)
+{
+    public static GatheringOffer? After(uint point, int integrity, GatherSlot taken, IReadOnlyList<GatherSlot> slots)
+    {
+        if (point == 0 || integrity <= 1 || !taken.Ordinary) return null;
+        var items = slots.Where(s => s.ItemId != taken.ItemId && s.Ordinary && slots.Count(t => t.ItemId == s.ItemId) == 1)
+            .Select(s => s.ItemId).ToArray();
+        return items.Length == 0 ? null : new(point, integrity, items);
+    }
+
+    public (bool Wait, GatherSlot? Slot) Next(uint item, uint lastClick, bool recentClick, int remaining, IReadOnlyList<GatherSlot> slots)
+    {
+        if (!recentClick || !Items.Contains(item)) return default;
+        if (lastClick == item || remaining == Integrity) return (true, null);
+        if (remaining <= 0 || remaining != Integrity - 1 || slots.Count(s => s.ItemId == item) != 1) return default;
+        return (false, slots.FirstOrDefault(s => s.ItemId == item && s.Ordinary));
+    }
+}

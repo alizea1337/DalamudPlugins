@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Timing;
@@ -11,12 +12,96 @@ public partial class LogbookSessionTests
 {
     private sealed class GatheringWorker : Worker, IGatheringLogWorker
     {
-        public bool SiteDeferred { get; set; }
+        public TimeSpan? RetryDelay { get; set; }
+        public bool WaitingAtEmptySite;
+        public int Yielded;
+        private static (uint, uint) Site(uint id) => id == Orange.Id || id == Bamboo.Id ? (139u, 232u) : (134u, id);
+        public (uint Territory, uint Group)? WaitingAt => WaitingAtEmptySite ? Site(Starts[^1].Id) : null;
+        LogOpportunity ILogWorker.Inspect(LogEntry entry, DateTimeOffset now)
+            => Inspect(entry, now) with { Site = Site(entry.Id) };
+        public void DeferVisit()
+        {
+            Assert.True(WaitingAtEmptySite);
+            WaitingAtEmptySite = false;
+            Yielded++;
+            WindowClosed = Finished = true;
+        }
+        public readonly HashSet<uint> Offered = [];
+        public int Checks;
+        public LogEntry? ContinueAtNode(IEnumerable<LogEntry> candidates)
+        {
+            Checks++;
+            return candidates.FirstOrDefault(e => Offered.Contains(e.ItemId) && Recorded(e) == false);
+        }
     }
 
     // GatheringPoint 31026 in territory 139, 07:00 to 10:00 ET.
     private static readonly LogEntry Orange = new(275, 7595, 17, 50, "Blood Orange");
+    private static readonly LogEntry Bamboo = new(283, 5365, 17, 50, "Bamboo Stick");
     private static readonly DateTimeOffset Seven = DateTimeOffset.UnixEpoch.AddSeconds(7 * Eorzea.RealSecondsPerHour);
+
+    [Fact]
+    public void One_arr_visit_uses_remaining_swings_and_credits_each_discovery_once()
+    {
+        var worker = new GatheringWorker { InSections = true, Offered = { Orange.ItemId, Bamboo.ItemId } };
+        worker.Routes[Orange.Id] = worker.Routes[Bamboo.Id] = new(15, ClosesAt: Seven.AddMinutes(6));
+        var run = InSections(worker, new SaleVisit { Available = false }, Orange, Bamboo, Near);
+        Go(run, Seven);
+        Assert.Equal(Orange, run.Current);
+        Assert.Equal(0, worker.Checks);
+        worker.Credit[Orange.Id] = true;
+        Go(run, Seven.AddSeconds(1));
+        Assert.Equal(Bamboo, run.Current);
+        Assert.False(worker.Stopping);
+        Assert.Single(worker.Starts);
+        Assert.Equal([Orange], run.TakeRecorded());
+        Assert.Equal(1, run.Added);
+        worker.Credit[Bamboo.Id] = true;
+        Go(run, Seven.AddSeconds(2));
+        Assert.True(worker.Stopping);
+        worker.Finished = true;
+        Go(run, Seven.AddSeconds(3));
+        Assert.Equal([Bamboo], run.TakeRecorded());
+        Assert.Equal(2, run.Added);
+        Assert.Equal([Orange.Id, Near.Id], worker.Starts.Select(s => s.Id));
+    }
+
+    [Theory]
+    [InlineData("pause")]
+    [InlineData("stop")]
+    [InlineData("bags")]
+    [InlineData("review")]
+    [InlineData("run limit")]
+    [InlineData("no swings")]
+    public void Stops_and_bag_limits_win_over_an_extra_discovery(string reason)
+    {
+        var worker = new GatheringWorker { InSections = true, Offered = { Bamboo.ItemId } };
+        var run = InSections(worker, new SaleVisit(), Orange, Bamboo);
+        Go(run, Seven);
+        worker.Credit[Orange.Id] = true;
+        if (reason == "pause") run.Pause(Seven);
+        if (reason == "stop") run.Stop("Stop", false, false, Seven);
+        if (reason == "review") worker.NeedsReview = true;
+        if (reason == "no swings") worker.Finished = true;
+        run.Tick(Seven, 134, reason == "run limit" ? Seven : null, sellOutputs: true, freeSlots: reason == "bags" ? 6 : 25);
+        Assert.Equal(0, worker.Checks);
+        Assert.NotEqual(Bamboo, run.Current);
+    }
+
+    [Fact]
+    public void Blocked_and_closed_items_cannot_join_an_open_window_even_if_the_slot_is_visible()
+    {
+        var worker = new GatheringWorker { InSections = true, Offered = { Bamboo.ItemId, Timed.ItemId } };
+        worker.Routes[Bamboo.Id] = new(Blocked: "Quest needed");
+        worker.Routes[Timed.Id] = new(40, Seven.AddSeconds(20), DepartsAt: Seven.AddSeconds(-20));
+        var run = InSections(worker, new SaleVisit(), Orange, Bamboo, Timed);
+        Go(run, Seven);
+        Assert.Equal(Orange, run.Current);
+        worker.Credit[Orange.Id] = true;
+        Go(run, Seven.AddSeconds(1));
+        Assert.True(worker.Stopping);
+        Assert.Equal(Orange, run.Current);
+    }
 
     [Fact]
     public void Open_arr_node_goes_before_setting_off_early_or_finishing_a_lower_section()
@@ -47,9 +132,30 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
+    public void A_missing_slot_rests_only_its_own_item_then_retries_during_the_same_window()
+    {
+        var worker = new GatheringWorker { InSections = true, RetryDelay = TimeSpan.FromSeconds(30) };
+        worker.Routes[Orange.Id] = worker.Routes[Bamboo.Id] = new(8, ClosesAt: Seven.AddMinutes(6));
+        var run = InSections(worker, new SaleVisit { Available = false }, Orange, Bamboo);
+        Go(run, Seven);
+        Assert.Equal(Orange, run.Current);
+        NoUseNow(worker);
+        Go(run, Seven.AddSeconds(5));
+        Assert.Equal(Bamboo, run.Current);
+        Complete(worker);
+        Go(run, Seven.AddSeconds(10));
+        Assert.Equal(Seven.AddSeconds(35), run.NextWindow);
+        Go(run, Seven.AddSeconds(34));
+        Assert.Equal(2, worker.Starts.Count);
+        Go(run, Seven.AddSeconds(35));
+        Assert.Equal(Orange, run.Current);
+        Assert.Equal(1, run.Added);
+    }
+
+    [Fact]
     public void An_unavailable_timed_site_yields_to_available_work_then_retries_on_its_own_clock()
     {
-        var worker = new GatheringWorker { InSections = true, SiteDeferred = true };
+        var worker = new GatheringWorker { InSections = true, RetryDelay = TimeSpan.Zero };
         worker.Routes[Orange.Id] = new(8, ClosesAt: Seven.AddMinutes(6));
         worker.Routes[Near.Id] = new(5);
         var run = InSections(worker, new SaleVisit { Available = false }, Orange, Near);
@@ -90,6 +196,157 @@ public partial class LogbookSessionTests
         windows.Harvested(139, 232, spot.Mask, Seven.AddSeconds(70));
         windows.RetryUnconfirmed(139, 232, spot.Mask, Seven.AddSeconds(75));
         Assert.Equal(Seven.AddMinutes(70), GatheringRoute.Pick([spot], Seven.AddSeconds(80), windows: windows)?.OpensAt);
+    }
+
+    [Fact]
+    public void Sharing_is_possible_when_two_items_at_the_same_node_open_during_travel()
+    {
+        var worker = new GatheringWorker { InSections = true, Offered = { Bamboo.ItemId } };
+        worker.Routes[Orange.Id] = worker.Routes[Bamboo.Id] = new(25, Seven.AddSeconds(12), DepartsAt: Seven.AddSeconds(-13));
+        var run = InSections(worker, new SaleVisit(), Orange, Bamboo);
+        Go(run, Seven);
+        Assert.Equal(Orange, run.Current);
+        worker.Routes[Orange.Id] = worker.Routes[Bamboo.Id] = new(0, ClosesAt: Seven.AddMinutes(6));
+        worker.Credit[Orange.Id] = true;
+        Go(run, Seven.AddSeconds(28));
+        Assert.Equal(Bamboo, run.Current);
+        Assert.Single(worker.Starts);
+        Assert.Equal(1, run.Added);
+    }
+
+    [Fact]
+    public void A_trip_already_due_at_departure_can_open_while_the_first_node_is_still_empty()
+    {
+        var worker = new GatheringWorker { InSections = true };
+        worker.Routes[Orange.Id] = new(15, ClosesAt: Seven.AddMinutes(6));
+        worker.Routes[Timed.Id] = new(30, Seven.AddSeconds(24), DepartsAt: Seven.AddSeconds(-6));
+        var run = InSections(worker, new SaleVisit(), Orange, Timed);
+        Go(run, Seven);
+        Assert.Equal(Orange, run.Current);
+        worker.WaitingAtEmptySite = true;
+        Go(run, Seven.AddSeconds(21));
+        Assert.Equal(0, worker.Yielded);
+        worker.Routes[Timed.Id] = new(30, ClosesAt: Seven.AddMinutes(5));
+        worker.Routes[Orange.Id] = new(1, Seven.AddSeconds(54), DepartsAt: Seven.AddSeconds(53));
+        Go(run, Seven.AddSeconds(24));
+        Assert.Equal(1, worker.Yielded);
+        Assert.Equal(Timed, run.Current);
+    }
+
+    [Fact]
+    public void A_second_item_at_the_same_empty_node_does_not_count_as_another_destination()
+    {
+        var worker = new GatheringWorker { InSections = true };
+        worker.Routes[Orange.Id] = worker.Routes[Bamboo.Id] = new(20, ClosesAt: Seven.AddMinutes(5));
+        var run = InSections(worker, new SaleVisit(), Orange, Bamboo);
+        Go(run, Seven);
+        worker.WaitingAtEmptySite = true;
+        Go(run, Seven.AddSeconds(25));
+        Assert.Equal(0, worker.Yielded);
+        Assert.Single(worker.Starts);
+        Assert.Equal(Orange, run.Current);
+    }
+
+    [Theory]
+    [InlineData("recorded")]
+    [InlineData("blocked")]
+    [InlineData("closed")]
+    public void An_outdated_alternative_does_not_interrupt_a_wait(string reason)
+    {
+        var worker = new GatheringWorker { InSections = true };
+        worker.Routes[Orange.Id] = new(25, ClosesAt: Seven.AddMinutes(4));
+        worker.Routes[Timed.Id] = new(35, ClosesAt: Seven.AddMinutes(5));
+        var run = InSections(worker, new SaleVisit(), Orange, Timed);
+        Go(run, Seven);
+        worker.WaitingAtEmptySite = true;
+        if (reason == "recorded") worker.Credit[Timed.Id] = true;
+        if (reason == "blocked") worker.Routes[Timed.Id] = new(Blocked: "Can't get there");
+        if (reason == "closed") worker.Routes[Timed.Id] = new(1, Seven.AddMinutes(70));
+        Go(run, Seven.AddSeconds(47));
+        Assert.Equal(0, worker.Yielded);
+        Assert.Single(worker.Starts);
+    }
+
+    [Fact]
+    public void When_another_timed_node_opens_a_waiting_worker_yields_once_without_failing_the_entry()
+    {
+        var worker = new GatheringWorker { InSections = true };
+        worker.Routes[Orange.Id] = new(25, ClosesAt: Seven.AddMinutes(6));
+        worker.Routes[Timed.Id] = new(5, Seven.AddSeconds(35), DepartsAt: Seven.AddSeconds(30));
+        var run = InSections(worker, new SaleVisit { Available = false }, Orange, Timed);
+        Go(run, Seven);
+        Assert.Equal(Orange, run.Current);
+        worker.WaitingAtEmptySite = true;
+        Go(run, Seven.AddSeconds(31));
+        Assert.Equal(0, worker.Yielded);
+
+        worker.Routes[Timed.Id] = new(5, ClosesAt: Seven.AddMinutes(6));
+        worker.Routes[Orange.Id] = new(0, Seven.AddSeconds(65), DepartsAt: Seven.AddSeconds(65));
+        Go(run, Seven.AddSeconds(35));
+        Assert.Equal(1, worker.Yielded);
+        Assert.Equal(Timed, run.Current);
+        Assert.Equal(0, run.Added);
+        Assert.DoesNotContain(run.Describe(), line => line.StartsWith("tried "));
+        worker.WindowClosed = false;
+        Complete(worker);
+        Go(run, Seven.AddSeconds(40));
+        worker.Routes[Orange.Id] = new(25, ClosesAt: Seven.AddMinutes(6));
+        Go(run, Seven.AddSeconds(65));
+        Assert.Equal(Orange, run.Current);
+        Assert.Equal(1, run.Added);
+    }
+
+    [Fact]
+    public void Two_missing_sites_do_not_bounce_between_each_other_while_waiting_for_a_spawn()
+    {
+        var worker = new GatheringWorker { InSections = true };
+        worker.Routes[Orange.Id] = new(25, ClosesAt: Seven.AddMinutes(6));
+        worker.Routes[Timed.Id] = new(35, ClosesAt: Seven.AddMinutes(6));
+        var run = InSections(worker, new SaleVisit { Available = false }, Orange, Timed);
+        Go(run, Seven);
+        Assert.Equal(Orange, run.Current);
+        worker.WaitingAtEmptySite = true;
+        worker.Routes[Orange.Id] = new(20, Seven.AddSeconds(60), DepartsAt: Seven.AddSeconds(40));
+        Go(run, Seven.AddSeconds(30));
+        Assert.Equal(Timed, run.Current);
+        worker.WaitingAtEmptySite = true;
+        worker.Routes[Orange.Id] = new(25, ClosesAt: Seven.AddMinutes(6));
+        worker.Routes[Timed.Id] = new(10, Seven.AddSeconds(90), DepartsAt: Seven.AddSeconds(80));
+        Go(run, Seven.AddSeconds(60));
+        Assert.Equal(Orange, run.Current);
+        worker.WaitingAtEmptySite = true;
+        Go(run, Seven.AddSeconds(90));
+        Assert.Equal(2, worker.Yielded);
+        Assert.Equal([Orange.Id, Timed.Id, Orange.Id], worker.Starts.Select(s => s.Id));
+    }
+
+    [Fact]
+    public void Another_opening_does_not_interrupt_a_visit_in_progress()
+    {
+        var worker = new GatheringWorker { InSections = true };
+        worker.Routes[Orange.Id] = new(5, ClosesAt: Seven.AddMinutes(6));
+        worker.Routes[Timed.Id] = new(5, Seven.AddSeconds(12), DepartsAt: Seven.AddSeconds(7));
+        var run = InSections(worker, new SaleVisit(), Orange, Timed);
+        Go(run, Seven);
+        Go(run, Seven.AddSeconds(13));
+        Assert.Equal(0, worker.Yielded);
+        Assert.False(worker.Stopping);
+        Assert.Equal(Orange, run.Current);
+    }
+
+    [Fact]
+    public void A_third_further_trip_cannot_hide_the_first_actual_opening()
+    {
+        var worker = new GatheringWorker { InSections = true };
+        worker.Routes[Orange.Id] = new(65, Seven.AddSeconds(60), DepartsAt: Seven.AddSeconds(-5));
+        worker.Routes[Timed.Id] = new(95, Seven.AddSeconds(100), DepartsAt: Seven.AddSeconds(5));
+        worker.Routes[Bamboo.Id] = new(5, Seven.AddSeconds(20), DepartsAt: Seven.AddSeconds(15));
+        var run = InSections(worker, new SaleVisit(), Orange, Timed, Bamboo);
+        Go(run, Seven);
+        Assert.Empty(worker.Starts);
+        Assert.Equal(Seven.AddSeconds(20), run.NextWindow);
+        Go(run, Seven.AddSeconds(15));
+        Assert.Equal(Bamboo, run.Current);
     }
 
     [Fact]

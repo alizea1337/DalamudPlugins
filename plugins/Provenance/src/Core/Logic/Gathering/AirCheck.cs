@@ -13,6 +13,8 @@ internal sealed class TimedLanding(Vector3 spot, DateTime started)
     private DateTime last;
     private uint load;
 
+    public bool CanYield(DateTime now) => now - started >= AirCheck.Settle + AirCheck.Dwell;
+
     public SpotArrival Observe(DateTime now, uint sequence, Vector3 position, bool ready, bool visible, TimeSpan? windowAge)
     {
         if (ready && visible) return SpotArrival.Approach;

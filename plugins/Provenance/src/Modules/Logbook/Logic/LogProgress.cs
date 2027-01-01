@@ -52,7 +52,7 @@ internal sealed class LogScan(IReadOnlyList<LogEntry> entries)
 /// <param name="RetryAt">Every place that could do has to rest: when the first can be tried again.</param>
 internal readonly record struct LogOpportunity(double TravelCost = 0, DateTimeOffset? OpensAt = null,
     string? Blocked = null, DateTimeOffset? DepartsAt = null, DateTimeOffset? ArrivesAt = null, DateTimeOffset? ClosesAt = null,
-    DateTimeOffset? RetryAt = null);
+    DateTimeOffset? RetryAt = null, (uint Territory, uint Group)? Site = null);
 
 /// <summary>A worker can finish its physical action before the game publishes completion of the log entry.</summary>
 internal interface ILogWorker
@@ -87,8 +87,13 @@ internal interface ILogWorker
 /// <summary>Land gathering can use a short opening across level brackets and visit a closed node early when idle.</summary>
 internal interface IGatheringLogWorker : ILogWorker
 {
-    /// <summary>The site already has a retry time shared by all its items. Other sites are still usable.</summary>
-    bool SiteDeferred { get; }
+    /// <summary>Zero when the site already has a retry time, a short delay for one missing slot, otherwise the usual rest.</summary>
+    TimeSpan? RetryDelay { get; }
+    /// <summary>After a confirmed discovery, take another eligible entry at this same open window, if possible.</summary>
+    LogEntry? ContinueAtNode(IEnumerable<LogEntry> candidates);
+    /// <summary>Only set while idle at an empty timed spawn, with no interaction under way.</summary>
+    (uint Territory, uint Group)? WaitingAt { get; }
+    void DeferVisit();
 }
 
 /// <summary>
