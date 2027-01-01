@@ -190,14 +190,14 @@ internal sealed partial class Window
         ImGui.Separator();
         bool useAct = display.UseAct;
         ImGui.BeginDisabled(combat || profiles.ReadOnly);
-        if (ImGui.Checkbox("Use local ACT logs for sync", ref useAct))
+        if (ImGui.Checkbox("Sync via ACT or IINACT", ref useAct))
         {
             Try(() => profiles.SetDisplay(display with { UseAct = useAct }));
             display = profiles.Display;
         }
         ImGui.EndDisabled();
         Hint(ProfileLock);
-        Label("Optional. Reads new FFXIV network log lines during combat. Boss casts work without ACT.", Muted, true);
+        Label("Optional. Start the WebSocket server in OverlayPlugin or IINACT. Boss casts work on their own.", Muted, true);
         DisplayOptions(null);
     }
 

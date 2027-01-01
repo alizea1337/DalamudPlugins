@@ -14,7 +14,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
 {
     private readonly VisibleButtons buttons = new(gui);
     private readonly EffectObserver effects = new();
-    private ActLog? act;
+    private OverlaySync? act;
     private Func<Notice, Availability>? check;
     private Display currentDisplay = new();
     private long nextScan;
@@ -109,7 +109,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
         bool alive = !player.IsDead && player.CurrentHp > 0;
         if (InCombat && alive && Raid.Tracking && display.UseAct && duties.IsDutyStarted)
         {
-            act ??= new ActLog(Raid.Data!);
+            act ??= new OverlaySync(Raid.Data!, OverlaySocket.DefaultPort);
             Raid.ActStatus = act.State;
         }
         else if (act != null)
@@ -143,7 +143,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
         Raid.ActStatus = ActState.Off;
     }
 
-    private int ResolveSignals(ActLog reader, Span<ActSignal> log)
+    private int ResolveSignals(OverlaySync reader, Span<ActSignal> log)
     {
         int count = 0;
         for (int i = 0; i < log.Length && reader.TryRead(out var entry); i++)

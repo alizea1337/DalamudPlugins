@@ -422,10 +422,11 @@ internal sealed partial class Window : IDisposable
             return "Open the confirmed group profile to follow the fight. Saving and importing are paused.";
         string act = raid.ActStatus switch
         {
-            ActState.Watching => " · Watching ACT log",
-            ActState.Delayed => " · ACT delayed",
-            ActState.Waiting => " · Waiting for ACT log",
-            ActState.Unavailable => " · ACT unavailable",
+            ActState.Connected => " · WebSocket connected",
+            ActState.Delayed => " · WebSocket delayed",
+            ActState.Connecting => " · Connecting to WebSocket",
+            ActState.Retrying => " · WebSocket offline, retrying",
+            ActState.Unavailable => " · WebSocket unavailable",
             _ => ""
         };
         if (raid.Position is not { } position)
@@ -434,7 +435,7 @@ internal sealed partial class Window : IDisposable
         if (LivePosition == null)
             return "The phase origin in this profile differs from the fight. Following is paused.";
         var upcoming = editor.Upcoming(position, search, mine ? Slot : null);
-        string status = "Synced · " + raid.LastSignal + (raid.FromAct ? " (ACT)" : "");
+        string status = "Synced · " + raid.LastSignal + (raid.FromAct ? " (WebSocket)" : "");
         return (upcoming == null ? status : $"{status}   /   {upcoming.Name} in {Seconds(upcoming.Hit.AtMs - position.TimeMs)} s") + act;
     }
 
