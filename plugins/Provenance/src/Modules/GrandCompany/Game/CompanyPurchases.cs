@@ -19,6 +19,7 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
     private int storagePages;
     private (InventoryType Bag, int Slot) destination;
 
+    public bool AwaitingDebit(uint item) => pending is { AwaitingDebit: true } && pending.Order.Item == item;
     public uint NextItem => received.TryPeek(out var move) ? move.Item : 0;
     public bool Verifying => received.TryPeek(out var move) && move.SentRequest;
     public bool Expired => received.TryPeek(out var move) && move.Expired(Environment.TickCount64);

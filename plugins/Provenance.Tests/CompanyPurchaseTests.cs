@@ -15,17 +15,23 @@ public sealed class CompanyPurchaseTests
     {
         var order = new CompanyGearOrder(Order, Source.Page, 1UL << Source.Slot, 500);
         Assert.True(order.Observe(500, 0, 1000, null));
+        Assert.False(order.AwaitingDebit);
         Assert.True(order.Observe(650, 1, 1000, Source));
+        Assert.True(order.AwaitingDebit);
         Assert.True(order.Observe(750, 1, 760, Source));
+        Assert.False(order.AwaitingDebit);
         Assert.False(order.Observe(850, 0, 760, null));
         Assert.False(order.Observe(950, 1, 760, Source));
         var late = new CompanyGearOrder(Order, Source.Page, 1UL << Source.Slot, 500);
+        Assert.True(late.Observe(550, 1, 1000, Source));
         Assert.False(late.Observe(30_500, 1, 760, Source));
+        Assert.False(late.AwaitingDebit);
         var other = new CompanyGearOrder(Order, Source.Page, 1UL << Source.Slot, 500);
         Assert.False(other.Observe(800, 2, 760, Source));
         Assert.False(other.Observe(900, 1, 760, Source));
         var paidFirst = new CompanyGearOrder(Order, Source.Page, 1UL << Source.Slot, 500);
         Assert.True(paidFirst.Observe(620, 0, 760, null));
+        Assert.False(paidFirst.AwaitingDebit);
         Assert.True(paidFirst.Observe(900, 1, 760, Source));
         Assert.False(paidFirst.Observe(950, 1, 1000, Source));
     }

@@ -11,6 +11,7 @@ internal sealed record CompanyGearOrder(VendorPurchase Order, int Page, ulong Em
 {
     private ArmourySlot? seen;
     private bool paid, invalid;
+    public bool AwaitingDebit => !invalid && seen.HasValue && !paid;
 
     /// <summary>Gil and the item can arrive on separate frames. Never regain proof after losing the piece or seeing a duplicate.</summary>
     public bool Observe(long now, int? owned, int? gil, ArmourySlot? source)

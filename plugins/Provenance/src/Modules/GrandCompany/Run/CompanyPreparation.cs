@@ -168,6 +168,9 @@ internal sealed partial class CompanyPreparation
         {
             equipment.Observe();
             if (shopper.IsPaused && equipment.Expired) { TransferFailed(); return; }
+            // The shopper normally settles on the item count alone. Give this same order
+            // the rest of its receipt window for the matching gil debit, never a new timeout.
+            if (!pauseRequested && equipment.AwaitingDebit(shopper.OrderedItem) && !spending.ReceiptExpired(now, shopper)) return;
         }
         if (Scene.Busy) return;
         if (CheckingHunt)
