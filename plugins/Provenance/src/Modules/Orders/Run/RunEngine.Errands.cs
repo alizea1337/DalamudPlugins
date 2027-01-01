@@ -14,8 +14,16 @@ namespace Provenance.Modules.Orders.Run;
 internal sealed partial class RunEngine
 {
     // Pair each dispatch with the bags on this tick. Never send the worker shopping on an unreadable inventory.
+    private bool StockReadyToDispatch()
+    {
+        if (plans.StockReady) return true;
+        Stop(L("Wait for your bags to finish loading."), true, now: true);
+        return false;
+    }
+
     private bool LogMaterialsReady(bool afterRetainers = true)
     {
+        if (!StockReadyToDispatch()) return false;
         if (bookStop || plans.LogStock == null) return true;
         if (!plans.RefreshLogMaterials(afterRetainers && !scripPhase))
         {
@@ -42,6 +50,7 @@ internal sealed partial class RunEngine
     /// <param name="again">Another round of the same visit: what a skipped retainer held alone is left out, the rest still goes on.</param>
     private void StartRetainers(bool again = false)
     {
+        if (!StockReadyToDispatch()) return;
         // A dropped round has already had its chance to pay. Do not advance the queue past an unpaid purchase.
         if (!again && !hosted && !scripPhase && StartRules.MissingPurchase(plans.Plan) is { } missing)
         {
@@ -135,6 +144,7 @@ internal sealed partial class RunEngine
     {
         if (!LogMaterialsReady()) return;
         plans.RefreshForHunt();
+        if (!StockReadyToDispatch()) return;
         TakeAmounts();
         var orders = HuntOrders(out _);
         if (orders.Count == 0) { StartGatherOrCraft(); return; }

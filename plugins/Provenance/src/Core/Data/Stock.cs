@@ -33,12 +33,14 @@ internal static unsafe class Stock
     /// <param name="lessReserved">Leave out the items reserved for an activity (the planner's view; <see cref="Game.Reservations"/>).</param>
     /// <param name="collectable">When given, a collectable copy counts only for the items it says yes to (an order that wants
     /// collectables); a synthesis can't use one as a material. Null: every copy counts.</param>
+    /// <param name="stashed">The saddlebag share of these same counts. Books there cannot be read in place.</param>
     public static Dictionary<uint, int>? Snapshot(Configuration config, Dictionary<uint, int>? hq = null, bool lessReserved = false,
-        Func<uint, bool>? collectable = null)
+        Func<uint, bool>? collectable = null, Dictionary<uint, int>? stashed = null)
     {
         var settings = config.Stock;
         var counts = new Dictionary<uint, int>();
         hq?.Clear();
+        stashed?.Clear();
         var manager = BagReader.Manager;
         if (manager == null) return null;
         if (settings.Inventory)
@@ -47,7 +49,13 @@ internal static unsafe class Stock
             // Reserved items are in the bags: taken off the bags' part only.
             if (lessReserved) Game.Reservations.For(config).Subtract(counts, hq);
         }
-        if (settings.Saddlebag && !AddSaddlebag(manager, counts, hq, collectable)) return null;
+        if (settings.Saddlebag && !AddSaddlebag(manager, stashed ?? counts, hq, collectable))
+        {
+            stashed?.Clear();
+            return null;
+        }
+        if (stashed != null)
+            foreach (var (id, n) in stashed) counts[id] = counts.GetValueOrDefault(id) + n;
         if (settings.Retainers)
             foreach (var (id, n) in RetainerCache.Totals(config))
                 counts[id] = counts.GetValueOrDefault(id) + n;
@@ -151,14 +159,6 @@ internal static unsafe class Stock
         return false;
     }
 
-    /// <summary>What the saddlebag holds, by item (normal and high quality together).</summary>
-    public static Dictionary<uint, int>? InSaddlebag()
-    {
-        var counts = new Dictionary<uint, int>();
-        var manager = BagReader.Manager;
-        return manager != null && AddSaddlebag(manager, counts, null) ? counts : null;
-    }
-
     /// <summary>HQ stock outside the main bags that can satisfy a restock line.</summary>
     public static Dictionary<uint, int> SaddlebagHq()
     {
@@ -232,13 +232,13 @@ internal static unsafe class Stock
             : gear.FingerR > 0 || gear.FingerL > 0 ? InventoryType.ArmoryRings : null;
         if (part is not { } type) return null;
         var container = manager->GetInventoryContainer(type);
-        if (container == null || container->Type != type || !container->IsLoaded || container->Items == null || container->Size is <= 0 or > 64) return null;
+        if (!BagReader.ArmouryReady(container, type)) return null;
         ulong empty = 0;
         for (var i = 0; i < container->Size; i++)
         {
-            var slot = container->GetInventorySlot(i);
-            if (slot == null || slot->IsSymbolic) return null;
-            if (slot->ItemId == 0 && slot->Quantity == 0) empty |= 1UL << i;
+            var slot = BagReader.ArmourySlot(container, type, i);
+            if (slot == null) return null;
+            if (slot->ItemId == 0) empty |= 1UL << i;
         }
         return (type, empty);
     }
