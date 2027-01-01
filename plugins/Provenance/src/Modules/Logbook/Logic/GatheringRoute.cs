@@ -7,7 +7,13 @@ using Provenance.Core.Logic.Timing;
 
 namespace Provenance.Modules.Logbook.Logic;
 
-internal readonly record struct GatheringSite(uint BaseId, uint Territory, Vector3 Position, double TravelSeconds, bool Timed, uint Mask, uint JobId = 0);
+internal readonly record struct GatheringSite(uint BaseId, uint Territory, Vector3 Position, double TravelSeconds, bool Timed, uint Mask, uint JobId = 0)
+{
+    // Break close calls in favour of a discovery with only one source, then the job already equipped.
+    // These are ranking weights. Window, departure and run-limit checks use the actual trip estimate.
+    public double RankCost(uint currentJob, bool otherSites)
+        => TravelSeconds + (otherSites ? 10 : 0) + (JobId == currentJob ? 0 : 5);
+}
 
 internal readonly record struct GatheringWindow(GatheringSite Site, DateTimeOffset? OpensAt, DateTimeOffset? ClosesAt = null)
 {

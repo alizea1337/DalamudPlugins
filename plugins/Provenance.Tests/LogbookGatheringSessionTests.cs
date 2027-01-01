@@ -456,6 +456,21 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
+    public void Comparable_trips_favour_the_item_with_only_one_source_and_the_equipped_job()
+    {
+        var single = new GatheringSite(232, 139, default, 18, false, 0, 17);
+        var closer = single with { BaseId = 265, TravelSeconds = 13 };
+        var otherJob = single with { BaseId = 236, JobId = 16, TravelSeconds = 16 };
+        Assert.True(single.RankCost(17, false) < closer.RankCost(17, true));
+        Assert.True(single.RankCost(17, false) < otherJob.RankCost(17, false));
+        Assert.True(single.RankCost(16, false) > otherJob.RankCost(16, false));
+        Assert.True((single with { TravelSeconds = 40 }).RankCost(17, false) > closer.RankCost(17, true));
+        Assert.True(single.RankCost(17, true) > single.RankCost(17, false));
+        var scheduled = new GatheringWindow(otherJob with { Timed = true, Mask = 0x380 }, Seven);
+        Assert.Equal(Seven.AddSeconds(-16), scheduled.DepartsAt);
+    }
+
+    [Fact]
     public void A_reachable_node_that_closes_first_beats_a_closer_trip_to_a_longer_window()
     {
         var worker = new GatheringWorker { InSections = true };

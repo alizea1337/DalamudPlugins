@@ -23,6 +23,7 @@ internal sealed class GatheringSurvey
     private readonly CoreContext core;
     private readonly GameCatalog catalog;
     private readonly uint here = Services.ClientState.TerritoryType;
+    private readonly uint currentJob = GameState.CurrentJob;
     private readonly Vector3 player = Services.Objects.LocalPlayer!.Position;
     private readonly List<Teleporter.Destination> destinations = Teleporter.Unlocked();
     private readonly Dictionary<uint, (int Level, bool Ready, int? Perception)> jobs = new();
@@ -64,9 +65,11 @@ internal sealed class GatheringSurvey
         if (other.Site == null) return first;
         // As within a job: a place that failed for this entry comes last.
         var tried = failed.GetValueOrDefault(entry.Id);
-        var a = (tried?.Contains(first.Site.Value.BaseId), first.Opportunity.OpensAt ?? now, first.Opportunity.TravelCost);
-        var b = (tried?.Contains(other.Site.Value.BaseId), other.Opportunity.OpensAt ?? now, other.Opportunity.TravelCost);
-        return a.CompareTo(b) <= 0 ? first : other;
+        var a = (tried?.Contains(first.Site.Value.BaseId), first.Opportunity.OpensAt ?? now, first.Site.Value.TravelSeconds);
+        var b = (tried?.Contains(other.Site.Value.BaseId), other.Opportunity.OpensAt ?? now, other.Site.Value.TravelSeconds);
+        var best = a.CompareTo(b) <= 0 ? first : other;
+        // Both jobs have a reachable source. Choose the shorter trip, but let a less flexible entry go first.
+        return (best.Opportunity with { TravelCost = best.Site!.Value.RankCost(currentJob, otherSites: true) }, best.Site);
     }
 
     private (LogOpportunity Opportunity, GatheringSite? Site) InspectJob(uint entry, GatheringDiscovery discovery, uint jobId, DateTimeOffset now)
@@ -91,8 +94,11 @@ internal sealed class GatheringSurvey
             if (Site(point) is { } site) options.Add(site);
         }
         if (GatheringRoute.Pick(options, now, failed.GetValueOrDefault(entry), windows) is { } pick)
-            return (new LogOpportunity(pick.Site.TravelSeconds, pick.OpensAt, DepartsAt: pick.DepartsAt,
+        {
+            var otherSites = options.Any(s => s.BaseId != pick.Site.BaseId || s.Territory != pick.Site.Territory);
+            return (new LogOpportunity(pick.Site.RankCost(currentJob, otherSites), pick.OpensAt, DepartsAt: pick.DepartsAt,
                 ArrivesAt: now.AddSeconds(pick.Site.TravelSeconds), ClosesAt: pick.ClosesAt), pick.Site);
+        }
         if (level != int.MaxValue && job.Level < level) return Block(L($"Requires {ClassJobs.Abbreviation(jobId)} level {level}."));
         if (!anyUnlocked && needsHomeWorld) return Block(L("Return to your Home World to gather at timed nodes."));
         if (!anyUnlocked && missingTome != 0) return Block(L($"Read {catalog.ItemName(missingTome)}."));
@@ -108,7 +114,7 @@ internal sealed class GatheringSurvey
     private (int Level, bool Ready, int? Perception) Job(uint job)
     {
         if (jobs.TryGetValue(job, out var cached)) return cached;
-        var equipped = GameState.CurrentJob == job;
+        var equipped = currentJob == job;
         int? perception = equipped ? GameState.LiveStats(Discipline.Land)[1]
             : core.Plans.Profile?.Job(job) is { Source: StatSource.Measured or StatSource.GearAndBase, Stats.Length: >= 2 } j ? j.Stats[1] : null;
         return jobs[job] = (PlanService.JobLevel(job), equipped || GameState.BestGearset(job) >= 0, perception);
