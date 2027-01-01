@@ -4,10 +4,13 @@
 
 **New**
 
+- Added optional timeline sync through ACT's OverlayPlugin or IINACT. Start the local WebSocket server, then open **Group → Sync via ACT or IINACT** outside combat. Check the port (default `10501`) and select **Test**.
+- Added connection status in **Group** during combat. **(WebSocket)** beside a mechanic means the timeline used that event to sync.
 - Added the Utopian Sky light parties or spread, all four Fall of Faith hits and the second Burnished Glory to phase one of Futures Rewritten (Ultimate). The towers and the second Burn Mark now have separate rows.
 
 **Changed**
 
+- Changed ACT sync to use the local WebSocket server instead of reading log files. Your previous sync setting carries over. If the connection drops, MitReminder retries automatically and keeps tracking boss casts.
 - Changed the timing of the second Powder Mark Trail to 02:10.6 in new FRU plans. Existing profiles keep their times. If you have an enemy reminder at 02:09.9, update it to match the new hit time.
 - Changed the editor to explain which actions you can preview but cannot use for combat reminders. For actions that replace another button, such as Accession, use **Pop-up** to preview them.
 
