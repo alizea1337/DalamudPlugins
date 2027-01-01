@@ -39,9 +39,9 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
     }
 
     /// <summary>While the vendor is closing, losing sight of a piece invalidates the batch even if it reappears.</summary>
-    public void Observe()
+    public void Observe(bool receiptExpired = false)
     {
-        if (pending != null && !ObserveOrder(pending, out _)) pending = null;
+        if (pending != null && (receiptExpired || !ObserveOrder(pending, out _))) pending = null;
         foreach (var move in received)
         {
             if (move.SentRequest) continue;

@@ -10,6 +10,23 @@ public sealed class CompanyPurchaseTests
     private static readonly ArmourySlot Source = new(3500, 42);
     private static readonly CompanyGearOrder Expected = new(Order, Source.Page, 1UL << Source.Slot, 0);
 
+    [Theory]
+    [InlineData(true, -1, true)]
+    [InlineData(false, -1, true)]
+    [InlineData(true, 0, false)]
+    [InlineData(false, 0, false)]
+    [InlineData(true, 100, false)]
+    [InlineData(false, 2000, false)]
+    public void The_shopper_deadline_also_ends_the_authority_to_move_a_late_purchase(bool itemFirst, int offset, bool eligible)
+    {
+        const long start = 10_000;
+        var deadline = start + ExchangeReceipt.TimeoutSeconds * 1000L;
+        var order = new CompanyGearOrder(Order, Source.Page, 1UL << Source.Slot, start);
+        Assert.True(order.Observe(deadline - 500, itemFirst ? 1 : 0, itemFirst ? 1000 : 760, itemFirst ? Source : null));
+        Assert.Equal(eligible, order.Observe(deadline + offset, 1, 760, Source));
+        Assert.Equal(eligible, order.Received(2468, 1, 1, 760, Source));
+    }
+
     [Fact]
     public void A_receipt_needs_continuous_observation_of_the_same_one_new_piece()
     {

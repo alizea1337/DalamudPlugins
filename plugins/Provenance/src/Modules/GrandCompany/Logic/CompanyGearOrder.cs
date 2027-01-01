@@ -17,7 +17,7 @@ internal sealed record CompanyGearOrder(VendorPurchase Order, int Page, ulong Em
     public bool Observe(long now, int? owned, int? gil, ArmourySlot? source)
     {
         paid |= gil == Order.GilBefore - Order.Cost;
-        invalid |= now < OrderedAt || now - OrderedAt >= 30_000
+        invalid |= now < OrderedAt || now - OrderedAt >= ExchangeReceipt.TimeoutSeconds * 1000L
             || gil != (paid ? Order.GilBefore - Order.Cost : Order.GilBefore)
             || owned != (source == null ? 0 : 1) || seen.HasValue && seen != source;
         seen ??= source;

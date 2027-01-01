@@ -166,11 +166,12 @@ internal sealed partial class CompanyPreparation
         // Continue observing both sides during scene tasks. Only the transfer waits for an idle frame.
         if (step == Step.Shop)
         {
-            equipment.Observe();
+            // A late item can still settle the vendor's accounts. It cannot grant permission to move equipment.
+            equipment.Observe(spending.ReceiptExpired(now, shopper));
             if (shopper.IsPaused && equipment.Expired) { TransferFailed(); return; }
             // The shopper normally settles on the item count alone. Give this same order
             // the rest of its receipt window for the matching gil debit, never a new timeout.
-            if (!pauseRequested && equipment.AwaitingDebit(shopper.OrderedItem) && !spending.ReceiptExpired(now, shopper)) return;
+            if (!pauseRequested && equipment.AwaitingDebit(shopper.OrderedItem)) return;
         }
         if (Scene.Busy) return;
         if (CheckingHunt)
