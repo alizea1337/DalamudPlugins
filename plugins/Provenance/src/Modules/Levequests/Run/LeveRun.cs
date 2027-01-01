@@ -1194,6 +1194,7 @@ internal sealed unsafe class LeveRun : IActivity
         var request = Interact.Ready("Request");
         if (request == null) return false;
         if (!talkedToRecipient) { Stop(L("A hand-over window Provenance didn't open is up. Close it, then press Continue."), true); return true; }
+        if (Mine is not { CanStartSet: true }) { Stop(L("The run needs you to check the leve."), true); return true; }
         handOver = new HandOverWindow(request->Id);
         fillWait = "initialising";
         fillAction = null;
@@ -1302,7 +1303,7 @@ internal sealed unsafe class LeveRun : IActivity
         }
         var before = bags.GroupBy(b => b.ItemId).ToDictionary(g => g.Key, g => g.Sum(b => b.Count));
         if (!May("hand over", 1)) return;
-        state.BeginHandIn(before);
+        if (!state.BeginHandIn(before)) { Stop(L("The run needs you to check the leve."), true); return; }
         core.Config.Save();
         gilBefore = LeveGame.Gil();
         Step($"handing in set {state.ConfirmedSets + 1} of leve {state.Leve}: {string.Join(", ", picks.Select(p => $"slot {p.Slot} {p.ItemId}{(p.Hq ? " HQ" : "")} x{p.Count} from {p.Bag}/{p.BagSlot}"))}");
@@ -1456,8 +1457,10 @@ internal sealed unsafe class LeveRun : IActivity
     private void TickAfterSet()
     {
         var state = Mine!;
+        // The inventory debit can precede Request closing. Only a new recipient conversation
+        // or a confirmed continuation goes through TalkRecipient and starts another set.
+        if (Interact.IsOpen("Request")) return;
         if (LeveDone(state)) return;
-        if (StartFill()) return;
         if (Scene.Busy) return;
         if (UnknownQuestion("after the set")) return;
         if (Interact.IsOpen("JournalResult")) { Enter(Phase.Reward, RewardLimit, L("Waiting for the reward")); return; }

@@ -7,6 +7,33 @@ namespace Provenance.Tests;
 
 public sealed class LeveHandOverTests
 {
+    [Fact]
+    public void A_late_request_cannot_replace_the_pending_receipt_or_reopen_the_last_set()
+    {
+        var state = new LeveRunState { Leve = 1647, Accepted = true, ChosenSets = 1 };
+        state.BeginHandIn(new Dictionary<uint, int> { [36060] = 9 });
+        state.BeginHandIn(new Dictionary<uint, int> { [36060] = 6 });
+        Assert.Equal(9, state.BagsBefore[36060]);
+
+        state.ConfirmSet();
+        state.BeginHandIn(new Dictionary<uint, int> { [36060] = 6 });
+        Assert.Equal(LevePending.None, state.Pending);
+        Assert.Empty(state.BagsBefore);
+        Assert.Equal(1, state.ConfirmedSets);
+    }
+
+    [Fact]
+    public void The_next_set_waits_for_the_continuation_answer_to_settle()
+    {
+        var state = new LeveRunState { Accepted = true, ChosenSets = 3, ConfirmedSets = 1 };
+        state.BeginContinue();
+        state.BeginHandIn(new Dictionary<uint, int> { [4000] = 6 });
+        Assert.Equal(LevePending.Continue, state.Pending);
+        state.Clear();
+        state.BeginHandIn(new Dictionary<uint, int> { [4000] = 6 });
+        Assert.Equal(LevePending.HandIn, state.Pending);
+    }
+
     private static PickerEntry Entry(uint item, bool hq, int bag, int slot, bool symbolic = false, bool mainBag = true, bool locked = false)
         => new(item, hq, symbolic, mainBag, locked, bag, slot);
 
