@@ -48,12 +48,10 @@ internal static unsafe class RetainerCache
         var retainer = rm == null ? null : rm->GetActiveRetainer();
         if (retainer == null || retainer->RetainerId == 0 || expectedRetainer.HasValue && expectedRetainer != retainer->RetainerId) return false;
         var items = new Dictionary<uint, int>();
-        var slots = 0;
         foreach (var type in Pages)
         {
             var c = inv->GetInventoryContainer(type);
             if (!Game.BagReader.Ready(c, type)) return false;
-            if (type != InventoryType.RetainerCrystals) slots += c->Size;
             for (var i = 0; i < c->Size; i++)
             {
                 var slot = Game.BagReader.Slot(c, type, i);
@@ -62,8 +60,6 @@ internal static unsafe class RetainerCache
                 items[slot->ItemId] = items.GetValueOrDefault(slot->ItemId) + slot->Quantity;
             }
         }
-        // A short page must not replace the previous complete record with apparent losses.
-        if (slots < 175) return false;
 
         NotOpened.Remove(retainer->RetainerId);
         Captured?.Invoke(retainer->RetainerId, items);

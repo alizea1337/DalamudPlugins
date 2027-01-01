@@ -26,11 +26,11 @@ internal sealed class RelicStorage
     // agree, keep known tools and add only positive evidence from this observation.
     internal bool ObservePages(ulong owner, IReadOnlyList<HashSet<uint>?> current)
     {
-        if (current.Count == 0 || current.Any(page => page == null) || pages.ContainsKey((owner, current.Count)))
+        if (current.Count == 0 || current.Any(page => page == null) || pages.Keys.Any(key => key.Owner == owner && key.Page >= current.Count))
         {
             incomplete.Add(owner);
             for (var i = 0; i < current.Count; i++)
-                if (current[i] is { Count: > 0 } seen)
+                if (current[i] is { } seen)
                 {
                     if (!pages.TryGetValue((owner, i), out var known)) pages[(owner, i)] = known = [];
                     known.UnionWith(seen);

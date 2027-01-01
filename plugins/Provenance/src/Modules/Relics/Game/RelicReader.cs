@@ -137,7 +137,8 @@ internal static unsafe class RelicReader
     private static bool ReadStorage(InventoryManager* inventory, HashSet<uint> tools, RelicStorage storage)
     {
         if (inventory == null || inventory != BagReader.Manager) return false;
-        ReadPages(0, Saddlebags, Stock.PagesForRun(null, null) == 2 ? 2 : Saddlebags.Length);
+        var bagCount = Stock.PagesForRun(null, null) == 2 ? 2 : Saddlebags.Length;
+        ReadPages(0, Saddlebags, bagCount);
         var manager = RetainerManager.Instance();
         if (manager == null) return false;
         var active = manager->GetActiveRetainer();
@@ -152,7 +153,7 @@ internal static unsafe class RelicReader
             if (retainer == null || retainer->RetainerId == 0) return false;
             retainers.Add(retainer->RetainerId);
         }
-        return storage.Complete(Saddlebags.Length, retainers, RetainerPages.Length);
+        return storage.Complete(bagCount, retainers, RetainerPages.Length);
 
         bool ReadPages(ulong owner, InventoryType[] pages, int pageCount)
         {
@@ -191,7 +192,7 @@ internal static unsafe class RelicReader
                 _ => RelicPlace.Bag,
             };
             var container = inventory->GetInventoryContainer(type);
-            if (place == RelicPlace.Bag ? !BagReader.Ready(container, type) : !BagReader.ArmouryReady(container, type)) return false;
+            if (place == RelicPlace.Chest ? !BagReader.ArmouryReady(container, type) : !BagReader.Ready(container, type)) return false;
             for (var i = 0; i < container->Size; i++)
             {
                 var slot = container->GetInventorySlot(i);

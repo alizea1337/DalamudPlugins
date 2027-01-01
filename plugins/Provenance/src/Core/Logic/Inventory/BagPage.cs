@@ -2,11 +2,12 @@ using System;
 
 namespace Provenance.Core.Logic.Inventory;
 
-/// <summary>One main bag or saddlebag page. The loaded flag can precede the backing storage.</summary>
+/// <summary>One inventory page. The loaded flag can precede the backing storage.</summary>
 internal readonly record struct BagPage(bool Loaded, bool Storage, int Size)
 {
     public const int Slots = 35;
-    public bool Ready => Loaded && Storage && Size == Slots;
+    public bool HasSlots(int expected) => Loaded && Storage && Size == expected;
+    public bool Ready => HasSlots(Slots);
 
     public bool Complete(Func<int, bool> readable)
     {

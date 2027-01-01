@@ -16,11 +16,14 @@ internal static unsafe class BagReader
     public static bool Ready(InventoryContainer* page, InventoryType type)
     {
         var state = Page(page, type);
-        // Retainers and crystals use smaller pages. Crystal slots keep an item ID even at zero.
-        return type is InventoryType.Crystals or InventoryType.RetainerCrystals or InventoryType.RetainerEquippedItems
-            or >= InventoryType.RetainerPage1 and <= InventoryType.RetainerPage7
-            ? state.Loaded && state.Storage && state.Size is > 0 and <= BagPage.Slots
-            : state.Ready;
+        // Check physical containers, not the number of slots shown on a retainer tab.
+        return type switch
+        {
+            InventoryType.Crystals or InventoryType.RetainerCrystals => state.HasSlots(18),
+            InventoryType.EquippedItems or InventoryType.RetainerEquippedItems => state.HasSlots(14),
+            >= InventoryType.RetainerPage1 and <= InventoryType.RetainerPage7 => state.HasSlots(25),
+            _ => state.Ready,
+        };
     }
 
     public static InventoryItem* MainSlot(InventoryType bag, int slot)

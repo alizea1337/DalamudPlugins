@@ -96,7 +96,7 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
         var manager = BagReader.Manager;
         if (manager == null || !Stock.BagsReady(verifyCollectables: true)) return null;
         var equipped = manager->GetInventoryContainer(InventoryType.EquippedItems);
-        if (!BagReader.ArmouryReady(equipped, InventoryType.EquippedItems)) return null;
+        if (!BagReader.Ready(equipped, InventoryType.EquippedItems)) return null;
         return Stock.StoredCopies(core.Config, item)
             + manager->GetInventoryItemCount(item, false, true, true) + manager->GetInventoryItemCount(item, true, true, true);
     }

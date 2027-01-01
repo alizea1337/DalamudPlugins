@@ -137,6 +137,21 @@ public class RelicRunSafetyTests
         Assert.Empty(storage.Stored);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Seeing_only_the_last_premium_page_is_enough_to_require_both_pages(bool hasTool)
+    {
+        var storage = new RelicStorage();
+        Assert.False(storage.ObservePages(0, [[], [], null, hasTool ? [38715] : []]));
+        Assert.False(storage.ObservePages(0, [[], []]));
+        Assert.False(storage.Complete(2, [], 0));
+        Assert.Equal(hasTool, storage.Stored.Contains(38715u));
+        Assert.True(storage.ObservePages(0, [[], [], [], []]));
+        Assert.True(storage.Complete(4, [], 0));
+        Assert.Empty(storage.Stored);
+    }
+
     [Fact]
     public void A_partial_retainer_view_preserves_positive_evidence_until_every_page_is_read_again()
     {
