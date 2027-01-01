@@ -73,7 +73,7 @@
     "InternalName": "MitReminder",
     "Punchline": "Plan mitigation with your group and highlight the actions assigned to you.",
     "Description": "Open /mitreminder to create, import and share group mitigation plans. Confirm your position when entering a duty to see personal reminders as the fight progresses. Visual reminders only. MitReminder never presses actions or changes targets.",
-    "Changelog": "**New**\n\n- Added search to the Action dropdown in assignments and Review. Type a name or initials such as `HoC` for Heart of Corundum. Use the arrow keys to browse, Enter to choose and Esc to cancel.\n- Added a **My job** filter that shows your job and role actions at your current level or the duty cap, whichever is lower. Choose a party position or **All jobs** to plan for someone else. The list returns to your job when you reopen it or switch jobs.\n- Added action icons to the search field, results, timing line and reminder pop-up.\n- Added Helios Conjunction to the Astrologian planner from level 96.\n\n**Changed**\n\n- Changed the pop-up to keep the action name and icon in place during the countdown and highlight **Press now** when it reaches zero.\n- Changed Review to show the question first and highlight missing targets.\n\n**Bugs Fixed**\n\n- Fixed a bug that could hide the R2 column in a narrow window.\n- Fixed a bug that could suggest an action for the wrong job when adding an assignment.\n- Fixed a bug that could misread a pasted sheet with blank columns, padded phase headings or punctuation inside quoted notes.\n- Fixed a bug that could flag shields on different players as conflicting.\n- Fixed a bug that could miss cooldown conflicts across different mechanic orders in M9S and M11S.\n- Fixed a bug that could leave reminders paused after a death before the pull or a missed phase change.\n- Fixed a bug that could interrupt timeline sync when many enemies cast at once or when Holiest of Holy and Faith Unmoving overlap in DSR.\r\n",
+    "Changelog": "**New**\n\n- Added optional timeline sync through ACT's OverlayPlugin or IINACT. Start the local WebSocket server, then open **Group → Sync via ACT or IINACT** outside combat. Check the port (default `10501`) and select **Test**.\n- Added connection status in **Group** during combat. **(WebSocket)** beside a mechanic means the timeline used that event to sync.\n- Added the Utopian Sky light parties or spread, all four Fall of Faith hits and the second Burnished Glory to phase one of Futures Rewritten (Ultimate). The towers and the second Burn Mark now have separate rows.\n\n**Changed**\n\n- Changed ACT sync to use the local WebSocket server instead of reading log files. Your previous sync setting carries over. If the connection drops, MitReminder retries automatically and keeps tracking boss casts.\n- Changed the timing of the second Powder Mark Trail to 02:10.6 in new FRU plans. Existing profiles keep their times. If you have an enemy reminder at 02:09.9, update it to match the new hit time.\n- Changed the editor to explain which actions you can preview but cannot use for combat reminders. For actions that replace another button, such as Accession, use **Pop-up** to preview them.\n\n**Bugs Fixed**\n\n- Fixed a bug that could cause the FRU timeline to lose sync between the two Burnished Glory casts.\n- Fixed a bug that could make **Play preview** miss dimmed actions on visible hotbars, including double cross hotbars, outside combat.\r\n",
     "Tags": [
       "mitigation",
       "reminders",
@@ -93,13 +93,13 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "1.1.0.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/MitReminder-v1.1.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/MitReminder-v1.1.0/latest.zip",
+    "AssemblyVersion": "1.2.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/MitReminder-v1.2.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/MitReminder-v1.2.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1798411272
+    "LastUpdate": 1798770998
   },
   {
     "Author": "alizea1337",
