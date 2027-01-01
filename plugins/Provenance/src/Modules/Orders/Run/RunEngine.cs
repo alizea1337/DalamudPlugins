@@ -229,7 +229,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         Crafter.Crafted += OnCrafted;
         Shopper = new Shopper(core, Add, () => GilLeft, vendorSpending ?? limits.Vendors, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         if (!hosted) Shopper.PurchaseBlocker = (_, _, _) => plans.CanDispatch() ? null : L("Wait for your bags to finish loading.");
-        Retainers = new RetainerRun(core, Add);
+        Retainers = new RetainerRun(core, Add) { StockReady = plans.CanDispatch };
         Books = new BookBuyer(core, Add) { Received = RecordExchange, OtherExchange = plans.OtherExchange };
         TurnIn = new Appraiser(core, Add, plans.ProtectedFromAppraisal);
         Hunt = new Hunter(core, Add);

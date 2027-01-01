@@ -16,8 +16,8 @@ internal static unsafe class BagReader
     public static bool Ready(InventoryContainer* page, InventoryType type)
     {
         var state = Page(page, type);
-        // Crystals have their own smaller page and keep an item ID even at zero.
-        return type == InventoryType.Crystals
+        // Retainers and crystals use smaller pages. Crystal slots keep an item ID even at zero.
+        return type is InventoryType.Crystals or InventoryType.RetainerCrystals or >= InventoryType.RetainerPage1 and <= InventoryType.RetainerPage7
             ? state.Loaded && state.Storage && state.Size is > 0 and <= BagPage.Slots
             : state.Ready;
     }
@@ -49,6 +49,6 @@ internal static unsafe class BagReader
         if (item == null || item->IsSymbolic) return null;
         if (item->ItemId == 0) return item->Quantity == 0 ? item : null;
         if (item->Container != type || item->Slot != index || item->Quantity < 0) return null;
-        return item->Quantity > 0 || type == InventoryType.Crystals ? item : null;
+        return item->Quantity > 0 || type is InventoryType.Crystals or InventoryType.RetainerCrystals ? item : null;
     }
 }
