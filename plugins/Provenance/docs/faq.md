@@ -625,8 +625,8 @@ space before continuing. Hidden items and collectables need their own visit.
 
 ### What if a timed gathering point is missing?
 
-Logbook can leave an empty spot for another open timed point and come back later. If the gathering
-window opens but the item doesn't appear, Logbook gives it three seconds to load. It can try that
+Logbook can leave an empty spot for another available point and come back later. If an ordinary
+item is missing from a timed point's gathering window, Logbook gives it three seconds to load. It can try that
 entry again after 30 seconds and work on others in the meantime. A used-up point waits for its next
 opening. If three attempts fail, Logbook keeps the reason for you to check.
 

@@ -234,6 +234,46 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
+    public void An_ordinary_entry_can_take_over_when_the_only_arr_node_is_missing()
+    {
+        var worker = new GatheringWorker { InSections = true };
+        worker.Routes[Orange.Id] = new(25, ClosesAt: Seven.AddMinutes(6));
+        worker.Routes[Near.Id] = new(8);
+        var run = InSections(worker, new SaleVisit { Available = false }, Orange, Near);
+        Go(run, Seven);
+        Assert.Equal(Orange, run.Current);
+        worker.WaitingAtEmptySite = true;
+        worker.Routes[Orange.Id] = new(2, Seven.AddSeconds(70), DepartsAt: Seven.AddSeconds(68));
+        Go(run, Seven.AddSeconds(40));
+        Assert.Equal(Near, run.Current);
+        Assert.Equal(1, worker.Yielded);
+        Complete(worker);
+        Go(run, Seven.AddSeconds(62));
+        Assert.Equal(Seven.AddSeconds(70), run.NextWindow);
+    }
+
+    [Fact]
+    public void An_expired_item_retry_can_take_over_during_the_next_empty_visit()
+    {
+        var worker = new GatheringWorker { InSections = true, RetryDelay = TimeSpan.FromSeconds(30) };
+        worker.Routes[Orange.Id] = new(10, ClosesAt: Seven.AddMinutes(4));
+        worker.Routes[Timed.Id] = new(35, ClosesAt: Seven.AddMinutes(6));
+        var run = InSections(worker, new SaleVisit { Available = false }, Orange, Timed);
+        Go(run, Seven);
+        Assert.Equal(Orange, run.Current);
+        NoUseNow(worker);
+        Go(run, Seven.AddSeconds(5));
+        Assert.Equal(Timed, run.Current);
+        worker.WaitingAtEmptySite = true;
+        Go(run, Seven.AddSeconds(33));
+        Assert.Equal(0, worker.Yielded);
+        worker.Routes[Timed.Id] = new(1, Seven.AddSeconds(65), DepartsAt: Seven.AddSeconds(64));
+        Go(run, Seven.AddSeconds(35));
+        Assert.Equal(1, worker.Yielded);
+        Assert.Equal(Orange, run.Current);
+    }
+
+    [Fact]
     public void A_second_item_at_the_same_empty_node_does_not_count_as_another_destination()
     {
         var worker = new GatheringWorker { InSections = true };

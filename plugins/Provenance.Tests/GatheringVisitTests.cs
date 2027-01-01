@@ -31,6 +31,19 @@ public class GatheringVisitTests
     }
 
     [Fact]
+    public void A_zero_yield_ordinary_slot_is_not_usable_but_special_items_keep_their_own_rules()
+    {
+        var stall = new NodeStall();
+        var now = DateTime.UnixEpoch;
+        var pending = Orange with { Yield = 0 };
+        Assert.Equal(SlotAvailability.Wait, stall.TimedSlot(Orange.ItemId, [pending], now));
+        Assert.Equal(SlotAvailability.Missing, stall.TimedSlot(Orange.ItemId, [pending], now.AddSeconds(3)));
+        Assert.Equal(SlotAvailability.Ready, stall.TimedSlot(Orange.ItemId, [Orange], now.AddSeconds(4)));
+        foreach (var special in new[] { pending with { Collectable = true }, pending with { Hidden = true }, pending with { Rare = true } })
+            Assert.Equal(SlotAvailability.Ready, stall.TimedSlot(Orange.ItemId, [special], now));
+    }
+
+    [Fact]
     public void Next_swing_uses_the_new_slot_index_only_after_integrity_changes()
     {
         var offer = GatheringOffer.After(31026, 4, Orange, [Orange, Bamboo])!;

@@ -24,7 +24,8 @@ internal sealed class NodeStall
     /// <summary>Allow a pinned timed window to fill in. Never take a different slot while it settles.</summary>
     public SlotAvailability TimedSlot(uint item, IReadOnlyList<GatherSlot> slots, DateTime now)
     {
-        if (slots.Count(s => s.ItemId == item) == 1)
+        if (slots.FirstOrDefault(s => s.ItemId == item) is { } slot && slots.Count(s => s.ItemId == item) == 1
+            && (slot.Yield > 0 || slot.Hidden || slot.Rare || slot.Collectable))
         {
             missingSince = null;
             return SlotAvailability.Ready;

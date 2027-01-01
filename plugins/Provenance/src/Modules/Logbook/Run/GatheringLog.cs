@@ -69,8 +69,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         if (stopping || current == null || !LogbookCharacter.Ready || core.Plans.Catalog is not { } catalog) return null;
         gatherer.ObserveNode();
         if (nodeItem != current.ItemId || gatherer.OtherDiscoveries is not { } offer
-            || site.Territory != Services.ClientState.TerritoryType || site.JobId != GameState.CurrentJob
-            || Stock.FreeSlots() <= core.Config.Security.MinFreeSlots + 1) return null;
+            || site.Territory != Services.ClientState.TerritoryType || site.JobId != GameState.CurrentJob) return null;
 
         var book = catalog.Part<GatheringBook>();
         var level = GameState.JobLevel(site.JobId);
@@ -200,12 +199,13 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         else if (gatherer.Failure is { } why)
         {
             pendingFailure = why;
-            if (site.Timed && gatherer.TryAgain.Count > 0)
-                RetryDelay = gatherer.TimedWindows.DeferredUntil(site.Territory, site.BaseId, site.Mask) > GameState.ScheduleNow
-                    ? TimeSpan.Zero : TimedNodeWindows.RecheckAfter;
-            if (RetryDelay != TimeSpan.Zero) Failed(current.Id, site.BaseId);
+            var retryable = gatherer.TryAgain.Count > 0;
+            var deferred = site.Timed && retryable
+                && gatherer.TimedWindows.DeferredUntil(site.Territory, site.BaseId, site.Mask) > GameState.ScheduleNow;
+            if (site.Timed && retryable) RetryDelay = deferred ? TimeSpan.Zero : TimedNodeWindows.RecheckAfter;
+            if (!deferred) Failed(current.Id, site.BaseId);
             // Another place to gather it that hasn't been tried is worth another go, whatever was wrong with this one.
-            TryLater = gatherer.TryAgain.Count > 0 || new GatheringSurvey(core, core.Plans.Catalog!, failedGroups, gatherer.TimedWindows)
+            TryLater = retryable || new GatheringSurvey(core, core.Plans.Catalog!, failedGroups, gatherer.TimedWindows)
                 .Inspect(current, GameState.ScheduleNow).Site is { } next && !failedGroups[current.Id].Contains(next.BaseId);
             RequestStop();
         }

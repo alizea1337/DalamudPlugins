@@ -217,11 +217,12 @@ internal sealed unsafe class Gatherer
 
     public bool ContinueVisit(uint item)
     {
-        if (OtherDiscoveries is not { } available || !available.Items.Contains(item)) return false;
+        if (OtherDiscoveries is not { } available || !available.Items.Contains(item) || !RoomForDiscovery) return false;
         extra = (available, item);
         offered = null;
         return true;
     }
+    private bool RoomForDiscovery => Stock.FreeSlots() > core.Config.Security.MinFreeSlots + 1;
     public bool OpeningNode => interaction.PendingUntil > DateTimeOffset.UtcNow || (OwnsNode && !OnNode && NodeWindowOpen);
     /// <summary>At a node, or one it clicked is still opening or closing: a pause waits for the end of that.</summary>
     public bool NodeUnderWay => OnNode || OpeningNode || leaving != null;
@@ -1703,7 +1704,7 @@ internal sealed unsafe class Gatherer
             slot = next.Slot;
             if (slot == null || !Fits(slot) || !OwnsNode || node == null || node.ClassJobId != job
                 || node.TerritoryId != Services.ClientState.TerritoryType || !OnGatheringWorld(node)
-                || Stock.FreeSlots() <= core.Config.Security.MinFreeSlots + 1)
+                || !RoomForDiscovery)
             { VisitEnded = true; return; }
             useSkills = false;
         }
