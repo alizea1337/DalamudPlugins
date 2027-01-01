@@ -64,7 +64,7 @@ public sealed class Plugin : IDalamudPlugin
     internal MainWindow Main { get; }
     /// <summary>The entry in the server info bar that opens and closes the window.</summary>
     private ServerBar? serverBar;
-    /// <summary>The map's entry in the server info bar ("Map: Ready"), while own navigation is on.</summary>
+    /// <summary>The Navigation shortcut in the server info bar once this zone's map is ready.</summary>
     private Core.Game.Nav.MapBar? mapBar;
     /// <summary>"Show the path and map": the ground map and the last path drawn into the world.</summary>
     private readonly Core.Game.Nav.MapOverlay mapOverlay;
@@ -83,6 +83,7 @@ public sealed class Plugin : IDalamudPlugin
     private DateTime nextSimulatorError;
     private bool fishTimerFailed;
     private bool overlayFailed;
+    private bool mapLoadingFailed;
 
     // Provenance's IPC for other plugins: see OfferIpc. Each offered call's withdrawal, in the order offered.
     private readonly System.Collections.Generic.List<Action> withdrawIpc = new();
@@ -356,7 +357,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OpenMain() => Main.IsOpen = true;
 
-    /// <summary>The map overlay; a failure is logged once and the drawing of everything else goes on.</summary>
+    /// <summary>Map progress is independent of the optional path overlay. Log failures once for each.</summary>
     private void DrawMapOverlay()
     {
         try { mapOverlay.Draw(); }
@@ -364,6 +365,12 @@ public sealed class Plugin : IDalamudPlugin
         {
             if (!overlayFailed) Services.Log.Error(e, "Drawing the path and map failed");
             overlayFailed = true;
+        }
+        try { MapLoadingBar.Draw(Config.Window, Context.Maps.Progress); }
+        catch (Exception e)
+        {
+            if (!mapLoadingFailed) Services.Log.Error(e, "Drawing map progress failed");
+            mapLoadingFailed = true;
         }
     }
 

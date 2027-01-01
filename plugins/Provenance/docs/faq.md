@@ -51,8 +51,9 @@ during a trip, Provenance notices and stops the trip with the reason.
 
 Provenance's navigation needs a map of each zone. It builds one in the background when you enter a zone it
 hasn't mapped yet, and keeps it on your PC for next time. *Map building speed* on the Navigation page sets how
-much of the PC that may take. The server info bar shows the map of the zone you're in ("Map: Ready", or
-"Map: 40%" while building); clicking it opens the Navigation page. *Show the path and map* there draws the
+much of the PC that may take. A bar at the top of the screen shows what Provenance is loading or building.
+It disappears as soon as the map is ready. Click *Map: Ready* in the server info bar to open the
+Navigation page. *Show the path and map* there draws the
 trip's path and the mapped ground into the game world, for checking the map.
 
 ### Why does Provenance walk a different way after getting stuck?

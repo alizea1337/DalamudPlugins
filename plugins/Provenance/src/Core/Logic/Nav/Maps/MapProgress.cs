@@ -58,7 +58,20 @@ public readonly record struct MapProgress(uint Territory, MapPhase Phase, int Ti
         }
     }
 
-    /// <summary>The server bar's text: "Map: Ready", "Map: 40%", or a dash while there is no map to have.</summary>
+    /// <summary>The stage shown at the top of the screen, only while this zone's map is being made.</summary>
+    public string? LoadingLabel => Territory == 0 ? null : Phase switch
+    {
+        MapPhase.Reading => L("Loading assets"),
+        MapPhase.Building when Flight == FlightState.Building => L("Building flight map"),
+        MapPhase.Building when TilesTotal > 0 && TilesDone >= TilesTotal => L("Finishing map"),
+        MapPhase.Building => L("Building meshes"),
+        _ => null,
+    };
+
+    /// <summary>The server bar only offers its shortcut when this zone's map is ready.</summary>
+    public string? ServerBarText => Territory != 0 && Phase == MapPhase.Ready ? BarText : null;
+
+    /// <summary>The compact status on the Run page, including progress while building.</summary>
     public string BarText => Phase switch
     {
         MapPhase.Ready => L("Map: Ready"),
@@ -66,7 +79,7 @@ public readonly record struct MapProgress(uint Territory, MapPhase Phase, int Ti
         _ => L("Map: —"),
     };
 
-    /// <summary>The state in a word or three: the Navigation page's chip, and the start of <see cref="Words"/>. The one place that names the phases.</summary>
+    /// <summary>The state in a word or three for the Navigation page's chip and the start of <see cref="Words"/>.</summary>
     public string State => Phase switch
     {
         MapPhase.Off => L("Off"),

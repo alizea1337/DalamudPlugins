@@ -408,8 +408,9 @@ supplies, safety and the interface with the real settings; *Take the tour again*
 - **Navigation**: Provenance moves your character with its own navigation. It walks, rides
   and flies, and takes lifts, ferries, aethernet shards and cosmoliners on the way. Each zone you enter is
   mapped in the background and the map is kept on your PC for next time; *Map building speed* sets how much
-  of the PC that may take. The *Navigation* page under Settings shows this zone's map, and the server info bar
-  has a *Map* entry ("Map: Ready", "Map: 40%" while building) that opens it. *Show the path and map* draws
+  of the PC that may take. A bar at the top of the screen shows progress while the map loads or builds.
+  Once the map is ready, the bar disappears. Click *Map: Ready* in the server info bar to open the
+  *Navigation* page under Settings. *Show the path and map* draws
   the trip's path and the mapped ground into the game world. A trip it can't make stops with the reason, and so
   does a trip another plugin steers at the same time. *Preferred city for shopping* sends runs to Limsa Lominsa,
   Gridania or Ul'dah when that city sells what they need for gil. After a game update that changed the game's movement, a run
