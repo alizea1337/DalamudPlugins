@@ -373,6 +373,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             startedBy = Services.PlayerState.ContentId;
             openAtRunStart = plans.Order.OpenAmounts();
             if (SaveCheckpoint(recovery) is { } problem) return problem;
+            plans.TrackSaddlebag(stockAtRunStart);
             doneMarked = false;
             notGot.Clear();
             core.Config.LastLoop = "order";

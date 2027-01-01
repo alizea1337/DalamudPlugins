@@ -392,6 +392,7 @@ internal sealed partial class RunEngine
         qualityPlan = null;
         previousPools = null;
         plans.ScripStock.Clear();
+        if (!hosted) plans.TrackSaddlebag(null);
         if (!hosted && plans.StockAtRunStart != null)
         {
             plans.StockAtRunStart = null;

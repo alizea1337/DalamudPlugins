@@ -82,8 +82,13 @@ internal sealed class PlanService : IDisposable
     /// <summary>The last complete counts remain visible while loading. Never dispatch a purchase from them.</summary>
     public bool StockReady => LogStock != null || !Services.ClientState.IsLoggedIn || (stockSource ?? this).stockAvailable;
 
-    public bool CanDispatch() => StockReady && Stock.ReadyForDispatch(LogStock == null && config().Stock.Saddlebag,
-        stockAtRunStart is { Saddlebag: true } start ? start.PremiumSaddlebag : null);
+    // The ordinary order already needs its initial pages during recipe checks, before any
+    // replan enables TargetGained. Null means no pair required, false the first pair, true both.
+    private bool? requiredPremium;
+    public void TrackSaddlebag(RunStock? start)
+        => requiredPremium = start is { Saddlebag: true } ? start.PremiumSaddlebag ?? false : null;
+
+    public bool CanDispatch() => StockReady && Stock.ReadyForDispatch(LogStock == null && config().Stock.Saddlebag, requiredPremium);
     // PerCraft also runs from Draw. Only the framework update checks the bags for its estimate.
     private volatile bool hasDelineations;
     private DateTime nextStockCheck = DateTime.MinValue;
@@ -420,7 +425,8 @@ internal sealed class PlanService : IDisposable
     private void RefreshStock()
     {
         nextStockCheck = DateTime.UtcNow.AddSeconds(1);
-        if (!Services.Framework.IsInFrameworkUpdateThread || !Services.PlayerState.IsLoaded || GameState.AreaLoads.Loading)
+        if (!Services.Framework.IsInFrameworkUpdateThread || !Services.PlayerState.IsLoaded || GameState.AreaLoads.Loading
+            || requiredPremium.HasValue && Stock.PagesForRun(true, requiredPremium) == null)
         {
             stockAvailable = false;
             nextStockCheck = DateTime.MinValue;
