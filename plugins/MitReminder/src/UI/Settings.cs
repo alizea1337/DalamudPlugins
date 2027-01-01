@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using MitReminder.Logic;
@@ -9,6 +10,9 @@ internal sealed partial class Window
 {
     private string groupName = "";
     private string newName = "";
+    private string portText = "";
+    private Task<bool>? serverCheck;
+    private CancellationTokenSource? checkStop;
     private string? ProfileLock => combat ? "Wait until combat ends to change profiles or settings." :
         profiles.ReadOnly ? "Check the saved profile file or restore a backup first." : null;
     private static readonly string[] Jobs = ["Plan", .. PlanRules.Jobs];
@@ -18,6 +22,7 @@ internal sealed partial class Window
     {
         CancelPaste();
         groupName = Plan.Profile;
+        ResetPort();
         pane = Pane.Group;
     }
 
@@ -188,17 +193,95 @@ internal sealed partial class Window
             Hint(combat ? "Wait until combat ends to restore the backup." : null);
         }
         ImGui.Separator();
+        SyncSettings();
+        DisplayOptions(null);
+    }
+
+    private void ResetPort()
+    {
+        CancelServerCheck();
+        portText = profiles.ActPort == 0 ? "" : profiles.ActPort.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private void CancelServerCheck()
+    {
+        serverCheck = null;
+        checkStop?.Cancel();
+        checkStop?.Dispose();
+        checkStop = null;
+    }
+
+    private void SyncSettings()
+    {
         bool useAct = display.UseAct;
-        ImGui.BeginDisabled(combat || profiles.ReadOnly);
+        float right = ImGui.GetCursorScreenPos().X + Space;
+        ImGui.BeginDisabled(ProfileLock != null);
         if (ImGui.Checkbox("Sync via ACT or IINACT", ref useAct))
         {
             Try(() => profiles.SetDisplay(display with { UseAct = useAct }));
             display = profiles.Display;
+            ResetPort();
         }
-        ImGui.EndDisabled();
         Hint(ProfileLock);
-        Label("Optional. Start the WebSocket server in OverlayPlugin or IINACT. Boss casts work on their own.", Muted, true);
-        DisplayOptions(null);
+        if (!display.UseAct)
+        {
+            ImGui.EndDisabled();
+            Label("Optional. Boss casts keep the timeline in sync on their own.", Muted, true);
+            return;
+        }
+
+        float button = Math.Max(ButtonWidth("Apply"), ButtonWidth("Test"));
+        float field = Math.Max(64 * S, ImGui.CalcTextSize("65535").X + ImGui.GetStyle().FramePadding.X * 2 + 2 * S);
+        float gap = ImGui.GetStyle().ItemSpacing.X;
+        float width = ImGui.CalcTextSize("Port").X + field + button + 2 * gap;
+        if (right - ImGui.GetItemRectMax().X >= width + gap)
+        {
+            ImGui.SameLine();
+            RightAlign(width);
+        }
+        ImGui.AlignTextToFramePadding();
+        Label("Port", Muted);
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(field);
+        if (ImGui.InputText("##ws-port", ref portText, 16, ImGuiInputTextFlags.CharsDecimal | ImGuiInputTextFlags.AutoSelectAll))
+            CancelServerCheck();
+        Hint(ProfileLock ?? "Use the same port as the local WebSocket server. The default is 10501.");
+        bool valid = int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out int port) &&
+            OverlaySocket.ValidPort(port);
+        bool edit = !valid || port != profiles.ActPort;
+        ImGui.SameLine();
+        if (edit)
+        {
+            if (Button("Apply", valid, width: button, enabled: valid))
+                Try(() =>
+                {
+                    profiles.SetActPort(port);
+                    ResetPort();
+                    Report("WebSocket port saved on this device.");
+                });
+        }
+        else if (Button("Test", width: button, enabled: serverCheck?.IsCompleted != false))
+        {
+            CancelServerCheck();
+            checkStop = new CancellationTokenSource();
+            var token = checkStop.Token;
+            serverCheck = Task.Run(() => OverlaySocket.Test(port, token));
+        }
+        Hint(ProfileLock ?? (edit ? "Save this port on this device." : $"Ask ws://127.0.0.1:{port}/ws for its version."));
+        ImGui.EndDisabled();
+
+        if (!valid)
+            Label("Enter a port from 1 to 65535. The default is 10501.", Warning, true);
+        else if (edit)
+            Label($"Apply to use ws://127.0.0.1:{port}/ws for the next pull.", Muted, true);
+        else if (serverCheck == null)
+            Label("Start the WebSocket server in OverlayPlugin or IINACT.", Muted, true);
+        else if (!serverCheck.IsCompleted)
+            Label($"Checking port {port}...", Muted, true);
+        else if (serverCheck.IsCompletedSuccessfully && serverCheck.Result)
+            Label($"Server replied at ws://127.0.0.1:{port}/ws.", Accent, true);
+        else
+            Label("No valid reply. Start the server and check the port.", Warning, true);
     }
 
     private void ReturnToRow()

@@ -165,6 +165,8 @@ internal sealed partial class Window : IDisposable
         playerJob = job;
         playerLevel = level;
         combat = inCombat;
+        if (serverCheck != null && (!Open || combat || pane != Pane.Group))
+            CancelServerCheck();
         raid.WatchTimeline = Open && saved != null && saved == raid.ProfileId && !editor.Dirty;
         if (!combat)
             follow = true;
@@ -441,6 +443,7 @@ internal sealed partial class Window : IDisposable
 
     public void Stop()
     {
+        CancelServerCheck();
         CancelPaste();
         overlay.Stop();
         raid.Skip();
@@ -451,6 +454,7 @@ internal sealed partial class Window : IDisposable
 
     public void Dispose()
     {
+        CancelServerCheck();
         import.Dispose();
         pastebin.Dispose();
     }

@@ -56,7 +56,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
     }
 
     // Only called by IFramework.Update. Draw sees numbers, strings and rectangles, never game objects.
-    public void Read(long now, Display display, Skill? preview)
+    public void Read(long now, Display display, int actPort, Skill? preview)
     {
         ClearFrame();
         FrameTime = now;
@@ -107,9 +107,9 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
             return;
 
         bool alive = !player.IsDead && player.CurrentHp > 0;
-        if (InCombat && alive && Raid.Tracking && display.UseAct && duties.IsDutyStarted)
+        if (InCombat && alive && Raid.Tracking && display.UseAct && duties.IsDutyStarted && OverlaySocket.ValidPort(actPort))
         {
-            act ??= new OverlaySync(Raid.Data!, OverlaySocket.DefaultPort);
+            act ??= new OverlaySync(Raid.Data!, actPort);
             Raid.ActStatus = act.State;
         }
         else if (act != null)

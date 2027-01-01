@@ -74,7 +74,7 @@ public sealed class ActLogTests
     {
         using var server = new OverlayServer();
         using var sync = new OverlaySync(Fight, server.Port);
-        using var socket = await server.Subscribe();
+        using var socket = await Subscribe(server);
         var rawLine = Line(at: DateTimeOffset.UtcNow).TrimEnd();
         var packet = JsonSerializer.SerializeToUtf8Bytes(new { type = "LogLine", line = rawLine.Split('|'), rawLine });
         await socket.SendAsync(packet.AsMemory(0, 17), WebSocketMessageType.Text, false, server.Token);
@@ -110,11 +110,11 @@ public sealed class ActLogTests
     {
         using var server = new OverlayServer();
         using var sync = new OverlaySync(Fight, server.Port);
-        using (var first = await server.Subscribe())
+        using (var first = await Subscribe(server))
             await first.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", server.Token);
         await Until(() => sync.State == ActState.Retrying);
         Assert.False(sync.Completion.IsCompleted);
-        using var second = await server.Subscribe();
+        using var second = await Subscribe(server);
         var line = Line("22", "B377", at: DateTimeOffset.UtcNow).TrimEnd().Split('|');
         await server.Send(second, new { type = "LogLine", line });
         ActEntry effect = default;
@@ -128,7 +128,7 @@ public sealed class ActLogTests
     {
         using var server = new OverlayServer();
         using var sync = new OverlaySync(Fight, server.Port);
-        using var socket = await server.Subscribe();
+        using var socket = await Subscribe(server);
 
         await server.Send(socket, new { type = "LogLine", rawLine = Line() });
         await Until(() => sync.State == ActState.Delayed);
@@ -155,11 +155,11 @@ public sealed class ActLogTests
     {
         using var server = new OverlayServer();
         using var sync = new OverlaySync(Fight, server.Port);
-        using var socket = await server.Subscribe();
+        using var socket = await Subscribe(server);
         await socket.SendAsync(new byte[32768].AsMemory(), WebSocketMessageType.Text, false, server.Token);
         await Until(() => sync.State == ActState.Retrying);
         Assert.False(sync.TryRead(out _));
-        using var next = await server.Subscribe();
+        using var next = await Subscribe(server);
         await server.Send(next, new { type = "LogLine", rawLine = Line(at: DateTimeOffset.UtcNow) });
         ActEntry observed = default;
         await Until(() => sync.TryRead(out observed));
@@ -207,6 +207,15 @@ public sealed class ActLogTests
         await server.Request(socket);
         cancel.Cancel();
         Assert.False(await check.WaitAsync(TimeSpan.FromSeconds(2)));
+    }
+
+    private static async Task<WebSocket> Subscribe(OverlayServer server)
+    {
+        var socket = await server.Accept();
+        var request = await server.Request(socket);
+        Assert.Equal("subscribe", request.GetProperty("call").GetString());
+        Assert.Equal("LogLine", Assert.Single(request.GetProperty("events").EnumerateArray()).GetString());
+        return socket;
     }
 
     private static async Task Until(Func<bool> ready)

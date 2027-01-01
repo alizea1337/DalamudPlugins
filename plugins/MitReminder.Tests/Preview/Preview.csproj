@@ -18,6 +18,7 @@
     <None Include="$(Api)/cimgui.dll" Link="cimgui.dll" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../MitReminder/src/Logic/*.cs;../../MitReminder/src/UI/*.cs" />
     <Compile Include="../../MitReminder/src/Game/HotbarIcon.cs" />
+    <Compile Include="../OverlayServer.cs" />
     <EmbeddedResource Include="../../MitReminder/src/Data/*.json" LogicalName="MitReminder.Data.%(Filename)%(Extension)" />
     <None Include="../../MitReminder/examples/m12s.json" Link="m12s.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

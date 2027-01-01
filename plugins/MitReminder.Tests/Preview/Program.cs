@@ -4,6 +4,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using MitReminder.Game;
 using MitReminder.Logic;
 using MitReminder.Preview;
+using MitReminder.Tests;
 using MitReminder.UI;
 
 CheckHotbarIcon();
@@ -83,6 +84,8 @@ try
     Show("M9S", 985, 554, 1);
     Show("M9S", 1280, 720, 1.25f);
     Show("M9S", 1440, 900, 1.25f);
+    Show("M9S", 1402, 550, 1, Scenario.WebSocket);
+    Show("M9S", 1280, 720, 1.25f, Scenario.WebSocket);
     Show("M9S", 1402, 550, 1, Scenario.NewProfile);
     Show("M9S", 1280, 720, 1.25f, Scenario.NewProfile);
     Show("TOP", 1402, 705, 1, Scenario.DeleteProfile);
@@ -100,6 +103,7 @@ finally
 {
     File.Delete(Path.Combine(temp, "plans-v1.json"));
     File.Delete(Path.Combine(temp, "plans-v1.json.bak"));
+    File.Delete(Path.Combine(temp, "websocket-port.txt"));
     Directory.Delete(temp);
 }
 Console.WriteLine("Previews in " + folder);
@@ -432,6 +436,61 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
                 saved.Review.Count != 2 || saved.Review.Any(q => q.Event == "p6-7fbb-1"))
                 throw new InvalidOperationException("Saving Meteor targets changed a note or missed a decision.");
         }
+        return;
+    }
+    if (scenario == Scenario.WebSocket)
+    {
+        bool scaled = scale > 1;
+        string original = Exchange.Write(profiles.Copy(id));
+        Frame();
+        Frame();
+        Click(scaled ? 610 : 731, scaled ? 32 : 26);
+        Click(scaled ? 832 : 902, scaled ? 538 : 440);
+        Capture("WebSocket");
+        if (!profiles.Display.UseAct || profiles.ActPort != 10501)
+            throw new InvalidOperationException("The default endpoint must be available after opting in.");
+        if (!scaled)
+        {
+            Click(1255, 436);
+            TypeText("65536");
+            Capture("Invalid-port");
+            if (!Renderer.HasColour(Kit.Warning, 885, 1355, 454, 492) || profiles.ActPort != 10501)
+                throw new InvalidOperationException("An invalid server port needs an inline warning.");
+            Click(1334, 436);
+            Click(1255, 436);
+            using var server = new OverlayServer();
+            TypeText(server.Port.ToString());
+            Capture("Apply-port");
+            inCombat = true;
+            Click(1334, 436);
+            if (profiles.ActPort != 10501)
+                throw new InvalidOperationException("The active endpoint changed in combat.");
+            inCombat = false;
+            Click(1334, 436);
+            if (new Profiles(temp).ActPort != server.Port)
+                throw new InvalidOperationException("The custom server port did not persist.");
+            foreach (bool success in new[] { true, false })
+            {
+                Click(1334, 436);
+                using var socket = server.Accept().GetAwaiter().GetResult();
+                var request = server.Request(socket).GetAwaiter().GetResult();
+                if (request.GetProperty("call").GetString() != "getVersion" || request.TryGetProperty("events", out _))
+                    throw new InvalidOperationException("The test button must only check the server version.");
+                server.Send(socket, new { rseq = request.GetProperty("rseq"), version = success ? "1.0" : "" })
+                    .AsTask().GetAwaiter().GetResult();
+                if (!SpinWait.SpinUntil(() =>
+                    {
+                        Frame();
+                        return Renderer.HasColour(success ? Kit.Accent : Kit.Warning, 885, 1355, 454, 492);
+                    }, 2500))
+                    throw new InvalidOperationException("The server test result was not shown.");
+                Capture(success ? "Server-ok" : "Server-error");
+            }
+            profiles.SetActPort(10501);
+        }
+        Click(scaled ? 832 : 902, scaled ? 538 : 440);
+        if (profiles.Display.UseAct || raid.ProfileId != id || Exchange.Write(profiles.Copy(id)) != original)
+            throw new InvalidOperationException("Server settings must leave the active profile intact.");
         return;
     }
     if (scenario == Scenario.NewProfile)
@@ -823,4 +882,4 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
     }
 }
 
-internal enum Scenario { Normal, Sync, ChangeDuringPick, NewProfile, DeleteProfile, MissingTarget, Picker, UnknownAction, PreviewJob }
+internal enum Scenario { Normal, Sync, WebSocket, ChangeDuringPick, NewProfile, DeleteProfile, MissingTarget, Picker, UnknownAction, PreviewJob }

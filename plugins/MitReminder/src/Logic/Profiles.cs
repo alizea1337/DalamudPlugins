@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace MitReminder.Logic;
@@ -12,12 +13,15 @@ internal sealed class Profiles
 {
     private sealed record Archive(int Version, List<Saved> Profiles, Dictionary<string, Choice> Last, Display Display);
     private readonly string path;
+    private readonly string portPath;
     private readonly Dictionary<Guid, int> numbers = [];
     private Archive state = new(1, [], [], new Display());
 
     public Profiles(string directory)
     {
         path = Path.Combine(directory, "plans-v1.json");
+        portPath = Path.Combine(directory, "websocket-port.txt");
+        ActPort = ReadActPort();
         try
         {
             if (File.Exists(path))
@@ -33,6 +37,7 @@ internal sealed class Profiles
     public string DisplayName(Guid? id, string name) =>
         id is { } key && numbers.TryGetValue(key, out int number) ? $"{number} · {name}" : name;
     public Display Display => state.Display;
+    public int ActPort { get; private set; }
     public Choice? Last(string fight) => state.Last.GetValueOrDefault(fight);
     public IEnumerable<Saved> For(string fight) => state.Profiles.Where(p => p.Plan.Fight == fight);
     public Plan Copy(Guid id) => Clone(Get(id).Plan);
@@ -103,6 +108,47 @@ internal sealed class Profiles
     {
         if (display != Display)
             Commit(state with { Display = display });
+    }
+
+    // Keep plans-v1 readable by older versions, which reject unknown display fields.
+    private int ReadActPort()
+    {
+        try
+        {
+            using var input = File.OpenRead(portPath);
+            long length = input.Length;
+            if (length is < 1 or > 5)
+                return 0;
+            Span<byte> bytes = stackalloc byte[(int)length];
+            input.ReadExactly(bytes);
+            return !bytes.ContainsAnyExceptInRange((byte)'0', (byte)'9') &&
+                int.TryParse(bytes, NumberStyles.None, CultureInfo.InvariantCulture, out int port) &&
+                OverlaySocket.ValidPort(port) ? port : 0;
+        }
+        catch (FileNotFoundException) { return OverlaySocket.DefaultPort; }
+        catch (DirectoryNotFoundException) { return OverlaySocket.DefaultPort; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
+    }
+
+    public void SetActPort(int port)
+    {
+        if (ReadOnly || !OverlaySocket.ValidPort(port))
+            throw new InvalidDataException("Check the saved file and enter a port from 1 to 65535.");
+        if (port == ActPort)
+            return;
+        Directory.CreateDirectory(Path.GetDirectoryName(portPath)!);
+        var temp = portPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, port.ToString(CultureInfo.InvariantCulture));
+            File.Move(temp, portPath, overwrite: true);
+            ActPort = port;
+        }
+        finally
+        {
+            if (File.Exists(temp))
+                File.Delete(temp);
+        }
     }
 
     private Saved Get(Guid id) => state.Profiles.Find(p => p.Id == id)

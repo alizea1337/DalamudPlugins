@@ -55,6 +55,52 @@ public sealed class ProfilesTests : IDisposable
         Assert.Throws<InvalidDataException>(() => again.Replace(first, original with { Fight = "TOP" }));
     }
 
+    [Fact]
+    public void The_overlay_port_is_local_and_preserves_existing_archives_and_exports()
+    {
+        var store = new Profiles(dir);
+        Assert.Equal(10501, store.ActPort);
+        var original = Exchange.Read(ExchangeTests.Example());
+        var id = store.Add(original);
+        store.SetDisplay(new Display(UseAct: true));
+        var archive = Path.Combine(dir, "plans-v1.json");
+        var before = File.ReadAllBytes(archive);
+
+        store.SetActPort(10502);
+        foreach (var invalid in new[] { -1, 0, 65536 })
+            Assert.Throws<InvalidDataException>(() => store.SetActPort(invalid));
+        Assert.Equal(before, File.ReadAllBytes(archive));
+        var again = new Profiles(dir);
+        Assert.Equal(10502, again.ActPort);
+        Assert.True(again.Display.UseAct);
+        Assert.Equal(Exchange.Write(original), Exchange.Write(again.Copy(id)));
+        again.SetActPort(65535);
+        Assert.Equal(65535, new Profiles(dir).ActPort);
+        again.SetActPort(1);
+        Assert.Equal(1, new Profiles(dir).ActPort);
+        Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("65536")]
+    [InlineData("123456")]
+    [InlineData("-42")]
+    [InlineData("0")]
+    [InlineData("1e3")]
+    [InlineData("ws://example.org/ws")]
+    public void A_bad_port_disables_the_connection_without_locking_profiles(string invalid)
+    {
+        new Profiles(dir).SetDisplay(new Display(UseAct: true));
+        File.WriteAllText(Path.Combine(dir, "websocket-port.txt"), invalid);
+        var store = new Profiles(dir);
+        Assert.False(store.ReadOnly);
+        Assert.True(store.Display.UseAct);
+        Assert.Equal(0, store.ActPort);
+        store.SetActPort(OverlaySocket.DefaultPort);
+        Assert.Equal(10501, new Profiles(dir).ActPort);
+    }
+
     public void Dispose() => Directory.Delete(dir, true);
 
     [Fact]
@@ -82,6 +128,7 @@ public sealed class ProfilesTests : IDisposable
         File.WriteAllText(file, bad);
         var locked = new Profiles(dir);
         Assert.True(locked.ReadOnly);
+        Assert.Throws<InvalidDataException>(() => locked.SetActPort(10502));
         Assert.Throws<InvalidDataException>(() => locked.SetDisplay(new Display(Frame: false)));
         Assert.Equal(bad, File.ReadAllText(file));
         locked.RestoreBackup();

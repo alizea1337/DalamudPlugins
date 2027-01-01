@@ -23,12 +23,14 @@ internal sealed class OverlayServer : IDisposable
         try
         {
             using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
-            Assert.Equal("GET /ws HTTP/1.1", await reader.ReadLineAsync(Token));
+            if (await reader.ReadLineAsync(Token) != "GET /ws HTTP/1.1")
+                throw new InvalidDataException("Expected a WebSocket request at /ws.");
             string? key = null;
             while (await reader.ReadLineAsync(Token) is { Length: > 0 } header)
                 if (header.StartsWith("Sec-WebSocket-Key:", StringComparison.OrdinalIgnoreCase))
                     key = header.Split(':', 2)[1].Trim();
-            Assert.NotNull(key);
+            if (key == null)
+                throw new InvalidDataException("Missing WebSocket key.");
             // RFC 6455 section 4.2.2 handshake.
             string accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
             await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 101 Switching Protocols\r\n" +
@@ -46,18 +48,9 @@ internal sealed class OverlayServer : IDisposable
     {
         var bytes = new byte[1024];
         var message = await socket.ReceiveAsync(bytes.AsMemory(), Token);
-        Assert.True(message.EndOfMessage);
-        Assert.Equal(WebSocketMessageType.Text, message.MessageType);
+        if (!message.EndOfMessage || message.MessageType != WebSocketMessageType.Text)
+            throw new InvalidDataException("Expected a short text request.");
         return JsonSerializer.Deserialize<JsonElement>(bytes.AsSpan(0, message.Count));
-    }
-
-    public async Task<WebSocket> Subscribe()
-    {
-        var socket = await Accept();
-        var request = await Request(socket);
-        Assert.Equal("subscribe", request.GetProperty("call").GetString());
-        Assert.Equal("LogLine", Assert.Single(request.GetProperty("events").EnumerateArray()).GetString());
-        return socket;
     }
 
     public ValueTask Send(WebSocket socket, object value) =>
