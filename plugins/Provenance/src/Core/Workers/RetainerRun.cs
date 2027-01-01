@@ -140,7 +140,7 @@ internal sealed unsafe class RetainerRun
         if (cancelled == Step.Talk) Interact.StopApproach();
         travel.Cancel();
         if (Scene.Busy || !atBell) return;
-        var inventory = OpenInventory();
+        var inventory = VisibleInventoryName();
         switch (RetainerWithdrawal.Cleanup(cancelled, inventory != null, inventory != null && WithRetainer()))
         {
             case RetainerCleanup.Inventory:
@@ -455,22 +455,14 @@ internal sealed unsafe class RetainerRun
             pendingMove = null;
         }
         // A previous move must settle first. Never send another from a partial inventory.
-        if (Scene.Busy || !(StockReady?.Invoke() ?? Data.Stock.BagsReady(verifyCollectables: true)))
-        {
-            if (DateTime.UtcNow >= deadline) Fail(L("Wait for your bags to finish loading."));
-            return;
-        }
+        if (Scene.Busy || !(StockReady?.Invoke() ?? Data.Stock.BagsReady(verifyCollectables: true))) { WaitForBags(); return; }
         foreach (var (item, amount) in items)
         {
             if (movedThisRetainer.GetValueOrDefault(item) >= amount) continue;
             if (StillNeeded != null)
             {
                 var needed = StillNeeded(item);
-                if (needed == null)
-                {
-                    if (DateTime.UtcNow >= deadline) Fail(L("Wait for your bags to finish loading."));
-                    return;
-                }
+                if (needed == null) { WaitForBags(); return; }
                 if (!needed.Value) continue;
             }
             var crystal = Items.IsCrystal(item);
@@ -521,6 +513,11 @@ internal sealed unsafe class RetainerRun
             return;
         }
         Go(Step.Dismiss, 15);
+
+        void WaitForBags()
+        {
+            if (DateTime.UtcNow >= deadline) Fail(L("Wait for your bags to finish loading."));
+        }
     }
 
     private bool WithRetainer()
@@ -531,13 +528,13 @@ internal sealed unsafe class RetainerRun
         return active != null && active->RetainerId != 0 && active->RetainerId == expected.Retainer;
     }
 
-    private static string? OpenInventory()
+    private static string? VisibleInventoryName()
         => Interact.IsOpen("InventoryRetainerLarge") ? "InventoryRetainerLarge"
             : Interact.IsOpen("InventoryRetainer") ? "InventoryRetainer" : null;
 
     private void Dismiss()
     {
-        var inventory = OpenInventory();
+        var inventory = VisibleInventoryName();
         if (inventory == null && Interact.Ready("RetainerList") != null) { current = null; Go(Step.PickRetainer, 10); return; }
         // Before the menu: an entry that does nothing would otherwise be chosen again without end.
         if (DateTime.UtcNow > deadline) { Fail(L("Couldn't dismiss the retainer.")); return; }
