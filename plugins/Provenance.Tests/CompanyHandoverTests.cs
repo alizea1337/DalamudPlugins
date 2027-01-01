@@ -16,9 +16,12 @@ public class CompanyHandoverTests
         Assert.False(offer.Owns(33));
         Assert.False(offer.MayUseMenu(33, 33, 0));
         Assert.True(offer.MayUseMenu(32, 0, 0));
+        Assert.False(offer.OwnsMenu(0, 0, 0));
+        Assert.True(offer.OwnsMenu(0, 32, 0));
         Assert.Equal(FillAction.WaitForList, offer.Next(0, true, 0, -1, 140));
         Assert.Equal(FillAction.Pick, offer.Next(0, true, 0, 1, 140));
         offer.Picked();
+        Assert.False(offer.OwnsMenu(32, 0, 0));
         Assert.Equal(FillAction.WaitForClose, offer.Next(0, true, 0, 1, 140));
     }
 

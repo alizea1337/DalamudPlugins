@@ -14,6 +14,10 @@ internal sealed class HandOverWindow(ushort id)
     public bool MayUseMenu(ushort parent, ushort blockedParent, ushort host)
         => id != 0 && (parent == 0 && blockedParent == 0 && host == 0 || parent == id || blockedParent == id || host == id);
 
+    // On cancellation there is no trade selection to corroborate a parentless list. Leave that one alone.
+    public bool OwnsMenu(ushort parent, ushort blockedParent, ushort host)
+        => opened >= 0 && (Owns(parent) || Owns(blockedParent) || Owns(host));
+
     public static bool RequestReady(int displayed, int requested, int capacity)
         => requested > 0 && requested <= capacity && requested == displayed;
 

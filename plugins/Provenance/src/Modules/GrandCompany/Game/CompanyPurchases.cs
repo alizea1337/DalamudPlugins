@@ -37,10 +37,12 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
     /// <summary>While the vendor is closing, losing sight of a piece invalidates the batch even if it reappears.</summary>
     public void Observe()
     {
+        if (pending != null && !ObserveOrder(pending, out _)) pending = null;
         foreach (var move in received)
         {
             if (move.SentRequest) continue;
-            if (Pristine(Source(move.Source), move.Item) && core.Reservations.Current.HeldAnyQuality(move.Item) == 0) continue;
+            if (Pristine(Source(move.Source), move.Item) && core.Reservations.Current.HeldAnyQuality(move.Item) == 0
+                && Total(move.Item) == 1) continue;
             Interrupt();
             return;
         }
@@ -57,7 +59,7 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
             || GameState.ArmouryCount(item) > 0) return false;
         if (owned == 0 && count == 1 && price > 0 && chest.Empty != 0 && GameState.StackSize(item) == 1
             && core.Reservations.Current.HeldAnyQuality(item) == 0)
-            pending = new(new VendorPurchase(item, 1, price, 0, 0, 0, GameState.BagCount(1)), (int)chest.Part, chest.Empty);
+            pending = new(new VendorPurchase(item, 1, price, 0, 0, 0, GameState.BagCount(1)), (int)chest.Part, chest.Empty, Environment.TickCount64);
         return true;
     }
 
@@ -66,11 +68,24 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
     {
         var order = pending;
         pending = null;
-        if (order == null || !Stock.CurrencyReady() || Stock.ArmourySlots(item) is not { } chest
-            || order.NewSlot((int)chest.Part, chest.Empty) is not { } source)
-            return false;
-        if (!order.Received(item, count, Total(item), GameState.BagCount(1), source) || !Pristine(Source(source), item)) return false;
+        if (order == null || item != order.Order.Item || count != order.Order.Count
+            || !ObserveOrder(order, out var bought) || bought is not { } source) return false;
         received.Enqueue(new CompanyGearMove(item, source, Environment.TickCount64));
+        return true;
+    }
+
+    private bool ObserveOrder(CompanyGearOrder order, out ArmourySlot? bought)
+    {
+        bought = null;
+        var item = order.Order.Item;
+        if (!Stock.CurrencyReady() || Stock.ArmourySlots(item) is not { } chest || (int)chest.Part != order.Page
+            || core.Reservations.Current.HeldAnyQuality(item) > 0) return false;
+        var source = order.NewSlot((int)chest.Part, chest.Empty);
+        if (source is { } at ? !Pristine(Source(at), item) : chest.Empty != order.EmptySlots) return false;
+        var owned = Total(item);
+        var gil = GameState.BagCount(1);
+        if (!order.Observe(Environment.TickCount64, owned, gil, source)) return false;
+        if (order.Received(item, order.Order.Count, owned, gil, source)) bought = source;
         return true;
     }
 
@@ -89,12 +104,7 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
         var manager = BagReader.Manager;
         if (manager == null) return null;
         var part = (InventoryType)source.Page;
-        var chest = manager->GetInventoryContainer(part);
-        if (chest == null || !chest->IsLoaded || chest->Items == null || chest->Type != part || chest->Size is <= 0 or > 64
-            || source.Slot < 0 || source.Slot >= chest->Size) return null;
-        var item = chest->GetInventorySlot(source.Slot);
-        if (item == null || item->IsSymbolic) return null;
-        return item->Container == part && item->Slot == source.Slot ? item : null;
+        return BagReader.ArmourySlot(manager->GetInventoryContainer(part), part, source.Slot);
     }
 
     private static bool Pristine(InventoryItem* slot, uint item)

@@ -153,7 +153,8 @@ internal sealed partial class CompanyPreparation
             End(timeout, review: step == Step.Craft && crafter.MidCraft || LeftUnderAttack);
             return;
         }
-        if (step == Step.Shop && equipment.NextItem != 0)
+        // Continue observing both sides during scene tasks. Only the transfer waits for an idle frame.
+        if (step == Step.Shop)
         {
             equipment.Observe();
             if (shopper.IsPaused && equipment.Expired) { TransferFailed(); return; }

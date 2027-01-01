@@ -206,7 +206,7 @@ internal sealed unsafe partial class CompanyOfficer
             var picker = Interact.Ready("ContextIconMenu");
             if (picker == null) return true;
             var parent = Interact.Ready("Request");
-            if (parent == null || !handOver.Owns(parent->Id) || !handOver.MayUseMenu(picker->ParentId, picker->BlockedParentId, picker->HostId)
+            if (parent == null || !handOver.Owns(parent->Id) || !handOver.OwnsMenu(picker->ParentId, picker->BlockedParentId, picker->HostId)
                 || RequestMatches(parent) != true) return false;
             if (Dismiss(picker)) Interact.Close("ContextIconMenu");
             return true;

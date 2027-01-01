@@ -8,7 +8,27 @@ public sealed class CompanyPurchaseTests
 {
     private static readonly VendorPurchase Order = new(2468, 1, 240, 0, 0, 0, 1000);
     private static readonly ArmourySlot Source = new(3500, 42);
-    private static readonly CompanyGearOrder Expected = new(Order, Source.Page, 1UL << Source.Slot);
+    private static readonly CompanyGearOrder Expected = new(Order, Source.Page, 1UL << Source.Slot, 0);
+
+    [Fact]
+    public void A_receipt_needs_continuous_observation_of_the_same_one_new_piece()
+    {
+        var order = new CompanyGearOrder(Order, Source.Page, 1UL << Source.Slot, 500);
+        Assert.True(order.Observe(500, 0, 1000, null));
+        Assert.True(order.Observe(650, 1, 1000, Source));
+        Assert.True(order.Observe(750, 1, 760, Source));
+        Assert.False(order.Observe(850, 0, 760, null));
+        Assert.False(order.Observe(950, 1, 760, Source));
+        var late = new CompanyGearOrder(Order, Source.Page, 1UL << Source.Slot, 500);
+        Assert.False(late.Observe(30_500, 1, 760, Source));
+        var other = new CompanyGearOrder(Order, Source.Page, 1UL << Source.Slot, 500);
+        Assert.False(other.Observe(800, 2, 760, Source));
+        Assert.False(other.Observe(900, 1, 760, Source));
+        var paidFirst = new CompanyGearOrder(Order, Source.Page, 1UL << Source.Slot, 500);
+        Assert.True(paidFirst.Observe(620, 0, 760, null));
+        Assert.True(paidFirst.Observe(900, 1, 760, Source));
+        Assert.False(paidFirst.Observe(950, 1, 1000, Source));
+    }
 
     [Fact]
     public void Match_the_one_new_piece_and_the_exact_gil_debit_to_a_previously_empty_slot()

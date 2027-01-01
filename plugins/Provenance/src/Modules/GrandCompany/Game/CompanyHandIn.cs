@@ -45,20 +45,21 @@ internal sealed unsafe partial class CompanyOfficer
 
     public static bool IsEquipment(uint itemId) => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(itemId)?.EquipSlotCategory.RowId > 0;
 
-    public static CompanyStock Stock(uint itemId)
+    public static CompanyStock Stock(uint itemId) => ReadStock(itemId) ?? default;
+
+    private static CompanyStock? ReadStock(uint itemId)
     {
-        if (itemId == 0 || !Services.Framework.IsInFrameworkUpdateThread || !Services.ClientState.IsLoggedIn) return default;
         var inventory = BagReader.Manager;
-        if (inventory == null) return default;
+        if (itemId == 0 || inventory == null) return null;
         var stock = new CompanyStock();
         foreach (var type in Bags)
         {
             var container = inventory->GetInventoryContainer(type);
-            if (!BagReader.Ready(container, type)) return default;
+            if (!BagReader.Ready(container, type)) return null;
             for (var i = 0; i < container->Size; i++)
             {
                 var item = BagReader.Slot(container, type, i);
-                if (item == null) return default;
+                if (item == null) return null;
                 if (item->ItemId != itemId) continue;
                 var quality = item->IsHighQuality();
                 stock = Unprotected(item) ? stock.Add(item->Quantity, quality) : stock.Protect(quality);
@@ -332,8 +333,9 @@ internal sealed unsafe partial class CompanyOfficer
     /// <summary>Handing the request in leaves every copy reserved for another activity in the bags; otherwise the visit stops.</summary>
     private bool LeavesReserved(CompanyRequest expected)
     {
+        if (ReadStock(expected.ItemId) is not { } stock) return false; // The delivery's existing deadline bounds the wait.
         var held = Reservations.For(config).Held(expected.ItemId, hq);
-        if (Stock(expected.ItemId).CanHandIn(hq, expected.Quantity, held)) return true;
+        if (stock.CanHandIn(hq, expected.Quantity, held)) return true;
         Fail(L($"{itemName} in your bags is held for another activity. Nothing was handed in."));
         return false;
     }

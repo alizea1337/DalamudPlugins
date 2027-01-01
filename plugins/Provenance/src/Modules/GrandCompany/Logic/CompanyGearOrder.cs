@@ -7,8 +7,22 @@ internal readonly record struct ArmourySlot(int Page, int Slot);
 
 /// <summary>One unstackable supply item. No earlier copy, the shop receipt, the exact payment
 /// and a new piece in a previously empty slot must all agree.</summary>
-internal sealed record CompanyGearOrder(VendorPurchase Order, int Page, ulong EmptySlots)
+internal sealed record CompanyGearOrder(VendorPurchase Order, int Page, ulong EmptySlots, long OrderedAt)
 {
+    private ArmourySlot? seen;
+    private bool paid, invalid;
+
+    /// <summary>Gil and the item can arrive on separate frames. Never regain proof after losing the piece or seeing a duplicate.</summary>
+    public bool Observe(long now, int? owned, int? gil, ArmourySlot? source)
+    {
+        paid |= gil == Order.GilBefore - Order.Cost;
+        invalid |= now < OrderedAt || now - OrderedAt >= 30_000
+            || gil != (paid ? Order.GilBefore - Order.Cost : Order.GilBefore)
+            || owned != (source == null ? 0 : 1) || seen.HasValue && seen != source;
+        seen ??= source;
+        return !invalid;
+    }
+
     public ArmourySlot? NewSlot(int page, ulong empty)
     {
         var added = EmptySlots & ~empty;
@@ -17,7 +31,7 @@ internal sealed record CompanyGearOrder(VendorPurchase Order, int Page, ulong Em
     }
 
     public bool Received(uint item, int amount, int? owned, int? gil, ArmourySlot? source)
-        => item != 0 && item == Order.Item && amount == 1 && Order.Count == 1 && Order.Before == 0 && Order.Received(owned, gil)
+        => !invalid && item != 0 && item == Order.Item && amount == 1 && Order.Count == 1 && Order.Before == 0 && Order.Received(owned, gil)
             && source is { Slot: >= 0 and < 64 } at && at.Page == Page && (EmptySlots & (1UL << at.Slot)) != 0;
 }
 
