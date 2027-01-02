@@ -205,7 +205,29 @@ public partial class LogbookSessionTests
     }
 
     [Theory]
+    [InlineData(13, true)]
+    [InlineData(18, false)]
+    public void When_the_original_price_rises_check_for_a_cheaper_trip_outside_the_tie(int thirdPrice, bool switchTrip)
+    {
+        var worker = RodTrip();
+        worker.Routes[Shad.Id] = new(10, Rod: new(Hole with { Spot = 51 }));
+        worker.Routes[Carp.Id] = new(12, Rod: new(Hole with { Spot = 28 }));
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp);
+        SurveyRod(run, worker, Carp);
+        SetRodPrices(worker, 14, 15, thirdPrice);
+        run.Tick(Now, 134);
+        if (switchTrip) Assert.Empty(worker.Starts);
+        else Assert.Equal(Shad.Id, Assert.Single(worker.Starts).Id);
+        Go(run, Now);
+        Assert.Equal(switchTrip ? Carp.Id : Shad.Id, Assert.Single(worker.Starts).Id);
+        Assert.Empty(worker.Companions);
+    }
+
+    [Theory]
     [InlineData("cheaper", true)]
+    [InlineData("same lead", true)]
+    [InlineData("steady lead", true)]
+    [InlineData("neither available", true)]
     [InlineData("tied", false)]
     [InlineData("recorded", false)]
     [InlineData("blocked", false)]
@@ -222,7 +244,19 @@ public partial class LogbookSessionTests
         run.Tick(Now, 134);
         Assert.Empty(worker.Starts);
         SurveyRod(run, worker, Carp);
-        SetRodPrices(worker, change == "tied" ? 14 : 13, 15, 14);
+        var (shad, perch, carp) = change switch
+        {
+            "same lead" => (13, 14, 15),
+            "steady lead" => (9, 11, 11),
+            "tied" => (14, 15, 14),
+            _ => (13, 15, 14),
+        };
+        SetRodPrices(worker, shad, perch, carp);
+        if (change == "neither available")
+        {
+            worker.Credit[Carp.Id] = true;
+            worker.Routes[Perch.Id] = new(Blocked: "Missing tackle.");
+        }
         if (change == "recorded") worker.Credit[Shad.Id] = true;
         var trip = worker.Routes[Shad.Id];
         worker.Routes[Shad.Id] = change switch

@@ -54,17 +54,22 @@ internal sealed record RodVisit(LogEntry Lead, LogOpportunity Trip, RodMatch Mat
                 .Take(extra).ToArray();
             if (others.Length > best.Companions.Length) best = new(lead, trip, match, others);
         }
-        if (best == null || best.Lead == first.Entry || best.Trip.TravelCost <= first.Cost) return best;
-        // Survey once before switching to a trip above the original price.
-        if (!refreshed) return null;
+        if (!refreshed)
+        {
+            if (best == null || best.Trip.TravelCost <= first.Cost) return best;
+            // A rise can put a previously dearer spot ahead even if the tied leads did not swap.
+            if (best.Lead != first.Entry || ranked.Any(r => open(r.Entry)?.TravelCost < best.Trip.TravelCost))
+                return null;
+            return best;
+        }
 
-        // While moving, a previously dearer spot may now be closest. Take one primary
-        // trip from this section, reusing the observations of the tied leads.
-        RodVisit? solo = null;
+        // After one refresh, check every primary trip in this section. Keep a group only
+        // while its quote holds and no other available spot is cheaper.
+        if (best?.Trip.TravelCost > first.Cost) best = null;
         foreach (var (entry, _, _) in ranked)
-            if (open(entry) is { Rod: { } rod } trip && (solo == null || trip.TravelCost < solo.Trip.TravelCost))
-                solo = new(entry, trip, rod.Primary, []);
-        return solo;
+            if (open(entry) is { Rod: { } rod } trip && (best == null || trip.TravelCost < best.Trip.TravelCost))
+                best = new(entry, trip, rod.Primary, []);
+        return best;
     }
 
     public static RodVisit? ForGuide(IFishingLogWorker guide,
