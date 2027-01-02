@@ -97,11 +97,11 @@ internal sealed partial class RelicRun
 
     private RelicSupply.Traveller TripCharacter(RelicSupply trip, long now, ulong who)
     {
-        var online = Services.ClientState.IsLoggedIn && !Services.Condition[ConditionFlag.LoggingOut]
-            && Services.Objects.LocalPlayer is not { IsDead: true };
-        var loading = who == 0 || QuestSteps.Loading || Services.Objects.LocalPlayer == null || GameState.CurrentJob == 0
-            || Services.ClientState.TerritoryType == 0 || !Stock.BagsReady();
-        return trip.CheckCharacter(now, Character, who, online, loading);
+        var player = Services.Objects.LocalPlayer;
+        return trip.CheckCharacter(now, Character, who, new(
+            LoggedIn: Services.ClientState.IsLoggedIn, LoggingOut: Services.Condition[ConditionFlag.LoggingOut],
+            Alive: player == null ? null : !player.IsDead, ChangingArea: QuestSteps.Loading,
+            Territory: Services.ClientState.TerritoryType, Job: GameState.CurrentJob, BagsReady: Stock.BagsReady()));
     }
 
     private void TickTrip(long now)
@@ -109,6 +109,8 @@ internal sealed partial class RelicRun
         var trip = supply!;
         var traveller = TripCharacter(trip, now, Who);
         if (traveller == RelicSupply.Traveller.Changed) { Stop(now: true); return; }
+        if (traveller == RelicSupply.Traveller.Fallen)
+        { Stop(L("Your character can no longer continue this expedition."), problem: true, now: true); return; }
         if (traveller == RelicSupply.Traveller.TimedOut)
         { Stop(L("The area did not finish loading."), problem: true, now: true); return; }
         if (!CanProduce)

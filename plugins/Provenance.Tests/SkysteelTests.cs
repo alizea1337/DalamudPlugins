@@ -323,6 +323,36 @@ public class SkysteelTests
     }
 
     [Fact]
+    public void A_knock_out_a_logout_and_a_loading_screen_each_mean_something_else_to_a_trip()
+    {
+        var standing = new RelicSupply.Frame(LoggedIn: true, LoggingOut: false, Alive: true,
+            ChangingArea: false, Territory: 939, Job: 16, BagsReady: true);
+        (string Frame, ulong Who, RelicSupply.Frame Seen, RelicSupply.Traveller Expected)[] table =
+        [
+            ("on the way", 42, standing, RelicSupply.Traveller.Ready),
+            ("loading screen", 42, standing with { ChangingArea = true }, RelicSupply.Traveller.Waiting),
+            ("no character object yet", 42, standing with { Alive = null }, RelicSupply.Traveller.Waiting),
+            ("between two zones", 42, standing with { Territory = 0 }, RelicSupply.Traveller.Waiting),
+            ("class not loaded", 42, standing with { Job = 0 }, RelicSupply.Traveller.Waiting),
+            ("bags not loaded", 42, standing with { BagsReady = false }, RelicSupply.Traveller.Waiting),
+            ("character id not loaded", 0, standing, RelicSupply.Traveller.Waiting),
+            ("knocked out", 42, standing with { Alive = false }, RelicSupply.Traveller.Fallen),
+            ("knocked out, bags not loaded", 42, standing with { Alive = false, BagsReady = false }, RelicSupply.Traveller.Fallen),
+            ("knocked out, character id not loaded", 0, standing with { Alive = false }, RelicSupply.Traveller.Waiting),
+            ("logged out", 42, standing with { LoggedIn = false }, RelicSupply.Traveller.Changed),
+            ("logging out", 42, standing with { LoggingOut = true }, RelicSupply.Traveller.Changed),
+            ("logging out while knocked out", 42, standing with { LoggingOut = true, Alive = false }, RelicSupply.Traveller.Changed),
+            ("another character", 99, standing, RelicSupply.Traveller.Changed),
+            ("another character, knocked out", 99, standing with { Alive = false }, RelicSupply.Traveller.Changed),
+        ];
+        foreach (var (frame, who, seen, expected) in table)
+        {
+            var trip = new RelicSupply(new Supply(), new Expedition(), new(31769, 750, MainHand: 30302), 0);
+            Assert.Equal((frame, expected), (frame, trip.CheckCharacter(100, 42, who, seen)));
+        }
+    }
+
+    [Fact]
     public void StoppingASupplyTripForcesAnImmediateStopAndKeepsTheProblemFlag()
     {
         var source = new Supply();
