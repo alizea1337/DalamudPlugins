@@ -20,6 +20,7 @@ using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.Estimating;
 using Provenance.Core.Logic.Inventory;
+using Provenance.Core.Logic.Planning;
 using EventFramework = FFXIVClientStructs.FFXIV.Client.Game.Event.EventFramework;
 using Step = Provenance.Core.Logic.Crafting.CraftStep;
 using static Provenance.Core.Logic.Crafting.CraftEffects;
@@ -332,7 +333,7 @@ internal sealed unsafe partial class Crafter
     }
 
     public Func<RecipeInfo, bool>? CanCraftBetweenWindows { get; init; }
-    /// <summary>A hosted single craft to free space. On refusal its owner requests a normal handoff.</summary>
+    /// <summary>Recheck one craft selected to free space. A missing recipe withdraws it and requests a handoff.</summary>
     public Func<RecipeInfo?, bool>? CanStartForSpace { get; set; }
     /// <summary>The host needs the free slots for its own plan (a batch crafted to make room): no materia meanwhile.</summary>
     public Func<bool>? HoldMateria { get; init; }
@@ -672,6 +673,7 @@ internal sealed unsafe partial class Crafter
         var catalog = core.Plans.Catalog!;
         if (Missing(Current) is { } missing)
         {
+            if (SpaceCraft.ReturnOnShortage(Current.RequireHq, CanStartForSpace)) return;
             var reason = L($"missing {missing.Amount}× {catalog.ItemName(missing.ItemId)} in your bags");
             var message = L($"Skipped {catalog.ItemName(Current.Recipe.ItemId)}: {reason}.");
             if (Current.RequireHq) { Fail(message); return; }
@@ -683,6 +685,7 @@ internal sealed unsafe partial class Crafter
             return;
         }
 
+        if (CanStartForSpace?.Invoke(Current.Recipe) == false) return;
         Status = L($"Getting ready for {catalog.ItemName(Current.Recipe.ItemId)}");
         Go(Step.SwitchJob);
     }
@@ -899,6 +902,8 @@ internal sealed unsafe partial class Crafter
                     serving = null;
                     break;
                 }
+                // A move or a gear change can invalidate the detour before using food or medicine.
+                if (CanStartForSpace?.Invoke(Current.Recipe) == false) { serving = null; return; }
                 var accepted = GameState.UseItem(item.ItemId, serving.Hq);
                 serving.Submitted(now, stock, accepted);
                 lastPlan = null;
@@ -1344,6 +1349,7 @@ internal sealed unsafe partial class Crafter
         // must take the same defer or ran-out path as a stackable ingredient.
         if (Missing(Current) is { } missing)
         {
+            if (SpaceCraft.ReturnOnShortage(Current.RequireHq, CanStartForSpace)) return;
             var catalog = core.Plans.Catalog!;
             if (availability.BetweenWindows)
             {

@@ -101,6 +101,35 @@ public partial class LogbookBatchSessionTests
     }
 
     [Fact]
+    public void A_shortage_on_the_way_returns_the_entry_for_normal_planning()
+    {
+        var worker = new Worker { Room = new(4, 2, null) };
+        worker.Facts[Pick.Id] = Needs([]) with { SpaceGain = 1 };
+        var run = Make(worker, Pick);
+        Frames(run, Now, free: 4);
+        var space = Assert.IsType<SpaceCraft>(worker.Space);
+        Assert.True(SpaceCraft.ReturnOnShortage(false, recipe => space.Check(recipe, null, new(4, 2, _ => 999, _ => true))));
+        Assert.True(space.Withdrawn);
+        worker.Facts[Pick.Id] = Needs([Ore]);
+        Frames(run, Now.AddSeconds(1), free: 4);
+        Assert.Equal(1, worker.Handoffs);
+        worker.Finished = true;
+        Frames(run, Now.AddSeconds(2), free: 4);
+        Assert.Equal(2, worker.Batches.Count);
+        Assert.Equal(Ids(Pick), worker.Batches.Last().Ids);
+        Assert.Null(worker.Space);
+        Assert.Equal(0, run.Added);
+        Assert.False(run.Paused);
+    }
+
+    [Fact]
+    public void An_ordinary_or_strict_recipe_keeps_its_original_shortage_path()
+    {
+        Assert.False(SpaceCraft.ReturnOnShortage(false, null));
+        Assert.False(SpaceCraft.ReturnOnShortage(true, _ => throw new InvalidOperationException()));
+    }
+
+    [Fact]
     public void A_due_timed_batch_and_its_materials_stay_ahead_of_a_recipe_that_could_free_space()
     {
         var seller = new SaleVisit();

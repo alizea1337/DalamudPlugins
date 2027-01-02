@@ -10,6 +10,10 @@ internal sealed class SpaceCraft(uint recipeId)
 {
     public bool Withdrawn { get; private set; }
 
+    /// <summary>A late shortage withdraws only an optional space detour. Strict HQ failures stay with the crafter.</summary>
+    public static bool ReturnOnShortage(bool requireHq, System.Func<RecipeInfo?, bool>? check)
+        => !requireHq && check?.Invoke(null) == false;
+
     public bool Check(RecipeInfo? recipe, RecipeStock? stock, BagSpace space)
     {
         if (!Withdrawn && recipe != null && recipe.RecipeId == recipeId
