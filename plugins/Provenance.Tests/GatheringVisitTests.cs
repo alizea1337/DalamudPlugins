@@ -65,12 +65,12 @@ public class GatheringVisitTests
     {
         var start = DateTimeOffset.UnixEpoch;
         var click = new GatheringClick(Bamboo.ItemId, start.UtcDateTime.AddSeconds(3), 3);
-        var active = click.Observe(actionSeen, 3);
+        var active = click.Observe(actionSeen, 3, start.UtcDateTime);
         Assert.Equal(Bamboo.ItemId, active.OwnedItem(start.UtcDateTime, true, Bamboo.ItemId));
-        var missed = active.Observe(false, remaining);
+        var missed = active.Observe(false, remaining, start.UtcDateTime);
         var now = start.AddSeconds(1);
         Assert.Equal(0u, missed.OwnedItem(now.UtcDateTime, true, Bamboo.ItemId));
-        Assert.Equal(0u, missed.Observe(true, 3).OwnedItem(now.UtcDateTime, true, null));
+        Assert.Equal(0u, missed.Observe(true, 3, now.UtcDateTime).OwnedItem(now.UtcDateTime, true, null));
 
         var bags = new LogBagItem[LogOutputLedger.Slots];
         var ledger = new LogOutputLedger();
@@ -83,6 +83,82 @@ public class GatheringVisitTests
         ledger.Observe(bags, now.AddSeconds(3));
         Assert.Equal(0, ledger.InBags(Bamboo.ItemId, false));
         Assert.Null(ledger.Next(_ => 0));
+    }
+
+    /// <summary>
+    /// Plays one swing of the run, and what follows, an event every 100 ms, as a run sees it: the bags are read first in each frame, then the
+    /// gathering window. "swing" and "end" are the gathering action, "left" one attempt less, "credit" the log's entry (the run turns to
+    /// the next item), "wait" half a second. Returns the run's units and whether its stack could be sold.
+    /// </summary>
+    private static (int Units, bool Saleable) Play(string events, int owned = 0)
+    {
+        const int attempts = 4;
+        var now = DateTimeOffset.UnixEpoch;
+        var click = new GatheringClick(Orange.ItemId, now.UtcDateTime.AddSeconds(3), attempts);
+        var bags = new LogBagItem[LogOutputLedger.Slots];
+        if (owned > 0) bags[0] = new(Orange.ItemId, false, owned);
+        var ledger = new LogOutputLedger();
+        ledger.Observe(bags, now);
+        var (executing, left, gained) = (false, attempts, false);
+        uint? followUp = null;
+        LogOutputAction? Claim() => !gained && click.OwnedItem(now.UtcDateTime, true, followUp) == Orange.ItemId ? LogOutputAction.Gather : null;
+        foreach (var what in events.Split(' '))
+        {
+            now = now.AddMilliseconds(100);
+            if (what == "swing") executing = true;
+            if (what == "end") executing = false;
+            if (what == "left") left--;
+            if (what == "credit") followUp = Bamboo.ItemId;
+            if (what == "wait") now = now.AddMilliseconds(400);
+            if (what == "message") ledger.Produced(Orange.ItemId, false, 1, now, action: LogOutputAction.Gather, ownsAction: Claim() != null);
+            if (what == "gain") bags[0] = new(Orange.ItemId, false, bags[0].Quantity + 1);
+            ledger.Observe(bags, now, _ => Claim());
+            if (what == "gain")
+            {
+                ledger.BagIncrease(0, Orange.ItemId, false, 1, now, Claim());
+                gained |= Claim() != null;
+            }
+            click = click.Observe(executing, left, now.UtcDateTime);
+        }
+        ledger.Observe(bags, now.AddSeconds(5));
+        return (ledger.InBags(Orange.ItemId, false), ledger.Next(_ => 0) != null);
+    }
+
+    [Theory]
+    [InlineData("swing gain message left end")]
+    [InlineData("swing left gain message end")]
+    [InlineData("swing left message gain end")]
+    [InlineData("swing left end gain message")]
+    [InlineData("swing end left gain message")]
+    [InlineData("swing end message left gain")]
+    [InlineData("swing end left wait gain message")]
+    public void The_yield_of_the_runs_own_swing_is_the_runs_in_whatever_order_the_game_shows_it(string events)
+    {
+        Assert.Equal((1, true), Play(events));
+        Assert.Equal((1, false), Play(events, owned: 5)); // a stack shared with the player's own stays
+    }
+
+    [Theory]
+    // By hand after a miss, as soon as the game allows it or later.
+    [InlineData("swing left end swing gain message left", 0)]
+    [InlineData("swing end left swing message gain left", 0)]
+    [InlineData("swing left end swing wait gain message", 0)]
+    [InlineData("swing left left gain message", 0)]
+    [InlineData("swing left wait wait gain message", 0)]
+    [InlineData("swing end wait wait left gain message", 0)]
+    // By hand after the run's own yield. At most that one is the run's, and the stack isn't sold.
+    [InlineData("swing left gain message end swing gain message", 1)]
+    [InlineData("swing left gain message end wait wait wait wait wait swing gain message", 1)]
+    // The log's credit came first. The run has turned to the next item, and this yield is left to the player.
+    [InlineData("swing left credit gain message", 0)]
+    public void Nothing_gathered_by_hand_can_be_sold(string events, int most)
+    {
+        foreach (var owned in new[] { 0, 5 })
+        {
+            var (units, saleable) = Play(events, owned);
+            Assert.InRange(units, 0, most);
+            Assert.False(saleable);
+        }
     }
 
     [Theory]

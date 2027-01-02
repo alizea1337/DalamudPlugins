@@ -220,7 +220,7 @@ internal sealed unsafe class Gatherer
     {
         if (!lastClick.Watching || ClickedItem == 0) return;
         lastClick = lastClick.Observe(Services.Condition[ConditionFlag.ExecutingGatheringAction],
-            OnNode ? GatheringWindow.Open()?.Integrity : null);
+            OnNode ? GatheringWindow.Open()?.Integrity : null, DateTime.UtcNow);
     }
 
     // The notebook can credit a completed swing after its output claim has ended.
