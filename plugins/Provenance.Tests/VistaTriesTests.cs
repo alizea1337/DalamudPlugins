@@ -62,6 +62,41 @@ public class VistaTriesTests
             Order(new(dives: false, lands: true, walksIn: true), TryEnd.CantStand, TryEnd.CantStand));
 
     [Fact]
+    public void A_zone_without_a_map_is_waited_for_once()
+        => Assert.Equal([VistaTry.Inside], Order(Flown(), TryEnd.NoMap));
+
+    [Theory]
+    // No way there in the map, for good: the next landing is asked for.
+    [InlineData(false, false, false, false, true, true, TryEnd.Refused)]
+    // The map never came in the trip's whole wait.
+    [InlineData(true, false, false, false, false, true, TryEnd.NoMap)]
+    // For now, not for good: a passing reason, one that can be asked again, no flying right now, or a way there and no take-off.
+    [InlineData(false, false, false, true, true, true, TryEnd.NotReady)]
+    [InlineData(false, false, false, false, false, true, TryEnd.NotReady)]
+    [InlineData(false, false, false, false, true, false, TryEnd.NotReady)]
+    [InlineData(false, true, false, false, true, true, TryEnd.NotReady)]
+    [InlineData(false, true, true, false, true, true, TryEnd.Moved)]
+    public void How_a_failed_trip_ended_is_read_from_what_it_did(bool noMap, bool hadAWay, bool moved, bool passing, bool lasting, bool mayFly, TryEnd end)
+        => Assert.Equal(end, VistaTries.Ended(noMap, hadAWay, moved, passing, lasting, mayFly));
+
+    [Theory]
+    [InlineData(VisitEnd.CantDismount, 0, true)]
+    [InlineData(VisitEnd.EmoteRefused, 0, true)]
+    [InlineData(VisitEnd.EmoteRefused, 1, false)]
+    [InlineData(VisitEnd.NotRecorded, 2, false)]
+    [InlineData(VisitEnd.Recorded, 1, false)]
+    public void A_landing_the_visit_can_do_nothing_with_goes_on_to_the_ordinary_trip(VisitEnd end, int presses, bool next)
+    {
+        var tries = Flown();
+        Assert.Equal(next ? TryEnd.CantStand : null, tries.AfterVisit(end, presses));
+        Assert.Equal(TryEnd.CantStand, tries.AfterVisit(VisitEnd.CantStand, presses));
+        // Where the ordinary trip ended, those are the vista's end, as ever.
+        var trip = new VistaTries(dives: false, lands: true, walksIn: true);
+        Assert.Null(trip.AfterVisit(end, presses));
+        Assert.Equal(TryEnd.CantStand, trip.AfterVisit(VisitEnd.CantStand, presses));
+    }
+
+    [Fact]
     public void A_vista_nothing_may_land_at_gets_the_ordinary_trip_alone()
         => Assert.Equal([VistaTry.Trip], Order(new(dives: false, lands: false, walksIn: false), TryEnd.CantStand));
 

@@ -1743,6 +1743,7 @@ public sealed partial class Trip
         {
             // Landing elsewhere is no use for a spot on a plank: the trip ends with the mount still up.
             LandingRefused = true;
+            refusedLanding = spot;
             Fail(L($"Couldn't land at {NavText.Where(spot)}"));
             return TripOrder.Still();
         }

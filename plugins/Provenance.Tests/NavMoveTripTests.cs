@@ -2348,6 +2348,7 @@ public class NavMoveTripTests
         sim.Run(trip, 60, t => t.Phase == TripPhase.Replanning || t.Over);
         Assert.Equal(TripPhase.Failed, trip.Phase);
         Assert.True(trip.LandingRefused);
+        Assert.Equal(spot, trip.RefusedLanding);
         Assert.Equal(2, sim.Presses.Count(p => p == TripPress.Dismount));
     }
 

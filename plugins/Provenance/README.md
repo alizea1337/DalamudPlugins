@@ -253,7 +253,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   then prepares missing items. It pauses before a reward would exceed the seal cap.
   With *Hand in what fits*, it first hands in other ready items whose rewards still fit.
 - **Sightseeing Log** (*Expeditions*) shows missing and recorded vistas and forecasts time and weather.
-  Travel takes you close. Make the final jumps and use the emote yourself.
+  Travel takes you to the vista. With *Use the emote at the vista* on, Provenance steps or lands inside
+  its area and uses the emote when the time and weather fit; jump puzzles stay with you.
 - **Custom Deliveries** (*Expeditions*): the week's custom deliveries for crafted and gathered requests,
   planned, made and handed in. The page shows the deliveries left of the 12 a week and when they reset, the
   bonus requests, and each client's level, this week's requests and what the next level brings; a locked

@@ -43,8 +43,12 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     private bool climbed;
     /// <summary>The way this vista is tried now, and the ones left after it.</summary>
     private VistaTries tries = new(dives: false, lands: false, walksIn: false);
-    /// <summary>The try under way has a way there, so its failure is no refusal by the map any more.</summary>
-    private bool setOff;
+    /// <summary>The try under way was given a way there, where the character stood then, and whether it has taken off or gone some yalms since.</summary>
+    private bool hadAWay, moved;
+    private Vector3 wayFrom;
+    private bool wayFromTheAir;
+    /// <summary>The trip is waiting for the zone's map.</summary>
+    private bool awaitingMap;
     /// <summary>The walk to a vista close by, worked out beside the game before the first try is chosen; null when there is none to wait for.</summary>
     private Task<List<Vector3>>? walkIn;
     private DateTime walkInUntil;
@@ -373,7 +377,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         }
         trip.Tick();
         var there = Services.ClientState.TerritoryType == spot.Territory;
-        setOff |= there && trip.Current == Travel.State.Walking && Navigator.Busy && !Navigator.Pathfinding;
+        if (there) FollowTheTry();
         if (!trip.Done)
         {
             Status = trip.Status;
@@ -413,9 +417,9 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     /// The try under way sets out. The ordinary trip goes to the game's Level point with a little room to stop, never a guessed landing or a
     /// jump; the landings come down strictly inside the area or on the point itself, or not at all.
     /// </summary>
-    private void SetOut(Vista spot)
+    private void SetOut(Vista spot, bool next = false)
     {
-        setOff = false;
+        hadAWay = moved = awaitingMap = false;
         var p = spot.Position;
         var at = new Vector2(p.X, p.Z);
         switch (tries.Now)
@@ -432,9 +436,21 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
                 trip.GoTo(spot.Name, spot.Territory, at, LandOnSpotWithin, () => p, p.Y, useSavedLanding: false, landOnGoal: true);
                 break;
             default:
-                trip.GoTo(spot.Name, spot.Territory, at, 5, null, p.Y, useSavedLanding: false);
+                // After a landing the game refused the mount still hovers over it, often within reach of the point: not there yet.
+                trip.GoTo(spot.Name, spot.Territory, at, 5, null, p.Y, useSavedLanding: false, downFirst: next);
                 break;
         }
+    }
+
+    /// <summary>What the try under way has come to so far, read each frame it runs in the vista's zone.</summary>
+    private void FollowTheTry()
+    {
+        if (!trip.Done) awaitingMap = trip.Current == Travel.State.WaitingForMap;
+        if (moved || Services.Objects.LocalPlayer is not { } me) return;
+        var inFlight = Services.Condition[ConditionFlag.InFlight];
+        if (!hadAWay && trip.Current == Travel.State.Walking && Navigator.Busy && !Navigator.Pathfinding)
+            (hadAWay, wayFrom, wayFromTheAir) = (true, me.Position, inFlight);
+        moved = hadAWay && (inFlight && !wayFromTheAir || Vector3.Distance(me.Position, wayFrom) > MovedFrom);
     }
 
     /// <summary>The next way to the vista after this one ended, if there is one left (<see cref="VistaTries"/>); it sets out at once.</summary>
@@ -445,17 +461,15 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         Note($"vista {spot.Id}: {tried} ended ({end}): {why}; next: {tries.Now}");
         pressedBefore = visit?.Presses ?? pressedBefore;
         visit = null;
-        SetOut(spot);
+        SetOut(spot, next: true);
         return true;
     }
 
     /// <summary>A failed trip in the vista's zone: refused by the map before anything moved, for a reason that passes, or on its way.</summary>
-    private TryEnd HowItEnded() => setOff ? TryEnd.Moved
-        : trip.PassingRefusal || Navigator.Failure is not { Retryable: false } || !Travel.MayFlyHere() ? TryEnd.NotReady
-        : TryEnd.Refused;
+    private TryEnd HowItEnded() => VistaTries.Ended(awaitingMap, hadAWay, moved, trip.PassingRefusal, Navigator.Failure is { Retryable: false }, Travel.MayFlyHere());
 
-    /// <summary>A flight of this try ended on the ground beside the area, near enough to step in.</summary>
-    private bool CameDownBeside(Vista spot) => tries.Now is VistaTry.Inside or VistaTry.OnPoint && setOff
+    /// <summary>A flight of this try ended on the ground in or beside the area, near enough to step in.</summary>
+    private bool CameDownBeside(Vista spot) => tries.Now is VistaTry.Inside or VistaTry.OnPoint or VistaTry.OnPointAfter && moved
         && !trip.StoppedByPlayer && !trip.SteeringConflict && !Services.Condition[ConditionFlag.InFlight]
         && Services.Objects.LocalPlayer is { } me && VistaTries.StepsIn(spot.Volume, me.Position);
 
@@ -754,6 +768,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         var end = visit.End;
         Note($"vista {spot.Id}: visit ended {end} after {visit.Presses} presses"
             + (end is VisitEnd.CantStand && Navigator.Failure is { } failure ? $"; the last walk: {failure.Text}" : ""));
+        if (tries.AfterVisit(end, visit.Presses) is { } tried && TryNext(spot, tried, $"the visit ended {end}")) return;
         switch (end)
         {
             case VisitEnd.Recorded:
@@ -761,8 +776,6 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
                 break;
             case VisitEnd.CantStand when route == null && JumpRoutes.NeedsPuzzle(spot.Id):
                 Done(PuzzleLeftToYou(spot), true);
-                break;
-            case VisitEnd.CantStand when TryNext(spot, TryEnd.CantStand, "couldn't step into the spot"):
                 break;
             case VisitEnd.CantStand:
                 Done(L($"Couldn't step into the spot for {spot.Name}. Finish it yourself: stand right at the vista and use {spot.Emote}."), true);
@@ -784,6 +797,9 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
 
     /// <summary>The landing on the spot ends this near its Level point (inside a plank about two yalms wide).</summary>
     private const float LandOnSpotWithin = Core.Logic.Nav.Move.Trip.LandOnGoalNear;
+
+    /// <summary>A try has moved the character once it is this far from where its way began, in yalms.</summary>
+    private const float MovedFrom = 3f;
 
     /// <summary>Arriving farther than this from the Level point, and well above or below it, the trip ended on other ground than the spot's.</summary>
     private const float OffMapAfter = 30f;

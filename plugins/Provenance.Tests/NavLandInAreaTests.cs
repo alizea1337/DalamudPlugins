@@ -257,4 +257,66 @@ public class NavLandInAreaTests
         Assert.InRange(landing.Y, 19.5f, 20.5f);
         Assert.Null(maps.GroundUnder(landing + new Vector3(0, 2, 0), 4).Value);
     }
+
+    private static LoadedTripMaps Real(ZoneScene.Builder builder, out GroundMap ground)
+    {
+        var scene = builder.Build();
+        var settings = GroundSettings.Game;
+        ground = new GroundMap(settings);
+        var tiles = new GroundTileBuilder(settings);
+        foreach (var tile in GroundTileBuilder.TilesToBuild(scene, settings)) ground.Add(tiles.Build(scene, tile));
+        return new LoadedTripMaps(ground, AirMapBuilder.Build(scene), ZoneFixes.Empty);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WithSomeoneOnANarrowPlankTheFlightStillComesDownOnThePlank(bool occupied)
+    {
+        // A plank too small for the ground map over a street twenty yalms down. To the flight map the free space beside it seems to stand
+        // on the plank's height too, a few yalms round.
+        var plank = new Vector3(14, 20, 0);
+        var maps = Real(new ZoneScene.Builder().Floor(-60, -60, 60, 60, 0).Block(new Vector3(13, 19.5f, -1), new Vector3(15, 20, 1)), out var ground);
+        using var owned = ground;
+        var r = new TripRequest(new Vector3(40, 0, 40), plank, 1, MayFly: true, MayMount: true, Mounted: true, Flying: false, Diving: false)
+            { LandIn = new LandingArea(plank, new Vector3(4, 1.5f, 4), 0, Cylinder: false), Occupied = occupied ? [plank] : [] };
+
+        var landing = Landed(Plan(maps, r, new TripVariation(1)));
+
+        Assert.InRange(landing.X, 13, 15);
+        Assert.InRange(landing.Z, -1, 1);
+    }
+
+    [Theory]
+    [InlineData(Surfaces.Water, -5f)]
+    [InlineData(Surfaces.Water | Surfaces.Switched, 2.2f)]
+    public void WaterTooShallowToDiveIntoOrOnlySwumOnIsNoFloorInTheRealMaps(ulong water, float bed)
+    {
+        // A dry ledge with the point under a roof, and water beside it inside the area: to the flight map its top is solid.
+        var point = new Vector3(0, 5, 0);
+        var maps = Real(new ZoneScene.Builder().Floor(-60, -60, 60, 60, 5, water).Floor(-60, -60, 60, 60, bed)
+            .Block(new Vector3(-3, 4, -3), new Vector3(3, 5.2f, 3)).Block(new Vector3(-5, 8, -5), new Vector3(5, 9, 5)), out var ground);
+        using var owned = ground;
+        var over = point + new Vector3(8, 3, 0);
+        Assert.NotNull(maps.AirNear(over, AirMode.Fly, over));
+        Assert.Null(maps.GroundUnder(over, 6).Value);
+        Assert.Null(maps.DiveSurface(over));
+        Assert.Null(maps.SolidUnder(over));
+
+        var plan = Plan(maps, new TripRequest(new Vector3(40, 5, 40), point, 1, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false)
+            { LandIn = new LandingArea(point, new Vector3(12, 2, 12), 0, Cylinder: false) });
+
+        Assert.NotNull(plan.Failure);
+        Assert.Empty(plan.Legs);
+    }
+
+    [Fact]
+    public void GroundTheMapKnowsComesBeforeAFloorOnlyTheFlightMapHas()
+    {
+        var maps = new Field { Ground = p => p.X >= 6 ? 10f : null, Solid = _ => 10f };
+        Assert.Equal(new Vector3(6, 10, 0), Landed(Plan(maps)));
+        // And is not waited for where no flight gets to it.
+        maps.Reaches = p => p.X < 6;
+        Assert.InRange(Landed(Plan(maps)).X, -0.01f, 0.01f);
+    }
 }

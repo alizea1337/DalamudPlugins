@@ -63,8 +63,8 @@ public interface ITripMaps
     NavAnswer<float?> GroundUnder(Vector3 point, float depth);
 
     /// <summary>
-    /// The floor the flight map itself has under a free point (a rock, a roof or an awning the ground map has no ground on; the top of
-    /// water too); null where it has none or there is no flight map.
+    /// The floor the flight map itself has under a free point (a rock, a roof or an awning the ground map has no ground on), which may
+    /// really lie a little to the side; null where it has none, where the ground map has the top of water there, or without a flight map.
     /// </summary>
     float? SolidUnder(Vector3 free) => null;
 

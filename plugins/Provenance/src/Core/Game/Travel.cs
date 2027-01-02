@@ -192,6 +192,8 @@ internal sealed unsafe partial class Travel
     private bool landOnGoal;
     /// <summary>A flight may land anywhere in this area (<see cref="GoTo"/>'s <c>landIn</c>); null for every other trip.</summary>
     private LandingArea? landIn;
+    /// <summary>In the air within reach isn't there before the trip has a way (<see cref="GoTo"/>'s <c>downFirst</c>).</summary>
+    private bool downFirst;
     private Func<Vector3?>? exact;
     private string what = "";
     private DateTime deadline;
@@ -612,6 +614,9 @@ internal sealed unsafe partial class Travel
     /// The trip ends by a flight that comes down anywhere in this area, the target inside it, and by nothing else
     /// (<see cref="TripRequest.LandIn"/>). Needs <paramref name="exactPosition"/>.
     /// </param>
+    /// <param name="downFirst">
+    /// The trip may set out hovering near the target, over a landing the game refused: it isn't there yet, and is given a way down first.
+    /// </param>
     /// <param name="walkRise">
     /// How far above or below the spot the walk counts as there (<see cref="Logic.Quests.StepPlan.WalkRise"/>: a quest's marked spot or area); 0, the
     /// navigator's usual. Not for a saved landing, which is walked to like any spot to stand on.
@@ -622,7 +627,7 @@ internal sealed unsafe partial class Travel
     /// answer pays for a teleport to it (<see cref="TeleportArrival"/>).
     /// </param>
     public void GoTo(string description, uint territoryId, Vector2 approximateXz, float withinYalms, Func<Vector3?>? exactPosition, float? height = null,
-        bool useAethernet = true, bool useSavedLanding = true, bool variedEnd = false, bool exactLanding = false, bool landOnGoal = false, LandingArea? landIn = null,
+        bool useAethernet = true, bool useSavedLanding = true, bool variedEnd = false, bool exactLanding = false, bool landOnGoal = false, LandingArea? landIn = null, bool downFirst = false,
         float walkRise = 0f, bool heightFromTable = false, bool fromArrival = false)
     {
         // A spot the player saved for this NPC: the trip ends there, at its height (walked to like any known spot).
@@ -654,6 +659,7 @@ internal sealed unsafe partial class Travel
         this.exactLanding = saved != null || exactLanding;
         this.landOnGoal = landOnGoal && saved == null && exactPosition != null;
         this.landIn = saved == null && exactPosition != null ? landIn : null;
+        this.downFirst = downFirst;
         spotWalkRise = saved == null ? walkRise : 0f;
         exact = exactPosition;
         stuckCount = ladderSkip = noLoadRetries = 0;
@@ -1756,7 +1762,8 @@ internal sealed unsafe partial class Travel
             return;
         }
         // Provenance's own trip to a varied spot inside the range walks on to it; then the game is asked whether it can interact.
-        if ((seen.HasValue || marker.HasValue) && TravelLeg.Arrives(me, target, range, arrivalRise, Navigator.ToEndSpot) && !ownLanding)
+        if ((seen.HasValue || marker.HasValue) && TravelLeg.Arrives(me, target, range, arrivalRise, Navigator.ToEndSpot) && !ownLanding
+            && TravelLeg.MayArrive(downFirst, Services.Condition[ConditionFlag.InFlight], walkingTo != null))
         {
             if (ArriveHere(me, target, seen, flat, $"arrived, {flat:0.0} yalms from the target")) return;
             // Walking on: within the trip's reach, not yet the game's (an NPC behind a counter).

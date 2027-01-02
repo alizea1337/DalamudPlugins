@@ -54,6 +54,17 @@ public class TravelLegTests
     }
 
     [Fact]
+    public void ATripThatHasToComeDownFirstIsNotThereWhileItHoversWithoutAWay()
+    {
+        // Over the landing the game refused, three yalms from the goal: for this trip the way down elsewhere comes first.
+        Assert.False(TravelLeg.MayArrive(downFirst: true, inFlight: true, hasAWay: false));
+        Assert.True(TravelLeg.MayArrive(downFirst: true, inFlight: true, hasAWay: true));
+        Assert.True(TravelLeg.MayArrive(downFirst: true, inFlight: false, hasAWay: false));
+        // Every other trip: as ever.
+        Assert.True(TravelLeg.MayArrive(downFirst: false, inFlight: true, hasAWay: false));
+    }
+
+    [Fact]
     public void AlternateLaunchWalkAllowsSixSecondsButEndsAsSoonAsNavigationStops()
     {
         var start = DateTime.UnixEpoch;

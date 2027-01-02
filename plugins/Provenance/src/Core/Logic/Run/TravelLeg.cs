@@ -195,6 +195,12 @@ internal sealed class TravelLeg(ulong? request = null)
         => !toEndSpot && InArrivalRange(me, target, range, maxRise);
 
     /// <summary>
+    /// Whether being near enough may count as arrived yet. A trip that has to come down first (<paramref name="downFirst"/>: the one before
+    /// it ended hovering over a landing the game refused) isn't there in the air until it was given a way, which brings it down elsewhere.
+    /// </summary>
+    public static bool MayArrive(bool downFirst, bool inFlight, bool hasAWay) => !downFirst || !inFlight || hasAWay;
+
+    /// <summary>
     /// A trip that may come down anywhere in an area (<see cref="TripRequest.LandIn"/>) has arrived once the character is down inside it,
     /// however far from the target itself: a walk on to the target could lead off the rock it landed on. Asked before the distance is.
     /// </summary>

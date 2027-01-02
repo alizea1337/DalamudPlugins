@@ -1912,6 +1912,29 @@ public class NavMoveDriverTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStrictLandingTheGameRefusedIsKeptAwayFromByTheOrdinaryTripAfterIt(bool onTheGoal)
+    {
+        // A vista's flight into its area, or onto its point, refused twice: the ordinary trip that follows lands elsewhere at once.
+        var (goal, spot) = (new Vector3(0, 0, 50), onTheGoal ? new Vector3(0, 0, 50) : new Vector3(3, 0, 50));
+        var over = spot + new Vector3(0, TripPlanner.Hover, 0);
+        var driver = new TripDriver();
+        var strict = new TripRequest(over, goal, 1, true, true, true, true, false) { LandOnGoal = onTheGoal };
+        if (!onTheGoal) strict = strict with { LandIn = new LandingArea(goal, new Vector3(6, 2, 6), 0, Cylinder: false) };
+        driver.Go(strict, Zone, 0);
+        driver.Planned(new TripPlan([new TripLeg(LegKind.Fly, [over, over], AirMode.Fly, Land: true)], false, "", null), 0);
+        var t = 0.0;
+        for (; t < 60 && driver.Busy; t += Frame)
+            driver.Tick(new NavWorld(new TripSense(t, over, 0, Mounted: true, Flying: true, Diving: false, Busy: false), Zone));
+        Assert.True(driver.Failure!.LandingRefused, driver.Failure.Text);
+
+        driver.Go(new TripRequest(over, goal, 4, true, true, true, true, false), Zone, t);
+
+        Assert.Equal(spot, driver.Trip!.Variation.RefusedBefore);
+    }
+
+    [Theory]
     [InlineData(6)]
     [InlineData(11)]
     [InlineData(25)]

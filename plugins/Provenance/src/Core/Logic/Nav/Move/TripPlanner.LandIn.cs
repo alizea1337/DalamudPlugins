@@ -35,61 +35,70 @@ public static partial class TripPlanner
         return null;
     }
 
+    /// <summary>This many more places are flown to where only the flight map has a floor, after those the ground map knows.</summary>
+    private const int UnsureChecks = 2;
+
     /// <summary>
-    /// The flight to the best landing in the area: good ones first, then those better left, then tight ones (the rules of
-    /// <see cref="FinishRoomy"/>), each time the nearest to the goal first. At most <see cref="LandingChecks"/> of them are flown to. A landing
-    /// refused before stays barred, even where that leaves none: the caller has other ways to come to the spot.
+    /// The flight to the best landing in the area: on ground the ground map knows first, then on a floor only the flight map has, each time good
+    /// ones first, then those better left, then tight ones (the rules of <see cref="FinishRoomy"/>), the nearest to the goal first. The flight
+    /// map's floor may really lie a little to the side, so there nobody standing at the goal moves the landing away from it: the goal is the one
+    /// place sure to have a floor. At most <see cref="LandingChecks"/> of them are flown to (<see cref="UnsureChecks"/> more for those). A
+    /// landing refused before stays barred, even where that leaves none: the caller has other ways to come to the spot.
     /// </summary>
     private static (TripPlan Plan, FlightMade? Made) FlownInto(ITripMaps maps, TripRequest r, LandingArea area, Vector3 start, AirMode mode, Vector3 ground,
         CancellationToken cancel, Turns turns, TripVariation variation, TripTimeModel model)
     {
         var places = new AreaPlaces(maps, r, area, start, mode);
         var flown = new List<Vector3>();
-        var leave = variation.Exact ? null : r;
-        LandingRule[] rules = [new(tight: false, leave, clearBeside: true), new(tight: false, leave), new(tight: false), new(tight: true)];
-        foreach (var rule in rules)
-            foreach (var (free, landing) in places.All())
+        static LandingRule[] Rules(TripRequest? leave) => [new(tight: false, leave, clearBeside: true), new(tight: false, leave), new(tight: false), new(tight: true)];
+        var (sure, unsure) = variation.Exact ? (Rules(null), Rules(null)) : (Rules(r), Rules(r with { Occupied = [] }));
+        foreach (var (rule, known) in sure.Select(s => (s, true)).Concat(unsure.Select(u => (u, false))))
+            foreach (var (free, landing, mapped) in places.All())
             {
                 cancel.ThrowIfCancellationRequested();
-                if (flown.Exists(f => SameLanding(f, landing)) || !rule.Allows(maps, free, landing, variation)) continue;
+                if (flown.Count == (known ? LandingChecks : LandingChecks + UnsureChecks)) break;
+                if (mapped != known || flown.Exists(f => SameLanding(f, landing)) || !rule.Allows(maps, free, landing, variation)) continue;
                 flown.Add(landing);
                 var (path, takeOff) = mode == AirMode.Fly ? TakeOffTowards(maps, r, start, free, model, variation, cancel) : (null, new Departure([r.From], null));
                 path = Straighter(maps, r, path ?? maps.Fly(start, free, mode, cancel), takeOff);
                 if (path.Complete && InArea(maps, r, area, path, mode, turns, takeOff) is { } plan) return (plan, new FlightMade(start, free, mode, ground, path));
-                if (flown.Count == LandingChecks) return (MapFailure(NoLandingInArea, needsTiles: false, goalSide: false), null);
             }
         return (places.Unbuilt ? NotAnswered(NavStatus.NotReady, L("the ground where the flight lands")) : MapFailure(NoLandingInArea, needsTiles: false, goalSide: false), null);
     }
 
     /// <summary>The flight comes down under its own end, which was chosen for it; null where no floor well inside the area lies there.</summary>
     private static TripPlan? InArea(ITripMaps maps, TripRequest r, LandingArea area, AirPath air, AirMode mode, Turns turns, Departure takeOff)
-        => air.Points[^1] is { Medium: AirMedium.Air } end && FloorIn(maps, area, end.Position).Value is { } landing
+        => air.Points[^1] is { Medium: AirMedium.Air } end && FloorIn(maps, area, end.Position).Value is { At: var landing }
             ? new TripPlan(new[] { Along(air, mode, landing, turns, takeOff) }, !r.Mounted, "", null) : null;
 
-    /// <summary>The floor straight under a free point, where it lies well inside the area: the ground map's, else the one only the flight map has.</summary>
-    private static NavAnswer<Vector3?> FloorIn(ITripMaps maps, LandingArea area, Vector3 free)
+    /// <summary>
+    /// The floor straight under a free point, where it lies well inside the area, and whether the ground map knows it; else it is one only the
+    /// flight map has.
+    /// </summary>
+    private static NavAnswer<(Vector3 At, bool Mapped)?> FloorIn(ITripMaps maps, LandingArea area, Vector3 free)
     {
         var below = maps.GroundUnder(free, LandDepth);
         if (!below.IsReady) return new(below.Status, null);
-        // Over water the flight map's floor is its surface.
+        // The top of water is no floor: neither where one can dive in, nor where one only swims (SolidUnder leaves that out).
         var floor = below.Value ?? (maps.DiveSurface(free) == null ? maps.SolidUnder(free) : null);
         if (floor is not { } y || free.Y - y > LandDepth) return new(NavStatus.Ready, null);
         var landing = new Vector3(free.X, y, free.Z);
         var margin = MathF.Min(AreaMargin, area.Narrowest / 3);
-        return new(NavStatus.Ready, area.HorizontalMargin(landing) >= margin && area.VerticalMargin(landing) >= margin ? landing : null);
+        return new(NavStatus.Ready, area.HorizontalMargin(landing) >= margin && area.VerticalMargin(landing) >= margin ? (landing, below.Value != null) : null);
     }
 
     /// <summary>The places in an area a flight can come down on, the nearest to the goal first, each looked at once however often they are gone through.</summary>
     private sealed class AreaPlaces(ITripMaps maps, TripRequest r, LandingArea area, Vector3 start, AirMode mode)
     {
-        private readonly List<(Vector3 Free, Vector3 Landing)> found = [];
+        private readonly List<(Vector3 Free, Vector3 Landing, bool Mapped)> found = [];
         private readonly HashSet<Vector3> seen = [];
         private IEnumerator<Vector3>? grid;
 
         /// <summary>The ground under one of them isn't built yet.</summary>
         public bool Unbuilt { get; private set; }
 
-        public IEnumerable<(Vector3 Free, Vector3 Landing)> All()
+        /// <summary>Each with whether the ground map knows its floor.</summary>
+        public IEnumerable<(Vector3 Free, Vector3 Landing, bool Mapped)> All()
         {
             for (var i = 0; ; i++)
             {
@@ -108,7 +117,7 @@ public static partial class TripPlanner
             if (maps.AirNear(at, mode, start) is not { } free || Flat(free, at) > AreaAcross || !seen.Add(free)) return true;
             var floor = FloorIn(maps, area, free);
             if (!floor.IsReady) Unbuilt = true;
-            else if (floor.Value is { } landing) found.Add((free, landing));
+            else if (floor.Value is var (landing, mapped)) found.Add((free, landing, mapped));
             return true;
         }
 

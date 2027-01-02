@@ -22,8 +22,10 @@ public enum TryEnd
 {
     /// <summary>The map has no such way: nothing moved.</summary>
     Refused,
-    /// <summary>The map couldn't be asked within the trip's wait (still being built), or the character can't fly right now: nothing moved.</summary>
+    /// <summary>For now, not for good: the map couldn't be asked yet, the character can't fly right now, or it never took off. Nothing moved.</summary>
     NotReady,
+    /// <summary>The zone's map didn't come in the trip's whole wait: every other way would wait as long for it again.</summary>
+    NoMap,
     /// <summary>The trip failed on its way.</summary>
     Moved,
     /// <summary>The trip ended, but the character doesn't stand in the spot and couldn't step into it.</summary>
@@ -52,6 +54,7 @@ public sealed class VistaTries(bool dives, bool lands, bool walksIn)
     {
         VistaTry? next = Now switch
         {
+            _ when end == TryEnd.NoMap => null,
             VistaTry.Dive when end != TryEnd.CantStand => VistaTry.Trip,
             VistaTry.Inside => end == TryEnd.Refused ? VistaTry.OnPoint : VistaTry.Trip,
             VistaTry.OnPoint => VistaTry.Trip,
@@ -63,6 +66,27 @@ public sealed class VistaTries(bool dives, bool lands, bool walksIn)
         Now = to;
         return true;
     }
+
+    /// <summary>How a trip that failed in the vista's zone ended.</summary>
+    /// <param name="noMap">It failed still waiting for the zone's map.</param>
+    /// <param name="hadAWay">The map gave it a way there.</param>
+    /// <param name="moved">It took off or was some yalms on its way.</param>
+    /// <param name="passing">It failed for a reason that passes.</param>
+    /// <param name="lasting">The map's answer stays the same when asked again.</param>
+    public static TryEnd Ended(bool noMap, bool hadAWay, bool moved, bool passing, bool lasting, bool mayFly)
+        => noMap ? TryEnd.NoMap : moved ? TryEnd.Moved : hadAWay || passing || !lasting || !mayFly ? TryEnd.NotReady : TryEnd.Refused;
+
+    /// <summary>
+    /// What a visit's end says about the try that led to it; null: it is the vista's end. Where a flight came down on a floor that is no good
+    /// (the character can't get off the mount there, or the game lets it use no emote), the ordinary trip may still do better.
+    /// </summary>
+    /// <param name="presses">How often the emote was used at this vista so far.</param>
+    public TryEnd? AfterVisit(VisitEnd end, int presses) => end switch
+    {
+        VisitEnd.CantStand => TryEnd.CantStand,
+        VisitEnd.CantDismount or VisitEnd.EmoteRefused when presses == 0 && Now is VistaTry.Inside or VistaTry.OnPoint => TryEnd.CantStand,
+        _ => null,
+    };
 
     /// <summary>
     /// A landing that came down just outside the area, at a height inside it: the visit's short walk leads in. A flight plans as little

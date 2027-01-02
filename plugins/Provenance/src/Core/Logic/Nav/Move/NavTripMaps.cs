@@ -247,7 +247,9 @@ public sealed class NavTripMaps : ITripMaps
 
     public Vector3? DiveSurface(Vector3 free) => maps.AirFor(trip)?.DiveSurface(free);
 
-    public float? SolidUnder(Vector3 free) => maps.AirFor(trip)?.FloorUnder(free);
+    public float? SolidUnder(Vector3 free)
+        => maps.AirFor(trip)?.SolidUnder(free) is { } floor && (maps.HeightAt(free.X, free.Z, floor, FloorSlack).Value == null
+            || maps.HeightAt(free.X, free.Z, floor, FloorSlack, walkOnly: true).Value != null) ? floor : null;
 
     public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from)
         => maps.AirFor(trip) is { } air && air.Snap(point, mode, from, out var free) ? free : null;

@@ -214,9 +214,16 @@ public sealed partial class AirMap
     /// from the point nothing is in the way until just over it. Null when the point isn't in free space or nothing
     /// closes its free space from below.
     /// </summary>
-    public float? FloorUnder(Vector3 point)
+    public float? FloorUnder(Vector3 point) => FloorOf(Locate(point, AirMode.Either));
+
+    /// <summary>
+    /// <see cref="FloorUnder"/> as near as the map knows it: from the small column over the point where there is one. A column's floor is the
+    /// highest thing in it and those round it, so it may lie a few yalms to the side; a small column's at most about a yalm and a half.
+    /// </summary>
+    public float? SolidUnder(Vector3 point) => LocateFine(point) is >= 0 and var small ? FloorOf(small) : FloorUnder(point);
+
+    private float? FloorOf(int place)
     {
-        var place = Locate(point, AirMode.Either);
         if (place < 0 || (IsFine(place) ? Fine!.Low[place - Low.Length] == 0 : (Info[place] & OpenBelowBit) != 0)) return null;
         return LowOf(place) - (IsFine(place) ? Settings.FineMargin : Settings.Margin);
     }
