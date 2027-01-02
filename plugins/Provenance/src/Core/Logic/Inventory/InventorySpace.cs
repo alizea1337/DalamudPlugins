@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
@@ -34,6 +33,15 @@ internal readonly record struct MaterialStack(int Total, int Hq, int Limit, int 
     }
 
     public int Room(bool high) => (Limit - (high ? Hq : Total - Hq) % Limit) % Limit;
+
+    /// <summary>Before a quality split is known, an intermediate choice can leave both stacks partly full.</summary>
+    public int GuaranteedRelease(int used)
+    {
+        if (Limit <= 0 || used <= 0 || used > Available) return 0;
+        var leastNq = Math.Max(0, used - UsableHq);
+        var mostNq = Math.Min(used, UsableNq);
+        return mostNq - leastNq > 1 ? 0 : Released(used);
+    }
 }
 
 internal static class InventorySpace
@@ -54,25 +62,52 @@ internal static class InventorySpace
         => remaining > 0 && !Items.IsCrystal(target.ItemId) &&
             (target.Supply is Supply.Fish or Supply.Reduce || held.Limit <= 1 || remaining > held.Room(false));
 
+    private static bool FitsExisting(RecipeInfo recipe, MaterialStack output)
+        => output.Room(false) >= recipe.Yield && (!recipe.CanHq || output.Room(true) >= recipe.Yield);
+
     public static bool OutputFits(RecipeInfo recipe, MaterialStack output, int free, int reserve)
         => output.Limit > 1 && recipe.Yield > 0 && recipe.Yield <= output.Limit && free > reserve
-            && (free - reserve > 1 || output.Room(false) >= recipe.Yield && (!recipe.CanHq || output.Room(true) >= recipe.Yield));
+            && (free - reserve > 1 || FitsExisting(recipe, output));
+
+    // Repeated rows spend a single stock balance and can only empty it once.
+    private static Dictionary<uint, int>? Inputs(RecipeInfo recipe)
+    {
+        var amounts = new Dictionary<uint, int>();
+        foreach (var input in recipe.Ingredients)
+        {
+            var before = amounts.GetValueOrDefault(input.ItemId);
+            if (input.Amount <= 0 || input.Amount > int.MaxValue - before || input.ItemId == recipe.ItemId) return null;
+            amounts[input.ItemId] = before + input.Amount;
+        }
+        return amounts;
+    }
+
+    /// <summary>Minimum net gain for one synthesis, before any choice of materials or result quality.</summary>
+    public static int Gain(RecipeInfo recipe, int free, int reserve, Func<uint, MaterialStack> stack)
+    {
+        var output = stack(recipe.ItemId);
+        if (!OutputFits(recipe, output, free, reserve) || Inputs(recipe) is not { } inputs) return 0;
+        var gain = FitsExisting(recipe, output) ? 0 : -1;
+        foreach (var (id, amount) in inputs)
+        {
+            var held = stack(id);
+            if (held.Limit <= 0 || amount > held.Available) return 0;
+            if (!Items.IsCrystal(id)) gain += held.GuaranteedRelease(amount);
+        }
+        return Math.Max(0, gain);
+    }
 
     /// <summary>Up to one stack of an already queued recipe. Only confirmed crafts count against the order.</summary>
     public static int Batch(RecipeInfo recipe, int remaining, int free, int reserve, Func<uint, MaterialStack> stack)
     {
         var output = stack(recipe.ItemId);
-        if (!OutputFits(recipe, output, free, reserve)) return 0;
-        // Ingredient rows that refer to the same item share one stock balance and can free it only once.
-        if (recipe.Ingredients.Any(i => i.Amount <= 0)) return 0;
-        var inputs = recipe.Ingredients.GroupBy(i => i.ItemId)
-            .Select(g => new Ingredient(g.Key, g.Sum(i => i.Amount))).ToArray();
+        if (!OutputFits(recipe, output, free, reserve) || Inputs(recipe) is not { } inputs) return 0;
         var crafts = Math.Min(remaining, output.Limit / recipe.Yield);
-        foreach (var input in inputs)
+        foreach (var (id, amount) in inputs)
         {
-            var held = stack(input.ItemId);
+            var held = stack(id);
             if (held.Limit <= 0) return 0;
-            crafts = Math.Min(crafts, held.Available / input.Amount);
+            crafts = Math.Min(crafts, held.Available / amount);
         }
         if (crafts <= 0) return 0;
 
@@ -88,9 +123,9 @@ internal static class InventorySpace
         int Released(int count)
         {
             var released = 0;
-            foreach (var input in inputs)
-                if (!Items.IsCrystal(input.ItemId))
-                    released += stack(input.ItemId).Released(input.Amount * count);
+            foreach (var (id, amount) in inputs)
+                if (!Items.IsCrystal(id))
+                    released += stack(id).Released(amount * count);
             return released;
         }
     }

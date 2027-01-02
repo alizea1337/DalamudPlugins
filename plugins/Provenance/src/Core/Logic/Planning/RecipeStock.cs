@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Inventory;
 
 namespace Provenance.Core.Logic.Planning;
 
@@ -14,6 +15,7 @@ internal sealed class RecipeStock
     private readonly HashSet<uint> completed = [];
     private IReadOnlyDictionary<uint, int>? withdrawals;
     private IReadOnlyDictionary<uint, int> Bags { get; set; }
+    private IReadOnlyDictionary<uint, int>? bagHq;
     public IReadOnlySet<uint> Completed => completed;
     public int OnHand(uint item) => OnHand(item, Bags);
     private int OnHand(uint item, IReadOnlyDictionary<uint, int> bags)
@@ -26,8 +28,10 @@ internal sealed class RecipeStock
     /// <param name="starting">With inventory counting off: the player's own items (<see cref="StartingBags"/>); null: all that is in the bags now.</param>
     /// <param name="startingHq">The high-quality part of <paramref name="starting"/>.</param>
     public RecipeStock(IReadOnlyDictionary<uint, int> bags, bool countInventory, IReadOnlyDictionary<uint, int>? retainers,
-        IReadOnlyDictionary<uint, int>? held = null, IReadOnlyDictionary<uint, int>? starting = null, IReadOnlyDictionary<uint, int>? startingHq = null)
+        IReadOnlyDictionary<uint, int>? held = null, IReadOnlyDictionary<uint, int>? starting = null, IReadOnlyDictionary<uint, int>? startingHq = null,
+        IReadOnlyDictionary<uint, int>? bagHq = null)
     {
+        this.bagHq = bagHq;
         excludedHq = startingHq;
         Bags = bags;
         this.held = held is { Count: > 0 } ? held : null;
@@ -73,10 +77,24 @@ internal sealed class RecipeStock
     /// <summary>Exchange rounds can precede the retainer visit. Once that visit ends, never add the cache back.</summary>
     public IReadOnlyDictionary<uint, int> Refresh(IReadOnlyDictionary<uint, int> bags, bool afterRetainers)
     {
+        bagHq = null;
         Bags = bags;
         if (afterRetainers) withdrawals = null;
         Available = Count();
         return Available;
+    }
+
+    /// <summary>Only a fresh bag snapshot can promise space. Never count stock at a bell or assume which quality is reserved.</summary>
+    public int SpaceGain(RecipeInfo recipe, int free, int reserve, System.Func<uint, int> limit)
+    {
+        if (bagHq == null || recipe.Ingredients.Any(i => OnHand(i.ItemId) != Bags.GetValueOrDefault(i.ItemId))) return 0;
+        MaterialStack Stack(uint id)
+        {
+            var total = Bags.GetValueOrDefault(id);
+            var high = bagHq.GetValueOrDefault(id);
+            return high >= 0 && high <= total ? new(total, high, limit(id)) : default;
+        }
+        return InventorySpace.Gain(recipe, free, reserve, Stack);
     }
 
     private IReadOnlyDictionary<uint, int> Count()
