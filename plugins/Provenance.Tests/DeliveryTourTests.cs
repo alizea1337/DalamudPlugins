@@ -96,6 +96,26 @@ public class DeliveryTourTests
     }
 
     [Theory]
+    [InlineData(true, false, 90, false, 1)]
+    [InlineData(false, false, 90, false, 1)]
+    [InlineData(true, true, 90, false, 0)]
+    [InlineData(true, false, 100, false, 0)]
+    [InlineData(true, false, null, false, 0)]
+    [InlineData(true, false, 90, true, 0)]
+    [InlineData(false, false, 90, true, 0)]
+    public void An_unaffordable_zone_can_wait_behind_a_trip_that_can_be_paid_for(
+        bool mapped, bool ticket, int? gil, bool pinned, int first)
+    {
+        TourStop[] stops = [new(2, Vector3.UnitX), new(3, Vector3.UnitZ)];
+        using var tour = new VisitTour(stops, 1, Here, Now, zone =>
+            new([new TeleportOption(zone, "crystal", mapped ? Crystal : null, zone == 2 ? 100 : 20, ticket)], Times, GilInBags: gil),
+            (stop, _, _) => stop.Zone == 2 ? Answer(1) : Answer(60), keepPriority: pinned);
+        Assert.True(tour.TryFinish(Now, out var result));
+        Assert.Equal([first, 1 - first], result.Order);
+        Assert.Empty(result.Blocked);
+    }
+
+    [Theory]
     [InlineData(90, 1)]
     [InlineData(100, 0)]
     public void Entering_a_zone_uses_the_affordable_arrival_if_one_exists(int gil, int first)

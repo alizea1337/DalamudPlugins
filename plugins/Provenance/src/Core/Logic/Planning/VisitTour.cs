@@ -120,7 +120,12 @@ internal sealed class VisitTour : IDisposable
     private static (bool Local, bool NoStart, float Seconds, int[] Order) Visit(Group group, List<int> blocked)
     {
         var n = group.Indices.Length;
-        if (group.Columns.Length == 0) return (group.Local, false, float.PositiveInfinity, group.Indices);
+        if (group.Columns.Length == 0)
+        {
+            var crystals = group.Entry.Crystals;
+            var cannotPay = !group.Local && crystals.Count > 0 && crystals.All(c => c.Fee > group.Entry.GilInBags);
+            return (group.Local, cannotPay, float.PositiveInfinity, group.Indices);
+        }
         var seconds = new float[n + 1, n];
         var starts = group.Entry.Crystals.Count + (group.Local ? 1 : 0);
         var possible = new bool[n];
@@ -165,6 +170,8 @@ internal sealed class VisitTour : IDisposable
         for (var i = 0; i < entry.Crystals.Count; i++) times[entry.Crystals[i]] = costs[i];
         var pick = TeleportChoice.Choose(entry.Crystals, c => new TravelTime(times[c], TravelSource.Map), entry.Times.TeleportSeconds,
             gilInBags: entry.GilInBags);
+        // A trip with no affordable alternative still gets a destination. Prefer other trips until it can be paid for.
+        if (pick.Chosen?.Fee > entry.GilInBags) return float.PositiveInfinity;
         return pick.Considered.FirstOrDefault(c => c.Option == pick.Chosen)?.Seconds ?? float.PositiveInfinity;
     }
 
