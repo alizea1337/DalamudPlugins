@@ -20,7 +20,8 @@ public partial class LogbookSessionTests
         public bool Wait, SeparateZones, BlockBoth;
         public VisitTour Compare(IReadOnlyList<LogEntry> entries, Vector3 start, DateTime now)
             => new(entries.Select(e => new TourStop(SeparateZones && e == Far ? 140u : 130u, new(e.Id, 0, 0))).ToList(), 130, start, now,
-                zone => zone == 130 ? new([], 10) : new([new TeleportOption(zone, "crystal", Vector3.UnitZ, 0)], 10),
+                zone => new(zone == 130 ? [] : [new TeleportOption(zone, "crystal", Vector3.UnitZ, 0)],
+                    TripTimeModel.Starting with { TeleportSeconds = 10 }),
                 (stop, _, token) =>
                 {
                     Token = token;

@@ -15,7 +15,8 @@ public class DeliveryTourTests
     private static readonly DateTime Now = DateTime.UnixEpoch;
     private static readonly Vector3 Here = Vector3.Zero;
     private static readonly Vector3 Crystal = new(100, 0, 0);
-    private static TourArrival Entry(uint zone) => new([new TeleportOption(zone, "crystal", Crystal, 100)], 8);
+    private static readonly TripTimeModel Times = TripTimeModel.Starting with { TeleportSeconds = 8 };
+    private static TourArrival Entry(uint zone) => new([new TeleportOption(zone, "crystal", Crystal, 100)], Times);
     private static Task<IReadOnlyList<float?>?> Answer(params float?[] values)
         => Task.FromResult<IReadOnlyList<float?>?>(values);
 
@@ -45,7 +46,7 @@ public class DeliveryTourTests
     public void Missing_maps_still_compare_travel_time_and_keep_known_dead_ends(bool partial)
     {
         TourStop[] stops = [new(1, new(900, 0, 0)), new(1, new(45, 0, 0)), new(1, new(10, 0, 0))];
-        using var tour = new VisitTour(stops, 1, Here, Now, _ => new([], 8), (stop, _, _) =>
+        using var tour = new VisitTour(stops, 1, Here, Now, _ => new([], Times), (stop, _, _) =>
             partial && stop.At.X == 10 ? Answer(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity) : null);
         Assert.True(tour.TryFinish(Now, out var result));
         if (partial)
@@ -68,9 +69,9 @@ public class DeliveryTourTests
     public void Local_legs_require_a_real_saving_and_an_affordable_shortcut(float load, int left, bool ticket, int first)
     {
         TourStop[] stops = [new(1, new(550, 0, 0)), new(1, new(350, 0, 0))];
-        var times = TripTimeModel.Starting with { InZoneTeleportSeconds = load };
+        var times = Times with { InZoneTeleportSeconds = load };
         using var tour = new VisitTour(stops, 1, Here, Now,
-            zone => new([new TeleportOption(zone, "crystal", new Vector3(520, 0, 0), 100, ticket)], 8, times, Spendable: left),
+            zone => new([new TeleportOption(zone, "crystal", new Vector3(520, 0, 0), 100, ticket)], times, Spendable: left),
             (stop, _, _) => stop.At.X == 550 ? Answer(40, 3, 20) : Answer(30, 17, 20));
         Assert.True(tour.TryFinish(Now, out var result));
         Assert.Equal(first, result.Order[0]);
@@ -83,9 +84,23 @@ public class DeliveryTourTests
     {
         TourStop[] stops = [new(2, Vector3.UnitX), new(3, Vector3.UnitZ)];
         using var tour = new VisitTour(stops, 1, Here, Now,
-            zone => new([new TeleportOption(1, "fast", Crystal, 100), new(2, "slow", Crystal * 2, 20)], 8, GilInBags: gil),
+            zone => new([new TeleportOption(1, "fast", Crystal, 100), new(2, "slow", Crystal * 2, 20)], Times, GilInBags: gil),
             (stop, _, _) => stop.Zone == 2 ? Answer(2, 23) : Answer(12, 12));
         Assert.True(tour.TryFinish(Now, out var result));
+        Assert.Equal(first, result.Order[0]);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void A_missing_crystal_path_cannot_compete_as_a_measured_shortcut(bool mapped, int first)
+    {
+        TourStop[] stops = [new(1, new(400, 0, 0)), new(1, new(200, 0, 0))];
+        using var tour = new VisitTour(stops, 1, Here, Now,
+            zone => new([new TeleportOption(zone, "crystal", new Vector3(300, 0, 0), 0)], Times),
+            (stop, _, _) => stop.At.X == 400 ? Answer(55, mapped ? 10 : null, 20) : Answer(25, 10, 20));
+        Assert.True(tour.TryFinish(Now, out var result));
+        // A mapped 55 s beats the saving threshold. With no crystal path the trip compares two straight estimates instead.
         Assert.Equal(first, result.Order[0]);
     }
 
@@ -114,7 +129,7 @@ public class DeliveryTourTests
     {
         TourStop[] stops = [new(2, Vector3.UnitX), new(3, Vector3.UnitY), new(4, Vector3.UnitZ)];
         using var tour = new VisitTour(stops, 1, Here, Now,
-            zone => zone == 4 ? new TourArrival([], 8) : Entry(zone),
+            zone => zone == 4 ? new TourArrival([], Times) : Entry(zone),
             (stop, _, _) => stop.Zone == 2 ? Answer(float.PositiveInfinity) : Answer((float?)null));
         Assert.True(tour.TryFinish(Now, out var result));
         Assert.Equal(new[] { 0 }, result.Blocked);
@@ -165,7 +180,7 @@ public class DeliveryTourTests
     {
         TourStop[] stops = [new(2, Vector3.UnitX), new(3, Vector3.UnitZ)];
         using var tour = new VisitTour(stops, 1, Here, Now,
-            zone => new TourArrival([new(1, "near", Crystal, 900), new(2, "cheap", Crystal * 2, 20)], 8),
+            zone => new TourArrival([new(1, "near", Crystal, 900), new(2, "cheap", Crystal * 2, 20)], Times),
             (stop, _, _) => stop.Zone == 2 ? Answer(1, 6) : Answer(float.PositiveInfinity, 4));
         Assert.True(tour.TryFinish(Now, out var result));
         Assert.Equal(new[] { 1, 0 }, result.Order);

@@ -20,7 +20,7 @@ internal static class TourPlanner
         {
             var times = Navigator.TimesIn(zone);
             var crystals = Travel.Options(unlocked.Where(d => d.TerritoryId == zone && d.Estate == null && zone != Travel.Firmament));
-            return new(crystals, times.TeleportSeconds, times, Travel.MayFlyIn(zone), Nav.OwnNavigator.MayRideIn(zone), spendable, bags);
+            return new(crystals, times, Travel.MayFlyIn(zone), Nav.OwnNavigator.MayRideIn(zone), spendable, bags);
         }
         return new VisitTour(stops, here, start, now, Entry,
             (stop, from, cancel) => Navigator.TravelTimes(stop.Zone, stop.At, stop.Range, from, Travel.MayFlyIn(stop.Zone), cancel, rules: default),
