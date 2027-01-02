@@ -234,6 +234,33 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
+    public void An_empty_landing_can_yield_before_the_search_moves_to_another_spawn()
+    {
+        var worker = new GatheringWorker { InSections = true };
+        worker.Routes[Orange.Id] = new(45, ClosesAt: Seven.AddMinutes(6));
+        worker.Routes[Near.Id] = new(8);
+        var run = InSections(worker, new SaleVisit { Available = false }, Orange, Near);
+        Go(run, Seven);
+        Assert.Equal(Orange, run.Current);
+
+        var arrival = Seven.AddSeconds(45);
+        var landing = new TimedLanding(default, arrival.UtcDateTime);
+        for (var frame = 0; frame <= 24 && worker.Yielded == 0; frame++)
+        {
+            var now = arrival.AddMilliseconds(frame * 250);
+            // After spawn grace an empty spot moves the gatherer on, clearing this landing before the next poll.
+            if (landing.Observe(now.UtcDateTime, 1, default, true, false, now - Seven) == SpotArrival.Empty) break;
+            worker.WaitingAtEmptySite = landing.CanYield(now.UtcDateTime);
+            if (now - arrival < AirCheck.Settle) Assert.False(worker.WaitingAtEmptySite);
+            run.Tick(now, 134);
+        }
+        Assert.Equal(1, worker.Yielded);
+        worker.Routes[Orange.Id] = new(2, arrival.AddSeconds(35), DepartsAt: arrival.AddSeconds(33));
+        Go(run, arrival.AddSeconds(6));
+        Assert.Equal(Near, run.Current);
+    }
+
+    [Fact]
     public void An_ordinary_entry_can_take_over_when_the_only_arr_node_is_missing()
     {
         var worker = new GatheringWorker { InSections = true };

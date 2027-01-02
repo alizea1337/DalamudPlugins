@@ -13,7 +13,9 @@ internal sealed class TimedLanding(Vector3 spot, DateTime started)
     private DateTime last;
     private uint load;
 
-    public bool CanYield(DateTime now) => now - started >= AirCheck.Settle + AirCheck.Dwell;
+    // Let the log check alternatives during the dwell. Once it ends the search may have
+    // moved on to the next spot, resetting the landing before the log's next poll.
+    public bool CanYield(DateTime now) => now - started >= AirCheck.Settle;
 
     public SpotArrival Observe(DateTime now, uint sequence, Vector3 position, bool ready, bool visible, TimeSpan? windowAge)
     {
