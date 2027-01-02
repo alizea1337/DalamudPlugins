@@ -39,6 +39,35 @@ public class DeliveryTourTests
         Assert.False(tour.StartsAt(1, new(2.1f, 0, 0)));
     }
 
+    [Theory]
+    [InlineData(17, 100, false, 0)] // 40 - (17 + 3) is the same 20 second saving required on the real trip.
+    [InlineData(18, 100, false, 1)]
+    [InlineData(17, 99, false, 1)]
+    [InlineData(17, 0, true, 0)]
+    public void Local_legs_require_a_real_saving_and_an_affordable_shortcut(float load, int left, bool ticket, int first)
+    {
+        TourStop[] stops = [new(1, new(550, 0, 0)), new(1, new(350, 0, 0))];
+        var times = TripTimeModel.Starting with { InZoneTeleportSeconds = load };
+        using var tour = new VisitTour(stops, 1, Here, Now,
+            zone => new([new TeleportOption(zone, "crystal", new Vector3(520, 0, 0), 100, ticket)], 8, times, Spendable: left),
+            (stop, _, _) => stop.At.X == 550 ? Answer(40, 3, 20) : Answer(30, 17, 20));
+        Assert.True(tour.TryFinish(Now, out var result));
+        Assert.Equal(first, result.Order[0]);
+    }
+
+    [Theory]
+    [InlineData(90, 1)]
+    [InlineData(100, 0)]
+    public void Entering_a_zone_uses_the_affordable_arrival_if_one_exists(int gil, int first)
+    {
+        TourStop[] stops = [new(2, Vector3.UnitX), new(3, Vector3.UnitZ)];
+        using var tour = new VisitTour(stops, 1, Here, Now,
+            zone => new([new TeleportOption(1, "fast", Crystal, 100), new(2, "slow", Crystal * 2, 20)], 8, GilInBags: gil),
+            (stop, _, _) => stop.Zone == 2 ? Answer(2, 23) : Answer(12, 12));
+        Assert.True(tour.TryFinish(Now, out var result));
+        Assert.Equal(first, result.Order[0]);
+    }
+
     [Fact]
     public void KeepTheCurrentZoneFirstThenCompareWholeVisitsIncludingDirectedLegs()
     {
