@@ -205,6 +205,38 @@ public class NavLandInAreaTests
         Assert.True(plan.Retryable || plan.NeedsTiles || plan.Unbuilt);
     }
 
+    [Theory]
+    [InlineData(false, "--land-in 0.5,10,-3.25,10,2,7.5,0.7,box")]
+    [InlineData(true, "--land-in 0.5,10,-3.25,10,2,7.5,0.7,cylinder")]
+    public void TheAreaIsWrittenIntoAReplayLineAndReadBack(bool cylinder, string written)
+    {
+        var r = FromAfar() with { LandIn = new LandingArea(new Vector3(0.5f, 10, -3.25f), new Vector3(10, 2, 7.5f), 0.7f, cylinder) };
+        var line = TripReplay.Arguments(132, r, new TripVariation(1), null);
+        Assert.Contains(written, line);
+        Assert.Equal(r, TripReplay.Read(line.Split(' ')).Request with { Occupied = r.Occupied });
+        Assert.Empty(TripReplay.Unknown(line.Split(' '), new HashSet<string>()));
+        Assert.DoesNotContain("--land-in", TripReplay.Arguments(132, r with { LandIn = null }, new TripVariation(1), null));
+    }
+
+    [Theory]
+    [InlineData("1,2,3,4,5,6,7")]
+    [InlineData("1,2,3,4,5,6,7,ball")]
+    [InlineData("1,2,x,4,5,6,7,box")]
+    public void AnAreaThatCannotBeReadIsSaid(string text)
+        => Assert.Throws<FormatException>(() => TripReplay.Read($"132 0 0 0 1 2 3 --land-in {text}".Split(' ')));
+
+    [Fact]
+    public void ATripIntoAnotherAreaIsANewTrip()
+    {
+        var driver = new TripDriver(seed: 1);
+        var r = FromAfar();
+        Assert.Equal(GoResult.Started, driver.Go(r, 132, 0).Result);
+        Assert.Equal(GoResult.Same, driver.Go(r, 132, 0.1).Result);
+        Assert.Equal(GoResult.Started, driver.Go(r with { LandIn = null }, 132, 0.2).Result);
+        Assert.Equal(GoResult.Started, driver.Go(r, 132, 0.3).Result);
+        Assert.Equal(GoResult.Started, driver.Go(r with { LandIn = Area with { Yaw = 1 } }, 132, 0.4, redirect: true).Result);
+    }
+
     [Fact]
     public void ABeamTooNarrowForTheGroundMapIsLandedOnInTheRealMaps()
     {
