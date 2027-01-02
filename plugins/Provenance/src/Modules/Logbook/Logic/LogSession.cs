@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using Provenance.Core.Logic.Run;
 using static Provenance.Core.Logic.Text.Loc;
-using Rank = (int Section, int Turn, double Cost, int Level, uint Job, uint Id);
+using Rank = (int Section, int Turn, System.DateTimeOffset Window, double Cost, int Level, uint Job, uint Id);
 
 namespace Provenance.Modules.Logbook.Logic;
 
@@ -79,6 +79,13 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private readonly LogNodeRest nodeRest = new();
     /// <summary>Entries of a log without batches to try again later (<see cref="ILogWorker.TryLater"/>): when, and how often they were tried.</summary>
     private readonly Dictionary<LogEntry, (DateTimeOffset At, int Times)> later = [];
+    // After a detour, let this group check its other spawn spots on the next visit.
+    // A discovery somewhere else must not send it away again at the same first empty spot.
+    private readonly HashSet<(uint Territory, uint Group)> yieldedSites = [];
+    private DateTimeOffset? finishSearchFrom;
+    private readonly List<(LogEntry Entry, DateTimeOffset? Opens)> landEntries = [];
+    private int nextAlternative;
+    private DateTimeOffset checkAlternativesAt;
     /// <summary>As long as the gatherer leaves a node and the fisher a spot alone that was no use.</summary>
     internal static readonly TimeSpan TryLaterAfter = TimeSpan.FromMinutes(10);
     internal const int TryLaterTimes = 3;
@@ -202,7 +209,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 ConfirmBatch(now);
                 break;
             case Phase.Confirm:
-                if (worker.Recorded(Current!) == true) { Added++; recorded.Add(Current!); later.Remove(Current!); AfterEntry(); }
+                if (worker.Recorded(Current!) == true) { Credit(Current!); AfterEntry(); }
                 else if (now >= deadline)
                 {
                     later.Remove(Current!);
@@ -269,6 +276,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         consumed = false;
         NextWindow = null;
         windowEntry = null;
+        landEntries.Clear();
+        nextAlternative = 0;
+        checkAlternativesAt = default;
         ready.Clear();
         picked.Clear();
         probed.Clear();
@@ -326,11 +336,26 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             RememberBlock(entry, why);
             return;
         }
+        if (worker is IGatheringLogWorker)
+            landEntries.Add((entry, opportunity.OpensAt > now ? opportunity.OpensAt : null));
         if (!WaitForWindow(entry, opportunity, now, runUntil)) ready.Enqueue(entry, RankOf(entry, opportunity, now));
     }
 
+    // Take a short opening before the ordinary sections. Only set off early for a closed site with nothing else ready.
+    private const int OpenNode = -1, EarlyTrip = int.MaxValue;
+
     private Rank RankOf(LogEntry entry, LogOpportunity opportunity, DateTimeOffset now)
-        => (worker.InSections ? LogSection.Of(entry.Level) : 0, CantWait(opportunity, now) ? 0 : 1, stillDue.Contains(entry) ? -1 : opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+    {
+        if (worker is IGatheringLogWorker)
+        {
+            if (opportunity.OpensAt is { } opens && opens > now)
+                return (EarlyTrip, 0, opens, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+            if (opportunity.ClosesAt is { } closes && closes <= now + ClosingSoon)
+                return (OpenNode, 0, closes, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+        }
+        return (worker.InSections ? LogSection.Of(entry.Level) : 0, CantWait(opportunity, now) ? 0 : 1, default,
+            stillDue.Contains(entry) ? -1 : opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+    }
 
     /// <summary>
     /// Goes before what can be had at any time, however far it is: a window that closes soon, or one it is time to set off for
@@ -342,7 +367,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// <summary>Where an entry of the last batch goes back into the queue.</summary>
     private Rank RankAgain(LogEntry entry) => batchFacts.TryGetValue(entry, out var f) ? f.Rank : FirstOf(entry);
 
-    private static Rank FirstOf(LogEntry entry) => (LogSection.Of(entry.Level), 1, 0, entry.Level, entry.JobId, entry.Id);
+    private static Rank FirstOf(LogEntry entry) => (LogSection.Of(entry.Level), 1, default, 0, entry.Level, entry.JobId, entry.Id);
 
     /// <summary>A parked entry whose node is about to open: it leads the next batch, or leaves its group when it can't be made now.</summary>
     private void TakeDue(LogEntry entry, LogOpportunity opportunity, DateTimeOffset now)
@@ -379,10 +404,14 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         return true;
     }
 
-    /// <summary>Keeps the earliest departure among the entries waiting for a window (the wait phase and its status use it).</summary>
+    /// <summary>For land gathering the first opening wins, even if a later site has a longer trip.
+    /// For the other logs preserve the first departure, including time for preparation.</summary>
     private void TrackWindow(LogEntry entry, DateTimeOffset depart, DateTimeOffset opens, bool rest = false)
     {
-        if (NextWindow == null || depart < nextDeparture || depart == nextDeparture && opens < NextWindow)
+        if (rest && worker is IGatheringLogWorker) landEntries.Add((entry, opens));
+        if (NextWindow == null || (worker is IGatheringLogWorker
+            ? opens < NextWindow || opens == NextWindow && depart < nextDeparture
+            : depart < nextDeparture || depart == nextDeparture && opens < NextWindow))
         {
             nextDeparture = depart;
             NextWindow = opens;
@@ -410,22 +439,33 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private void Choose(DateTimeOffset now, DateTimeOffset? runUntil)
     {
         if (batcher != null) { ChooseBatch(batcher, now, runUntil); return; }
-        // It became time to set off for a window while the log was looked through: it goes before what can be had at any time.
-        if (NextWindow != null && !windowIsRest && now >= nextDeparture) { NewSurvey(); return; }
-        if (SectionDone(now, runUntil)) return;
-        if (ready.TryDequeue(out var entry, out _))
+        // An early trip may already be queued behind ordinary work when its node opens during the survey.
+        if ((NextWindow != null && (!windowIsRest || worker is IGatheringLogWorker) && now >= nextDeparture)
+            || landEntries.Any(t => t.Opens <= now)) { NewSurvey(); return; }
+        var early = ready.TryPeek(out _, out var first) && first.Section == EarlyTrip;
+        if (early && NextWindow < first.Window && now < nextDeparture) { NothingToStart(now, runUntil); return; }
+        if (!early && SectionDone(now, runUntil)) return;
+        if (ready.TryDequeue(out var entry, out var rank))
         {
             consumed = true;
             if (worker.Recorded(entry) != false) return;
             var opportunity = worker.Inspect(entry, now);
             if (opportunity.Blocked != null || WaitForWindow(entry, opportunity, now, runUntil)) return;
+            if (worker is IGatheringLogWorker && RankOf(entry, opportunity, now).Section != rank.Section)
+            {
+                NewSurvey();
+                return;
+            }
             if (beforeEntry?.Invoke() is { } busy) { Hold(busy); return; }
             Current = entry;
             phase = Phase.Work;
             workerStopping = stoppingForBags = false;
             confirmedKill = false;
             deadline = now.Add(ActionTime);
-            begun = Math.Max(begun, LogSection.Of(entry.Level));
+            // Until the opening, even a return trip may give way to a point that just became available.
+            finishSearchFrom = opportunity.Site is { } site && yieldedSites.Remove(site) ? opportunity.OpensAt ?? now : null;
+            // A timed detour doesn't finish the ordinary levels we passed over.
+            if (rank.Section is not (OpenNode or EarlyTrip)) begun = Math.Max(begun, LogSection.Of(entry.Level));
             leftovers = worker.InSections;
             worker.Begin(entry, startingGil);
             Status = worker.Status;
@@ -959,18 +999,62 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         AfterEntry();
     }
 
+    private void Credit(LogEntry entry)
+    {
+        Added++;
+        recorded.Add(entry);
+        later.Remove(entry);
+    }
+
+    private void CheckOtherWindows(IGatheringLogWorker land, LogEntry current, DateTimeOffset now)
+    {
+        if (landEntries.Count < 2 || now < checkAlternativesAt || now >= finishSearchFrom) return;
+        checkAlternativesAt = now.AddSeconds(1);
+        if (land.WaitingAt is not { } here || yieldedSites.Contains(here)) return;
+        // The survey predates travel. Recheck a slice, including ordinary entries and retries now due.
+        // Another item at the same empty spawn is not another destination.
+        var start = Stopwatch.GetTimestamp();
+        for (var n = 0; n < Math.Min(48, landEntries.Count); n++)
+        {
+            if (n > 0 && Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 2) break;
+            var entry = landEntries[nextAlternative].Entry;
+            nextAlternative = (nextAlternative + 1) % landEntries.Count;
+            // The old journey may have missed an open window that is now in range.
+            // Only the explicit retry delay survives a change of position.
+            if (entry == current || (later.TryGetValue(entry, out var retry) && retry.At > now) || land.Recorded(entry) != false) continue;
+            var trip = land.Inspect(entry, now);
+            if (trip.Site == null || trip.Site == here || trip.Blocked != null || trip.OpensAt > now
+                || trip.RetryAt > now || trip.ArrivesAt >= endsAt || trip.ClosesAt <= now) continue;
+            yieldedSites.Add(here);
+            land.DeferVisit();
+            return;
+        }
+    }
+
     private void Work(DateTimeOffset now, bool saleDue)
     {
         if (batcher != null) { WorkBatch(batcher, now, saleDue); return; }
+        bool CanContinueVisit() => !workerStopping && now < deadline && !worker.Finished && !worker.NeedsReview && worker.Failure == null;
         var entry = Current!;
         // A stun or an interruption during defence can hide the log after it has already credited the kill.
         if (!confirmedKill && (!workerStopping || worker.TrackKillCredit) && worker.Recorded(entry) == true)
         {
+            if (worker is IGatheringLogWorker gathering && !saleDue && ready.Count != 0 && CanContinueVisit()
+                && gathering.ContinueAtNode(ready.UnorderedItems
+                    .Where(r => r.Priority.Section != EarlyTrip || r.Priority.Window <= now).Select(r => r.Element)) is { } next)
+            {
+                Credit(entry);
+                ready.Remove(next, out _, out _);
+                Current = next;
+                Status = worker.Status;
+                return;
+            }
             confirmedKill = worker.TrackKillCredit;
             if (!worker.Finished) RequestWorkerStop(now);
         }
         worker.Tick();
         Status = requestedStop ?? requestedPause ?? worker.Status;
+        if (worker is IGatheringLogWorker land && CanContinueVisit()) CheckOtherWindows(land, entry, now);
         var review = worker.NeedsReview;
         if (!review && !worker.Finished && worker.Failure == null)
         {
@@ -989,12 +1073,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             return;
         }
         worker.Cancel();
-        if (credited)
-        {
-            Added++;
-            recorded.Add(entry);
-            later.Remove(entry);
-        }
+        if (credited) Credit(entry);
         // The game can credit the last kill before defence fails. A new survey would skip this entry.
         if (review)
         {
@@ -1033,7 +1112,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             var times = later.GetValueOrDefault(entry).Times + 1;
             if (worker.TryLater && times < TryLaterTimes)
             {
-                later[entry] = (now + TryLaterAfter, times);
+                var delay = (worker as IGatheringLogWorker)?.RetryDelay ?? TryLaterAfter;
+                later[entry] = (now + delay, times);
                 notes.Add(L($"{failure.TrimEnd('.')}. Trying {entry.Name} again later."));
             }
             else
@@ -1091,6 +1171,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         retriedForStock.Clear();
         nodeRest.Clear();
         later.Clear();
+        yieldedSites.Clear();
         stillDue.Clear();
         soloFailures.Clear();
         if (pausedHunt is { } entry)

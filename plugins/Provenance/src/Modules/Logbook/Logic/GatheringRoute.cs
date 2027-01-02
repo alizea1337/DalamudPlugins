@@ -7,7 +7,21 @@ using Provenance.Core.Logic.Timing;
 
 namespace Provenance.Modules.Logbook.Logic;
 
-internal readonly record struct GatheringSite(uint BaseId, uint Territory, Vector3 Position, double TravelSeconds, bool Timed, uint Mask, uint JobId = 0);
+internal readonly record struct GatheringSite(uint BaseId, uint Territory, Vector3 Position, double TravelSeconds, bool Timed, uint Mask, uint JobId = 0)
+{
+    // Break close calls in favour of a discovery with only one source, then the job already equipped.
+    // These are ranking weights. Window, departure and run-limit checks use the actual trip estimate.
+    public double RankCost(uint currentJob, bool otherSites)
+        => TravelSeconds + (otherSites ? 10 : 0) + (JobId == currentJob ? 0 : 5);
+
+    // A site-wide delay already protects its whole group. Only a missing slot needs an item delay.
+    public (TimeSpan? Delay, bool AvoidGroup) AfterFailure(bool retryable, TimedNodeWindows windows, DateTimeOffset now)
+    {
+        if (!Timed || !retryable) return (null, true);
+        return windows.DeferredUntil(Territory, BaseId, Mask) > now
+            ? (TimeSpan.Zero, false) : (TimedNodeWindows.RecheckAfter, true);
+    }
+}
 
 internal readonly record struct GatheringWindow(GatheringSite Site, DateTimeOffset? OpensAt, DateTimeOffset? ClosesAt = null)
 {
@@ -44,7 +58,8 @@ internal static class GatheringRoute
     private static (TimeSpan Wait, DateTimeOffset Closes)? ReachableWindow(GatheringSite site, DateTimeOffset now, DateTimeOffset? deferred)
     {
         var mask = site.Mask & Eorzea.AllHours;
-        if (!site.Timed || mask == Eorzea.AllHours) return (TimeSpan.Zero, DateTimeOffset.MaxValue);
+        if (!site.Timed) return (TimeSpan.Zero, DateTimeOffset.MaxValue);
+        if (mask == Eorzea.AllHours) return (deferred > now ? deferred.Value - now : TimeSpan.Zero, DateTimeOffset.MaxValue);
         if (mask == 0) return null;
         // Travel can overlap a confirmation wait. Opening the node cannot.
         var arrival = now.AddSeconds(site.TravelSeconds);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Provenance.Core;
 using Provenance.Core.Data;
@@ -17,7 +18,7 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Run;
 
-internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
+internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IGatheringLogWorker
 {
     private static readonly IReadOnlySet<uint> NoCollectables = new HashSet<uint>();
     private readonly Gatherer gatherer = new(core, (message, _) => DebugLog.Write(LogbookRun.Key, message)) { LeaveRatherThanRetry = true };
@@ -29,7 +30,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     private uint nodeItem;
     private GatheringSite site;
     private int startingCount;
-    private bool visitedNode, stopping;
+    private bool visitedNode, gained, stopping;
     private DateTimeOffset nextCheck;
     private GatheringDeparture? departure;
     private string? pendingFailure;
@@ -48,11 +49,12 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     public string? TakeRepairProblem() => gatherer.TakeRepairProblem();
     public bool WindowClosed { get; private set; }
     public bool TryLater { get; private set; }
+    public TimeSpan? RetryDelay { get; private set; }
     private static readonly TimeSpan BusyLimit = TimeSpan.FromSeconds(30);
     private DateTimeOffset? busySince;
     public bool OwnsOutput(LogOutputAction action, uint itemId)
     {
-        if (action != LogOutputAction.Gather || current == null) return false;
+        if (action != LogOutputAction.Gather || current == null || gained) return false;
         var selected = gatherer.ClickedItem;
         return selected != 0 && (itemId == selected || (selected == nodeItem && itemId == current.ItemId));
     }
@@ -61,6 +63,43 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         => LogbookCharacter.Ready && entry.Id is > 0 and < 10_000 && QuestManager.Addresses.Instance.Value != 0
             && QuestManager.Instance() != null && QuestManager.MemberFunctionPointers.IsGatheringItemGathered != null
             ? QuestManager.IsGatheringItemGathered((ushort)entry.Id) : null;
+
+    public LogEntry? ContinueAtNode(IEnumerable<LogEntry> candidates)
+    {
+        if (stopping || current == null || !LogbookCharacter.Ready || core.Plans.Catalog is not { } catalog) return null;
+        gatherer.ObserveNode();
+        if (nodeItem != current.ItemId || gatherer.OtherDiscoveries is not { } offer
+            || site.Territory != Services.ClientState.TerritoryType || site.JobId != GameState.CurrentJob) return null;
+
+        var book = catalog.Part<GatheringBook>();
+        var level = GameState.JobLevel(site.JobId);
+        var perception = GameState.LiveStats(Discipline.Land)[1];
+        foreach (var entry in candidates)
+        {
+            // Failed groups influence travel. For entries past their retry delay we can see the slot directly.
+            if (!offer.Items.Contains(entry.ItemId)) continue;
+            if (!GatheringBook.CanShare(entry, book[entry.Id], site, offer, catalog.GatherPoints(entry.ItemId), level, perception, ItemUnlocks.IsLearned)
+                || Recorded(entry) != false || !gatherer.ContinueVisit(entry.ItemId)) continue;
+            current = entry;
+            nodeItem = entry.ItemId;
+            gained = false;
+            startingCount = GameState.GatheredInBags(entry.ItemId);
+            nextCheck = default;
+            Status = L($"Gathering {entry.Name}");
+            return entry;
+        }
+        return null;
+    }
+
+    public (uint Territory, uint Group)? WaitingAt => !stopping && site.Timed && LogbookCharacter.Ready
+        && !Scene.Busy && gatherer.WaitingAtEmptySite ? (site.Territory, site.BaseId) : null;
+
+    public void DeferVisit()
+    {
+        gatherer.TimedWindows.RetryUnconfirmed(site.Territory, site.BaseId, site.Mask, GameState.ScheduleNow);
+        WindowClosed = true;
+        RequestStop();
+    }
 
     public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now)
     {
@@ -73,10 +112,11 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
             surveyZone = Services.ClientState.TerritoryType;
         }
         var at = GameState.ScheduleNow;
-        var trip = survey.Inspect(entry, at).Opportunity;
+        var (trip, point) = survey.Inspect(entry, at);
         // LogSession's limits, retries and departure countdowns all run on the local clock.
         return trip with
         {
+            Site = point is { } p ? (p.Territory, p.BaseId) : null,
             OpensAt = ScheduleClock.Translate(trip.OpensAt, at, now),
             DepartsAt = ScheduleClock.Translate(trip.DepartsAt, at, now),
             ArrivesAt = ScheduleClock.Translate(trip.ArrivesAt, at, now),
@@ -87,7 +127,8 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
     public void Begin(LogEntry entry, int startingGil)
     {
         pendingFailure = null;
-        NeedsReview = WindowClosed = TryLater = visitedNode = stopping = false;
+        RetryDelay = null;
+        NeedsReview = WindowClosed = TryLater = visitedNode = gained = stopping = false;
         busySince = null;
         Finished = true;
         Status = L($"Gathering {entry.Name}");
@@ -122,6 +163,11 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         var now = DateTimeOffset.UtcNow;
         if (stopping) { CloseNode(now); return; }
         if (!LogbookCharacter.Ready) { busySince = null; return; }
+        // A single discovery can claim only its first gain. A late notebook update must not
+        // let a manual swing on the same slot become part of this run's sale.
+        if (!gained && gatherer.ClickedItem == nodeItem && GameState.GatheredInBags(current.ItemId) > startingCount)
+            gained = true;
+        if (!gained) gatherer.ObserveVisitClick();
         if (Scene.Busy)
         {
             gatherer.ObserveNode();
@@ -131,11 +177,19 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         }
         busySince = null;
         visitedNode |= gatherer.OwnsNode;
+        // Bags and the window can update before the notebook. Give its entry up to three seconds
+        // without another click or trip. LogSession still checks for credit every frame.
+        if (gatherer.AwaitingVisitResult)
+        {
+            gatherer.ObserveNode();
+            nextCheck = default;
+            return;
+        }
         if (now >= nextCheck)
         {
             nextCheck = now.AddMilliseconds(300);
             // A fresh item from this visit ends the physical attempt. Only the game's notebook can award credit.
-            if (Recorded(current) == true || (visitedNode && GameState.GatheredInBags(current.ItemId) > startingCount))
+            if (gained || Recorded(current) == true || (visitedNode && GameState.GatheredInBags(current.ItemId) > startingCount))
             { RequestStop(); return; }
             var need = core.Plans.Catalog!.Part<GatheringBook>()[current.Id].Perception;
             if (need > 0 && GameState.CurrentJob == site.JobId && GameState.LiveStats(Discipline.Land)[1] < need)
@@ -152,12 +206,16 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         else if (gatherer.Failure is { } why)
         {
             pendingFailure = why;
-            Failed(current.Id, site.BaseId);
+            var retryable = gatherer.TryAgain.Count > 0;
+            var retry = site.AfterFailure(retryable, gatherer.TimedWindows, GameState.ScheduleNow);
+            RetryDelay = retry.Delay;
+            if (retry.AvoidGroup) Failed(current.Id, site.BaseId);
             // Another place to gather it that hasn't been tried is worth another go, whatever was wrong with this one.
-            TryLater = gatherer.TryAgain.Count > 0 || new GatheringSurvey(core, core.Plans.Catalog!, failedGroups, gatherer.TimedWindows)
+            TryLater = retryable || new GatheringSurvey(core, core.Plans.Catalog!, failedGroups, gatherer.TimedWindows)
                 .Inspect(current, GameState.ScheduleNow).Site is { } next && !failedGroups[current.Id].Contains(next.BaseId);
             RequestStop();
         }
+        else if (gatherer.VisitEnded) { WindowClosed = true; RequestStop(); }
         else if (gatherer.Waiting && site.Timed &&
             gatherer.TimedWindows.Wait(site.Territory, site.BaseId, site.Mask, GameState.ScheduleNow) != TimeSpan.Zero)
         { WindowClosed = true; RequestStop(); }
