@@ -27,8 +27,8 @@ internal interface ILogSaleVisit
 /// <summary>
 /// Finds reachable missing records, lends the character to one worker, then checks the game's record again. With a
 /// <see cref="ILogBatchWorker"/> (the crafting log) it plans several entries together (<see cref="LogBatch"/>), counts
-/// each as soon as the game records it, and leaves out only the entries that can't go. Every log but the hunting log goes
-/// ten levels at a time (<see cref="LogSection"/>) and sells what is left over after each.
+/// each as soon as the game records it, and leaves out only the entries that can't go. Crafting and fishing work in
+/// sections of ten levels. Gathering can cross sections on a single route. Hunting never sells drops.
 /// </summary>
 internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entries, int startingGil,
     bool rankAfterTravel = false, Func<string?>? beforeEntry = null, ILogSaleVisit? sales = null)

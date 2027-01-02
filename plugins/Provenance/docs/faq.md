@@ -619,9 +619,18 @@ the default and lets the run choose either job. Stop the run before changing job
 
 ### Can Logbook gather several missing items at one point?
 
-Yes. Once the game marks an item as gathered, Logbook can use the remaining attempts for other
+Yes. The Gathering Log can take nearby entries from other levels on the same trip. It gives
+priority to reachable points that close within ten minutes. It only sets off early for a closed
+point when nothing else is ready. Once the game marks an item as gathered, Logbook can use the remaining attempts for other
 ordinary items missing from your log at that same point. It checks your chosen job and free bag
 space before continuing. Hidden items and collectables need their own visit.
+
+### Can the Fish Guide catch several missing fish on one trip?
+
+Yes. While fishing for an ordinary fish, Logbook can also hook up to seven other missing species
+from the same group of ten levels. They must use the same spot, bait and Snagging setting.
+Bag space can reduce the group. Each catch counts once the game records it in the Fish Guide.
+Fish with special requirements, such as a time or weather window, still get their own trips.
 
 ### What if a timed gathering point is missing?
 
@@ -637,7 +646,8 @@ kills the game has credited for each remaining target. A class and its jobs shar
 Company log uses your current combat job or the one you picked in Settings.
 
 **Take me there** travels to the area and leaves the fight to you. **Hunt as…** works on one target.
-**Hunt every target** works through the eligible entries in the selected log. Your job needs to be at
+**Hunt every target** compares estimated travel times for up to ten eligible entries at a time
+and checks the route again after each target. Your job needs to be at
 least two levels above the highest known level of the monster in that area. Class ranks 2 to 5 also
 require level 10, 20, 30 or 40 respectively. Dungeon and FATE monsters are left to you, even when
 ordinary monsters in the area have the same name.
@@ -718,21 +728,21 @@ for it. Recipes above your level, without a gearset or whose master book you hav
 ### What does Logbook sell, and when?
 
 The Crafting Log visits an NPC vendor after every ten levels and sells what is left over: what it crafted,
-gathered, caught or bought from a vendor for gil. It also does so with fewer than 10 bag slots free. It keeps
+gathered, caught or bought from a vendor for gil. With fewer than 10 bag slots free, it can also sell
+midway through a group. When possible, it first crafts a missing recipe that frees up space using
+ingredients already in your bags. Your minimum free-slot setting still applies. It keeps
 materials for the levels it is working on, for recipes waiting for a timed node and for your current order, including
 materials used to make other ingredients. Materials that only a later level needs are sold too, and gathered or bought
 again when their turn comes. So are the materials of a recipe Logbook had to leave out.
 It doesn't sell bait or gear it bought, items bought with scrips or items fetched from retainers.
 
-The Gathering Log and the Fish Guide normally go ten levels at a time, starting with levels 1 to 10.
-The Gathering Log gives priority to reachable points that close within ten minutes, even at higher
-levels. It only sets off early for a closed point when nothing else is ready. The Fish Guide gives
-priority within each group of levels to fish whose window closes soon or that it is time to set off for.
-Both sell what they gathered or caught after every ten levels and with fewer than 10 bag slots free.
+The Gathering Log sells after working through the available entries across levels.
+The Fish Guide sells after each group of ten levels, starting with levels 1 to 10. Within each
+group, it gives priority to fish whose window closes soon or that it is time to set off for.
+Both can also sell with fewer than 10 bag slots free.
 They keep what your current order needs, but nothing for the Crafting Log, which gathers its materials itself. Items and
-fish waiting for their time or weather don't hold the next levels up. When Logbook goes back for one from levels it has
-already sold after, there is no trip to the shop just for that: it goes with the next sale, at the latest once there is
-nothing else to wait for.
+fish waiting for their time or weather don't hold other entries up. If Logbook goes back for one
+after a sale, it can keep that item until the next sale or the last window of the run.
 
 Gear the game put in your Armoury Chest is sold along with the rest; with low bags it causes no visit on its own.
 Logbook remembers these items when a run is paused or stopped, until you log out or take them out of your

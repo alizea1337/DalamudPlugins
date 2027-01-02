@@ -166,9 +166,10 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   the Fish Guide and the Hunting Log. On the first three tabs choose *Start missing entries*.
   Provenance uses your character's in-game records. It makes each missing recipe on its own class,
   gathers nearby discoveries, and uses the target fish's bait, time and weather.
-  The Gathering Log can use remaining attempts at the same point for several ordinary discoveries.
-  It gives priority to open points that close within ten minutes, even at higher levels, and can
-  come back to a missing point while working on other entries.
+  The Gathering Log can pick nearby entries across levels and use remaining attempts at the same
+  point for several ordinary discoveries. It gives priority to reachable points that close within
+  ten minutes and can come back to a missing point while working on other entries.
+  The Fish Guide can catch several ordinary fish at one spot with the same bait.
   The Crafting Log groups up to ten missing recipes at a time, favouring
   shared materials and gathering points. It checks the combined ingredient list against your bags and any
   retainer withdrawals. Move saddlebag ingredients into your bags first. If you tick *Craft here* on the
@@ -176,12 +177,14 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   It checks the spot before it starts crafting and when it resumes. Between timed nodes, it allows for
   the return trip and, if you're elsewhere, the trip to the crafting place.
   When a timed node stays closed for a while and nothing else is left to do for the batch, it works on other recipes meanwhile.
-  The Crafting Log, Gathering Log and Fish Guide normally go ten levels at a time, the Crafting Log for all the jobs you
-  picked together, and sell what is left over to an NPC vendor after each ten, or with fewer than 10 bag slots free.
+  The Crafting Log and Fish Guide work in groups of ten levels. They sell spare items after each group.
+  The Gathering Log can finish the available route before selling. All three can sell with fewer than
+  10 bag slots free. The Crafting Log first checks for a ready recipe that will make room.
   *Sell spare Logbook items* is on by default for crafting, gathering and fishing. *Start a Fish Guide voyage* chooses a
   sailing where you can catch a missing fish. The fourth tab, *Hunting Log*, groups remaining targets by area
   for each class and your Grand Company. Pick a target to travel there or hunt it with the displayed job.
-  *Hunt every target* works through the open-world targets your job can handle. The hunter deals with
+  *Hunt every target* compares estimated travel times for the open-world targets your job can handle.
+  The hunter deals with
   other monsters that attack you or your chocobo and waits for stuns to wear off. Dungeon and FATE
   monsters stay with you. The Hunting Log never sells your drops.
 - **Ocean Fishing** registers with Dryskthota for the Indigo or Ruby route, fishes all three grounds and changes

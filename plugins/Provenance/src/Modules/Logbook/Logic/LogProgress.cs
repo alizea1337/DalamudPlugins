@@ -69,7 +69,7 @@ internal interface ILogWorker
     string? Failure { get; }
     /// <summary>A player-picked target ends at its destination or final count. Nothing else is queued.</summary>
     bool SingleTarget => false;
-    /// <summary>The log is worked through ten levels at a time (<see cref="LogSection"/>), with a sale of what is left over after each.</summary>
+    /// <summary>Track levels in groups of ten (<see cref="LogSection"/>) for progress and sales. A gathering route can span several groups.</summary>
     bool InSections => false;
     /// <summary>A completed Hunting Log entry stays credited while fighting off further attackers.</summary>
     bool TrackKillCredit => false;
