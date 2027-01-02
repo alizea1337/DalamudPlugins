@@ -60,7 +60,7 @@ public static class RiddenTurn
 
     /// <summary>
     /// A cut this deep at a single corner needs no look at the map: the curve stays inside the map's 0.4-yalm margin from walls and
-    /// ledges round the two stretches, which the planner checked (including room for steering drift).
+    /// ledges round the two stretches, which the planner checked.
     /// Every cut the map shows room for is on top of it. Not at a joined corner (<see cref="CornerAt"/>): its curve runs round the
     /// apex where the stretches meet, outside the bevel's own corners, and can sit 0.76 outside the checked chords (<see cref="Safe"/>).
     /// </summary>
@@ -510,6 +510,42 @@ public static class RiddenTurn
     // allowance onto that straight. A small cut checked on its own has no allowance.
     internal static float JoinedRoom(TurnCorner k, float room)
         => room <= SafeCut ? room : room - SafeCut + SafeCut * MathF.Cos(k.Turn / 2);
+
+    /// <summary>
+    /// Whether the mount has to stand still to turn at a corner of a finished leg, by what the shaping found for it and the trip's own order
+    /// of tries: cut inside, swung out, then the inside curve that fits at the faster rate.
+    /// </summary>
+    internal static bool Stands(TripLeg leg, TurnCorner k, float speed)
+    {
+        if (k.Turn <= SharpCorner) return false;
+        if (k.Turn > SharpestCurved) return true;
+        var before = WayBefore(leg.Points, k, leg.Pinned);
+        var after = WayAfter(leg.Points, k, leg.Pinned).Length;
+        var room = leg.TurnRoom.TryGetValue(k.First, out var shown) ? shown : Safe(k);
+        var most = MathF.Min(room, CutFor(k.Turn, MathF.Min(before, after)));
+        if (leg.ShortcutBends.Contains(k.First + 1)) most = MathF.Min(most, JoinedRoom(k, room));
+        var least = LeastCut(k.Turn, speed);
+        if (least <= most) return false;
+        if (k.Turn <= SwingMost && leg.TurnOut.TryGetValue(k.First, out var wide) && SwingFor(k.Turn, MathF.Max(room - SafeCut, 0), least, wide, before, after) != null) return false;
+        return most <= 0 || PeakRate(k.Turn, most, speed) > FastestRate;
+    }
+
+    /// <summary>
+    /// The smallest of <see cref="SwingTries"/>, at most <paramref name="wide"/>, that gives a turn its <paramref name="least"/> cut with the
+    /// innermost point <paramref name="inside"/> deep, and the cut it makes; null where none does or its curve doesn't fit the way
+    /// <paramref name="before"/> and <paramref name="after"/> the corner.
+    /// </summary>
+    internal static (float Cut, float Out)? SwingFor(float turn, float inside, float least, float wide, float before, float after)
+    {
+        foreach (var swing in SwingTries)
+        {
+            if (swing > wide + 1e-3f) break;
+            if (inside + swing < least) continue;
+            var lead = SwingLead(turn, inside + swing, swing);
+            return lead <= after && lead <= before ? (inside + swing, swing) : null;
+        }
+        return null;
+    }
 
     // Price a shortcut on the raw line. Swinging out or taking a tighter, faster turn
     // can still save time once the final approach is known.

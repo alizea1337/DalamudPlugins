@@ -29,7 +29,7 @@ public readonly record struct WayShape(int Stops, int Corners, float Weighted)
     /// <summary>A bend under this many degrees is the noise of a drawn line.</summary>
     private const float Noise = 0.5f;
 
-    internal static WayShape Of(TripPlan plan, TripRequest request, ITripMaps maps)
+    internal static WayShape Of(TripPlan plan, TripRequest request)
     {
         int stops = 0, corners = 0;
         var weighted = 0f;
@@ -47,7 +47,7 @@ public readonly record struct WayShape(int Stops, int Corners, float Weighted)
                 continue;
             }
             if (leg is { Kind: LegKind.Crossing, Crossing.Kind: LinkKind.Jump }) stops++;
-            if (leg.Kind == LegKind.Walk) stops += ridden[i] ? RiddenStops(maps, leg, speed) : FootStops(leg.Points);
+            if (leg.Kind == LegKind.Walk) stops += ridden[i] ? RiddenStops(leg, speed) : FootStops(leg.Points);
             line.AddRange(leg.Points);
         }
         Look();
@@ -76,8 +76,8 @@ public readonly record struct WayShape(int Stops, int Corners, float Weighted)
         return stops;
     }
 
-    /// <summary>The corners a mount stands still at: too sharp for any curve, or with no room for one at its speed.</summary>
-    private static int RiddenStops(ITripMaps maps, TripLeg leg, float speed)
+    /// <summary>The corners a mount stands still at: passed exactly, too sharp for any curve, or with no room for one at its speed (<see cref="RiddenTurn.Stands"/>).</summary>
+    private static int RiddenStops(TripLeg leg, float speed)
     {
         var stops = 0;
         for (var c = 1; c < leg.Points.Count - 1; c++)
@@ -86,7 +86,7 @@ public readonly record struct WayShape(int Stops, int Corners, float Weighted)
             if (leg.Pinned.Contains(c) && RiddenTurn.TurnAt(leg.Points[c - 1], leg.Points[c], leg.Points[c + 1]) > RiddenTurn.SharpCorner) stops++;
             if (RiddenTurn.CornerAt(leg.Points, c, leg.Pinned) is not { } corner) continue;
             c = corner.Last;
-            if (corner.Turn > RiddenTurn.SharpCorner && (corner.Turn > RiddenTurn.SharpestCurved || !RiddenTurn.FitsMovingTurn(maps, leg.Points, corner, speed))) stops++;
+            if (RiddenTurn.Stands(leg, corner, speed)) stops++;
         }
         return stops;
     }

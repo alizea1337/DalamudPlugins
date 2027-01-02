@@ -863,6 +863,20 @@ public class NavWallOffsetTests
         }
     }
 
+    [Fact]
+    public void TheShippedDistanceHalvedIsStillTheLeastWhereverInAZone()
+    {
+        // 1.2 off the wall is 0.8 off the map's edge; half of that is the least exactly, which no measured distance is.
+        foreach (var at in new Vector3[] { new(0, 0, 0), new(413.7f, 12.3f, -287.1f), new(-731.3f, -4.7f, 655.9f), new(96.1f, 55.5f, 812.4f) })
+        {
+            var line = Zigzag.Select(p => p + at).ToArray();
+            var maps = new CornerWalls(new GroundPath(PathEnd.Complete, line));
+            maps.Fits = piece => maps.ToCorner(piece[1]) <= 0.5f;
+            var moved = new WallOffsets(maps).Move(line, TripLeg.NoPins);
+            foreach (var i in Enumerable.Range(1, line.Length - 2)) Assert.Equal(0.4f, Vector3.Distance(line[i], moved[i]), 0.01f);
+        }
+    }
+
     /// <summary>
     /// A walk round a curved obstacle: corners 2 yalms apart, all turning the same way. They keep one distance off the wall,
     /// so the line round it stays smooth instead of jagged (1.9, 0.8, 1.9 â€¦).

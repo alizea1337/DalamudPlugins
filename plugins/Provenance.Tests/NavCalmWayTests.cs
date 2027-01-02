@@ -101,40 +101,26 @@ public class NavCalmWayTests
     public void AWayThatWasNotFinishedIsNotTaken()
         => Assert.Equal([1], Taken(new RouteCandidate(RouteKind.Ground, 10, default), Way(RouteKind.Links, 60, 2, 5, 300)));
 
-    /// <summary>Open ground; room for a mount's curve as told.</summary>
-    private sealed class Open(bool room = true) : ITripMaps
-    {
-        public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
-            => Task.FromResult(new NavAnswer<GroundPath?>(NavStatus.Ready, new GroundPath(PathEnd.Complete, [from, to], polygons: 2)));
-        public Task<NavStatus> FlightReady(CancellationToken cancel) => Task.FromResult(NavStatus.NoFlightMap);
-        public Vector3? Lift(Vector3 point, AirMode mode) => null;
-        public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => null;
-        public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => AirPath.None(AirReason.StartNotFree);
-        public NavAnswer<float?> GroundUnder(Vector3 point, float depth) => new(NavStatus.Ready, 0f);
-        public bool? SmallIsland(Vector3 point) => false;
-        public bool GroundTurnClear(Vector3 from, Vector3 to) => room;
-        public bool GroundPathClear(IReadOnlyList<Vector3> points) => room;
-        public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance) => room ? points : null;
-    }
+    private static WayShape Shape(bool mounted, params TripLeg[] legs) => Ridden(mounted, TripTimeModel.StartingRideSpeed, legs);
 
-    private static WayShape Shape(bool mounted, bool room, params TripLeg[] legs)
-        => WayShape.Of(new TripPlan(legs, false, "", null), new TripRequest(legs[0].Points[0], legs[^1].Points[^1], 1f, MayFly: false, MayMount: mounted, Mounted: mounted,
-            Flying: false, Diving: false), new Open(room));
+    private static WayShape Ridden(bool mounted, float speed, params TripLeg[] legs)
+        => WayShape.Of(new TripPlan(legs, false, "", null) { Times = new TripTimeModel { RideSpeed = speed } },
+            new TripRequest(legs[0].Points[0], legs[^1].Points[^1], 1f, MayFly: false, MayMount: mounted, Mounted: mounted, Flying: false, Diving: false));
 
     private static TripLeg Walk(params Vector3[] points) => new(LegKind.Walk, points);
 
     [Fact]
     public void AStraightWayHasNoShapeAtAll()
-        => Assert.Equal(default, Shape(false, true, Walk(new(0, 0, 0), new(0, 3, 20), new(0, -2, 50))));
+        => Assert.Equal(default, Shape(false, Walk(new(0, 0, 0), new(0, 3, 20), new(0, -2, 50))));
 
     [Fact]
     public void ASharpCornerCountsInFullAndAWideBowForAboutAQuarter()
     {
-        var sharp = Shape(false, true, Walk(new(0, 0, 0), new(0, 0, 20), new(20, 0, 20)));
+        var sharp = Shape(false, Walk(new(0, 0, 0), new(0, 0, 20), new(20, 0, 20)));
         Assert.Equal((0, 1), (sharp.Stops, sharp.Corners));
         Assert.InRange(sharp.Weighted, 85, 91);
         // The same 90 degrees on a radius of 30 yalms.
-        var bow = Shape(false, true, Walk([.. Enumerable.Range(0, 31).Select(i => new Vector3(30 - 30 * MathF.Cos(i * MathF.PI / 60), 0, 30 * MathF.Sin(i * MathF.PI / 60)))]));
+        var bow = Shape(false, Walk([.. Enumerable.Range(0, 31).Select(i => new Vector3(30 - 30 * MathF.Cos(i * MathF.PI / 60), 0, 30 * MathF.Sin(i * MathF.PI / 60)))]));
         Assert.Equal((0, 0), (bow.Stops, bow.Corners));
         Assert.InRange(bow.Weighted, 20, 35);
     }
@@ -142,24 +128,34 @@ public class NavCalmWayTests
     [Fact]
     public void ARunnerPausesOnlyWhereItTurnsBack()
     {
-        Assert.Equal(0, Shape(false, true, Walk(new(0, 0, 0), new(0, 0, 20), new(20, 0, 20))).Stops);
-        Assert.Equal(1, Shape(false, true, Walk(new(0, 0, 0), new(0, 0, 20), new(10, 0, 5))).Stops);
+        Assert.Equal(0, Shape(false, Walk(new(0, 0, 0), new(0, 0, 20), new(20, 0, 20))).Stops);
+        Assert.Equal(1, Shape(false, Walk(new(0, 0, 0), new(0, 0, 20), new(10, 0, 5))).Stops);
     }
 
+    /// <summary>The same corner and speeds as NavRiddenTurnTests.ACornerWithNoRoomInsideOrOut...: what counts as a stop is where the trip stands.</summary>
     [Fact]
-    public void AMountStandsAtASharpCornerWithoutRoomForItsCurveOrOneThatMustStayExact()
+    public void AMountStandsOnlyWhereTheTripFindsNoCurveForACornerOrMustPassItExactly()
     {
-        Vector3[] corner = [new(0, 0, 0), new(0, 0, 40), new(40, 0, 40)];
-        Assert.Equal(0, Shape(true, true, Walk(corner)).Stops);
-        Assert.Equal(1, Shape(true, false, Walk(corner)).Stops);
-        Assert.Equal(1, Shape(true, true, Walk(corner) with { Pinned = new HashSet<int> { 1 } }).Stops);
+        var corner = Walk(new(0, 0, 0), new(0, 0, 40), new(40, 0, 40));
+        // No room found inside or out: at 12 yalms a second the safe cut is ridden at the faster rate, at 16 the mount stands.
+        Assert.Equal(0, Ridden(true, 12, corner).Stops);
+        Assert.Equal(1, Ridden(true, 16, corner).Stops);
+        // Room inside, or to swing out.
+        Assert.Equal(0, Ridden(true, 16, corner with { TurnRoom = new Dictionary<int, float> { [1] = 2f } }).Stops);
+        Assert.Equal(0, Ridden(true, 16, corner with { TurnOut = new Dictionary<int, float> { [1] = RiddenTurn.SwingTries[^1] } }).Stops);
+        // That room is no use without the way to turn in over.
+        var tight = Walk(new(0, 0, 38.5f), new(0, 0, 40), new(40, 0, 40)) with { TurnRoom = new Dictionary<int, float> { [1] = 2f } };
+        Assert.Equal(1, Ridden(true, 16, tight).Stops);
+        Assert.Equal(1, Ridden(true, 12, corner with { Pinned = new HashSet<int> { 1 } }).Stops);
+        // Back the way it came: too sharp for any curve.
+        Assert.Equal(1, Ridden(true, 6, Walk(new(0, 0, 0), new(0, 0, 40), new(2, 0, 5))).Stops);
     }
 
     [Fact]
     public void ALinkIsAStopAndNoTurn()
     {
         var link = new TripLeg(LegKind.Link, [new(0, 0, 20), new(50, 10, 20)]);
-        var shape = Shape(false, true, Walk(new(0, 0, 0), new(0, 0, 20)), link, Walk(new(50, 10, 20), new(50, 10, 0)));
+        var shape = Shape(false, Walk(new(0, 0, 0), new(0, 0, 20)), link, Walk(new(50, 10, 20), new(50, 10, 0)));
         Assert.Equal(new WayShape(1, 0, 0), shape);
     }
 
@@ -170,6 +166,6 @@ public class NavCalmWayTests
     {
         Vector3 from = new(0, 0, 20), to = new(0, 0, 23);
         var crossing = new TripLeg(LegKind.Crossing, [from, to], Crossing: new GroundLink(from, to, kind, false, 1));
-        Assert.Equal(new WayShape(stops, 0, 0), Shape(false, true, Walk(new(0, 0, 0), from), crossing, Walk(to, new(0, 0, 40))));
+        Assert.Equal(new WayShape(stops, 0, 0), Shape(false, Walk(new(0, 0, 0), from), crossing, Walk(to, new(0, 0, 40))));
     }
 }

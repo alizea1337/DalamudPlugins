@@ -34,6 +34,8 @@ internal sealed class WallOffsets(ITripMaps maps, float kept = WallOffsets.Kept)
 
     /// <summary>Where the full distance doesn't fit, a moved corner keeps at least this many yalms off the real wall, and so does every arc.</summary>
     public const float Least = 0.8f;
+    /// <summary>A distance this much short of <see cref="Least"/> still counts as it: measured on the map it is never exact.</summary>
+    private const float Rounding = 0.01f;
 
     /// <summary>The nearest wall is looked for this far from a corner.</summary>
     private const float Sight = 2.0f;
@@ -148,10 +150,10 @@ internal sealed class WallOffsets(ITripMaps maps, float kept = WallOffsets.Kept)
         // A shortcut needs room for its two sides as well as the centre. Halve only the
         // spare distance at its joins so the first retry needn't hug the edge again.
         var minimum = shortcutJoin ? MathF.Max(0, LeastOffEdge(maps) - here.Distance) : 0;
-        for (var k = 0; k <= Halvings && here.Distance + move + margin >= Least; k++)
+        for (var k = 0; k <= Halvings && here.Distance + move + margin >= Least - Rounding; k++)
         {
             if (maps.WallDistance(here.At + open * move, Sight) is { } there
-                && there.Distance + margin >= Least
+                && there.Distance + margin >= Least - Rounding
                 && maps.GroundPathClear([previous, there.At, after]))
                 return there.At;
             var smaller = (move + minimum) / 2;

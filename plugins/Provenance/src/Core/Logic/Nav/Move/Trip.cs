@@ -2431,17 +2431,7 @@ public sealed partial class Trip
     private (float Cut, float Out)? Swing(PathFollower f, TripSense s, TurnCorner k, float inside, float least)
     {
         if (k.Turn > RiddenTurn.SwingMost || !legs[leg].TurnOut.TryGetValue(k.First, out var wide)) return null;
-        inside = MathF.Max(inside, 0);
-        var after = WayOn(f, s, k, least);
-        var before = RiddenTurn.WayBefore(f.Points, k, legs[leg].Pinned);
-        foreach (var swing in RiddenTurn.SwingTries)
-        {
-            if (swing > wide + 1e-3f) break;
-            if (inside + swing < least) continue;
-            var lead = RiddenTurn.SwingLead(k.Turn, inside + swing, swing);
-            return lead <= after && lead <= before ? (inside + swing, swing) : null;
-        }
-        return null;
+        return RiddenTurn.SwingFor(k.Turn, MathF.Max(inside, 0), least, wide, RiddenTurn.WayBefore(f.Points, k, legs[leg].Pinned), WayOn(f, s, k, least));
     }
 
     private TripOrder SteerToCorner(TripSense s, PathFollower path, Vector3 to, float wanted, bool approachBevel, float turnRate)

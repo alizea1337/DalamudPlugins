@@ -904,7 +904,7 @@ public static partial class TripPlanner
         return new PricedWays(plans, candidates, considered);
     }
 
-    /// <summary>Finishing a way changes its time by less than this, in seconds.</summary>
+    /// <summary>A way this many seconds too slow for the choice is finished all the same: finishing may shorten it a little.</summary>
     private const float FinishingGains = 1f;
 
     /// <summary>
@@ -941,7 +941,7 @@ public static partial class TripPlanner
             try
             {
                 var way = await Finished(i).ConfigureAwait(false);
-                candidates[i] = candidates[i] with { Seconds = way.Seconds, Shape = WayShape.Of(way, r, maps) };
+                candidates[i] = candidates[i] with { Seconds = way.Seconds, Shape = WayShape.Of(way, r) };
                 finished[i] = way;
                 quickest = MathF.Min(quickest, candidates[i].Score);
             }
