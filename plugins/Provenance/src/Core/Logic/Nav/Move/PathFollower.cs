@@ -23,7 +23,7 @@ public sealed class PathFollower
     /// <summary>
     /// In the air an inner corner the way turns at by no more than <see cref="GentleTurn"/> (a corner arc's chords, a nearly
     /// straight bend) is passed within this: aiming at the next one from this far before it leaves the way by under a third
-    /// of a yalm (well inside the flight map's margin), while closing in on it from slightly beside it would swing the wanted
+    /// of a yalm (inside the half yalm the flight map keeps at its least), while closing in on it from slightly beside it would swing the wanted
     /// heading round for nothing.
     /// </summary>
     private const float GentleReach = 1.5f;

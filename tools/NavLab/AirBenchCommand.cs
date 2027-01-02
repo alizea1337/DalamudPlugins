@@ -50,7 +50,7 @@ public sealed class AirBenchCommand : ICommand
             using (var brotli = new BrotliStream(packed, CompressionLevel.Optimal, leaveOpen: true)) brotli.Write(raw.GetBuffer(), 0, (int)raw.Length);
 
             Console.WriteLine($"{info.Territory} {label}: {scene.TriangleCount:N0} triangles");
-            Console.WriteLine($"  build {buildMs:N0} ms (triangles into columns {stats.RasterMs:N0}, facing rule {stats.ClassifyMs:N0}, widening {stats.WidenMs:N0}, water and margins {stats.FinishMs:N0}, keeping {stats.Kept:N0} of {stats.Places:N0} places {stats.KeepMs:N0}, regions {stats.RegionMs:N0}, rough plan in {map.PartCount:N0} parts {planMs:N0}); map {Text.Mb(Math.Max(held, map.MemoryBytes))} in memory, {Text.Mb(raw.Length)} saved, {Text.Mb(packed.Length)} after Brotli; {map.ColumnCount:N0} columns, {map.PlaceCount:N0} places, {map.Regions.Count:N0} regions; builder's peak {Text.Mb(stats.PeakBytes)}");
+            Console.WriteLine($"  build {buildMs:N0} ms (triangles into columns {stats.RasterMs:N0}, facing rule {stats.ClassifyMs:N0}, widening {stats.WidenMs:N0}, water and margins {stats.FinishMs:N0}, keeping {stats.Kept:N0} of {stats.Places:N0} places {stats.KeepMs:N0}, small columns {stats.FineMs:N0}, regions {stats.RegionMs:N0}, rough plan in {map.PartCount:N0} parts {planMs:N0}); map {Text.Mb(Math.Max(held, map.MemoryBytes))} in memory, {Text.Mb(raw.Length)} saved, {Text.Mb(packed.Length)} after Brotli; {map.ColumnCount:N0} columns, {map.PlaceCount:N0} places, {map.Regions.Count:N0} regions; builder's peak {Text.Mb(stats.PeakBytes)}");
 
             var aetherytes = AirLab.Aetherytes(bench, info.Territory);
             var targets = AirLab.Targets(bench, info.Territory);

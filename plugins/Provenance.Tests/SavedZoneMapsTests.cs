@@ -250,6 +250,22 @@ public class SavedZoneMapsTests
         Assert.Empty(maps.SavedMaps.Loaded);
     }
 
+    /// <summary>A zone left before its flight map was whole is saved without one: a trip that would fly there can't be timed on the ground alone.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ASavedMapWithoutAFlightMapTimesOnlyTripsThatDoNotFly(bool mayFly, bool timed)
+    {
+        var store = new MemoryStore();
+        store.Files[133] = Saved(133, 60, 60);
+        using var maps = new NavMaps(new MapEnvironment { Files = _ => null, Store = store, Ground = Settings });
+        var estimates = new ZoneTravelTimes(maps, _ => { });
+
+        var seconds = await estimates.Estimate(133, new Vector3(40, 0, 40), 2, [new Vector3(8, 0, 8)], mayFly, new TripTimeModel(), CancellationToken.None);
+
+        Assert.Equal(timed, seconds != null);
+    }
+
     /// <summary>A saved map whose every piece of ground counts as main ground, not a small island.</summary>
     private sealed class NoSmallIslands(LoadedTripMaps inner, NavStatus status = NavStatus.Ready) : ITripMaps
     {
@@ -370,6 +386,37 @@ public class SavedZoneMapsTests
         Assert.NotNull(saved.Get(22));
         Assert.Equal(TileFingerprint.BuilderVersion, ZoneArchive.FromBytes(store.Files[22]).Builder);
         Assert.Null(ZoneArchive.FromBytes(store.Files[21]).Builder);
+    }
+
+    /// <summary>A flight map as 0.62.0 saved it (a floor of 30 yalms with a block on it), its bytes packed with Brotli.</summary>
+    private const string FlightMapOf0620 =
+        "GwckQIzUYC01O8HzdevtdohvYH98L++iMOHwBGu8Jay4wCo48KenLaGWUI4l1DLOOJEC5v94ueihbthfL1nMymYw9ENsFEDI4PJAkCl+b20fecccAwDTA4+ATeFNsr262wIA0gXzl4b4QEREZKMn5ed3qlJWlFuT6nQLADyUdoIC";
+
+    [Fact]
+    public void ASavedMapWhoseFlightMapIsOfAnOlderVersionIsNotUsedForTheChoiceAndIsNoFault()
+    {
+        // The next source answers for the zone: planned without its flight map it would seem to have no way through the air. It is saved
+        // again on the next visit, whose own check (the fingerprint) turns the old flight map away by itself.
+        using var raw = new System.IO.MemoryStream();
+        using (var packed = new System.IO.Compression.BrotliStream(new System.IO.MemoryStream(Convert.FromBase64String(FlightMapOf0620)), System.IO.Compression.CompressionMode.Decompress))
+            packed.CopyTo(raw);
+        var old = new SavedFlight(1, raw.ToArray());
+        var today = MapPacking.Pack(AirMapBuilder.Build(new ZoneScene.Builder().Floor(0, 0, 30, 30, 0).Build()), 1);
+        var store = new MemoryStore();
+        var log = new List<string>();
+        store.Files[40] = WithFlight(40, old);
+        store.Files[41] = WithFlight(41, today);
+        using var saved = Maps(store, 64L << 20, log);
+
+        Assert.Null(saved.Get(40));
+        Assert.Contains(log, l => l.Contains("zone 40") && l.Contains("older flight map"));
+        Assert.DoesNotContain(log, l => l.Contains("damaged"));
+        Assert.NotNull(saved.Get(41)!.Air);
+        // Read all the same it is turned away, as any map in another form is.
+        Assert.Throws<System.IO.InvalidDataException>(() => MapPacking.Unpack(old));
+
+        static byte[] WithFlight(uint territory, SavedFlight flight)
+            => new ZoneArchive(territory, ZoneArchive.FromBytes(Saved(territory, 20, 20)).Tiles.Values, flight, TileFingerprint.BuilderVersion).ToBytes();
     }
 
     [Fact]

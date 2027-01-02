@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -28,7 +29,7 @@ public readonly record struct AirRegion(int Places, AirMedium Medium, int Group)
 /// Built once by <see cref="AirMapBuilder"/> (or read back by <see cref="Load"/>) and never changed after, so any
 /// number of threads may ask it at the same time.
 /// </summary>
-public sealed class AirMap
+public sealed partial class AirMap
 {
     private const uint WaterBit = AirPlaces.WaterBit, OpenBelowBit = AirPlaces.OpenBelowBit, OpenAboveBit = AirPlaces.OpenAboveBit, PairAboveBit = AirPlaces.PairAboveBit;
     private const int FlagBits = 4;
@@ -40,7 +41,11 @@ public sealed class AirMap
     private const float Inset = 0.02f;
 
     private const uint Magic = 0x4D415650; // "PVAM"
-    private const ushort Version = 1;
+    /// <summary>
+    /// What a saved map says it is: raised whenever <see cref="AirMapBuilder"/> builds differently from the same input or
+    /// <see cref="Save"/> writes another form (up to 0.62.0 it told the form alone, 1).
+    /// </summary>
+    public const ushort Version = 9;
 
     internal readonly int Width, Depth;
     internal readonly float OriginX, OriginZ, CellSize;
@@ -68,6 +73,8 @@ public sealed class AirMap
     internal const int Block = 16;
     /// <summary>Places whose lowest heights differ by more than this from one column to the next are not one part, in yalms.</summary>
     private const float PartStep = 8f;
+    /// <summary>The highest bit of a part's number in <see cref="PartBeside"/>: the two touch only through small columns.</summary>
+    internal const uint FineEdge = 0x80000000;
     private volatile bool partsMade;
     private readonly object partsLock = new();
 
@@ -75,7 +82,7 @@ public sealed class AirMap
     private readonly ConcurrentBag<AirSearch> searches = new();
 
     internal AirMap(AirSettings settings, float originX, float originZ, int width, int depth, float yLow, float step, ushort top,
-        int[] first, ushort[] low, ushort[] high, byte[] flags)
+        int[] first, ushort[] low, ushort[] high, byte[] flags, AirFine? fine = null)
     {
         Settings = settings;
         OriginX = originX;
@@ -91,6 +98,8 @@ public sealed class AirMap
         High = high;
         Info = new uint[low.Length];
         MinOverlap = AirPlaces.JoinSteps(settings, step);
+        if (fine is { Home.Length: 0 }) fine.Hang(new(originX, originZ, width, depth, first, low, high, flags), MinOverlap, int.MaxValue);
+        Fine = fine;
         regions = Link(flags);
     }
 
@@ -150,14 +159,14 @@ public sealed class AirMap
     /// <summary>The regions, the largest first.</summary>
     public IReadOnlyList<AirRegion> Regions => regions;
     /// <summary>What the map holds in memory, in bytes.</summary>
-    public long MemoryBytes => First.Length * 4L + Low.Length * 12L + regions.Length * 12L + PartAt.Length * 21L + PartBeside.Length * 12L + 256;
+    public long MemoryBytes => First.Length * 4L + Low.Length * 12L + regions.Length * 12L + PartAt.Length * 21L + PartBeside.Length * 13L + 256 + (Fine?.Bytes ?? 0);
     /// <summary>How many parts the search's rough plan of the map has.</summary>
     public int PartCount => PartAt.Length;
 
-    internal float LowOf(int place) => YLow + Low[place] * Step;
-    internal float HighOf(int place) => YLow + High[place] * Step;
-    internal bool IsWater(int place) => (Info[place] & WaterBit) != 0;
-    internal int RegionOf(int place) => (int)(Info[place] >> FlagBits);
+    internal float LowOf(int place) => YLow + (IsFine(place) ? Fine!.Low[place - Low.Length] : Low[place]) * Step;
+    internal float HighOf(int place) => YLow + (IsFine(place) ? Fine!.High[place - Low.Length] : High[place]) * Step;
+    internal bool IsWater(int place) => !IsFine(place) && (Info[place] & WaterBit) != 0;
+    internal int RegionOf(int place) => (int)(Info[HomeOf(place)] >> FlagBits);
     internal float CentreX(int cx) => OriginX + (cx + 0.5f) * CellSize;
     internal float CentreZ(int cz) => OriginZ + (cz + 0.5f) * CellSize;
 
@@ -190,7 +199,7 @@ public sealed class AirMap
             if (mode != AirMode.Either && IsWater(i) != (mode == AirMode.Dive)) continue;
             if (point.Y >= LowOf(i) - Slack && point.Y <= HighOf(i) + Slack) return i;
         }
-        return -1;
+        return mode == AirMode.Dive ? -1 : LocateFine(point);
     }
 
     /// <summary>The region a point lies in, or -1 when it is not in free space.</summary>
@@ -208,8 +217,8 @@ public sealed class AirMap
     public float? FloorUnder(Vector3 point)
     {
         var place = Locate(point, AirMode.Either);
-        if (place < 0 || (Info[place] & OpenBelowBit) != 0) return null;
-        return LowOf(place) - Settings.Margin;
+        if (place < 0 || (IsFine(place) ? Fine!.Low[place - Low.Length] == 0 : (Info[place] & OpenBelowBit) != 0)) return null;
+        return LowOf(place) - (IsFine(place) ? Settings.FineMargin : Settings.Margin);
     }
 
     /// <summary>The waterline of a paired air and water column, between its two clearance margins.</summary>
@@ -217,6 +226,7 @@ public sealed class AirMap
     {
         var here = Locate(free, AirMode.Either);
         if (here < 0) return null;
+        if (IsFine(here)) return Fine!.OverDivable[here - Low.Length] ? free with { Y = LowOf(here) - Settings.FineMargin } : null;
         var other = Through(here, ColumnAt(free.X, free.Z));
         if (other < 0) return null;
         var y = (HighOf(Math.Min(here, other)) + LowOf(Math.Max(here, other))) / 2;
@@ -252,12 +262,13 @@ public sealed class AirMap
 
     /// <summary>
     /// Whether the straight line between two free points is free all the way and stays in air (or in water): it is
-    /// then also clear of everything solid by the map's margins. False when either end is not in free space.
+    /// then also clear of everything solid by the map's margins, or by half a body to the side where a small column makes it free
+    /// (<see cref="AirSettings.HalfWidth"/>). False when either end is not in free space.
     /// </summary>
     public bool Clear(Vector3 a, Vector3 b)
     {
         int from = Locate(a, AirMode.Either), to = Locate(b, AirMode.Either);
-        return from >= 0 && to >= 0 && IsWater(from) == IsWater(to) && Sight(a, b, IsWater(from));
+        return from >= 0 && to >= 0 && IsWater(from) == IsWater(to) && Sight(a, b, IsWater(from), FineUse.All);
     }
 
     /// <summary>
@@ -270,7 +281,7 @@ public sealed class AirMap
     {
         int from = Locate(a, AirMode.Either), to = Locate(b, AirMode.Either);
         if (from < 0 || to < 0 || IsWater(from) != IsWater(to)) return null;
-        return Along(a, b, IsWater(from), out var room) ? room : null;
+        return Along(a, b, IsWater(from), FineUse.All, out var room) ? room : null;
     }
 
     /// <summary>
@@ -278,10 +289,11 @@ public sealed class AirMap
     /// part of the line over it lies in one free stretch. Because the heights of a line run on without a jump from
     /// one column into the next, the stretches it passes through are joined to each other.
     /// </summary>
-    internal bool Sight(in Vector3 from, in Vector3 to, bool water) => Along(from, to, water, out _);
+    /// <param name="use">Where a small column's word counts too, for a line in air.</param>
+    internal bool Sight(in Vector3 from, in Vector3 to, bool water, in FineUse use) => Along(from, to, water, use, out _);
 
     /// <summary><see cref="Sight"/>, also telling the least room above the line (<see cref="FreeAbove"/>).</summary>
-    private bool Along(in Vector3 from, in Vector3 to, bool water, out float room)
+    private bool Along(in Vector3 from, in Vector3 to, bool water, in FineUse use, out float room)
     {
         room = float.MaxValue;
         // Always walked the same way round, so that a line is free or not whichever end is named first.
@@ -306,7 +318,8 @@ public sealed class AirMap
             var next = last ? 1 : Math.Min(1, Math.Min(tx, tz));
             float y0 = (float)(a.Y + dy * t), y1 = (float)(a.Y + dy * next);
             var here = Headroom(cz * Width + cx, MathF.Min(y0, y1), MathF.Max(y0, y1), water);
-            if (here < 0) return false;
+            if (here < 0 && (water || !use.At(CentreX(cx), CentreZ(cz))
+                || (here = FineRoom(cx, cz, ax + (bx - ax) * t - cx, az + (bz - az) * t - cz, y0, ax + (bx - ax) * next - cx, az + (bz - az) * next - cz, y1)) < 0)) return false;
             room = MathF.Min(room, here);
             if (last) return true;
             // The same corner can be one X step but several Z steps away. Adding those steps
@@ -328,7 +341,11 @@ public sealed class AirMap
             else
             {
                 // Straight through the corner where four columns meet: the two it only touches must be free there too.
-                var beside = MathF.Min(Headroom(cz * Width + cx + sx, y1, y1, water), Headroom((cz + sz) * Width + cx, y1, y1, water));
+                double cornerX = sx > 0 ? 1 : 0, cornerZ = sz > 0 ? 1 : 0;
+                float besideX = Headroom(cz * Width + cx + sx, y1, y1, water), besideZ = Headroom((cz + sz) * Width + cx, y1, y1, water);
+                if (besideX < 0 && !water && use.At(CentreX(cx + sx), CentreZ(cz))) besideX = FineRoom(cx + sx, cz, 1 - cornerX, cornerZ, y1, 1 - cornerX, cornerZ, y1);
+                if (besideZ < 0 && !water && use.At(CentreX(cx), CentreZ(cz + sz))) besideZ = FineRoom(cx, cz + sz, cornerX, 1 - cornerZ, y1, cornerX, 1 - cornerZ, y1);
+                var beside = MathF.Min(besideX, besideZ);
                 if (beside < 0) return false;
                 room = MathF.Min(room, beside);
                 cx += sx;
@@ -414,6 +431,33 @@ public sealed class AirMap
                         free = new Vector3(x, y, z);
                         found = true;
                     }
+                    if (mode == AirMode.Dive || Fine is not { } fine || fine.BlockOf[column] < 0) continue;
+                    for (var k = 0; k < fine.Side * fine.Side; k++)
+                    {
+                        int smallX = cx * fine.Side + k % fine.Side, smallZ = cz * fine.Side + k / fine.Side;
+                        var small = CellSize / fine.Side;
+                        x = Math.Clamp(point.X, OriginX + smallX * small + Inset, OriginX + (smallX + 1) * small - Inset);
+                        z = Math.Clamp(point.Z, OriginZ + smallZ * small + Inset, OriginZ + (smallZ + 1) * small - Inset);
+                        flat = (x - point.X) * (x - point.X) + (z - point.Z) * (z - point.Z);
+                        // Only right beside the point: a small column a few steps off may be free on the far side of a wall or a door.
+                        if (flat >= best || flat > small * small) continue;
+                        var (from, end) = fine.At(Width, Depth, smallX, smallZ);
+                        for (var i = Low.Length + from; i < Low.Length + end; i++)
+                        {
+                            var region = RegionOf(i);
+                            if (onlyRegion >= 0 ? region != onlyRegion
+                                : onlyGroup >= 0 ? regions[region].Group != onlyGroup
+                                : regions[region].Places < Settings.SnapRegion) continue;
+                            var y = Math.Clamp(point.Y, LowOf(i), HighOf(i));
+                            // Further down than the map keeps from a ceiling there is a floor between, further up perhaps a roof.
+                            if (y < point.Y - Settings.Margin - Slack || y > point.Y + FineRise) continue;
+                            var distance = flat + (y - point.Y) * (y - point.Y);
+                            if (distance >= best) continue;
+                            best = distance;
+                            free = new Vector3(x, y, z);
+                            found = true;
+                        }
+                    }
                 }
             }
         }
@@ -457,7 +501,9 @@ public sealed class AirMap
         var all = new AirPlaces.Places(OriginX, OriginZ, Width, Depth, First, Low, High, flags);
         var kept = AirPlaces.Keep(all, near as IReadOnlyList<Vector3> ?? new List<Vector3>(near), Settings, YLow, Step);
         return ReferenceEquals(kept, all) ? this
-            : new AirMap(Settings, kept.MinX, kept.MinZ, kept.Width, kept.Depth, YLow, Step, Top, kept.First, kept.Low, kept.High, kept.Flags);
+            : new AirMap(Settings, kept.MinX, kept.MinZ, kept.Width, kept.Depth, YLow, Step, Top, kept.First, kept.Low, kept.High, kept.Flags,
+                Fine?.Within(kept, (int)MathF.Round((kept.MinX - OriginX) / CellSize), (int)MathF.Round((kept.MinZ - OriginZ) / CellSize), Width, MinOverlap,
+                    (int)MathF.Ceiling(Settings.FineReach / Settings.Fine)));
     }
 
     /// <summary>
@@ -501,20 +547,23 @@ public sealed class AirMap
                 sizes.Add(size);
             }
 
-        var order = new int[sizes.Count];
-        for (var i = 0; i < order.Length; i++) order[i] = i;
-        Array.Sort(order, (a, b) => sizes[a] != sizes[b] ? sizes[b].CompareTo(sizes[a]) : a.CompareTo(b));
-        var renumbered = new int[order.Length];
-        for (var i = 0; i < order.Length; i++) renumbered[order[i]] = i;
+        for (var i = 0; i < count; i++) Info[i] = flags[i] & FlagMask;
+        JoinThroughFine(region, sizes);
+        var order = new List<int>();
+        for (var i = 0; i < sizes.Count; i++)
+            if (sizes[i] > 0) order.Add(i);
+        order.Sort((a, b) => sizes[a] != sizes[b] ? sizes[b].CompareTo(sizes[a]) : a.CompareTo(b));
+        var renumbered = new int[sizes.Count];
+        for (var i = 0; i < order.Count; i++) renumbered[order[i]] = i;
 
-        var group = new int[order.Length];
+        var group = new int[order.Count];
         for (var i = 0; i < group.Length; i++) group[i] = i;
         int Root(int r)
         {
             while (group[r] != r) r = group[r] = group[group[r]];
             return r;
         }
-        var media = new AirMedium[order.Length];
+        var media = new AirMedium[order.Count];
         for (var i = 0; i < count; i++)
         {
             var id = renumbered[region[i]];
@@ -527,7 +576,7 @@ public sealed class AirMap
             int a = Root(RegionOf(i)), b = Root(RegionOf(i + 1));
             if (a != b) group[Math.Max(a, b)] = Math.Min(a, b); // the lower number names the group
         }
-        var result = new AirRegion[order.Length];
+        var result = new AirRegion[order.Count];
         for (var i = 0; i < result.Length; i++) result[i] = new AirRegion(sizes[order[i]], media[i], Root(i));
         return result;
     }
@@ -632,6 +681,24 @@ public sealed class AirMap
                 }
             }
         }
+        // Through small columns alone two parts touch only for a search that may use them.
+        if (Fine != null)
+        {
+            var through = new Dictionary<(int, int), (ushort Low, ushort High)>();
+            FineTouches((a, b, low, high) =>
+            {
+                (a, b) = (PartOf[a], PartOf[b]);
+                if (a == b) return;
+                if (a > b) (a, b) = (b, a);
+                if (through.TryGetValue((a, b), out var known)) (low, high) = (Math.Min(low, known.Low), Math.Max(high, known.High));
+                through[(a, b)] = (low, high);
+            });
+            foreach (var ((a, b), (low, high)) in through)
+            {
+                pairs.Add(((long)a << 32 | (uint)b | FineEdge, low, high));
+                pairs.Add(((long)b << 32 | (uint)a | FineEdge, low, high));
+            }
+        }
         pairs.Sort();
         PartFirst = new int[PartAt.Length + 1];
         var edges = new List<int>();
@@ -674,6 +741,12 @@ public sealed class AirMap
         w.Write(Settings.MinGap);
         w.Write(Settings.Headroom);
         w.Write(Settings.HeightStep);
+        w.Write(Settings.Fine);
+        w.Write(Settings.HalfWidth);
+        w.Write(Settings.FineMargin);
+        w.Write(Settings.FineGap);
+        w.Write(Settings.FineGain);
+        w.Write(Settings.FineReach);
         w.Write(Settings.SearchLimit);
         w.Write(Settings.SnapReach);
         w.Write(Settings.SnapRegion);
@@ -729,7 +802,13 @@ public sealed class AirMap
             beforeCount = n;
         }
         w.Write(buffer, 0, used);
+        w.Write(Fine != null);
+        Fine?.Save(w);
     }
+
+    /// <summary>Whether a saved map (its bytes) was built and written as today's are. One that wasn't is no damaged one: it is only not used.</summary>
+    public static bool IsCurrent(ReadOnlySpan<byte> saved)
+        => saved.Length >= 6 && BinaryPrimitives.ReadUInt32LittleEndian(saved) == Magic && BinaryPrimitives.ReadUInt16LittleEndian(saved[4..]) == Version;
 
     /// <summary>
     /// Reads a map written by <see cref="Save"/>; it answers every request exactly as the one written did. A cut-off
@@ -769,6 +848,12 @@ public sealed class AirMap
             MinGap = r.ReadSingle(),
             Headroom = r.ReadSingle(),
             HeightStep = r.ReadSingle(),
+            Fine = r.ReadSingle(),
+            HalfWidth = r.ReadSingle(),
+            FineMargin = r.ReadSingle(),
+            FineGap = r.ReadSingle(),
+            FineGain = r.ReadSingle(),
+            FineReach = r.ReadSingle(),
             SearchLimit = r.ReadInt32(),
             SnapReach = r.ReadSingle(),
             SnapRegion = r.ReadInt32(),
@@ -822,6 +907,7 @@ public sealed class AirMap
         }
         first[^1] = at;
         if (at != count) throw new InvalidDataException("The flight map is damaged.");
-        return new AirMap(settings, originX, originZ, width, depth, yLow, step, top, first, low, high, flags);
+        var fine = r.ReadBoolean() ? AirFine.Load(r, width * depth) : null;
+        return new AirMap(settings, originX, originZ, width, depth, yLow, step, top, first, low, high, flags, fine);
     }
 }

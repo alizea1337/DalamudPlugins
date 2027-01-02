@@ -21,8 +21,13 @@ public class NavAirMapTests
     /// <summary>The wall (or lid) round a zone.</summary>
     private const ulong ZoneWall = Surfaces.KindZoneWall;
 
-    /// <summary>A path must keep this far from everything solid: the map's margin, less what rounding may take.</summary>
-    private const float Clearance = 1.45f;
+    /// <summary>
+    /// A path must keep this far from everything solid, less what rounding may take: the map's margin, and near its two ends, where small
+    /// columns count too (<see cref="AirSettings.Fine"/>), the half width of the body.
+    /// </summary>
+    private const float Clearance = 1.45f, NearEnds = 0.45f;
+    /// <summary>Further than this across from both ends no small column counts: 32 yalms to the middle of a column, and from there to its corner.</summary>
+    private const float FarFromEnds = 33.5f;
 
     private static ZoneScene.Builder Ground(float y = 0, float size = 60)
         => new ZoneScene.Builder().Floor(0, 0, size, size, y);
@@ -42,7 +47,8 @@ public class NavAirMapTests
     private static List<Vector3> Corners(AirPath path) => path.Points.Select(p => p.Position).ToList();
 
     /// <summary>Holds a finished path to the triangles themselves and to the map's own word.</summary>
-    private static void Sound(ZoneScene scene, AirMap map, AirPath path, Vector3 from, Vector3 to)
+    /// <param name="throughGap">There is no way but one through a gap only small columns open: they count all along it.</param>
+    private static void Sound(ZoneScene scene, AirMap map, AirPath path, Vector3 from, Vector3 to, bool throughGap = false)
     {
         Assert.True(path.Complete, $"no route: {path.Reason}");
         Assert.Equal(from, path.Points[0].Position);
@@ -52,10 +58,26 @@ public class NavAirMapTests
             if (path.Points[i - 1].Medium != path.Points[i].Medium) continue; // through the water's top, straight up or down
             Assert.True(map.Clear(path.Points[i - 1].Position, path.Points[i].Position), $"leg {i} is not free on the map");
         }
-        var proof = new AirProof(scene).Check(Corners(path));
+        var judge = new AirProof(scene);
+        var proof = judge.Check(Corners(path));
         Assert.Equal(0, proof.Crossings);
         Assert.Equal(0, proof.UnderGround);
-        Assert.True(proof.Clearance >= Clearance, $"comes within {proof.Clearance} of something solid at {proof.Worst}");
+        var least = map.Settings.Fine > 0 ? NearEnds : Clearance;
+        Assert.True(proof.Clearance >= least, $"comes within {proof.Clearance} of something solid at {proof.Worst}");
+        if (least == Clearance || throughGap) return;
+        for (var i = 1; i < path.Points.Count; i++)
+        {
+            Vector3 a = path.Points[i - 1].Position, b = path.Points[i].Position;
+            var pieces = (int)MathF.Ceiling(Vector3.Distance(a, b));
+            for (var k = 0; k <= pieces; k++)
+            {
+                var at = Vector3.Lerp(a, b, (float)k / Math.Max(1, pieces));
+                if (Across(at, from) <= FarFromEnds || Across(at, to) <= FarFromEnds) continue;
+                Assert.True(judge.Clearance(at) >= Clearance, $"far from its ends the way comes within {judge.Clearance(at)} of something solid at {at}");
+            }
+        }
+
+        static float Across(Vector3 p, Vector3 q) => Vector2.Distance(new(p.X, p.Z), new(q.X, q.Z));
     }
 
     [Theory]
@@ -65,7 +87,7 @@ public class NavAirMapTests
     {
         var scene = Ground(size: 60 * cell)
             .Block(new(20 * cell + 0.2f, 0, 20 * cell + 0.2f), new(30 * cell, 40, 30 * cell)).Build();
-        var map = AirMapBuilder.Build(scene, new AirSettings { Cell = cell });
+        var map = AirMapBuilder.Build(scene, new AirSettings { Cell = cell, Fine = 0 });
         var a = new Vector3(corner - cell / 2, 15, corner + 3.5f * cell);
         var b = new Vector3(corner + cell / 2, 15, corner - 3.5f * cell);
         // Crossing one column boundary in X and seven in Z, the fourth Z step touches
@@ -485,7 +507,11 @@ public class NavAirMapTests
         Assert.Equal(AirReason.GoalNotFree, kept.Find(outside, inside).Reason);
         // The same way round the room on both maps (not corner for corner: the smaller map plans on its own grid).
         Sound(scene, kept, kept.Find(outside, far), outside, far);
-        Assert.InRange(kept.Find(outside, far).Length / whole.Find(outside, far).Length, 0.95f, 1.05f);
+        // On small columns the two grids round the corners of the room a little further apart.
+        Assert.InRange(kept.Find(outside, far).Length / whole.Find(outside, far).Length, 0.95f, 1.07f);
+        var coarse = new AirSettings { Fine = 0 };
+        Assert.InRange(AirMapBuilder.Build(scene, coarse, new[] { outside }, out _).Find(outside, far).Length
+            / AirMapBuilder.Build(scene, coarse).Find(outside, far).Length, 0.95f, 1.05f);
 
         // Cutting a finished map down gives the same map.
         var cut = whole.Keep(new[] { outside });
@@ -615,7 +641,7 @@ public class NavAirMapTests
     }
 
     [Fact]
-    public void AGapNarrowerThanThreeColumnsIsNotFlownThrough()
+    public void AGapNarrowerThanThreeColumnsIsFlownThroughBySmallOnesOnly()
     {
         // Two long high walls with five yalms between them: too narrow for columns of two yalms, wide enough for columns of one.
         ZoneScene Slot() => new ZoneScene.Builder().Floor(-60, -300, 120, 360, 0)
@@ -625,18 +651,18 @@ public class NavAirMapTests
         Vector3 from = new(10, 3, 30), to = new(50, 3, 30);
         var scene = Slot();
 
-        var coarse = AirMapBuilder.Build(scene);
+        var coarse = AirMapBuilder.Build(scene, new AirSettings { Fine = 0 });
         var over = coarse.Find(from, to);
         Sound(scene, coarse, over, from, to);
         Assert.True(over.Points.Max(p => p.Position.Y) > 80);
 
-        var fine = AirMapBuilder.Build(scene, new AirSettings { Cell = 1 });
-        var through = fine.Find(from, to);
-        Assert.True(through.Complete);
-        Assert.True(through.Points.All(p => p.Position.Y < 80));
-        var proof = new AirProof(scene).Check(Corners(through));
-        Assert.Equal(0, proof.Crossings);
-        Assert.True(proof.Clearance >= 0.95f, $"comes within {proof.Clearance} of a wall");
+        foreach (var settings in new[] { new AirSettings(), new AirSettings { Cell = 1, Fine = 0 } })
+        {
+            var map = AirMapBuilder.Build(scene, settings);
+            var through = map.Find(from, to);
+            Sound(scene, map, through, from, to);
+            Assert.True(through.Points.All(p => p.Position.Y < 80));
+        }
     }
 
     [Fact]
@@ -1070,7 +1096,7 @@ public class NavAirMapTests
         var complete = 0;
         foreach (var (from, to) in Requests(map, seed, 60))
         {
-            Assert.True(proof.Clearance(from) >= Clearance, $"snapped to {from}, {proof.Clearance(from)} from something solid");
+            Assert.True(proof.Clearance(from) >= NearEnds, $"snapped to {from}, {proof.Clearance(from)} from something solid");
             var path = map.Find(from, to);
             if (!path.Complete)
             {

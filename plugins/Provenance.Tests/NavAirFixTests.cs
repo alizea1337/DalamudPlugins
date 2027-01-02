@@ -184,7 +184,7 @@ public class NavAirFixTests
 
         // A header that claims a grid of 60,000 by 60,000 columns and two billion places, over a few bytes.
         var lying = (byte[])bytes.Clone();
-        var header = 4 + 2 + 4 * 9 + 4 + 4;
+        var header = 4 + 2 + 4 * 15 + 4 + 4;
         BitConverter.GetBytes(60_000).CopyTo(lying, header);
         BitConverter.GetBytes(60_000).CopyTo(lying, header + 4);
         Assert.Throws<System.IO.InvalidDataException>(() => AirMap.Load(new System.IO.MemoryStream(lying)));

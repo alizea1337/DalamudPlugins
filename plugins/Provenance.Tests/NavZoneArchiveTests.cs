@@ -170,6 +170,8 @@ public class NavFlightFingerprintTests
     {
         var plain = MapFingerprints.Flight(Scene(), new AirSettings(), Seeds);
         Assert.NotEqual(plain, MapFingerprints.Flight(Scene(), new AirSettings { Margin = 2f }, Seeds));
+        foreach (var other in new[] { new AirSettings { Fine = 0.5f }, new() { HalfWidth = 0.6f }, new() { FineMargin = 1f }, new() { FineGap = 5f }, new() { FineGain = 2f }, new() { FineReach = 8f } })
+            Assert.NotEqual(plain, MapFingerprints.Flight(Scene(), other, Seeds));
         Assert.NotEqual(plain, MapFingerprints.Flight(Scene(), new AirSettings(), new[] { new Vector3(6, 2, 5) }));
         Assert.NotEqual(plain, MapFingerprints.Flight(Scene(), new AirSettings(), null));
     }

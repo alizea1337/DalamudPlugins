@@ -35,6 +35,26 @@ public sealed record AirSettings
     /// <summary>Heights are stored in steps of this, in yalms (coarser only where a zone is too tall for it).</summary>
     public float HeightStep { get; init; } = 0.05f;
 
+    /// <summary>
+    /// Side of the small columns (<see cref="AirFine"/>) near something solid, in yalms; a whole part of <see cref="Cell"/>. 0: none.
+    /// </summary>
+    public float Fine { get; init; } = 1f;
+
+    /// <summary>How far a path in a small column keeps from anything it passes beside: the half width of the body the game moves, on foot and mounted alike, in yalms.</summary>
+    public float HalfWidth { get; init; } = 0.5f;
+
+    /// <summary>How far a path in a small column keeps above a floor or water, in yalms. Below a ceiling it keeps <see cref="Margin"/>.</summary>
+    public float FineMargin { get; init; } = 1.5f;
+
+    /// <summary>A gap lower than this is not flown through where only small columns open it, in yalms: more than <see cref="MinGap"/>, so that a door is left to walking.</summary>
+    public float FineGap { get; init; } = 4f;
+
+    /// <summary>Small columns are kept where they reach further up or down than the column's own free space by more than this, in yalms.</summary>
+    public float FineGain { get; init; } = 1f;
+
+    /// <summary>How far through small columns alone a place may lie from the map's own free space, in yalms.</summary>
+    public float FineReach { get; init; } = 16f;
+
     /// <summary>A search gives up after settling this many places, so that no request takes long.</summary>
     public int SearchLimit { get; init; } = 300_000;
 

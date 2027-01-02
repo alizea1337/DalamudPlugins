@@ -49,7 +49,7 @@ internal sealed class Bows
 
     /// <summary>
     /// On the ground a bow keeps this far off the map's edge: the least a moved corner keeps (<see cref="WallOffsets.LeastOffEdge"/>,
-    /// 0.8 off the real wall). In the air the flight map's own margin already keeps it off anything solid.
+    /// 0.8 off the real wall). In the air the flight map keeps it off anything solid: half a yalm to the side at the least.
     /// </summary>
     public static float GroundClearance(ITripMaps maps) => WallOffsets.LeastOffEdge(maps);
 

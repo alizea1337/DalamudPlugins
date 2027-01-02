@@ -45,6 +45,9 @@ public sealed class MapEnvironment
     /// <summary>Called before each tile is worked on (tests hold the builders here).</summary>
     public Action<TileCoord>? BeforeTile { get; init; }
 
+    /// <summary>Called once the flight map is there to fly on and before its small columns are made (tests hold or fail them here).</summary>
+    public Action? BeforeSmallColumns { get; init; }
+
     /// <summary>The tiles this many tiles round the character count as near: the flight map is made once they are done.</summary>
     public int NearRadius { get; init; } = 2;
 
@@ -143,6 +146,13 @@ internal sealed class MapSession
     private int? savedBuilder = TileFingerprint.BuilderVersion;
     private bool flightVisited;
     private volatile AirMap? air;
+    /// <summary>
+    /// <see cref="air"/> has its small columns: it is the zone's whole flight map. Written after it and read before it, so that a visit
+    /// carrying on from this one never takes the map alone for the whole.
+    /// </summary>
+    private volatile bool airWhole;
+    /// <summary>The flight map, or its small columns, are still to be made (the coordinating thread's own).</summary>
+    private bool flightDue;
     private volatile MapPhase phase = MapPhase.Reading;
     private volatile FlightState flight;
     private WorkerPlan plan;
@@ -180,11 +190,13 @@ internal sealed class MapSession
         var territory = layout.Territory; // the map outlives this visit and must not keep its layout
         Ground = inherit?.Ground ?? new GroundMap(env.Ground) { WaySearch = env.WaySearch, Report = line => env.Log($"zone {territory}: {line}") };
         flight = layout.Flight ? FlightState.Waiting : FlightState.NotHere;
+        flightDue = layout.Flight;
         if (inherit != null)
         {
             // Answers go on from the inherited maps until this visit knows what changed.
             zoneTiles = inherit.zoneTiles;
             closedQuestGates = inherit.closedQuestGates;
+            airWhole = inherit.airWhole;
             air = inherit.air;
             flightPrint = inherit.flightPrint;
             if (layout.Flight && air != null) flight = FlightState.Ready;
@@ -413,6 +425,7 @@ internal sealed class MapSession
             if (Layout.Flight && inherit != null && inherit.flightPrint != flightPrint)
             {
                 air = null;
+                airWhole = false;
                 flight = FlightState.Waiting;
             }
 
@@ -467,32 +480,38 @@ internal sealed class MapSession
             Interlocked.Exchange(ref loaded, kept);
             total = tiles.Count;
             Volatile.Write(ref done, kept);
+            var whole = inherit is { airWhole: true };
             if (Layout.Flight && inherit is { air: { } inherited } && inherit.flightPrint == flightPrint)
             {
-                // The zone's scene is the same for the air: the flight map stays (with its saved bytes, or packed again).
+                // The zone's scene is the same for the air: the flight map stays (with its saved bytes, or packed again). One without its
+                // small columns yet is flown on until the whole of it is made.
                 air = inherited;
-                freshFlight = savedFlight?.Fingerprint == flightPrint ? savedFlight : MapPacking.Pack(inherited, flightPrint);
-                flightVisited = true;
                 flight = FlightState.Ready;
+                if (whole)
+                {
+                    freshFlight = savedFlight?.Fingerprint == flightPrint ? savedFlight : MapPacking.Pack(inherited, flightPrint);
+                    flightVisited = airWhole = true;
+                    flightDue = false;
+                }
             }
             else if (Layout.Flight) flight = FlightState.Waiting;
-            phase = queued.Count == 0 && flight is not FlightState.Waiting ? MapPhase.Ready : MapPhase.Building;
+            phase = queued.Count == 0 && !flightDue ? MapPhase.Ready : MapPhase.Building;
             comparedYard = true; // Publish the phase and coverage of this visit together, after replacing inherited geometry.
             Log(inherit != null
-                ? $"read again: {queued.Count} of {tiles.Count} tiles changed, flight map {(flight == FlightState.Ready ? "unchanged" : "to make again")}; in {clock.ElapsedMilliseconds} ms"
+                ? $"read again: {queued.Count} of {tiles.Count} tiles changed, flight map {(flightDue ? "to make again" : "unchanged")}; in {clock.ElapsedMilliseconds} ms"
                 : $"{tiles.Count} tiles, {saved.Count} saved; read in {clock.ElapsedMilliseconds} ms");
             Spawn();
             // The saved flight map is unpacked once the builders are at work: the ground round the character comes first.
-            if (Layout.Flight && flight == FlightState.Waiting && savedFlight is { } keptFlight && keptFlight.Fingerprint == flightPrint) UnpackFlight(keptFlight);
+            if (flightDue && savedFlight is { } keptFlight && keptFlight.Fingerprint == flightPrint) UnpackFlight(keptFlight);
 
             var lastSave = Stopwatch.StartNew();
             while (!token.IsCancellationRequested)
             {
                 changed.WaitOne(500);
                 if (token.IsCancellationRequested) break;
-                if (flight == FlightState.Waiting && Volatile.Read(ref nearLeft) <= 0) MakeFlight(world, seeds, flightPrint, token);
+                if (flightDue && Volatile.Read(ref nearLeft) <= 0) MakeFlight(world, seeds, flightPrint, token);
                 Spawn();
-                if (Volatile.Read(ref done) >= total && flight is not (FlightState.Waiting or FlightState.Building)) break;
+                if (Volatile.Read(ref done) >= total && !flightDue) break;
                 if (Volatile.Read(ref dirty) != 0 && lastSave.Elapsed >= env.SaveEvery)
                 {
                     Save();
@@ -826,8 +845,9 @@ internal sealed class MapSession
             map.Prepare();
             air = map;
             freshFlight = kept;
-            flightVisited = true;
+            flightVisited = airWhole = true;
             flightLoaded = true;
+            flightDue = false;
             flight = FlightState.Ready;
         }
         catch (InvalidDataException e)
@@ -836,9 +856,13 @@ internal sealed class MapSession
         }
     }
 
+    /// <summary>
+    /// Makes the zone's flight map in two steps: the map alone, which is flown on as soon as it is there and lets the tile builders go on, then the
+    /// whole of it with its small columns, which takes its place and is the one saved.
+    /// </summary>
     private void MakeFlight(ZoneScene world, List<Vector3>? seeds, ulong fingerprint, CancellationToken token)
     {
-        flight = FlightState.Building;
+        if (air == null) flight = FlightState.Building;
         var clock = Stopwatch.StartNew();
         if (env.HoldBuildersForFlight) building.Reset();
         // The flight builder's own few hundred megabytes come on top of whatever the tiles left: clear that first.
@@ -846,26 +870,41 @@ internal sealed class MapSession
         try
         {
             Apply(CurrentPlan);
-            var map = AirMapBuilder.Build(world, env.Air, seeds, out _, cancel: token, aetheryteSeeds: true);
+            var map = AirMapBuilder.Build(world, env.Air, seeds, out _, cancel: token, aetheryteSeeds: true, alone: map =>
+            {
+                // The visit this one carries on from had it already.
+                if (air == null)
+                {
+                    map.Prepare();
+                    air = map;
+                    flight = FlightState.Ready;
+                    Log($"flight map ready after {clock.ElapsedMilliseconds} ms ({map.PlaceCount} places), its small columns follow");
+                }
+                building.Set();
+                env.BeforeSmallColumns?.Invoke();
+            });
             map.Prepare();
             air = map;
             freshFlight = MapPacking.Pack(map, fingerprint);
-            flightVisited = true;
+            flightVisited = airWhole = true;
+            flightDue = false;
             flight = FlightState.Ready;
             Volatile.Write(ref dirty, 1);
-            Log($"flight map made in {clock.ElapsedMilliseconds} ms ({map.PlaceCount} places)");
+            Log($"flight map made in {clock.ElapsedMilliseconds} ms ({map.PlaceCount} places, {map.FineCount} in small columns)");
         }
         catch (OperationCanceledException)
         {
             // Left before it was done: made again on the next visit.
-            flight = FlightState.Waiting;
+            flight = air != null ? FlightState.Ready : FlightState.Waiting;
         }
         catch (Exception e)
         {
+            // Without its small columns it is still flown on; it isn't saved, so the next visit makes the whole of it.
             flightVisited = true;
             freshFlight = null;
-            flight = FlightState.Failed;
-            Log($"the flight map failed: {e.GetType().Name}: {e.Message}");
+            flightDue = false;
+            flight = air != null ? FlightState.Ready : FlightState.Failed;
+            Log($"the flight map{(air != null ? "'s small columns" : "")} failed: {e.GetType().Name}: {e.Message}");
         }
         finally
         {

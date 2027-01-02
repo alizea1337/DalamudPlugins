@@ -55,8 +55,9 @@ internal static class Navigator
 
     /// <summary>True while a path is still being worked out: the character stands still meanwhile (a long flight can take several seconds).</summary>
     public static bool Pathfinding => own?.Pathfinding ?? false;
-    public static string? RouteMapStatus => own?.RouteMapStatus;
-    public static bool WaitingForRouteMap => RouteMapStatus != null;
+    /// <summary>What the trip waits for while its way is worked out, for the status line.</summary>
+    public static string? RouteMapStatus => own?.RouteMapStatus ?? own?.FlightMapStatus;
+    public static bool WaitingForRouteMap => own?.RouteMapStatus != null;
     public static Vector3? ResolvedFloor => own?.ResolvedFloor;
     public static Vector3? CoveredFloor(Vector3 guess, bool knownHeight, bool mayFly, LinkRules rules)
         => own?.CoveredFloor(guess, knownHeight, mayFly, rules);

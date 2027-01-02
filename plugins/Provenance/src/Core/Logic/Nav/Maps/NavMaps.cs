@@ -191,6 +191,8 @@ public sealed class NavMaps : INavMaps, IDisposable
         public Lazy<NavRules> Rules { get; } = rules;
         // The query worker records an actual wait for this plan; the movement thread reads it at the old route's end.
         public volatile bool WaitedForMap;
+        /// <summary>The flight map its questions began on (<see cref="AirFor"/>).</summary>
+        public volatile AirMap? Air;
         /// <summary>Told how long each wait for the map took (seconds), on the query's own worker: where the plan's time went.</summary>
         public Action<double>? Waited;
     }
@@ -290,17 +292,17 @@ public sealed class NavMaps : INavMaps, IDisposable
         => trip.Visit is { } visit && TurnReady(visit) && visit.Ground.FreeWidth(from, to, reach) is { } room && TurnReady(visit) ? room : null;
 
     internal bool AirTurnClear(TripSnapshot trip, Vector3 from, Vector3 to)
-        => trip.Visit is { } visit && TurnReady(visit) && visit.Air is { } air
+        => trip.Visit is { } visit && TurnReady(visit) && AirFor(trip) is { } air
             && !QuestGates.BlocksAirTurn(visit.ClosedQuestGates, from, to, air.Settings) && air.Clear(from, to) && TurnReady(visit);
 
     /// <summary>The flight map's <see cref="AirMap.FreeAbove"/> for a trip's plan; null while the map can't be asked.</summary>
     internal float? AirFreeHeight(TripSnapshot trip, Vector3 from, Vector3 to)
-        => trip.Visit is { } visit && TurnReady(visit) && visit.Air is { } air && air.FreeAbove(from, to) is { } room && TurnReady(visit) ? room : null;
+        => trip.Visit is { } visit && TurnReady(visit) && AirFor(trip) is { } air && air.FreeAbove(from, to) is { } room && TurnReady(visit) ? room : null;
 
     /// <summary>A whole line of flight corners as <see cref="AirTurnClear"/> answers each piece, with the map's state looked at once.</summary>
     internal bool AirPathClear(TripSnapshot trip, IReadOnlyList<Vector3> points)
     {
-        if (points.Count < 2 || trip.Visit is not { } visit || !TurnReady(visit) || visit.Air is not { } air) return false;
+        if (points.Count < 2 || trip.Visit is not { } visit || !TurnReady(visit) || AirFor(trip) is not { } air) return false;
         for (var i = 1; i < points.Count; i++)
         {
             var (from, to) = (points[i - 1], points[i]);
@@ -317,6 +319,17 @@ public sealed class NavMaps : INavMaps, IDisposable
             var s = session;
             return enabled && s != null && s.Phase is MapPhase.Building or MapPhase.Ready ? s.Air : null;
         }
+    }
+
+    /// <summary>
+    /// The flight map a trip's plan asks: the one its first question found, also once that map's small columns are there, so that all the
+    /// plan's answers fit together. Another one (a collider was switched, another zone) takes its place at once.
+    /// </summary>
+    internal AirMap? AirFor(TripSnapshot trip)
+    {
+        if (Air is not { } now) return null;
+        if (trip.Air is { } begun && begun.IsPartOf(now)) return begun;
+        return trip.Air = now;
     }
 
     /// <summary>What the map holds over a goal no way was found to, for the debug log (<see cref="GoalColumn"/>); null with no zone mapped.</summary>

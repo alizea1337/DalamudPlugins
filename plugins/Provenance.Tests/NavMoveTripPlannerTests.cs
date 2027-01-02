@@ -1102,6 +1102,18 @@ public class NavMoveTripPlannerTests
         Assert.Contains(plan.Legs, l => l.Kind == LegKind.Fly && l.Land);
     }
 
+    [Theory]
+    [InlineData(NavStatus.NotReady, "This zone's flight map isn't ready yet; going on the ground.")]
+    [InlineData(NavStatus.NoFlightMap, "This zone's flight map couldn't be made; going on the ground.")]
+    [InlineData(NavStatus.NoFlightHere, "")]
+    public void AWalkTakenForWantOfAFlightMapSaysWhy(NavStatus flight, string note)
+    {
+        var maps = new FakeMaps { Flight = flight };
+        var plan = Plan(maps, Request(new Vector3(0, 0, 300), mayFly: true));
+        Assert.Null(plan.Failure);
+        Assert.Equal(note, plan.Note);
+    }
+
     [Fact]
     public void InTheAirWithNoFlightMapTheCharacterLandsFirst()
     {

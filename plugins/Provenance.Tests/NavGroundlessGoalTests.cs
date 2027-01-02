@@ -333,6 +333,8 @@ public class NavGroundlessGoalTests
         var wider = Plan(maps, usual with { Range = TravelLeg.TalkReach });
         Assert.Null(wider.Failure);
         var end = wider.Legs[^1].Points[^1];
+        // A flight that lands right in reach is steered to a little over the ground it lands on.
+        if (wider.Legs[^1] is { Kind: LegKind.Fly, Land: true }) end.Y -= TripPlanner.Hover;
         Assert.InRange(Across(end, Crystal), 4f, 5.5f);
         Assert.True(end.Y < 1f, $"the way ends at {end}, off the plaza's ground");
     }

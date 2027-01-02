@@ -180,6 +180,9 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     public bool Pathfinding => driver.Pathfinding;
     public string? RouteMapStatus { get; private set; }
+
+    /// <summary>The plan being worked out waits for the zone's flight map; null otherwise.</summary>
+    public string? FlightMapStatus => planning is { IsCompleted: false } && planningMaps is { WaitingForFlight: true } ? L("Waiting for this zone's flight map") : null;
     public Vector3? ResolvedFloor => driver.Trip is { Over: false, Request: { FloorHint: not null } request } ? request.To : null;
 
     public bool Landing => driver.Trip is { Landing: true };
@@ -1161,7 +1164,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         planningOwner = trip.ReleaseQuery(now);
         var leftOut = trip.Misses.LeftOut.Links(Terms(request.Mounted));
         if (leftOut != null) Note($"jumps and drops left out of this way: {string.Join(", ", leftOut)}");
-        var tripMaps = new NavTripMaps(maps, planWindow.QueryTime(Now, retryingPlan), leftOut);
+        var tripMaps = new NavTripMaps(maps, planWindow.QueryTime(Now, retryingPlan), leftOut) { Fighting = Services.Condition[ConditionFlag.InCombat] };
         planningMaps = tripMaps;
         planningGround = maps.Ground;
         planningRevision = planningGround?.Revision ?? 0;
