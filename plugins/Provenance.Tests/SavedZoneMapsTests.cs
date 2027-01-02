@@ -171,6 +171,9 @@ public class SavedZoneMapsTests
         Assert.True(seconds?[0] is > 0 and < float.PositiveInfinity);
     }
 
+    /// <summary>Only a wait that hangs takes this long: a busy machine may keep the thread pool waiting for many seconds.</summary>
+    private static readonly TimeSpan Hung = TimeSpan.FromMinutes(1);
+
     /// <summary>A store that counts the reads of each zone's file, and holds them back while asked to.</summary>
     private sealed class CountingStore : IMapStore
     {
@@ -181,7 +184,7 @@ public class SavedZoneMapsTests
         public System.IO.Stream? Open(uint territory)
         {
             Opened.Enqueue(territory);
-            Assert.True(Reading.Wait(TimeSpan.FromSeconds(10)));
+            Assert.True(Reading.Wait(Hung));
             return Files.TryGetValue(territory, out var b) ? new System.IO.MemoryStream(b, writable: false) : null;
         }
 
@@ -217,7 +220,7 @@ public class SavedZoneMapsTests
         // The first question holds the queue; behind it a map to load ahead, then a question about another zone.
         store.Reading.Reset();
         var first = Ask(times, 133);
-        Assert.True(SpinWait.SpinUntil(() => store.Opened.Count == 1, TimeSpan.FromSeconds(10)));
+        Assert.True(SpinWait.SpinUntil(() => store.Opened.Count == 1, Hung));
         var ahead = times.LoadAhead(134);
         await Task.Delay(50);
         var second = Ask(times, 135);
@@ -233,7 +236,7 @@ public class SavedZoneMapsTests
         store.Files[136] = Saved(136, 60, 60);
         store.Files[137] = Saved(137, 60, 60);
         var question = Ask(times, 136);
-        Assert.True(SpinWait.SpinUntil(() => store.Opened.Count == 3, TimeSpan.FromSeconds(10)));
+        Assert.True(SpinWait.SpinUntil(() => store.Opened.Count == 3, Hung));
         var dropped = times.LoadAhead(134);
         var kept = times.LoadAhead(137);
         store.Reading.Set();
