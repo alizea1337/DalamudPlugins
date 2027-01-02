@@ -1,15 +1,14 @@
 using System;
-using System.Diagnostics;
 using Dalamud.Game.Gui.Dtr;
 using Dalamud.Game.Text.SeStringHandling;
 using Provenance.Core.Logic.Nav.Maps;
+using Provenance.Core.Logic.Text;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Game.Nav;
 
 /// <summary>
-/// The map's entry in the server info bar, next to Provenance's own: "Map: Ready", "Map: 40%" while building, "Map: —"
-/// where there is no map. A click opens the Navigation page.
+/// The map's entry in the server info bar. Once the map is ready a click opens the Navigation page.
 /// Dalamud's own settings (Server Info Bar) can hide or move it. Framework thread.
 /// </summary>
 internal sealed class MapBar : IDisposable
@@ -18,8 +17,7 @@ internal sealed class MapBar : IDisposable
 
     private readonly NavMaps maps;
     private readonly IDtrBarEntry entry;
-    private readonly Stopwatch sinceUpdate = Stopwatch.StartNew();
-    private string shown = "";
+    private (FlightState Flight, UiLanguage Language)? shown;
 
     /// <param name="open">Opens the Navigation page.</param>
     public MapBar(NavMaps maps, Action open)
@@ -30,18 +28,24 @@ internal sealed class MapBar : IDisposable
         entry.OnClick = _ => open();
     }
 
-    /// <summary>Twice a second: the map's state, rewritten only when it changes.</summary>
+    /// <summary>Hide immediately on a new build. Only rewrite the ready entry when its text can change.</summary>
     public void Update()
     {
-        if (sinceUpdate.ElapsedMilliseconds < 500) return;
-        sinceUpdate.Restart();
         var progress = maps.Progress;
-        var key = progress.BarText + "|" + progress.Words;
+        if (progress.ServerBarText is not { } text)
+        {
+            if (shown.HasValue) entry.Shown = false;
+            shown = null;
+            return;
+        }
+
+        var key = (progress.Flight, Current);
         if (key == shown) return;
-        shown = key;
-        entry.Text = new SeStringBuilder().AddText(progress.BarText).Build();
-        entry.Tooltip = new SeStringBuilder().AddText(L($"Provenance's map of this zone: {(Provenance.Core.Logic.Text.Loc.Current == Provenance.Core.Logic.Text.UiLanguage.German ? progress.Words : progress.Words.ToLowerInvariant())}.\nClick to open the Navigation page.")).Build();
+        entry.Text = new SeStringBuilder().AddText(text).Build();
+        var words = Current == UiLanguage.German ? progress.Words : progress.Words.ToLowerInvariant();
+        entry.Tooltip = new SeStringBuilder().AddText(L($"Provenance's map of this zone: {words}.\nClick to open the Navigation page.")).Build();
         entry.Shown = true;
+        shown = key;
     }
 
     public void Dispose() => entry.Remove();

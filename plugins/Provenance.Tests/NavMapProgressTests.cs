@@ -3,11 +3,66 @@ using Xunit;
 
 namespace Provenance.Tests;
 
-/// <summary>How far the zone's map has got, as the server bar and the Navigation page say it.</summary>
+/// <summary>Map status on the HUD, server bar and Navigation page.</summary>
 public class NavMapProgressTests
 {
     private static MapProgress Building(int done, int total, FlightState flight)
         => new(1, MapPhase.Building, done, total, flight);
+
+    [Theory]
+    [InlineData(MapPhase.Off)]
+    [InlineData(MapPhase.Waiting)]
+    [InlineData(MapPhase.Reading)]
+    [InlineData(MapPhase.Building)]
+    [InlineData(MapPhase.NotMapped)]
+    [InlineData(MapPhase.Failed)]
+    public void TheServerBarOnlyHasAnEntryForAReadyMap(MapPhase phase)
+    {
+        var progress = new MapProgress(1, phase, 100, 100, FlightState.NotHere);
+        Assert.Null(progress.ServerBarText);
+    }
+
+    [Theory]
+    [InlineData(MapPhase.Off)]
+    [InlineData(MapPhase.Waiting)]
+    [InlineData(MapPhase.Ready)]
+    [InlineData(MapPhase.NotMapped)]
+    [InlineData(MapPhase.Failed)]
+    public void OnlyWorkInProgressAppearsAtTheTop(MapPhase phase)
+    {
+        var progress = new MapProgress(1, phase, 25, 100, FlightState.Building);
+        Assert.Null(progress.LoadingLabel);
+    }
+
+    [Fact]
+    public void LoadingFollowsTheCurrentStageAndDisappearsAsSoonAsTheMapIsReady()
+    {
+        var reading = new MapProgress(1, MapPhase.Reading, 0, 0, FlightState.Waiting);
+        Assert.Equal("Loading assets…", reading.LoadingLabel);
+        Assert.Equal("Building meshes…", Building(0, 0, FlightState.Waiting).LoadingLabel);
+        Assert.Equal("Building meshes…", Building(20, 100, FlightState.NotHere).LoadingLabel);
+        Assert.Equal("Building flight map…", Building(30, 100, FlightState.Building).LoadingLabel);
+        Assert.Equal("Building meshes…", Building(75, 100, FlightState.Ready).LoadingLabel);
+
+        var finalising = Building(100, 100, FlightState.NotHere);
+        Assert.Equal(99, finalising.Percent);
+        Assert.Equal("Finishing map…", finalising.LoadingLabel);
+        Assert.Null(finalising.ServerBarText);
+        var ready = finalising with { Phase = MapPhase.Ready };
+        Assert.Null(ready.LoadingLabel);
+        Assert.Equal("Map: Ready", ready.ServerBarText);
+    }
+
+    [Theory]
+    [InlineData(MapPhase.Reading)]
+    [InlineData(MapPhase.Building)]
+    [InlineData(MapPhase.Ready)]
+    public void NeitherIndicatorAppearsWithoutAZone(MapPhase phase)
+    {
+        var missing = new MapProgress(0, phase, 1, 2, FlightState.Waiting);
+        Assert.Null(missing.LoadingLabel);
+        Assert.Null(missing.ServerBarText);
+    }
 
     [Fact]
     public void WithoutAFlightMapThePercentIsTheTilesBuilt()
