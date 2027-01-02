@@ -80,6 +80,32 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
+    public void A_lower_group_first_credited_on_retry_is_reported_once_even_after_higher_levels()
+    {
+        var worker = new GatheringWorker { InSections = true, RetryDelay = TimeSpan.FromSeconds(30) };
+        worker.Routes[Near.Id] = new(8, Land: new(210, Local: true, SameJob: true));
+        worker.Routes[Mythril.Id] = new(13, Land: new(211, Local: true, SameJob: true));
+        var run = InSections(worker, new SaleVisit { Available = false }, Near, Mythril);
+        Go(run, Seven);
+        Assert.Equal(Near, run.Current);
+        NoUseNow(worker);
+        Go(run, Seven.AddSeconds(1));
+        Assert.Equal(Mythril, run.Current);
+        Complete(worker);
+        Go(run, Seven.AddSeconds(3));
+        var notes = run.TakeNotes();
+        Assert.Contains("Levels 21 to 30 are done for now.", notes);
+        Assert.DoesNotContain("Levels 1 to 10 are done for now.", notes);
+        Go(run, Seven.AddSeconds(32));
+        Assert.Equal(Near, run.Current);
+        Complete(worker);
+        Go(run, Seven.AddSeconds(34));
+        Assert.Equal(["Levels 1 to 10 are done for now."], run.TakeNotes());
+        Assert.Equal(2, run.Added);
+        Assert.False(run.Active);
+    }
+
+    [Fact]
     public void A_higher_level_discovery_on_an_extra_swing_reports_both_ranges_at_the_end_of_the_route()
     {
         var worker = new GatheringWorker { InSections = true, Offered = { Quartz.ItemId } };

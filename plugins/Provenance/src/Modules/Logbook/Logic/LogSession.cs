@@ -90,6 +90,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private readonly List<(LogEntry Entry, DateTimeOffset? Opens)> landEntries = [];
     private readonly Dictionary<LogEntry, DiscoveryStop> landStops = [];
     private readonly SortedSet<int> gatheredSections = [];
+    private readonly HashSet<int> creditedSections = [];
     private readonly Dictionary<LogEntry, RodMatch> fishingSpots = [];
     private readonly List<(LogEntry Entry, DateTimeOffset? By)> fishingTogether = [];
     private int nextAlternative;
@@ -849,16 +850,13 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         // bags or for the last window this run can still reach. A sale that was interrupted is made up for all the same.
         if (batcher == null && !sectionSale && begun == reported
             && (ready.Count > 0 || NextWindow is { } next && !(next >= runUntil))) return false;
-        if (begun > reported)
+        if (worker is IGatheringLogWorker)
         {
-            if (worker is IGatheringLogWorker)
-            {
-                foreach (var section in gatheredSections) ReportSection(section);
-                gatheredSections.Clear();
-            }
-            else ReportSection(begun);
-            reported = begun;
+            foreach (var section in gatheredSections) ReportSection(section);
+            gatheredSections.Clear();
         }
+        else if (begun > reported) ReportSection(begun);
+        reported = begun;
         leftovers = sectionSale = selling && sales!.TryBegin(StillNeeded(), everything: true);
         if (leftovers) phase = Phase.Selling;
         return leftovers;
@@ -1171,7 +1169,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (worker is IGatheringLogWorker)
         {
             var section = LogSection.Of(entry.Level);
-            if (section > reported && section <= begun) gatheredSections.Add(section);
+            // A lower level may first succeed on a retry after the higher ones were reported.
+            if (section <= begun && creditedSections.Add(section)) gatheredSections.Add(section);
         }
         Added++;
         recorded.Add(entry);
