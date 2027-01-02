@@ -171,6 +171,22 @@ public class SavedZoneMapsTests
         Assert.True(seconds?[0] is > 0 and < float.PositiveInfinity);
     }
 
+    /// <summary>A zone left before its flight map was whole is saved without one: a trip that would fly there can't be timed on the ground alone.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ASavedMapWithoutAFlightMapTimesOnlyTripsThatDoNotFly(bool mayFly, bool timed)
+    {
+        var store = new MemoryStore();
+        store.Files[133] = Saved(133, 60, 60);
+        using var maps = new NavMaps(new MapEnvironment { Files = _ => null, Store = store, Ground = Settings });
+        var estimates = new ZoneTravelTimes(maps, _ => { });
+
+        var seconds = await estimates.Estimate(133, new Vector3(40, 0, 40), 2, [new Vector3(8, 0, 8)], mayFly, new TripTimeModel(), CancellationToken.None);
+
+        Assert.Equal(timed, seconds != null);
+    }
+
     /// <summary>A saved map whose every piece of ground counts as main ground, not a small island.</summary>
     private sealed class NoSmallIslands(LoadedTripMaps inner, NavStatus status = NavStatus.Ready) : ITripMaps
     {

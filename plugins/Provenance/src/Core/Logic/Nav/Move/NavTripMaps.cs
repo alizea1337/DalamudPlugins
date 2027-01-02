@@ -59,7 +59,10 @@ public sealed class NavTripMaps : ITripMaps
 
     public bool Current => maps.Current(trip);
     internal bool WaitedForMap => trip.WaitedForMap;
-    /// <summary>Asked while the character fights: the flight map isn't waited for any longer than <see cref="ShortFlightWait"/>.</summary>
+    /// <summary>
+    /// The character was fighting when the plan began: the flight map isn't waited for any longer than <see cref="ShortFlightWait"/>. A fight
+    /// that starts during the wait doesn't shorten it.
+    /// </summary>
     internal bool Fighting { get; init; }
     /// <summary>The plan is waiting for the zone's flight map right now.</summary>
     internal bool WaitingForFlight => waitingForFlight;
