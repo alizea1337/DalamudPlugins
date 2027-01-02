@@ -94,6 +94,10 @@ the last list verified at the officer for this character and company. After a re
 With the EXP filter on, a job that reaches maximum level during preparation is skipped. Its items stay
 in your bags. You can keep HQ items when a normal stack will do. If only an HQ stack fits, it can still be used.
 
+Equipment bought for a request can land in your Armoury Chest. Provenance moves that one piece to your bags once
+the shop is closed. Anything that was in the chest before stays there, and so does a piece it can't be sure
+it has just bought. If a request then can't be handed in, the page names the piece so you can move it yourself.
+
 The expedition pauses before a reward would put you over the seal cap. With **Hand in what fits**, it
 first hands in other ready items whose rewards still fit. Spend some seals and press **Resume**.
 Provenance checks the officer's list and your seal balance again. When the daily
