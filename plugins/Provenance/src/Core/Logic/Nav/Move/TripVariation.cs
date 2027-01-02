@@ -12,8 +12,7 @@ public enum TripStream : uint
 {
     /// <summary>Which of the nearly-as-good routes is taken.</summary>
     Draw = 1,
-    /// <summary>How far each ground corner keeps off the wall.</summary>
-    WallOffsets = 2,
+    // 2 drew how far each corner of a walk keeps off the wall until 0.62.
     // 3 drew the bows in long straight stretches until 0.62.
     // 4 chose how high a long flight cruised until 0.62.
     // 5 chose among landing spots until 0.62.

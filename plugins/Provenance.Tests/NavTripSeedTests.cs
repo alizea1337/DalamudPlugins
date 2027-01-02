@@ -17,7 +17,7 @@ public class NavTripSeedTests
     {
         var a = new TripVariation(424242);
         var b = new TripVariation(424242);
-        Assert.Equal(Draws(a.Stream(TripStream.WallOffsets)), Draws(b.Stream(TripStream.WallOffsets)));
+        Assert.Equal(Draws(a.Stream(TripStream.GroundRun)), Draws(b.Stream(TripStream.GroundRun)));
         Assert.Equal(Draws(a.Stream(TripStream.EndSpot)), Draws(b.Stream(TripStream.EndSpot)));
     }
 
@@ -25,7 +25,7 @@ public class NavTripSeedTests
     public void EachKindOfVariationDrawsItsOwnValues()
     {
         var trip = new TripVariation(7);
-        var kinds = new[] { TripStream.Draw, TripStream.WallOffsets, TripStream.EndSpot, TripStream.GroundRun };
+        var kinds = new[] { TripStream.Draw, TripStream.EndSpot, TripStream.GroundRun };
         var firsts = kinds.Select(k => trip.Stream(k).NextDouble()).ToArray();
         Assert.Equal(kinds.Length, firsts.Distinct().Count());
     }
@@ -37,7 +37,7 @@ public class NavTripSeedTests
 
         var trip = new TripVariation(99);
         Draws(trip.Stream(TripStream.Draw), 50);
-        Draws(trip.Stream(TripStream.WallOffsets), 13);
+        Draws(trip.Stream(TripStream.GroundRun), 13);
         // A kind of variation a later version adds.
         Draws(trip.Stream((TripStream)1000), 21);
         Assert.Equal(alone, Draws(trip.Stream(TripStream.EndSpot)));
@@ -50,7 +50,7 @@ public class NavTripSeedTests
     [Fact]
     public void DrawsStayInsideTheirRanges()
     {
-        var stream = new TripVariation(-5).Stream(TripStream.WallOffsets);
+        var stream = new TripVariation(-5).Stream(TripStream.GroundRun);
         for (var i = 0; i < 2000; i++)
         {
             Assert.InRange(stream.NextDouble(), 0.0, 0.9999999999);

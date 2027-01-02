@@ -12,7 +12,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// every changed piece checked against the map (a step that doesn't fit leaves that piece as it was), the corners that must
 /// stay exact (<see cref="TripLeg.Pinned"/>) never moved. The steps, in this order, each working on what the one before made:
 /// <list type="number">
-/// <item>Corners off the walls (<see cref="WallOffsets"/>; walks only, variation): the corners move, nothing is added.</item>
+/// <item>Corners off the walls (<see cref="WallOffsets"/>; walks only, not in exact mode): the corners move, nothing is added.</item>
 /// <item>Corner arcs that fit the speed (<see cref="WaypointTurns"/>; behaviour, also in exact mode), on the corners as they
 /// now are, so an arc is built where the walk really turns; wherever a corner keeps 0.8 off the real wall (moved or as found) its arc does too.</item>
 /// <item>Shortcut joins get their own arcs with the sides checked. Their temporary pins come off before steering.</item>
@@ -30,7 +30,7 @@ internal static class HumanisingPass
     /// <param name="cancel">The plan's own cancelling: looked at before each leg, so a cancelled plan stops asking the map.</param>
     public static TripPlan Run(ITripMaps maps, TripPlan plan, TripVariation variation, CancellationToken cancel = default)
     {
-        var offsets = variation.Exact ? null : new WallOffsets(maps, variation);
+        var offsets = variation.Exact ? null : new WallOffsets(maps);
         TripLeg[]? changed = null;
         var ridden = plan.EstimatedFor is { } asked ? TripTimeModel.MountedOn(plan, asked) : new bool[plan.Legs.Count];
         var corners = RiddenTurn.MostCorners;

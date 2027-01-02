@@ -192,8 +192,8 @@ public class NavSecondRouteTests
             Assert.Equal(-Side(plainWay), Side(secondWay));
             // It turns at the via point: finished like the other, but not drawn beside a walk with no corner at all.
             Assert.Equal(1, second.Shape!.Value.Corners);
-            var plain = Assert.Single(plan.Candidates, c => c.Kind == RouteKind.Ground);
-            if (plain.Shape!.Value.Corners == 0) Assert.Equal(RouteKind.Ground, plan.Kind);
+            Assert.Equal(0, Assert.Single(plan.Candidates, c => c.Kind == RouteKind.Ground).Shape!.Value.Corners);
+            Assert.Equal(RouteKind.Ground, plan.Kind);
         }
     }
 

@@ -15,7 +15,7 @@ namespace Provenance.Tests;
 
 /// <summary>
 /// Routes keep off walls: the ground map tells how far the nearest wall is, how much room a stretch has to either side and
-/// whether a whole line of corners can be walked; the planner then moves each ground corner a random 0.8 to 2 yalms off the
+/// whether a whole line of corners can be walked; the planner then moves each ground corner 1.2 yalms off the
 /// real wall where there is room, and leaves narrow passages, crossings and exact ends as they are.
 /// </summary>
 public class NavWallOffsetTests
@@ -303,10 +303,29 @@ public class NavWallOffsetTests
         using var ground = Build(builder.Build());
         CheckMoved(ground, OnFoot(new Vector3(fromX, 0, fromZ), new Vector3(toX, 0, toZ)),
             p => Vector2.Distance(new(p.X, p.Z), new(centre.X, centre.Z)) - 6, 0.6f, _ => 0f);
+
+        // Other distances as well, the corners alone: round this outline some moves are undone, since the moved corners would turn sharper
+        // than the map's own.
+        var corners = ground.FindPath(new Vector3(fromX, 0, fromZ), new Vector3(toX, 0, toZ)).Corners;
+        var moved = 0;
+        foreach (var kept in new[] { 1.0f, 1.1f, WallOffsets.Kept, 1.3f, 1.6f, 1.8f, 2.0f })
+        {
+            var way = new WallOffsets(new RealMaps(ground), kept).Move(corners, TripLeg.NoPins);
+            for (var i = 1; i < way.Count - 1; i++)
+            {
+                var p = way[i];
+                if (p == corners[i]) continue;
+                Assert.True(ground.GroundPathClear([way[i - 1], p, way[i + 1]]), $"{kept}: {string.Join(" ", way)}");
+                moved++;
+                Assert.True(ground.WallDistance(p, 5)!.Value.Distance + Radius >= 0.8f - 0.01f, $"{kept}: {p} too near by the map");
+                Assert.True(Vector2.Distance(new(p.X, p.Z), new(centre.X, centre.Z)) - 6 >= 0.6f, $"{kept}: {p} too near the pillar");
+            }
+        }
+        Assert.True(moved >= 12, $"only {moved} corners moved");
     }
 
     /// <summary>
-    /// The corners alone (the arcs are tested above): each moved corner 0.8 to 2 yalms off the real wall, on the map. A
+    /// The corners alone (the arcs are tested above): each moved corner the one distance off the real wall, on the map. A
     /// crossing at the start keeps the walk's corners from being rounded, so the moved corners themselves are seen.
     /// </summary>
     [Fact]
@@ -329,29 +348,26 @@ public class NavWallOffsetTests
                 corners++;
                 var room = ground.WallDistance(corner, 5);
                 Assert.NotNull(room);
-                Assert.InRange(room.Value.Distance + Radius, 0.8f - 1e-3f, 2.0f + 0.05f);
+                Assert.Equal(1.2f, room.Value.Distance + Radius, 0.05f);
                 Assert.Equal(room.Value.At, corner);
                 // From the block itself: never nearer than 0.8 (the map's edge lies a little more than the radius inside the
-                // wall, so up to a few tenths more than 2).
-                Assert.InRange(ToBlock(corner), 0.8f, 2.0f + MostMargin - Radius);
+                // wall, so up to a few tenths more than the distance kept).
+                Assert.InRange(ToBlock(corner), 1.2f, 1.2f + 0.05f + MostMargin - Radius);
             }
         }
         Assert.True(corners >= 20, $"only {corners} of 24 corners moved");
     }
 
     [Fact]
-    public void TheSameSeedGivesTheSameOffsetsAndDifferentSeedsDiffer()
+    public void EverySeedGivesTheSameWay()
     {
         using var ground = Build(OneBlock());
         var maps = new RealMaps(ground);
         var r = OnFoot(West, East);
-        var ways = Enumerable.Range(1, 6).Select(seed => Walk(Plan(maps, r, new TripVariation(seed)))).ToList();
-        Assert.Equal(ways[0], Walk(Plan(maps, r, new TripVariation(1))));
-        Assert.Equal(ways[3], Walk(Plan(maps, r, new TripVariation(4))));
-        // Every seed its own way.
-        Assert.Equal(ways.Count, ways.Select(w => string.Join(";", w)).Distinct().Count());
+        var way = Walk(Plan(maps, r, new TripVariation(1)));
+        for (var seed = 2; seed <= 6; seed++) Assert.Equal(way, Walk(Plan(maps, r, new TripVariation(seed))));
         // The corner arcs, made on the moved corners, are still checked against the map: every piece can be walked.
-        Assert.All(ways, w => Assert.True(ground.GroundPathClear(w), string.Join(" ", w)));
+        Assert.True(ground.GroundPathClear(way), string.Join(" ", way));
     }
 
     [Fact]
@@ -501,7 +517,7 @@ public class NavWallOffsetTests
         {
             // The start, the end, the crossing (corners 4 and 5) and its run-up (corner 3) stay; every other corner moves.
             if (i is 0 or 3 or 4 or 5 or 8) Assert.Equal(Zigzag[i], way[i]);
-            else Assert.InRange(Vector3.Distance(Zigzag[i], way[i]), WallOffsets.Least - Radius - 1e-3f, WallOffsets.Most - Radius + 1e-3f);
+            else Assert.InRange(Vector3.Distance(Zigzag[i], way[i]), WallOffsets.Least - Radius - 1e-3f, WallOffsets.Kept - Radius + 1e-3f);
         }
     }
 
@@ -559,11 +575,11 @@ public class NavWallOffsetTests
     [Fact]
     public void ASidewaysMoveCannotSharpenAShortBendToNearlyARightAngle()
     {
-        // Zone 621, walk 55. The second turn was already sharp (48 degrees).
+        // Zone 621, walk 55. The second turn was already sharp (48 degrees). A move this far would sharpen it.
         Vector3[] raw = [new(288, 18.6f, -384), new(311.2f, 22, -383.6f), new(312.4f, 22.2f, -383.6f),
             new(329.2f, 22.4f, -402.4f)];
         var maps = new CornerWalls(new GroundPath(PathEnd.Complete, raw));
-        var way = new WallOffsets(maps, new TripVariation(55)).Move(raw, new HashSet<int>());
+        var way = new WallOffsets(maps, kept: 2.0f).Move(raw, new HashSet<int>());
         Assert.Equal(raw, way);
     }
 
@@ -577,7 +593,7 @@ public class NavWallOffsetTests
         {
             Room = (_, _, _) => new SideRoom(1.23564f, 4f),
         };
-        var way = new WallOffsets(maps, new TripVariation(10)).Move(raw, new HashSet<int> { 2 });
+        var way = new WallOffsets(maps).Move(raw, new HashSet<int> { 2 });
         Assert.Equal(raw, way);
     }
 
@@ -587,7 +603,7 @@ public class NavWallOffsetTests
         // Zone 956, walk 61. The walk starts just 0.2 yalms from the first corner.
         Vector3[] raw = [new(218.6f, 87, -494.59998f), new(218.6f, 87, -494.4f), new(209, 78.4f, -459.6f)];
         var maps = new CornerWalls(new GroundPath(PathEnd.Complete, raw));
-        NoSharpTurns(new WallOffsets(maps, new TripVariation(61)).Move(raw, new HashSet<int>()));
+        NoSharpTurns(new WallOffsets(maps).Move(raw, new HashSet<int>()));
     }
 
     [Fact]
@@ -599,7 +615,7 @@ public class NavWallOffsetTests
             new(320, 87, -288), new(327.6f, 84.600006f, -293.4f), new(328.2f, 84.600006f, -294),
             new(334f, 84.8822f, -300.7f)];
         var maps = new CornerWalls(new GroundPath(PathEnd.Complete, raw));
-        var way = new WallOffsets(maps, new TripVariation(119)).Move(raw, new HashSet<int> { 3 });
+        var way = new WallOffsets(maps, kept: 2.0f).Move(raw, new HashSet<int> { 3 });
         NoSharpTurns(way.Take(4).ToArray());
         Assert.Equal(raw[3..], way.Skip(3));
     }
@@ -615,7 +631,7 @@ public class NavWallOffsetTests
         {
             Room = (_, _, _) => new SideRoom(2.35f, 4f),
         };
-        NoSharpTurns(new WallOffsets(maps, new TripVariation(1)).Move(raw, new HashSet<int>()));
+        NoSharpTurns(new WallOffsets(maps).Move(raw, new HashSet<int>()));
     }
 
     [Fact]
@@ -627,7 +643,7 @@ public class NavWallOffsetTests
             new(-8, 0.8f, 191.2f), new(-8.6f, 0.6f, 191.2f), new(-8.8f, 0.2f, 192), new(-10.4f, 0.2f, 214.6f),
             new(-10.4f, 0.2f, 216.8f), new(-9.2f, 0.2f, 234.8f), new(-2, 0.73f, 241.3f)];
         var maps = new CornerWalls(new GroundPath(PathEnd.Complete, raw)) { Walls = [raw[4]] };
-        var way = new WallOffsets(maps, new TripVariation(7)).Move(raw, new HashSet<int>());
+        var way = new WallOffsets(maps).Move(raw, new HashSet<int>());
         Assert.NotEqual(raw[4], way[4]);
         Assert.True(Sharpest(way) >= Sharpest(raw), $"sharper than the map's own walk: {string.Join(" ", way)}");
     }
@@ -689,7 +705,7 @@ public class NavWallOffsetTests
         {
             Room = (_, _, _) => new SideRoom(0.85f, 4f),
         };
-        var way = new WallOffsets(maps, new TripVariation(55)).Move(raw, new HashSet<int>());
+        var way = new WallOffsets(maps).Move(raw, new HashSet<int>());
         NoSharpTurns(way);
         Assert.True(way[1].Z < raw[1].Z);
         Assert.True(way[2].Z > raw[2].Z);
@@ -717,7 +733,7 @@ public class NavWallOffsetTests
                 return clear;
             },
         };
-        var way = new WallOffsets(maps, new TripVariation(144787397)).Move(raw, new HashSet<int> { 2 });
+        var way = new WallOffsets(maps).Move(raw, new HashSet<int> { 2 });
         var kept = Assert.Single(checks, c => c.From == raw[0] && c.To == raw[2]);
         Assert.NotEqual(raw[1], kept.At);
         // The next offset was checked from the rejected point. Keeping it requires a new forward check.
@@ -752,7 +768,7 @@ public class NavWallOffsetTests
         foreach (var seed in Enumerable.Range(1, 100))
         {
             // A neighbouring corner can be fixed at a crossing or have no room to move.
-            var way = new WallOffsets(maps, new TripVariation(seed)).Move(raw, new HashSet<int> { 1, 3 });
+            var way = new WallOffsets(maps).Move(raw, new HashSet<int> { 1, 3 });
             for (var i = 1; i < way.Count - 1; i++)
             {
                 var incoming = (way[i] - way[i - 1]) with { Y = 0 };
@@ -770,7 +786,7 @@ public class NavWallOffsetTests
         maps.Room = (from, to, reach) => Zigzag.Contains((from + to) / 2) ? new SideRoom(0, 0) : new SideRoom(reach, reach);
         var way = Corners(Plan(maps, OnFoot(Zigzag[0], Zigzag[^1]), new TripVariation(3)));
         foreach (var i in Enumerable.Range(2, 6))
-            Assert.InRange(Vector3.Distance(Zigzag[i], way[i]), WallOffsets.Least - Radius - 1e-3f, WallOffsets.Most - Radius + 1e-3f);
+            Assert.InRange(Vector3.Distance(Zigzag[i], way[i]), WallOffsets.Least - Radius - 1e-3f, WallOffsets.Kept - Radius + 1e-3f);
     }
 
     [Fact]
@@ -825,7 +841,7 @@ public class NavWallOffsetTests
             Room = (_, _, _) => new SideRoom(.75f, .75f),
             Fits = _ => { checks++; return false; },
         };
-        var moved = new WallOffsets(maps, new TripVariation(1)).Move(around, TripLeg.NoPins, new HashSet<int> { 1 });
+        var moved = new WallOffsets(maps).Move(around, TripLeg.NoPins, new HashSet<int> { 1 });
         Assert.Same(around, moved);
         Assert.Equal(1, checks);
     }
@@ -833,31 +849,22 @@ public class NavWallOffsetTests
     [Fact]
     public void AMoveThatDoesntFitIsHalvedWhileItKeepsTheLeastDistanceThenDropped()
     {
-        // Only a corner moved at most half a yalm fits: moves are halved down to that, and never below 0.3 off the map's edge
+        // Only a corner moved at most half a yalm fits: moves are halved down to that, and never below 0.4 off the map's edge
         // (0.8 off the real wall).
-        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, Zigzag, polygons: 9, links: [new(0, 5u, LinkKind.WalkOver)]));
+        var maps = new CornerWalls(new GroundPath(PathEnd.Complete, Zigzag));
         maps.Fits = piece => maps.ToCorner(piece[1]) <= 0.5f;
-        int moved = 0, kept = 0;
-        for (var seed = 1; seed <= 10; seed++)
+        // 0.9 halves into the window (0.45); 0.75 can't without going under 0.4 (0.375).
+        var halved = new WallOffsets(maps, kept: 0.9f + Radius).Move(Zigzag, TripLeg.NoPins);
+        var dropped = new WallOffsets(maps, kept: 0.75f + Radius).Move(Zigzag, TripLeg.NoPins);
+        foreach (var i in Enumerable.Range(1, Zigzag.Length - 2))
         {
-            var way = Corners(Plan(maps, OnFoot(Zigzag[0], Zigzag[^1]), new TripVariation(seed)));
-            foreach (var i in Enumerable.Range(2, 6))
-            {
-                var off = Vector3.Distance(Zigzag[i], way[i]);
-                if (off == 0) kept++;
-                else
-                {
-                    moved++;
-                    Assert.InRange(off, WallOffsets.Least - Radius - 1e-3f, 0.5f);
-                }
-            }
+            Assert.Equal(0.45f, Vector3.Distance(Zigzag[i], halved[i]), 0.01f);
+            Assert.Equal(Zigzag[i], dropped[i]);
         }
-        // Some draws halve into the window (1.2 to 0.6 to 0.3), others can't without going under 0.3 (0.9 to 0.45 to 0.225).
-        Assert.True(moved > 0 && kept > 0, $"moved {moved}, kept {kept}");
     }
 
     /// <summary>
-    /// A walk round a curved obstacle: corners 2 yalms apart, all turning the same way. They share one distance off the wall,
+    /// A walk round a curved obstacle: corners 2 yalms apart, all turning the same way. They keep one distance off the wall,
     /// so the line round it stays smooth instead of jagged (1.9, 0.8, 1.9 â€¦).
     /// </summary>
     [Fact]
@@ -868,17 +875,8 @@ public class NavWallOffsetTests
         curve.Add(curve[^1] + new Vector3(20, 0, -10));
         // A walk-over at the end keeps the last corners where they are and the arcs off, so the corners themselves are seen.
         var maps = new CornerWalls(new GroundPath(PathEnd.Complete, curve.ToArray(), polygons: 9, links: [new(curve.Count - 2, 5u, LinkKind.WalkOver)]));
-        var differ = 0;
-        for (var seed = 1; seed <= 10; seed++)
-        {
-            var way = Corners(Plan(maps, OnFoot(curve[0], curve[^1]), new TripVariation(seed)));
-            var offs = Enumerable.Range(1, 5).Select(i => Vector3.Distance(curve[i], way[i])).ToList();
-            Assert.All(offs, off => Assert.InRange(off, WallOffsets.Least - Radius - 1e-3f, WallOffsets.Most - Radius + 1e-3f));
-            Assert.All(offs, off => Assert.Equal(offs[0], off, 3));
-            if (seed > 1 && MathF.Abs(offs[0] - Vector3.Distance(curve[1], Corners(Plan(maps, OnFoot(curve[0], curve[^1]), new TripVariation(seed - 1)))[1])) > 0.01f) differ++;
-        }
-        // The shared distance still differs from trip to trip.
-        Assert.True(differ > 3, $"only {differ} seeds differ");
+        var way = Corners(Plan(maps, OnFoot(curve[0], curve[^1]), new TripVariation(1)));
+        Assert.All(Enumerable.Range(1, 5), i => Assert.Equal(WallOffsets.Kept - Radius, Vector3.Distance(curve[i], way[i]), 3));
     }
 
     /// <summary>The character as the trip moves it: along the heading at running speed, every frame.</summary>
