@@ -374,6 +374,8 @@ internal sealed class PlanService : IDisposable
         if (catalog == null) return;
         if (stockSource != null)
         {
+            // No new plan without the stock: the same check would run again in every frame until it is readable.
+            if (!StockReady) return;
             if (dirty || owned != stockSource.owned || ownedHq != stockSource.ownedHq || DateTime.UtcNow >= nextRebuild)
             {
                 owned = stockSource.owned;
