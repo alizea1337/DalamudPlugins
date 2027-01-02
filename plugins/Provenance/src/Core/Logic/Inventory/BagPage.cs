@@ -55,8 +55,11 @@ internal readonly record struct BagPage(bool Loaded, bool Storage, int Size)
         return counted == loaded ? (loaded, null) : (null, counted);
     }
 
-    // Unlike ordinary order planning, unique ownership requires seeing at least the normal pages.
-    public static bool KnownStorage(int? loaded, int expected) => expected is 2 or 4 && loaded == expected;
+    /// <summary>
+    /// The saddlebag is as it was when a purchase began. One not opened since the login counts as well: nothing can come out of it
+    /// without its pages loading, which changes the count.
+    /// </summary>
+    public static bool KnownStorage(int? loaded, int expected) => expected is 0 or 2 or 4 && loaded == expected;
 }
 
 /// <summary>What was already on the additional pages when the game first made them readable.

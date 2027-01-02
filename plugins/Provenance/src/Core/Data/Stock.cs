@@ -180,7 +180,7 @@ internal static unsafe class Stock
     public static int? StoredCopies(Configuration config, uint item, int expectedPages)
     {
         var manager = BagReader.Manager;
-        // An unopened bag is unknown. A whole pair can disappear at once during a reload.
+        // A whole pair can disappear at once during a reload, and the player can open the saddlebag meanwhile.
         if (manager == null || !BagPage.KnownStorage(SaddlebagPages(manager), expectedPages)) return null;
         var count = 0;
         for (var i = 0; i < expectedPages; i++)

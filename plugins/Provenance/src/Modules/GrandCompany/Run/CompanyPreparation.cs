@@ -437,10 +437,7 @@ internal sealed partial class CompanyPreparation
     private string ArmouryMessage(IEnumerable<uint> items)
     {
         var names = string.Join(", ", items.Distinct().Select(Catalog.ItemName));
-        var message = L($"Check your Armoury Chest for {names}. Move only the pieces you want to hand in to your bags, then start again.");
-        if (Stock.PagesForRun(null, null) is not (2 or 4))
-            message += " " + L("Before future purchases, open your chocobo saddlebag so Provenance can check for other copies.");
-        return message;
+        return L($"Check your Armoury Chest for {names}. Move only the pieces you want to hand in to your bags, then start again.");
     }
 
     private void Replan() => Set(Step.Plan, L("Checking the items in your bags"), TimeSpan.FromMinutes(1));

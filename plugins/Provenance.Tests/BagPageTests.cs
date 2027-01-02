@@ -51,7 +51,12 @@ public sealed class BagPageTests
     {
         foreach (var before in new[] { 0, 2, 4 })
             foreach (var loaded in new int?[] { null, 0, 2, 4 })
-                Assert.Equal(before != 0 && before == loaded, BagPage.KnownStorage(loaded, before));
+                Assert.Equal(before == loaded, BagPage.KnownStorage(loaded, before));
+        // Never opened since the login counts as known for as long as it stays that way: nothing can come out of it.
+        Assert.True(BagPage.KnownStorage(0, 0));
+        Assert.False(BagPage.KnownStorage(2, 0));
+        Assert.False(BagPage.KnownStorage(0, 2));
+        Assert.False(BagPage.KnownStorage(null, 0));
     }
 
     [Theory]
