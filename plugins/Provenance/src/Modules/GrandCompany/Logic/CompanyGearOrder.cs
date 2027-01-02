@@ -41,17 +41,26 @@ internal sealed record CompanyGearOrder(VendorPurchase Order, int Page, ulong Em
 internal enum GearPurchase { Buy, InChest, InGearset, Unreadable }
 
 /// <summary>The copies of a requested piece in the Armoury Chest.</summary>
-/// <param name="Kept">Those that are never handed in and that no shop sells (materia, dye, glamour, high quality in a gearset).
+/// <param name="Kept">Those that are never handed in and can't be the one the run is about to get, nor one it got before a restart.
 /// Null: the gearsets or the chest can't be read.</param>
-/// <param name="PlainInGearset">A gearset holds the plain piece. The game knows a gearset's pieces by what they are, not by where they
-/// lie, so one fresh from the shop would belong to it as well and could never be handed in.</param>
-internal readonly record struct ArmouryCopies(int Held, int? Kept, bool PlainInGearset = false)
+/// <param name="InGearset">A gearset holds the very piece the run is about to get. The game knows a gearset's pieces by what they are,
+/// not by where they lie, so a new one would belong to it as well and could never be handed in.</param>
+internal readonly record struct ArmouryCopies(int Held, int? Kept, bool InGearset = false)
 {
-    /// <summary>One could be handed in, or was bought before a restart: a reason not to buy another.</summary>
+    /// <summary>One could be handed in, or was got before a restart: a reason not to get another.</summary>
     public bool Blocks => Held > (Kept ?? 0);
 
+    /// <summary>A look at one copy, with the gearsets at hand.</summary>
+    /// <param name="canHandIn">Neither materia, dye or glamour nor a gearset keeps it from being handed in.</param>
+    /// <param name="likeNew">It has no materia, dye or glamour and the quality the run is about to get: if it can't be handed in, a gearset holds it.</param>
+    public ArmouryCopies See(bool canHandIn, bool likeNew)
+        => canHandIn ? this : likeNew ? this with { InGearset = true } : this with { Kept = (Kept ?? 0) + 1 };
+
+    /// <summary>The same for a copy in the bags, which are no part of the count.</summary>
+    public ArmouryCopies SeeInBags(bool canHandIn, bool likeNew) => this with { InGearset = InGearset || !canHandIn && likeNew };
+
     public GearPurchase Check(bool readable, bool boughtBefore)
-        => boughtBefore ? GearPurchase.InChest : PlainInGearset ? GearPurchase.InGearset : Blocks ? GearPurchase.InChest
+        => boughtBefore ? GearPurchase.InChest : InGearset ? GearPurchase.InGearset : Blocks ? GearPurchase.InChest
             : readable ? GearPurchase.Buy : GearPurchase.Unreadable;
 }
 

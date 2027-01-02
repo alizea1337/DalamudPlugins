@@ -50,23 +50,30 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
         }
     }
 
-    public static ArmouryCopies InChest(uint item)
+    /// <summary>What stands against getting one more of a requested piece.</summary>
+    /// <param name="high">The run is about to craft it in high quality. A shop sells normal quality only.</param>
+    public static ArmouryCopies InChest(uint item, bool high = false)
     {
         var held = GameState.ArmouryCount(item);
         var manager = BagReader.Manager;
         var sets = RaptureGearsetModule.Instance();
         if (manager == null || Stock.ArmourySlots(item) is not { } chest || sets == null || sets->CharacterContentId == 0
             || sets->CharacterContentId != Services.PlayerState.ContentId) return new(held, null);
+        bool LikeNew(InventoryItem* slot) => slot->IsHighQuality() == high && !slot->IsCollectable() && !Gearsets.Protected(slot);
+        var copies = new ArmouryCopies(held, 0, Gearsets.Hold(sets, item, high));
         var part = manager->GetInventoryContainer(chest.Part);
-        var kept = 0;
         for (var i = 0; i < part->Size; i++)
+            if (BagReader.ArmourySlot(part, chest.Part, i) is var slot && slot != null && slot->ItemId == item)
+                copies = copies.See(Gearsets.CanHandIn(slot, sets), LikeNew(slot));
+        for (var bag = InventoryType.Inventory1; bag <= InventoryType.Inventory4; bag++)
         {
-            var slot = BagReader.ArmourySlot(part, chest.Part, i);
-            // A plain copy can be one the shop sold on an earlier expedition, in a gearset or not.
-            if (slot != null && slot->ItemId == item && !Gearsets.CanHandIn(slot, sets)
-                && (slot->IsHighQuality() || slot->IsCollectable() || Gearsets.Protected(slot))) kept++;
+            var page = manager->GetInventoryContainer(bag);
+            if (!BagReader.Ready(page, bag)) continue;
+            for (var i = 0; i < page->Size; i++)
+                if (BagReader.Slot(page, bag, i) is var slot && slot != null && slot->ItemId == item)
+                    copies = copies.SeeInBags(Gearsets.CanHandIn(slot, sets), LikeNew(slot));
         }
-        return new(held, kept, Gearsets.HasPlain(sets, item));
+        return copies;
     }
 
     /// <summary>A duplicate can appear between planning and opening the shop. Check again directly before the order.</summary>
@@ -76,7 +83,8 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
         pending = null;
         if (!requested || !CompanyOfficer.IsEquipment(item)) return GearPurchase.Buy;
         var section = Stock.ArmourySlots(item);
-        var check = InChest(item).Check(section != null && Stock.CurrencyReady() && Stock.BagsReady(verifyCollectables: true), boughtBefore);
+        var copies = InChest(item);
+        var check = copies.Check(copies.Kept != null && section != null && Stock.CurrencyReady() && Stock.BagsReady(verifyCollectables: true), boughtBefore);
         if (check != GearPurchase.Buy || section is not { } chest) return check;
         // A normal purchase can still go directly into the bags. Only moving it out of the
         // chest needs a complete, stable view of the same storage throughout the purchase.

@@ -23,15 +23,16 @@ internal static unsafe class Gearsets
             && slot != null && !slot->IsSymbolic && !slot->IsCollectable() && !Protected(slot)
             && !sets->IsItemRegisteredToGearset(slot);
 
-    /// <summary>A gearset holds the item in normal quality without materia, dye or glamour, just as a shop sells it.</summary>
-    public static bool HasPlain(RaptureGearsetModule* sets, uint item)
+    /// <summary>A gearset holds the item in this quality without materia, dye or glamour, just as it comes from a shop or the crafting log.</summary>
+    public static bool Hold(RaptureGearsetModule* sets, uint item, bool high)
     {
+        var saved = item + (high ? 1_000_000u : 0);
         for (var i = 0; i < sets->Entries.Length; i++)
         {
             ref var entry = ref sets->Entries[i];
             if (!entry.Flags.HasFlag(RaptureGearsetModule.GearsetFlag.Exists)) continue;
             foreach (ref var piece in entry.Items)
-                if (piece.ItemId == item && piece.GlamourId == 0 && piece.Stain0Id == 0 && piece.Stain1Id == 0
+                if (piece.ItemId == saved && piece.GlamourId == 0 && piece.Stain0Id == 0 && piece.Stain1Id == 0
                     && !piece.Materia.ContainsAnyExcept((ushort)0)) return true;
         }
         return false;

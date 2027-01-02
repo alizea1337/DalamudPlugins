@@ -47,6 +47,8 @@ internal sealed partial class CompanyPreparation
         var plan = materials.Plan;
         keep = requests.Select(r => r.ItemId).Concat(plan.Lines.Select(l => l.ItemId)).ToHashSet();
         targetCounts.Clear();
+        bool InHighQuality(PlanLine l) => l.Hq && !materials.NormalTargets.Contains(l.ItemId);
+        if (plan.CraftSteps.FirstOrDefault(l => l.Crafts > 0 && Requested(l.ItemId) && HeldBack(l.ItemId, InHighQuality(l))) != null) return;
 
         var buys = plan.Lines.Where(l => l.WillBuy).Select(l =>
         {
@@ -133,7 +135,7 @@ internal sealed partial class CompanyPreparation
 
         var consumables = core.Config.Consumables;
         var useConsumables = !keep.Contains(consumables.CraftFood.ItemId) && !keep.Contains(consumables.CraftMedicine.ItemId);
-        jobs = plan.CraftSteps.Select(l => new CraftJob(l.Recipe!, l.Crafts, l.Hq && !materials.NormalTargets.Contains(l.ItemId),
+        jobs = plan.CraftSteps.Select(l => new CraftJob(l.Recipe!, l.Crafts, InHighQuality(l),
             UseConsumables: useConsumables)).ToList();
         if (jobs.Count == 0) { End(); return; }
         var (at, place) = PlaceChooser.ForCrafting(core, cosmic: false);
@@ -301,28 +303,30 @@ internal sealed partial class CompanyPreparation
         Replan();
     }
 
-    /// <summary>Another one is not bought, and the piece is left out with the reason.</summary>
+    private bool Requested(uint id) => reserved.ContainsKey(id) && CompanyOfficer.IsEquipment(id);
+
+    /// <summary>Another one is neither bought nor crafted, and the piece is left out with the reason.</summary>
     // A restart loses the shop receipt. A matching piece is a reason to avoid buying it twice,
     // never permission to take equipment from the Armoury Chest.
-    private bool HeldBack(uint id)
+    private bool HeldBack(uint id, bool high = false)
     {
-        if (!reserved.ContainsKey(id) || !CompanyOfficer.IsEquipment(id))
+        if (!Requested(id))
         {
             if (!shopper.WentToArmoury(id)) return false;
         }
         else
-            switch (CompanyPurchases.InChest(id).Check(readable: true, boughtGear.Contains(id)))
+            switch (CompanyPurchases.InChest(id, high).Check(readable: true, boughtGear.Contains(id)))
             {
                 case GearPurchase.InGearset: Block(id, GearsetReason); return true;
                 case GearPurchase.Buy: return false;
             }
         inArmoury.Add(id);
         blocked[id] = ArmouryMessage([id]);
-        Log($"item {id}: in Armoury Chest, skipping repeat purchase", true);
+        Log($"item {id}: in Armoury Chest, no further one is bought or crafted", true);
         return true;
     }
 
-    private static string GearsetReason => L("one of your gearsets holds the same piece, so a bought one can't be handed in. Take it out of the gearset, then start again.");
+    private static string GearsetReason => L("one of your gearsets holds the same piece, so another one can't be handed in. Take it out of the gearset, then start again.");
 
     private void Block(uint id, string why)
     {

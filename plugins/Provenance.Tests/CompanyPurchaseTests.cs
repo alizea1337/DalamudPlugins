@@ -100,10 +100,26 @@ public sealed class CompanyPurchaseTests
     [InlineData(0, 0, false)]
     public void A_plain_piece_of_a_gearset_is_not_bought_again_and_the_reason_says_so(int held, int kept, bool readable)
     {
-        var copies = new ArmouryCopies(held, kept, PlainInGearset: true);
+        var copies = new ArmouryCopies(held, kept, InGearset: true);
         Assert.Equal(GearPurchase.InGearset, copies.Check(readable, boughtBefore: false));
         Assert.Equal(GearPurchase.InChest, copies.Check(readable, boughtBefore: true));
     }
+
+    /// <summary>A copy that could be one the run got before keeps it from getting another; the player's own, told apart from a new one, doesn't.</summary>
+    [Theory]
+    [InlineData(true, true, (int)GearPurchase.InChest)] // got before a restart
+    [InlineData(true, false, (int)GearPurchase.InChest)] // the other quality, free to be handed in
+    [InlineData(false, true, (int)GearPurchase.InGearset)]
+    [InlineData(false, false, (int)GearPurchase.Buy)] // materia, dye, glamour, or the gearset's in the other quality
+    public void One_copy_in_the_chest_gives_the_answer(bool canHandIn, bool likeNew, int expected)
+        => Assert.Equal((GearPurchase)expected, new ArmouryCopies(1, 0).See(canHandIn, likeNew).Check(readable: true, boughtBefore: false));
+
+    [Theory]
+    [InlineData(true, true, (int)GearPurchase.Buy)]
+    [InlineData(false, true, (int)GearPurchase.InGearset)] // bought before: the game counts it as the gearset's
+    [InlineData(false, false, (int)GearPurchase.Buy)]
+    public void A_copy_in_the_bags_only_tells_of_a_gearset(bool canHandIn, bool likeNew, int expected)
+        => Assert.Equal((GearPurchase)expected, new ArmouryCopies(0, 0).SeeInBags(canHandIn, likeNew).Check(readable: true, boughtBefore: false));
 
     [Fact]
     public void The_slot_proof_rejects_busy_or_rearranged_sections_and_invalid_pages()

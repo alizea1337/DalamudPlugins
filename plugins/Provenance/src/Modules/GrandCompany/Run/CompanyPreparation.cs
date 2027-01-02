@@ -417,6 +417,9 @@ internal sealed partial class CompanyPreparation
 
     private void End(string? problem = null, bool review = false)
     {
+        // What was just crafted may have landed in the Armoury Chest, as a purchase can.
+        if (step == Step.Craft)
+            inArmoury.UnionWith(jobs.Where(j => Requested(j.Recipe.ItemId) && CompanyPurchases.InChest(j.Recipe.ItemId, j.Hq).Blocks).Select(j => j.Recipe.ItemId));
         ReleaseWorker();
         var reasons = new List<string>();
         var chest = new List<uint>();
