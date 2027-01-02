@@ -507,7 +507,11 @@ public class NavAirMapTests
         Assert.Equal(AirReason.GoalNotFree, kept.Find(outside, inside).Reason);
         // The same way round the room on both maps (not corner for corner: the smaller map plans on its own grid).
         Sound(scene, kept, kept.Find(outside, far), outside, far);
-        Assert.InRange(kept.Find(outside, far).Length / whole.Find(outside, far).Length, 0.9f, 1.1f);
+        // On small columns the two grids round the corners of the room a little further apart.
+        Assert.InRange(kept.Find(outside, far).Length / whole.Find(outside, far).Length, 0.95f, 1.07f);
+        var coarse = new AirSettings { Fine = 0 };
+        Assert.InRange(AirMapBuilder.Build(scene, coarse, new[] { outside }, out _).Find(outside, far).Length
+            / AirMapBuilder.Build(scene, coarse).Find(outside, far).Length, 0.95f, 1.05f);
 
         // Cutting a finished map down gives the same map.
         var cut = whole.Keep(new[] { outside });
