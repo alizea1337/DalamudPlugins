@@ -52,38 +52,6 @@ public static class Planner
         return Build(order, catalog, owned, options, exact);
     }
 
-    /// <summary>
-    /// The crafts with those of one job together as far as their parts allow: ingredients still come before what needs them, and the recipes
-    /// asked for keep their order within a job.
-    /// </summary>
-    /// <param name="steps">Ingredients before what needs them.</param>
-    /// <param name="asked">The recipes asked for, in order.</param>
-    private static List<PlanLine> ByJob(List<PlanLine> steps, IReadOnlyList<uint> asked)
-    {
-        // What each craft is made from, directly or through its parts.
-        var parts = new Dictionary<uint, HashSet<uint>>();
-        foreach (var s in steps)
-            parts[s.ItemId] = s.Recipe!.Ingredients.Where(i => i.ItemId != s.ItemId && parts.ContainsKey(i.ItemId))
-                .SelectMany(i => parts[i.ItemId].Append(i.ItemId)).ToHashSet();
-        var rank = asked.Distinct().Select((id, at) => (id, at)).ToDictionary(r => r.id, r => r.at);
-        var open = steps.ToList();
-        var result = new List<PlanLine>(steps.Count);
-        while (open.Count > 0)
-        {
-            var items = open.Select(s => s.ItemId).ToHashSet();
-            var nextOfJob = open.Where(s => s.IsTarget
-                    && !open.Any(o => o.IsTarget && o.Recipe!.Job == s.Recipe!.Job && parts[s.ItemId].Contains(o.ItemId)))
-                .OrderBy(s => rank[s.ItemId]).DistinctBy(s => s.Recipe!.Job).ToHashSet();
-            var ready = open.Where(s => (!s.IsTarget || nextOfJob.Contains(s))
-                && !s.Recipe!.Ingredients.Any(i => i.ItemId != s.ItemId && items.Contains(i.ItemId))).ToList();
-            var job = result.Count > 0 ? result[^1].Recipe!.Job : (Job?)null;
-            var next = ready.FirstOrDefault(s => s.Recipe!.Job == job) ?? ready.FirstOrDefault() ?? open[0];
-            result.Add(next);
-            open.Remove(next);
-        }
-        return result;
-    }
-
     private static Plan Build(Order order, IGameCatalog catalog, IReadOnlyDictionary<uint, int> owned, PlannerOptions options,
         IReadOnlyDictionary<uint, RecipeInfo>? exact, bool includeTree = true)
     {
@@ -159,8 +127,9 @@ public static class Planner
         if (fallback != 0 && lines.TryGetValue(fallback, out var standIn)) Settle(standIn);
 
         var craftSteps = postOrder.Select(id => lines[id]).Where(l => l.Supply == Supply.Craft && l.Crafts > 0).ToList();
-        // An order keeps the player's order; for crafts made once each (log entries, Skyward) only the changes of job count.
-        if (exact != null) craftSteps = ByJob(craftSteps, targets.Select(t => t.ItemId).ToList());
+        // Logbook and Skyward can group whole recipes. Orders may group only the parts between fixed product lines.
+        if (exact != null) craftSteps = CraftSequence.ByJob(craftSteps, targets.Select(t => t.ItemId).ToList());
+        else if (includeTree) CraftSequence.GroupParts(craftSteps);
         var tree = new List<PlanTreeNode>();
         if (includeTree)
         {
