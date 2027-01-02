@@ -138,6 +138,19 @@ public class ArchitectureTests
     }
 
     [Fact]
+    public void Fishing_tries_an_ordinary_trip_before_a_stand_counts_as_failed()
+    {
+        var rod = CodeOnly(File.ReadAllText(Path.Combine(SourceFolder(), "Core/Workers/Fishing/Fisher.Rod.cs")));
+        var tick = Regex.Match(rod, @"private void TravelTick\(.*?\n    \}", RegexOptions.Singleline).Value;
+        var again = Regex.Match(tick, @"if \(StandTrips\.TryOrdinary\(.*?\n            \}", RegexOptions.Singleline);
+        Assert.True(again.Success);
+        Assert.Contains("ordinaryHole = spot.Id", again.Value);
+        Assert.Contains("TravelToStand(spot)", again.Value);
+        Assert.True(again.Index < tick.IndexOf("StandFailed(", StringComparison.Ordinal));
+        Assert.Contains("LimitStandTravel(StandTrips.Straight(SharedTrip,", rod);
+    }
+
+    [Fact]
     public void A_changed_zone_stops_the_grouped_approach_before_using_old_stand_coordinates()
     {
         var worker = CodeOnly(File.ReadAllText(Path.Combine(SourceFolder(), "Core/Workers/Fishing/Fisher.cs")));
@@ -145,7 +158,7 @@ public class ArchitectureTests
         Assert.True(tick.Success);
         var dispatch = tick.Value.IndexOf("case Step.Travel:", StringComparison.Ordinal);
         Assert.True(dispatch > 0);
-        var guard = Regex.Match(tick.Value[..dispatch], @"if \(SingleCatch && rodCompanions != null.*?\n        \}", RegexOptions.Singleline);
+        var guard = Regex.Match(tick.Value[..dispatch], @"if \(StandTrips\.ChooseAgain\(SharedTrip.*?\n        \}", RegexOptions.Singleline);
         Assert.True(guard.Success);
         Assert.Contains("TerritoryType", guard.Value);
         foreach (var phase in new[] { "Travel", "Land", "Face", "CastCheck", "Jiggle" })

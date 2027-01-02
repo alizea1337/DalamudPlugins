@@ -97,6 +97,8 @@ internal sealed unsafe partial class Fisher : IDisposable
     private readonly bool allowBaitSubstitution;
     private bool allowUpkeep = true;
     private RodCompanions? rodCompanions;
+    /// <summary>One trip of the Fish guide that serves several fish.</summary>
+    private bool SharedTrip => SingleCatch && rodCompanions != null;
 
     private List<GatherTarget> targets = new();
     private Func<GatherTarget, int> left = _ => 0;
@@ -407,9 +409,9 @@ internal sealed unsafe partial class Fisher : IDisposable
 
         // A zone change can invalidate the final walk even after Travel reports arrival.
         // A normal trip from another area still needs to reach its destination.
-        if (SingleCatch && rodCompanions != null && spot?.TerritoryId != Services.ClientState.TerritoryType
-            && (step is Step.Land or Step.Face or Step.CastCheck or Step.Jiggle
-                || step == Step.Travel && !travel.AllowInZoneTeleport))
+        if (StandTrips.ChooseAgain(SharedTrip, sameZone: spot?.TerritoryId == Services.ClientState.TerritoryType,
+            atStand: step is Step.Land or Step.Face or Step.CastCheck or Step.Jiggle,
+            travelling: step == Step.Travel, straightTrip))
         {
             travel.Cancel();
             Navigator.Stop();

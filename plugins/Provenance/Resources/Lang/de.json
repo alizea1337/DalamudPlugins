@@ -2055,6 +2055,7 @@
  "No place is ticked \"Go here when a run ends\" on the Places page; staying here.": "Auf der Seite Orte ist kein Ort mit „Hierhin gehen, wenn ein Lauf endet“ markiert; bleibe hier.",
  "No place is ticked \"Go here when a run ends\" yet: the run stays where it ends until one is.": "Noch kein Ort ist mit „Hierhin gehen, wenn ein Lauf endet“ markiert: Der Lauf bleibt, wo er endet, bis einer markiert ist.",
  "No place to cast is recorded for this ship. Move to the rail and start again.": "Für dieses Schiff ist kein Platz zum Auswerfen aufgezeichnet. Geh zur Reling und starte erneut.",
+ "No direct way to {0}: {1}. Trying again, teleports and ferries allowed.": "Kein direkter Weg nach {0}: {1}. Neuer Versuch, Teleports und Fähren sind jetzt erlaubt.",
  "No place to stand at {0} worked; {1}.": "Kein Standplatz bei {0} hat funktioniert; {1}.",
  "No place to stand is known for its area": "Für sein Gebiet ist kein Standort zum Angeln bekannt",
  "No places yet": "Noch keine Orte",
