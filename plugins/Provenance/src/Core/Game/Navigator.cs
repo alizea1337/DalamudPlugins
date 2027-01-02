@@ -116,6 +116,7 @@ internal static class Navigator
     /// <param name="rideFollows">The caller mounts up straight after this walk: Sprint isn't pressed on it (<see cref="TripRequest.RideFollows"/>).</param>
     /// <param name="rise">How far above or below the destination the trip counts as there (<see cref="TripRequest.Rise"/>); 0: the usual.</param>
     /// <param name="landOnGoal">A flight lands on the destination itself (<see cref="TripRequest.LandOnGoal"/>).</param>
+    /// <param name="landIn">A flight lands anywhere in this area (<see cref="TripRequest.LandIn"/>).</param>
     /// <param name="continuing">The active request when Travel follows the same moving target.</param>
     /// <param name="targetMoved">Travel saw the target itself move (not a marker found, not a walk-out spot): the trip is a pursuit.</param>
     /// <param name="redirect">The caller's goal changed for another while moving: the trip under way takes it without stopping (<see cref="CanRedirect"/>).</param>
@@ -123,12 +124,12 @@ internal static class Navigator
     /// <param name="misses">As for <see cref="MoveTo"/>.</param>
     public static bool MoveCloseTo(Vector3 destination, bool fly, float range, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, LinkRules rules = default,
-        bool knownHeight = false, TripMisses? misses = null)
+        float rise = 0, bool landOnGoal = false, LandingArea? landIn = null, ulong? continuing = null, bool targetMoved = false, bool redirect = false,
+        LinkRules rules = default, bool knownHeight = false, TripMisses? misses = null)
     {
         AskToStand();
         return own?.MoveCloseTo(destination, fly, range, rules, mayMount, preciseEnd, mapWaitSeconds, floor, variedWithin, exactLanding, rideFollows, rise,
-            landOnGoal, continuing, targetMoved, redirect, knownHeight, misses) ?? false;
+            landOnGoal, landIn, continuing, targetMoved, redirect, knownHeight, misses) ?? false;
     }
 
     /// <summary>An open alternative with a short dry walk back to the stand.</summary>
@@ -136,6 +137,12 @@ internal static class Navigator
 
     /// <summary>Closest point on the walkable map to a spot.</summary>
     public static Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => own?.NearestPoint(near, halfXz, halfY);
+
+    /// <summary>
+    /// Where a walk from the character to a spot close by ends, searched at once: null when none leads there. Not ready while the map
+    /// of the ground between can't be asked.
+    /// </summary>
+    public static (bool Ready, Vector3? End) WalkEnd(Vector3 to) => own?.WalkEnd(to) ?? (false, null);
 
     public static void Stop() => own?.Stop();
 
