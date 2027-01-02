@@ -254,8 +254,8 @@ public class OrderSpaceTests
     [Fact]
     public void Partly_spending_two_split_stacks_does_not_guarantee_a_free_slot()
     {
-        Assert.Equal(0, new MaterialStack(1000, 0, 999).Released(2));
-        Assert.Equal(2, new MaterialStack(1000, 0, 999).Released(1000));
+        Assert.Equal(0, new MaterialStack(1000, 0, 999).ReleasedAtExtremeSplits(2));
+        Assert.Equal(2, new MaterialStack(1000, 0, 999).ReleasedAtExtremeSplits(1000));
     }
 
     [Fact]

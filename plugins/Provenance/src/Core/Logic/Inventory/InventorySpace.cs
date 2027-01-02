@@ -21,7 +21,7 @@ internal readonly record struct MaterialStack(int Total, int Hq, int Limit, int 
     private int Emptied(int count, int used) => count > 0 && used == count ? 1 + (count - 1) / Limit : 0;
     private int Freed(int takeNq, int takeHq) => Emptied(Hq, takeHq) + Emptied(Nq, takeNq);
 
-    public int Released(int used)
+    public int ReleasedAtExtremeSplits(int used)
     {
         if (GatheringMore) return 0; // The next node would reopen this stack.
         // Only usable copies are taken: reserved ones stay, so their stack never empties.
@@ -41,7 +41,7 @@ internal readonly record struct MaterialStack(int Total, int Hq, int Limit, int 
         if (Limit == 1) return used; // Every piece occupies a slot of its own, regardless of quality.
         var leastNq = Math.Max(0, used - UsableHq);
         var mostNq = Math.Min(used, UsableNq);
-        return mostNq - leastNq > 1 ? 0 : Released(used);
+        return mostNq - leastNq > 1 ? 0 : ReleasedAtExtremeSplits(used);
     }
 }
 

@@ -265,14 +265,14 @@ public class ReservationConsumerTests
     {
         // 10 NQ, 6 reserved: using the 4 others never empties the stack.
         Assert.Equal(4, new MaterialStack(10, 0, 999, ReservedNq: 6).Available);
-        Assert.Equal(0, new MaterialStack(10, 0, 999, ReservedNq: 6).Released(4));
-        Assert.Equal(1, new MaterialStack(10, 0, 999).Released(10));
+        Assert.Equal(0, new MaterialStack(10, 0, 999, ReservedNq: 6).ReleasedAtExtremeSplits(4));
+        Assert.Equal(1, new MaterialStack(10, 0, 999).ReleasedAtExtremeSplits(10));
         // 6 NQ and 4 HQ, the HQ reserved: the NQ stack empties, the HQ one never does.
         var mixed = new MaterialStack(10, 4, 999, ReservedHq: 4);
         Assert.Equal(6, mixed.Available);
-        Assert.Equal(1, mixed.Released(6));
-        Assert.Equal(1, mixed.Released(10));
-        Assert.Equal(2, new MaterialStack(10, 4, 999).Released(10));
+        Assert.Equal(1, mixed.ReleasedAtExtremeSplits(6));
+        Assert.Equal(1, mixed.ReleasedAtExtremeSplits(10));
+        Assert.Equal(2, new MaterialStack(10, 4, 999).ReleasedAtExtremeSplits(10));
     }
 
     [Fact]
