@@ -65,6 +65,8 @@ internal sealed unsafe partial class Travel
         public bool MayHop;
         /// <summary>The zone lines that didn't take the character across on this trip: planned round once, then the trip fails.</summary>
         public readonly List<ZoneBorder> Shut = [];
+        /// <summary>A walk to a line has paid for a teleport within its zone: no other way in is paid for on top.</summary>
+        public bool PaidInZone;
 
         /// <summary>A new trip: no route yet. <see cref="NoBorders"/> (what kind of trip this is) and <see cref="CrossingFrom"/> stay.</summary>
         public void Reset(bool mayHop)
@@ -73,6 +75,7 @@ internal sealed unsafe partial class Travel
             At = 0;
             MayHop = mayHop;
             Shut.Clear();
+            PaidInZone = false;
             NewLine(reached: false);
         }
 
@@ -279,7 +282,7 @@ internal sealed unsafe partial class Travel
     /// The trip has paid for a way into the zone that didn't take it there: it pays for the next one, which it can't do without, but for no
     /// teleport within a zone on top.
     /// </summary>
-    private bool PaidForNothing => outsideShut;
+    private bool PaidForNothing => outsideShut || border.Shut.Count > 0;
     private int tries;
     /// <summary>When the aethernet window was first seen open on this try.</summary>
     private DateTime listSince;
@@ -722,7 +725,11 @@ internal sealed unsafe partial class Travel
         if (OnFoot) { Fail(L($"{what} is in another zone, and what you carry doesn't go along on a teleport.")); return; }
         if (useAethernet && territory == Firmament) { StartFirmament(); return; }
         // The one reach rule (Teleporter.WayInto): a teleport, else the aethernet, else walked in across zone lines from where the trip can get to.
-        var (way, borderRoute) = Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y), useAethernet, fromHere: true, borders: !border.NoBorders);
+        var goal = new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y);
+        List<ZoneBorder> shut = [.. shutLines.Where(s => s.Character == Nav.NavigationExperience.Character).Select(s => s.Line)];
+        var (way, borderRoute) = Teleporter.WayInto(territory, goal, useAethernet, fromHere: true, borders: !border.NoBorders, shut: shut);
+        // Nothing but a line that was shut before: tried again, as the story may have opened it since.
+        if (way == ReachWay.None && shut.Count > 0) (way, borderRoute) = Teleporter.WayInto(territory, goal, useAethernet, fromHere: true, borders: !border.NoBorders);
         switch (way)
         {
             case ReachWay.Here:
@@ -782,6 +789,9 @@ internal sealed unsafe partial class Travel
         return found;
     }
 
+    /// <summary>Zone lines that didn't take the character across (by character): later trips go round them from the start where they can.</summary>
+    private static readonly HashSet<(ulong Character, ZoneBorder Line)> shutLines = [];
+
     /// <summary>Stops a trip took as the quicker way into their zone and didn't get through (by character): left out from then on, as each try costs a teleport.</summary>
     private static readonly HashSet<(ulong Character, uint Shard)> shutStops = [];
 
@@ -821,11 +831,12 @@ internal sealed unsafe partial class Travel
 
     /// <summary>
     /// The area didn't change at a zone line (closed to the character so far, or its box missed): left out, the way into the goal's zone is
-    /// planned once more from where the character stands, by the same reach rule. False where nothing else leads there, or at a second such line.
+    /// planned once more from where the character stands, by the same reach rule. False where nothing else leads there, at a second such line,
+    /// or once the trip has paid for two teleports.
     /// </summary>
     private bool GoRoundShutLine()
     {
-        if (border.Shut.Count > 1) return false;
+        if (border.Shut.Count > 1 || border.PaidInZone) return false;
         var (way, route) = Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y), border.MayHop, fromHere: true, shut: border.Shut);
         Note($"{what}: the area didn't change at the zone line into zone {border.Shut[0].To}; without it: {way}");
         switch (way)
@@ -938,7 +949,7 @@ internal sealed unsafe partial class Travel
         crystalTrip = new Travel
         {
             border = { NoBorders = true }, NoFly = NoFly, KeepMount = KeepMount, OnFoot = OnFoot, FailFast = FailFast, GiveUpOnMapAnswer = GiveUpOnMapAnswer,
-            AllowInZoneTeleport = AllowInZoneTeleport, AllowRecoveryTeleport = AllowRecoveryTeleport, NoShards = NoShards, NoPaidLinks = NoPaidLinks,
+            AllowInZoneTeleport = AllowInZoneTeleport && !PaidForNothing, AllowRecoveryTeleport = AllowRecoveryTeleport, NoShards = NoShards, NoPaidLinks = NoPaidLinks,
             HoldTeleportsToGil = HoldTeleportsToGil, Teleports = Teleports,
         };
         crystalTrip.GoTo(L($"the border of {Place(line.To)}"), line.Territory, new Vector2(line.At.X, line.At.Z), BorderRange, null, height: line.At.Y,
@@ -1142,6 +1153,7 @@ internal sealed unsafe partial class Travel
                 if (crystalTrip.Current == State.Arrived)
                 {
                     Note($"{what}: at the zone line into zone {line.To} without a zone change yet; waiting up to {CrossingPatience:0} s");
+                    border.PaidInZone |= crystalTrip.TeleportedInZone;
                     crystalTrip = null;
                     border.CrossingExpected = false;
                     border.CrossingFrom = player?.Position;
@@ -1184,6 +1196,7 @@ internal sealed unsafe partial class Travel
                 {
                     Navigator.Stop();
                     border.Shut.Add(line);
+                    shutLines.Add((Nav.NavigationExperience.Character, line));
                     if (GoRoundShutLine()) return;
                     FailToReach(L($"Reached the border of {Place(line.To)}, but the area didn't change (the way may not be open to you yet)."));
                 }
