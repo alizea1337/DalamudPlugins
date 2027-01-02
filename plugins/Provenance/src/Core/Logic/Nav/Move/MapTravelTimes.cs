@@ -10,7 +10,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 
 /// <summary>
 /// How long the trip from each of several places (the aetherytes of a zone, the character) to a goal takes on a zone's map: a real plan
-/// by the trip planner (<see cref="TripPlanner"/>, exact mode: the best way, no draw) and its time model, so a mountain in the way or a
+/// by the trip planner (<see cref="TripPlanner"/>, exact mode: no draw) and its time model, so a mountain in the way or a
 /// cliff the goal sits on counts as it does on the trip itself. The teleport choice's best source (<see cref="TravelSource.Map"/>).
 /// </summary>
 public static class MapTravelTimes

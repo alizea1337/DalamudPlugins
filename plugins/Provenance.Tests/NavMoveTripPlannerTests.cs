@@ -2009,6 +2009,18 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
+    public void AFareIsNeverPaidForAWayThatIsNotTheQuickest()
+    {
+        var r = Request(new Vector3(20, 90, 0), mayMount: false);
+        var ferry = CloseLift with { Gil = 40 };
+        var plan = Plan(TwoFloors(20), r, ferry);
+        Assert.True(Assert.Single(plan.Candidates, c => c.Kind == RouteKind.Links).Paid);
+        Assert.False(Assert.Single(plan.Candidates, c => c.Kind == RouteKind.Ground).Paid);
+        // Far quicker than the walk, it is still taken.
+        Assert.Equal(RouteKind.Links, Plan(TwoFloors(600), r, ferry).Kind);
+    }
+
+    [Fact]
     public void AClearlySlowerWayIsNeverDrawn()
     {
         // Round the far side is 600 yalms on foot: far outside the leeway of the lift.
@@ -2026,8 +2038,8 @@ public class NavMoveTripPlannerTests
     {
         var r = Request(new Vector3(20, 90, 0), mayMount: false);
         Assert.Equal(RouteKind.Ground, PlanWith(TwoFloors(20), r, new TripVariation(5) { Keep = RouteKind.Ground }, CloseLift).Kind);
-        // Exact mode always takes the best, whatever the trip chose before; so does a re-plan after getting stuck.
-        Assert.Equal(RouteKind.Links, PlanWith(TwoFloors(20), r, new TripVariation(5, Exact: true) { Keep = RouteKind.Ground }, CloseLift).Kind);
+        // Exact mode keeps it as well, or its second plan would turn the character round. Only a re-plan after getting stuck takes the best.
+        Assert.Equal(RouteKind.Ground, PlanWith(TwoFloors(20), r, new TripVariation(5, Exact: true) { Keep = RouteKind.Ground }, CloseLift).Kind);
         Assert.Equal(RouteKind.Links, PlanWith(TwoFloors(20), r, new TripVariation(5) { TakeBest = true }, CloseLift).Kind);
         Assert.Equal(RouteKind.Links, PlanWith(TwoFloors(600), r, new TripVariation(5) { Keep = RouteKind.Ground }, CloseLift).Kind);
         // A kind that no longer exists: the best of those that do.

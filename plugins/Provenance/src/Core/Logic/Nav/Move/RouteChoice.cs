@@ -174,6 +174,9 @@ public sealed record RouteCandidate(RouteKind Kind, float Seconds, RouteRisk Ris
     /// <summary>How it looks finished (null: never finished, since something about it had already settled the choice). Its seconds are then the finished way's.</summary>
     public WayShape? Shape { get; init; }
 
+    /// <summary>A link on the way costs gil. The fare is no part of the score, so such a way is taken only where it is the quickest, never for being calmer or by a draw.</summary>
+    public bool Paid { get; init; }
+
     /// <summary>Its time plus its risk: the lower the better.</summary>
     public float Score => Dropped ? float.PositiveInfinity : Seconds + Risk.Seconds;
 }
@@ -193,10 +196,10 @@ public static class RouteChoice
     public static float Leeway(float best) => MathF.Max(best * LeewayShare, LeewaySeconds);
 
     /// <summary>
-    /// The candidate taken (its index). Fallbacks and dropped searches are never taken while another is there. Exact mode
-    /// and a re-plan after getting stuck (<see cref="TripVariation.TakeBest"/>) take the best; otherwise a kind the trip
-    /// chose before (<see cref="TripVariation.Keep"/>) is kept while it is within the leeway, and a trip draws from its
-    /// <see cref="TripStream.Draw"/> stream. Ties go to the earlier candidate.
+    /// The candidate taken (its index). Fallbacks and dropped searches are never taken while another is there. A re-plan after
+    /// getting stuck (<see cref="TripVariation.TakeBest"/>) takes the best; otherwise a kind the trip chose before
+    /// (<see cref="TripVariation.Keep"/>) is kept while it is within the leeway, in exact mode too. Without one, exact mode takes
+    /// the best and a trip draws from its <see cref="TripStream.Draw"/> stream. Ties go to the earlier candidate.
     /// </summary>
     public static int Choose(IReadOnlyList<RouteCandidate> candidates, TripVariation variation)
     {
@@ -209,7 +212,7 @@ public static class RouteChoice
         var leeway = Leeway(top);
         bool Inside(RouteCandidate c) => Drawable(c) && c.Score <= top + leeway;
 
-        if (variation.Exact || variation.TakeBest) return best;
+        if (variation.TakeBest || variation.Exact && variation.Keep == null) return best;
         if (variation.Keep is { } keep)
         {
             for (var i = 0; i < candidates.Count; i++)
@@ -221,7 +224,7 @@ public static class RouteChoice
         var total = 0.0;
         for (var i = 0; i < candidates.Count; i++)
         {
-            if (!Inside(candidates[i])) continue;
+            if (!Inside(candidates[i]) || candidates[i].Paid && i != best) continue;
             weights[i] = 1 - (1 - EdgeWeight) * Math.Clamp((candidates[i].Score - top) / leeway, 0, 1);
             total += weights[i];
         }
@@ -249,8 +252,8 @@ public static class RouteChoice
     /// The way taken (its index) among those with a <see cref="RouteCandidate.Shape"/>: of the ones within <see cref="CalmLimit"/> of the quickest the one
     /// with the fewest stops, then the least weighted turning, then the best score. A way that is no second way may be slower than that, up
     /// to <see cref="CalmSeconds"/>, where it saves a stop or <see cref="CalmTurning"/>. A way over more ground that failed before, or that isn't
-    /// built yet, than the quickest's is left out. Among those just as calm one is drawn, each as likely
-    /// (<see cref="TripStream.Draw"/>; exact mode takes the calmest).
+    /// built yet, than the quickest's is left out, and so is one that costs gil where another is quicker. Among those just as calm one is
+    /// drawn, each as likely (<see cref="TripStream.Draw"/>; exact mode takes the calmest).
     /// </summary>
     public static int ChooseFinished(IReadOnlyList<RouteCandidate> candidates, TripVariation variation)
     {
@@ -260,9 +263,11 @@ public static class RouteChoice
         float Doubt(int i) => candidates[i].Risk.Stuck + candidates[i].Risk.Unbuilt;
         var doubt = Doubt(open.MinBy(i => candidates[i].Score));
         open.RemoveAll(i => Doubt(i) > doubt);
+        var first = open.MinBy(i => candidates[i].Score);
+        open.RemoveAll(i => candidates[i].Paid && i != first);
         WayShape Shape(int i) => candidates[i].Shape!.Value;
         int Calmest(IEnumerable<int> among) => among.OrderBy(i => Shape(i).Stops).ThenBy(i => Shape(i).Weighted).ThenBy(i => candidates[i].Score).First();
-        var quickest = open.Min(i => candidates[i].Score);
+        var quickest = candidates[first].Score;
         var near = open.Where(i => candidates[i].Score <= CalmLimit(quickest)).ToList();
         var best = Calmest(near);
         var slower = open.Where(i => !near.Contains(i) && !IsSecond(candidates[i].Kind) && candidates[i].Score <= quickest + CalmSeconds).ToList();

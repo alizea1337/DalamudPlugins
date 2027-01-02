@@ -42,6 +42,22 @@ public class NavCalmWayTests
     }
 
     [Fact]
+    public void AWayThatCostsGilIsNotTakenForBeingCalmer()
+    {
+        var walk = Way(RouteKind.Ground, 40, 2, 3, 200);
+        var ferry = Way(RouteKind.Links, 42.9f, 1, 1, 60) with { Paid = true };
+        Assert.Equal([0], Taken(walk, ferry));
+        Assert.Equal([1], Taken(walk, ferry with { Paid = false }));
+        // The quickest of all: taken as any other way is.
+        Assert.Equal([1], Taken(walk, ferry with { Seconds = 39 }));
+        // Nor by the draw where ways are chosen by score alone.
+        Assert.DoesNotContain(1, Enumerable.Range(0, 200).Select(seed => RouteChoice.Choose([walk, ferry], new TripVariation(seed))));
+        Assert.Contains(1, Enumerable.Range(0, 200).Select(seed => RouteChoice.Choose([walk, ferry with { Paid = false }], new TripVariation(seed))));
+        // A trip already on its way to the ferry doesn't turn round for a second or two.
+        Assert.Equal(1, RouteChoice.Choose([walk, ferry], new TripVariation(1) { Keep = RouteKind.Links }));
+    }
+
+    [Fact]
     public void ASecondWayIsNeverSlowerThanTheLimitHoweverCalm()
     {
         Assert.Equal([0], Taken(Way(RouteKind.Ground, 20, 2, 8, 500), Way(RouteKind.SecondGround, 22.5f, 0, 0, 0)));

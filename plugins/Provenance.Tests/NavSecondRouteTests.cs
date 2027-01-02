@@ -42,6 +42,8 @@ public class NavSecondRouteTests
         /// <summary>The search round a line throws (a fault in the map's code).</summary>
         public bool AvoidThrows;
         public int Avoided;
+        /// <summary>Asking for the room beside a wall on this side of the pillar throws (+1 north, -1 south; 0: never).</summary>
+        public int RoomThrowsOn;
         /// <summary>A walk to this point crosses a spot the trip got stuck at again and again (null: none).</summary>
         public Vector3? RepeatedOnTheWayTo;
 
@@ -70,7 +72,10 @@ public class NavSecondRouteTests
         public bool? SmallIsland(Vector3 point) => ground.SmallIsland(point);
         public bool GroundTurnClear(Vector3 from, Vector3 to) => ground.GroundTurnClear(from, to);
         public bool GroundPathClear(IReadOnlyList<Vector3> points) => ground.GroundPathClear(points);
-        public WallRoom? WallDistance(Vector3 point, float reach) => ground.WallDistance(point, reach);
+        public WallRoom? WallDistance(Vector3 point, float reach)
+            => RoomThrowsOn != 0 && MathF.Abs(point.X) < 15 && MathF.Sign(point.Z) == RoomThrowsOn
+                ? throw new InvalidOperationException("the map's answer broke")
+                : ground.WallDistance(point, reach);
         public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => ground.FreeWidth(from, to, reach);
         public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance) => ground.GroundCurve(points, clearance);
     }
@@ -116,6 +121,21 @@ public class NavSecondRouteTests
         Assert.Equal(-Side(first.Corners), Side(second.Corners));
         Assert.Equal(second.Length, second.RoutingCost, 2);
         Assert.True(RouteOverlap.Different(first.Corners, second.Corners));
+    }
+
+    [Fact]
+    public void AnExtraWayThatCannotBeFinishedIsLeftOutAndTheOtherOneIsWalked()
+    {
+        using var ground = Build(Pillar());
+        var plain = Side(ground.FindPath(West, East).Corners);
+        var maps = new GroundMaps(ground) { RoomThrowsOn = -plain };
+        for (var seed = 1; seed <= 20; seed++)
+        {
+            var plan = Plan(maps, OnFoot(West, East), new TripVariation(seed));
+            Assert.Equal(RouteKind.Ground, plan.Kind);
+            Assert.Equal(plain, Side(Way(plan)));
+            Assert.Contains(plan.Passed, p => p.Contains("finishing it failed (InvalidOperationException)", StringComparison.Ordinal));
+        }
     }
 
     [Fact]
@@ -383,6 +403,8 @@ public class NavSecondRouteTests
             var plan = Plan(sky, Afar(), new TripVariation(seed));
             Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.Flight);
             Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.SecondFlight);
+            // Chosen by score: neither flight is finished only to be compared by its shape.
+            Assert.All(plan.Candidates, c => Assert.Null(c.Shape));
             // Never the ground (the fallback) while a flight is there: the draw is among the flights.
             Assert.NotEqual(RouteKind.Ground, plan.Kind);
             var flight = Flight(plan);

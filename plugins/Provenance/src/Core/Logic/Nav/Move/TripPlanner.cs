@@ -885,7 +885,7 @@ public static partial class TripPlanner
             var estimated = model.Estimate(found, r);
             var risked = estimated with { Risk = RouteRisk.Of(estimated, r, maps, cancel) };
             plans.Add(risked);
-            candidates.Add(new RouteCandidate(kind, risked.Seconds, risked.Risk, fallback));
+            candidates.Add(new RouteCandidate(kind, risked.Seconds, risked.Risk, fallback) { Paid = found.Legs.Any(l => l.Link is { Paid: true }) });
         }
         var considered = new (RouteKind, TripPlan)[plans.Count];
         for (var i = 0; i < plans.Count; i++) considered[i] = (candidates[i].Kind, plans[i]);
@@ -938,12 +938,21 @@ public static partial class TripPlanner
         {
             var most = RouteChoice.IsSecond(candidates[i].Kind) ? RouteChoice.CalmLimit(quickest) : quickest + RouteChoice.CalmSeconds;
             if (candidates[i].Score > most + FinishingGains) continue;
-            var way = finished[i] = await Finished(i).ConfigureAwait(false);
-            candidates[i] = candidates[i] with { Seconds = way.Seconds, Shape = WayShape.Of(way, r, maps) };
-            quickest = MathF.Min(quickest, candidates[i].Score);
+            try
+            {
+                var way = await Finished(i).ConfigureAwait(false);
+                candidates[i] = candidates[i] with { Seconds = way.Seconds, Shape = WayShape.Of(way, r, maps) };
+                finished[i] = way;
+                quickest = MathF.Min(quickest, candidates[i].Score);
+            }
+            // Another way is finished already: this one is only left out, as an extra way whose search fails is (Extra).
+            catch (Exception e) when (float.IsFinite(quickest) && !cancel.IsCancellationRequested)
+            {
+                ways.Passed.Add($"{RouteChoice.Name(candidates[i].Kind)}: finishing it failed ({e.GetType().Name})");
+            }
         }
         var taken = RouteChoice.ChooseFinished(candidates, trip);
-        return finished[taken]! with { Candidates = candidates, Chosen = taken };
+        return finished[taken]! with { Candidates = candidates, Chosen = taken, Passed = ways.Passed.ToArray() };
     }
 
     /// <summary>An extra candidate is looked for only with at least this much of the plan's time left.</summary>
@@ -1154,10 +1163,9 @@ public static partial class TripPlanner
         // On the ground: a link may be the only way, the way round a spot the walk failed at again and again, quicker than
         // the walk, or nearly as quick (a link costs at least its ride's time). The first three are searched whatever the
         // time, as before the route choice: dropped, the first trip in a zone with cosmoliners or a town's aethernet would
-        // walk the long way. A link only nearly as quick is there for variety: an extra candidate, searched only while the
+        // walk the long way. A link only nearly as quick may be the calmer way: an extra candidate, searched only while the
         // plan's time allows (in exact mode always, so the plan doesn't depend on the CPU's speed). Beside a walk that works the
-        // search is asked without the walk, so its best way with links comes back even when the walk is a little quicker
-        // (it may still be the calmer way).
+        // search is asked without the walk, so its best way with links comes back even when the walk is a little quicker.
         var viaLinks = false;
         var required = !onFoot || crossesRepeatedSpot;
         // Keep a lift on the new boundary only if it was inside the original search.

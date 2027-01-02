@@ -8,7 +8,7 @@ using Provenance.Core.Logic.Nav.Air;
 namespace Provenance.Core.Logic.Nav.Move;
 
 /// <summary>
-/// The humanising pass over the chosen way: each walk and each flight shaped the way a person moves, one step after another,
+/// The humanising pass over a finished way (the one chosen, or each still in question): each walk and each flight shaped the way a person moves, one step after another,
 /// every changed piece checked against the map (a step that doesn't fit leaves that piece as it was), the corners that must
 /// stay exact (<see cref="TripLeg.Pinned"/>) never moved. The steps, in this order, each working on what the one before made:
 /// <list type="number">

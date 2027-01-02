@@ -9,11 +9,11 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <summary>
 /// Shortens the primary walk before scoring. A ground search pulls tight inside one polygon corridor. In Old Gridania
 /// a lamp post blocked the first skip, but the road on its other side was open all the way to a later corner.
-/// A clear shorter route is useful in exact mode too. Only the subsequent styling varies with the seed.
+/// A clear shorter route is useful in exact mode too. Only the spot the walk ends at varies with the seed.
 /// </summary>
 /// <remarks>
 /// On the planning thread, at most <see cref="MaxChecks"/> attempts per primary walk and at most another
-/// <see cref="MaxChecks"/> to recheck moved shortcuts on the chosen walk. Each can cost dozens of ground
+/// <see cref="MaxChecks"/> to recheck moved shortcuts on each walk that is finished. Each can cost dozens of ground
 /// queries (following the floor, measuring width and casting both sides), or several thousand in the worst case.
 /// Keep the joins fixed through the arcs, then round them with both sides checked. Leave a varied end its own
 /// approach for <see cref="EndSpot.Place"/>, reserving one check to the goal if no spot fits.
