@@ -31,6 +31,24 @@ public class DeliveryTourTests
         Assert.Empty(result.Blocked);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void If_the_tour_is_incomplete_prefer_a_reachable_first_leg_without_dropping_an_unaffordable_one(bool local, bool pinned)
+    {
+        TourStop[] stops = [new(1, new(400, 0, 0)), new(local ? 1u : 2u, new(30, 0, 0))];
+        const float never = float.PositiveInfinity;
+        using var tour = new VisitTour(stops, 1, Here, Now, zone => Entry(zone) with { Spendable = 0 },
+            (stop, _, _) => stop.At.X == 400
+                ? (local ? Answer(never, 5, never) : Answer(never, 5))
+                : (local ? Answer(2, never, never) : Answer(2)), keepPriority: pinned);
+        Assert.True(tour.TryFinish(Now, out var result));
+        Assert.Equal(pinned ? new[] { 0, 1 } : new[] { 1, 0 }, result.Order);
+        Assert.Empty(result.Blocked);
+    }
+
     [Fact]
     public void A_tour_answer_is_only_for_the_same_territory_and_start_position()
     {

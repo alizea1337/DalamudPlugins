@@ -110,17 +110,17 @@ internal sealed class VisitTour : IDisposable
         if (now >= deadline) stop.Cancel();
         var blocked = new List<int>();
         var visits = groups.Select(g => Visit(g, blocked)).ToArray()
-            .OrderBy(v => !v.Local).ThenBy(v => v.Order.All(blocked.Contains)).ThenBy(v => v.Seconds);
+            .OrderBy(v => v.NoStart).ThenBy(v => !v.Local).ThenBy(v => v.Order.All(blocked.Contains)).ThenBy(v => v.Seconds);
         var order = visits.SelectMany(v => v.Order).ToArray();
         if (keepPriority) Array.Sort(order);
         result = new(order, blocked.ToArray());
         return true;
     }
 
-    private static (bool Local, float Seconds, int[] Order) Visit(Group group, List<int> blocked)
+    private static (bool Local, bool NoStart, float Seconds, int[] Order) Visit(Group group, List<int> blocked)
     {
         var n = group.Indices.Length;
-        if (group.Columns.Length == 0) return (group.Local, float.PositiveInfinity, group.Indices);
+        if (group.Columns.Length == 0) return (group.Local, false, float.PositiveInfinity, group.Indices);
         var seconds = new float[n + 1, n];
         var starts = group.Entry.Crystals.Count + (group.Local ? 1 : 0);
         var possible = new bool[n];
@@ -146,11 +146,17 @@ internal sealed class VisitTour : IDisposable
         for (var j = 0; j < n; j++)
             if (!possible[j]) blocked.Add(group.Indices[j]);
         if (NodeTour.ByTime(seconds, possible) is not { } order)
-            return (group.Local, float.PositiveInfinity, group.Indices.OrderBy(blocked.Contains).ToArray());
+        {
+            // A crystal can prove a path exists even when this trip cannot pay to get there.
+            // Keep those stops for later, behind an available first leg, without labelling them blocked.
+            var fallback = Enumerable.Range(0, n).OrderBy(i => !possible[i]).ThenBy(i => !float.IsFinite(seconds[0, i])).ToArray();
+            return (group.Local, !float.IsFinite(seconds[0, fallback[0]]), float.PositiveInfinity,
+                fallback.Select(i => group.Indices[i]).ToArray());
+        }
         var total = seconds[0, order[0]];
         for (var i = 1; i < order.Length; i++) total += seconds[order[i - 1] + 1, order[i]];
         var visits = order.Select(i => group.Indices[i]).Concat(group.Indices.Where(blocked.Contains));
-        return (group.Local, total, visits.ToArray());
+        return (group.Local, false, total, visits.ToArray());
     }
 
     private static float Arrival(TourArrival entry, IReadOnlyList<float> costs)
