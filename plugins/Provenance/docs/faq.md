@@ -97,6 +97,8 @@ in your bags. You can keep HQ items when a normal stack will do. If only an HQ s
 Equipment bought for a request can land in your Armoury Chest. Provenance moves that one piece to your bags once
 the shop is closed. Anything that was in the chest before stays there, and so does a piece it can't be sure
 it has just bought. If a request then can't be handed in, the page names the piece so you can move it yourself.
+A piece that one of your gearsets holds without materia, dye or glamour is not bought: the game would count the
+new one as part of the gearset, and it couldn't be handed in.
 
 The expedition pauses before a reward would put you over the seal cap. With **Hand in what fits**, it
 first hands in other ready items whose rewards still fit. Spend some seals and press **Resume**.

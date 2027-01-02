@@ -55,13 +55,18 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
         var held = GameState.ArmouryCount(item);
         var manager = BagReader.Manager;
         var sets = RaptureGearsetModule.Instance();
-        if (held == 0 || manager == null || Stock.ArmourySlots(item) is not { } chest || sets == null || sets->CharacterContentId == 0
+        if (manager == null || Stock.ArmourySlots(item) is not { } chest || sets == null || sets->CharacterContentId == 0
             || sets->CharacterContentId != Services.PlayerState.ContentId) return new(held, null);
         var part = manager->GetInventoryContainer(chest.Part);
         var kept = 0;
         for (var i = 0; i < part->Size; i++)
-            if (BagReader.ArmourySlot(part, chest.Part, i) is var slot && slot != null && slot->ItemId == item && !Gearsets.CanHandIn(slot, sets)) kept++;
-        return new(held, kept);
+        {
+            var slot = BagReader.ArmourySlot(part, chest.Part, i);
+            // A plain copy can be one the shop sold on an earlier expedition, in a gearset or not.
+            if (slot != null && slot->ItemId == item && !Gearsets.CanHandIn(slot, sets)
+                && (slot->IsHighQuality() || slot->IsCollectable() || Gearsets.Protected(slot))) kept++;
+        }
+        return new(held, kept, Gearsets.HasPlain(sets, item));
     }
 
     /// <summary>A duplicate can appear between planning and opening the shop. Check again directly before the order.</summary>
