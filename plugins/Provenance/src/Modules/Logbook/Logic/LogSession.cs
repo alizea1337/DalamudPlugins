@@ -519,14 +519,20 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         return (best, shared.GetValueOrDefault(point) > 1 ? point : 0);
     }
 
-    private RodVisit? NextRodVisit(Rank first)
+    private (RodVisit? Visit, LogOpportunity? Trip) NextRodVisit(Rank first, DateTimeOffset now)
     {
         if (fishingSpots.Count < 2 || ready.Count < 2 || first.Turn == 0 || worker.SingleTarget
-            || worker is not IFishingLogWorker || !fishingSpots.ContainsKey(ready.Peek())) return null;
+            || worker is not IFishingLogWorker guide || !fishingSpots.ContainsKey(ready.Peek())) return default;
         var ranked = ready.UnorderedItems.Where(r => r.Priority.Section == first.Section
                 && r.Priority.Turn == first.Turn && fishingSpots.ContainsKey(r.Element))
             .OrderBy(r => r.Priority).Select(r => (r.Element, r.Priority.Cost, fishingSpots[r.Element]));
-        return RodVisit.Pick(ranked, first.Cost);
+        if (RodVisit.Pick(ranked, first.Cost) is not { } visit) return default;
+        // A tie can disappear while surveying. Keep the queue intact until the group and its price are confirmed.
+        var lead = guide.Inspect(visit.Lead, now);
+        if (visit.Lead != ready.Peek() && (lead.TravelCost > first.Cost || lead.TravelCost > guide.Inspect(ready.Peek(), now).TravelCost))
+            return default;
+        var others = visit.Confirm(guide, lead, now, endsAt);
+        return others.Length > 0 ? (visit with { Companions = others }, lead) : default;
     }
 
     // Keep fishing for the lead. A companion is never retried while waiting for its guide bit, even on a pause.
@@ -564,13 +570,13 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (!early && SectionDone(now, runUntil)) return;
         if (ComparingStops(now, out var preferred)) return;
         var discovery = NextDiscovery(first);
-        var rod = NextRodVisit(first);
+        var (rod, trip) = NextRodVisit(first, now);
         preferred ??= discovery.Entry ?? rod?.Lead;
         if (preferred != null ? ready.Remove(preferred, out var entry, out var rank) : ready.TryDequeue(out entry, out rank))
         {
             consumed = true;
             if (worker.Recorded(entry) != false) return;
-            var opportunity = worker.Inspect(entry, now);
+            var opportunity = trip ?? worker.Inspect(entry, now);
             if (opportunity.Blocked != null || WaitForWindow(entry, opportunity, now, runUntil)) return;
             if (worker is IGatheringLogWorker && RankOf(entry, opportunity, now).Section != rank.Section)
             {
@@ -589,11 +595,10 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             leftovers = worker.InSections;
             if (worker is IGatheringLogWorker gathering && discovery.SharedPoint != 0 && opportunity.Land?.Point == discovery.SharedPoint)
                 gathering.BeginVisit(entry, startingGil, discovery.SharedPoint);
-            else if (worker is IFishingLogWorker guide && rod?.Lead == entry
-                && rod.Confirm(guide, opportunity, now, endsAt) is { Length: > 0 } others)
+            else if (worker is IFishingLogWorker guide && rod?.Lead == entry)
             {
-                foreach (var other in others) fishingTogether.Add((other, null));
-                guide.BeginVisit(entry, startingGil, rod.Match, others);
+                foreach (var other in rod.Companions) fishingTogether.Add((other, null));
+                guide.BeginVisit(entry, startingGil, rod.Match, rod.Companions);
             }
             else worker.Begin(entry, startingGil);
             Status = worker.Status;

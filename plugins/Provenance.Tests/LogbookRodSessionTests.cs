@@ -48,6 +48,28 @@ public partial class LogbookSessionTests
         }
     }
 
+    [Theory]
+    [InlineData("dearer")]
+    [InlineData("cheaper singleton")]
+    [InlineData("different bait")]
+    [InlineData("companion recorded")]
+    public void A_promoted_tie_must_still_beat_the_original_singleton_when_leaving(string change)
+    {
+        var worker = RodTrip();
+        worker.Routes[Shad.Id] = new(10, Rod: new(Hole with { Spot = 51 }));
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp);
+        run.Tick(Now, 134);
+        Assert.Empty(worker.Starts);
+        if (change == "dearer") worker.Routes[Perch.Id] = new(50, Rod: new(Hole));
+        if (change == "cheaper singleton") worker.Routes[Shad.Id] = new(9, Rod: new(Hole with { Spot = 51 }));
+        if (change == "different bait") worker.Routes[Carp.Id] = new(10, Rod: new(Hole with { Bait = 777 }));
+        if (change == "companion recorded") worker.Credit[Carp.Id] = true;
+        Go(run, Now);
+        Assert.Equal(Shad, run.Current);
+        Assert.Empty(worker.Companions);
+        Assert.Single(worker.Starts);
+    }
+
     [Fact]
     public void A_shared_alternative_can_join_two_fish_with_different_first_choices()
     {
