@@ -67,6 +67,35 @@ public partial class LogbookSessionTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_entry_that_fails_at_every_start_still_has_a_try_left_for_the_next_opening(bool missingSlot)
+    {
+        var site = Rare with { Mask = 0x780 };
+        var windows = new TimedNodeWindows();
+        var worker = new GatheringWorker { InSections = true };
+        var run = InSections(worker, new SaleVisit { Available = false }, Orange, Near);
+        worker.Routes[Near.Id] = new(Blocked: "Quest needed");
+        DateTimeOffset? lastFailed = null;
+        for (var at = Seven; at < Seven.AddMinutes(69); at = at.AddSeconds(5))
+        {
+            var trip = GatheringRoute.Pick([site], at, windows: windows)!.Value;
+            worker.Routes[Orange.Id] = new(5, trip.OpensAt, DepartsAt: trip.DepartsAt, ClosesAt: trip.ClosesAt);
+            if (run.Current == Orange)
+            {
+                NoUseNow(worker);
+                worker.RetryDelay = site.AfterFailure(true, missingSlot, lastFailed, windows, at).Delay;
+                lastFailed = at;
+            }
+            Go(run, at);
+        }
+        Assert.Equal(2, worker.Starts.Count);
+        Assert.False(run.Paused);
+        Go(run, Seven + Day);
+        Assert.Equal(Orange, run.Current);
+    }
+
+    [Theory]
     [InlineData(-60, 525)] // on the way to the opening
     [InlineData(0, 525)]
     [InlineData(300, 525)]

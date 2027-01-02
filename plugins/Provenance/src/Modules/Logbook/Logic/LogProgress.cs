@@ -87,7 +87,7 @@ internal interface ILogWorker
 /// <summary>Land gathering can use a short opening across level brackets and visit a closed node early when idle.</summary>
 internal interface IGatheringLogWorker : ILogWorker
 {
-    /// <summary>Zero when the site already has a retry time, a short delay for one missing slot, otherwise the usual rest.</summary>
+    /// <summary>How long the entry rests after a failure worth another try; null for the usual rest (<see cref="GatheringSite.AfterFailure"/>).</summary>
     TimeSpan? RetryDelay { get; }
     /// <summary>After a confirmed discovery, take another eligible entry at this same open window, if possible.</summary>
     LogEntry? ContinueAtNode(IEnumerable<LogEntry> candidates);

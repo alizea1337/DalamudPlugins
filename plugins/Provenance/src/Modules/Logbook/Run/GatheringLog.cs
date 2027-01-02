@@ -36,6 +36,8 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
     private string? pendingFailure;
     /// <summary>The node groups that failed this run, by entry: another try goes to another place when there is one.</summary>
     private readonly Dictionary<uint, HashSet<uint>> failedGroups = [];
+    /// <summary>When each entry last failed in this run, on the schedule's clock.</summary>
+    private readonly Dictionary<uint, DateTimeOffset> lastFailed = [];
 
     public static CatalogPart GameData => CatalogPart.Of(GatheringBookReader.Read);
 
@@ -216,7 +218,10 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         {
             pendingFailure = why;
             var retryable = gatherer.TryAgain.Count > 0;
-            var retry = site.AfterFailure(retryable, gatherer.TimedWindows, GameState.ScheduleNow);
+            var failedAt = GameState.ScheduleNow;
+            var retry = site.AfterFailure(retryable, gatherer.SlotMissing, lastFailed.TryGetValue(current.Id, out var last) ? last : null,
+                gatherer.TimedWindows, failedAt);
+            lastFailed[current.Id] = failedAt;
             RetryDelay = retry.Delay;
             if (retry.AvoidGroup) Failed(current.Id, site.BaseId);
             // Another place to gather it that hasn't been tried is worth another go, whatever was wrong with this one.
@@ -279,5 +284,6 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         Cancel();
         survey = null;
         failedGroups.Clear();
+        lastFailed.Clear();
     }
 }

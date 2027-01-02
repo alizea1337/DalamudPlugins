@@ -79,6 +79,8 @@ internal sealed unsafe class Gatherer
     public bool VisitEnded { get; private set; }
     /// <summary>The last swing of a node that opens once was made since <see cref="Begin"/>, and the node has closed.</summary>
     public bool UsedUp { get; private set; }
+    /// <summary>The visit failed because the item's slot never showed in the open window.</summary>
+    public bool SlotMissing { get; private set; }
     /// <summary>Targets gathered at an area of their own (quest-only nodes), by item.</summary>
     private Dictionary<uint, GatherArea> areas = new();
     /// <summary>The area of the node chosen, when it's one of those (null for nodes the node data knows).</summary>
@@ -315,7 +317,7 @@ internal sealed unsafe class Gatherer
         this.visit = visit;
         offered = null;
         extra = null;
-        VisitEnded = UsedUp = false;
+        VisitEnded = UsedUp = SlotMissing = false;
         lastClick = default;
         targets = gatherTargets.Where(t => t.Supply != Supply.Fish).ToList();
         if (Services.Objects.LocalPlayer is { } player) TimedWindows.SetCharacter(Services.PlayerState.ContentId, player.CurrentWorld.RowId);
@@ -1702,6 +1704,7 @@ internal sealed unsafe class Gatherer
                     return;
                 case SlotAvailability.Missing:
                     // This item was missing. Another item at the same point may still be available.
+                    SlotMissing = true;
                     FailedItems = TryAgain = [CurrentItem];
                     LeaveAndFail(L($"{Catalog.ItemName(CurrentItem)} didn't appear at this gathering point."));
                     return;
