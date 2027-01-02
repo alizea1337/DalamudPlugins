@@ -367,6 +367,13 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     internal IReadOnlySet<int> Stands { get; init; } = NoPins;
 
     /// <summary>
+    /// The corners (by index) of a flight that are left only nearer to them than elsewhere, and how near: turned for the next one sooner, the
+    /// mount would leave the free air (<see cref="AirSwing.Close"/>).
+    /// </summary>
+    internal IReadOnlyDictionary<int, float> Close { get; init; } = NoneClose;
+    internal static readonly IReadOnlyDictionary<int, float> NoneClose = new Dictionary<int, float>();
+
+    /// <summary>
     /// A flight from the ground that takes off forward: where along its points the take-off spot, the lift-off and the ramp's end lie
     /// (<see cref="ForwardTakeOff"/>); null: it takes off straight up (or starts in the air).
     /// </summary>
@@ -382,7 +389,8 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     internal TripLeg Starting(IReadOnlyList<Vector3> head, int next)
     {
         HashSet<int> Moved(IReadOnlySet<int> corners) => [.. corners.Where(c => c >= next).Select(c => c - next + head.Count)];
-        return this with { Points = [.. head, .. Points.Skip(next)], Pinned = Moved(Pinned), Stands = Moved(Stands), FirstDirection = null };
+        return this with { Points = [.. head, .. Points.Skip(next)], Pinned = Moved(Pinned), Stands = Moved(Stands),
+            Close = Close.Where(c => c.Key >= next).ToDictionary(c => c.Key - next + head.Count, c => c.Value), FirstDirection = null };
     }
 
     /// <summary>Along its corners, in yalms (a link: none, nothing is moved along).</summary>

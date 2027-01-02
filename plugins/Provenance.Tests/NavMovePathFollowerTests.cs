@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Move;
 using Xunit;
@@ -190,6 +191,27 @@ public class NavMovePathFollowerTests
         Assert.Equal(1, f.Next);
         f.Advance(new Vector3(0, 19.5f, 9.5f), new Vector3(0, 20, 10.2f));
         Assert.Equal(2, f.Next);
+    }
+
+    [Theory]
+    [InlineData(false, 9.5f, true)] // half a yalm before the corner: early, as in open air
+    [InlineData(true, 9.5f, false)]
+    [InlineData(true, 9.9f, true)]
+    public void ACornerMarkedCloseIsLeftOnlyRightAtIt(bool marked, float at, bool passed)
+    {
+        var f = new PathFollower(LShape, flying: true, arrive: 1f) { Close = marked ? new Dictionary<int, float> { [1] = 0.2f } : TripLeg.NoneClose };
+        f.Advance(new Vector3(0, 0, at - 0.3f), new Vector3(0, 0, at));
+        Assert.Equal(passed ? 2 : 1, f.Next);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)] // the mount flies the last of the slope instead of hanging in the air for a lift
+    public void TheLastOfASlopeToACornerMarkedCloseIsNoLift(bool marked, bool lift)
+    {
+        var path = new[] { new Vector3(0, 0, 0), new Vector3(0, 2, 10), new Vector3(10, 2, 10) };
+        var f = new PathFollower(path, flying: true, arrive: 1f) { Close = marked ? new Dictionary<int, float> { [1] = 0.2f } : TripLeg.NoneClose };
+        Assert.Equal(lift, f.CanPassVertically(new Vector3(0, 1.9f, 9.5f), lift: true));
     }
 
     [Fact]

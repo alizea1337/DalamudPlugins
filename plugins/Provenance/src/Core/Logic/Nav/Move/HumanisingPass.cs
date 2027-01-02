@@ -85,15 +85,16 @@ internal static class HumanisingPass
             // 5. A flight close under something keeps a little lower.
             if (flying && leg.Mode == AirMode.Fly) points = AirLine.UnderCeilings(points, pinned, maps.FreeHeight, maps.AirTurnClear);
 
-            // 6. The corners of a flight without room to swing wide.
-            var stands = flying && leg.Mode == AirMode.Fly ? AirSwing.Stands(points, maps.AirTurnClear) : TripLeg.NoPins;
+            // 6. The corners of a flight without room to cut them, and those without room to swing wide.
+            var close = flying && leg.Mode == AirMode.Fly ? AirSwing.Close(points, maps.AirTurnClear) : TripLeg.NoneClose;
+            var stands = flying && leg.Mode == AirMode.Fly ? AirSwing.Stands(points, maps.AirTurnClear, close) : TripLeg.NoPins;
 
-            if (ReferenceEquals(points, leg.Points) && room == null && swing == null && leg.ShortcutStarts == null && stands.Count == 0) continue;
+            if (ReferenceEquals(points, leg.Points) && room == null && swing == null && leg.ShortcutStarts == null && stands.Count == 0 && close.Count == 0) continue;
             changed ??= [.. plan.Legs];
             // The arcs are made: no later pass may round again; the pinned corners are where they now are.
             changed[i] = leg with
             {
-                Points = points, Pinned = pinned, Turn = 0, TurnRoom = room ?? leg.TurnRoom, TurnOut = swing ?? leg.TurnOut, Stands = stands,
+                Points = points, Pinned = pinned, Turn = 0, TurnRoom = room ?? leg.TurnRoom, TurnOut = swing ?? leg.TurnOut, Stands = stands, Close = close,
                 Drop = DropAt(leg, points, pinned), ShortcutStarts = null, ShortcutLines = lines, ShortcutBends = bends,
             };
         }
@@ -108,10 +109,15 @@ internal static class HumanisingPass
     public static TripPlan Unshaped(ITripMaps maps, TripPlan plan)
         => plan with
         {
-            Legs = [.. plan.Legs.Select(leg => leg with
+            Legs = [.. plan.Legs.Select(leg =>
             {
-                Turn = 0, ShortcutStarts = null,
-                Stands = leg is { Kind: LegKind.Fly, Mode: AirMode.Fly } ? AirSwing.Stands(leg.Points, maps.AirTurnClear) : TripLeg.NoPins,
+                var flight = leg is { Kind: LegKind.Fly, Mode: AirMode.Fly };
+                var close = flight ? AirSwing.Close(leg.Points, maps.AirTurnClear) : TripLeg.NoneClose;
+                return leg with
+                {
+                    Turn = 0, ShortcutStarts = null, Close = close,
+                    Stands = flight ? AirSwing.Stands(leg.Points, maps.AirTurnClear, close) : TripLeg.NoPins,
+                };
             })],
         };
 

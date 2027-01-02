@@ -2789,6 +2789,7 @@ public sealed partial class Trip
         follower = new PathFollower(current.Points, current.Kind == LegKind.Fly, arrive, preciseEnd: precise)
         {
             ShortcutBends = current.ShortcutBends,
+            Close = current.Close,
         };
         steering = null;
         turningStanding = standingPinned = afterHitch = false;

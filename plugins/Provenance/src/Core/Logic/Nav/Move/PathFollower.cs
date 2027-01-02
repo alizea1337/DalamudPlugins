@@ -64,6 +64,12 @@ public sealed class PathFollower
     internal GroundTo? CornerGround { get; set; }
 
     internal IReadOnlySet<int> ShortcutBends { get; init; } = TripLeg.NoPins;
+
+    /// <summary>In the air: the corners left only nearer to them than elsewhere, and how near (<see cref="TripLeg.Close"/>).</summary>
+    internal IReadOnlyDictionary<int, float> Close { get; init; } = TripLeg.NoneClose;
+
+    /// <summary>How far before an inner corner of a flight the mount turns for the next one, by the turn there in radians.</summary>
+    internal static float EarlyAt(float turn) => turn <= GentleTurn ? GentleReach : DefaultReach;
     internal bool AtShortcutBend => WalkShortcuts.AtBend(ShortcutBends, Next);
     internal bool BetweenShortcutBends => ShortcutBends.Contains(Next);
     internal bool TightShortcutBend => BetweenShortcutBends || AtShortcutBend && TurnAt(Next) > RiddenTurn.SharpCorner;
@@ -134,6 +140,10 @@ public sealed class PathFollower
         var held = lift && verticalFor == Next && verticalAsked == advanced - 1;
         verticalAsked = lift ? advanced : -2;
         var within = held ? MathF.Max(reach, VerticalHold) : Next == points.Count - 1 ? MathF.Min(reach, arrive) : reach;
+        // Flown close up to: neither the last of a slope to it nor the last way across to it is a lift.
+        if (!held && Close.TryGetValue(Next, out var near) && Next > 0
+            && (MathF.Abs(at.Y - Target.Y) <= reach || Vector2.DistanceSquared(new(points[Next - 1].X, points[Next - 1].Z), new(Target.X, Target.Z)) > reach * reach))
+            within = near;
         if (Vector2.DistanceSquared(new(at.X, at.Z), new(Target.X, Target.Z)) <= within * within)
         {
             verticalFor = Next;
@@ -242,6 +252,7 @@ public sealed class PathFollower
             && Vector2.DistanceSquared(new(now.X, now.Z), new(corner.X, corner.Z)) <= VerticalHold * VerticalHold)
             return true;
         var within = flying && TurnAt(Next) <= GentleTurn ? MathF.Max(reach, GentleReach) : reach;
+        if (flying && Close.TryGetValue(Next, out var near)) within = near;
         // Stay close to a sharp first corner and each short step before aiming down the exit.
         if (TightShortcutBend)
             within = MathF.Min(within, Trip.CreepCorridor);

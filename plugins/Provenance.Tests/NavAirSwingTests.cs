@@ -29,6 +29,37 @@ public class NavAirSwingTests
         => Assert.Empty(AirSwing.Stands(RightAngle, (_, b) => b.X < 1 || b.Z > 39));
 
     [Fact]
+    public void ACornerIsCutAsEarlyAsElsewhereWhereTheInsideIsFree()
+        => Assert.Empty(AirSwing.Close(RightAngle, (_, _) => true));
+
+    [Theory]
+    [InlineData(0.5f, 0.4f)]
+    [InlineData(0.3f, 0.2f)]
+    [InlineData(0.05f, 0.2f)] // no cut at all is free: right up to it
+    public void ACornerRoundAWallIsLeftOnlyAsEarlyAsTheCutIsFree(float room, float near)
+    {
+        // Free air is the line itself and this much on its inside.
+        var close = AirSwing.Close(RightAngle, (a, b) => a.X < 0.01f && b.X < 0.01f || MathF.Min(a.Z, b.Z) > 40 - room);
+        Assert.Equal(near, Assert.Single(close).Value);
+    }
+
+    [Fact]
+    public void AGentleTurnRoundAWallIsLeftNearerToo()
+    {
+        // Ten degrees, passed 1.5 yalms early in open air.
+        Vector3[] points = [new(0, 50, 0), new(0, 50, 40), new(7, 50, 80)];
+        Assert.Equal(1f, AirSwing.Close(points, (a, b) => a.X < 0.01f && b.X < 0.01f || a.Z > 38.9f)[1]);
+    }
+
+    [Fact]
+    public void TheFirstFreePointBesideTheCharacterIsReachedBeforeTheWayOnWhereAWallStandsBetween()
+    {
+        // Up from the ground (no free air there) to a point 0.7 to the side, then past a wall on the near side.
+        Vector3[] points = [new(0, 8, 0), new(0.7f, 9.5f, 0), new(1.5f, 11, -40)];
+        Assert.Equal(0.2f, AirSwing.Close(points, (a, b) => a.Y > 9 && a.X > 0.45f)[1]);
+    }
+
+    [Fact]
     public void ASmoothArcIsFlownAtSpeedEvenBetweenWalls()
     {
         var arc = Enumerable.Range(0, 10).Select(i => new Vector3(25 - 25 * MathF.Cos(i * MathF.PI / 18), 50, 25 * MathF.Sin(i * MathF.PI / 18))).ToArray();

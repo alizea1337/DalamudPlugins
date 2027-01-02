@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 namespace Provenance.Core.Logic.Nav.Move;
@@ -19,15 +20,53 @@ internal static class AirSwing
     private const float OnTheLine = PathFollower.DefaultReach + 0.1f;
     /// <summary>A line is flown for no longer than this many times what its length takes.</summary>
     private const float Longest = 3f;
+    /// <summary>How near to its corner a mount is at the latest when it turns for the next one, and the steps up to that.</summary>
+    private static readonly float[] Nearer = [1f, PathFollower.DefaultReach, 0.4f, 0.2f];
+
+    /// <summary>
+    /// The corners left nearer to them than elsewhere, and how near: the mount turns for the next corner a little before one
+    /// (<see cref="PathFollower.EarlyAt"/>), which cuts its inside, where whatever the way goes round stands. Here as early as that cut stays in the free air.
+    /// </summary>
+    /// <param name="points">The flight's corners as they are flown.</param>
+    /// <param name="clear">Whether the straight line between two points lies in free air.</param>
+    public static IReadOnlyDictionary<int, float> Close(IReadOnlyList<Vector3> points, Func<Vector3, Vector3, bool> clear)
+    {
+        var close = new Dictionary<int, float>();
+        for (var i = 1; i < points.Count - 1; i++)
+        {
+            Vector3 from = points[i - 1], corner = points[i], next = points[i + 1];
+            if (!clear(corner, next)) continue;
+            if (!clear(from, corner))
+            {
+                // Up from the ground the mount hangs over the character, and comes to a first free point beside it from there.
+                if (i > 1) continue;
+                from.Y = corner.Y;
+            }
+            Vector3 into = corner - from, on = next - corner;
+            float before = into.Length(), after = on.Length();
+            if (before < 1e-3f || after < 1e-3f) continue;
+            var usual = PathFollower.EarlyAt(MathF.Acos(Math.Clamp(Vector3.Dot(into, on) / (before * after), -1f, 1f)));
+            // A piece straight up or down is flown so from where the mount is.
+            var lift = Across(corner, next).Length() <= PathFollower.DefaultReach;
+            bool Cut(float early)
+            {
+                var at = corner - into * (MathF.Min(early, before) / before);
+                return clear(at, lift ? at with { Y = next.Y } : next);
+            }
+            if (!Cut(usual)) close[i] = Nearer.FirstOrDefault(n => n < usual && Cut(n), Nearer[^1]);
+        }
+        return close;
+    }
 
     /// <param name="points">The flight's corners as they are flown.</param>
     /// <param name="clear">Whether the straight line between two points lies in free air.</param>
-    public static IReadOnlySet<int> Stands(IReadOnlyList<Vector3> points, Func<Vector3, Vector3, bool> clear)
+    /// <param name="close">The corners left nearer to them than elsewhere (<see cref="Close"/>).</param>
+    public static IReadOnlySet<int> Stands(IReadOnlyList<Vector3> points, Func<Vector3, Vector3, bool> clear, IReadOnlyDictionary<int, float>? close = null)
     {
         var stands = new HashSet<int>();
         for (var i = 1; i < points.Count - 1; i++)
             if (BackOverAShortWay(points, i)) stands.Add(i);
-        var follower = new PathFollower(points, flying: true, Trip.EndArrive);
+        var follower = new PathFollower(points, flying: true, Trip.EndArrive) { Close = close ?? TripLeg.NoneClose };
         var at = points[0];
         float? nose = null;
         var running = RunUp;
