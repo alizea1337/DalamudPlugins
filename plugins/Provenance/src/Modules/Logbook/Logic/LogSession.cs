@@ -588,8 +588,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             deadline = now.Add(ActionTime);
             // Until the opening, even a return trip may give way to a point that just became available.
             finishSearchFrom = opportunity.Site is { } site && yieldedSites.Remove(site) ? opportunity.OpensAt ?? now : null;
-            // A timed detour doesn't finish the ordinary levels we passed over.
-            if (rank.Section is not (OpenNode or EarlyTrip)) begun = Math.Max(begun, LogSection.Of(entry.Level));
+            StartSection(entry, rank);
             leftovers = worker.InSections;
             if (worker is IGatheringLogWorker gathering && discovery.SharedPoint != 0 && opportunity.Land?.Point == discovery.SharedPoint)
                 gathering.BeginVisit(entry, startingGil, discovery.SharedPoint);
@@ -600,6 +599,12 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             return;
         }
         NothingToStart(now, runUntil);
+    }
+
+    private void StartSection(LogEntry entry, Rank rank)
+    {
+        // A timed detour doesn't finish the ordinary levels we passed over.
+        if (rank.Section is not (OpenNode or EarlyTrip)) begun = Math.Max(begun, LogSection.Of(entry.Level));
     }
 
     private void NothingToStart(DateTimeOffset now, DateTimeOffset? runUntil)
@@ -1228,7 +1233,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 && gathering.ContinueAtNode(AvailableDiscoveries(now)) is { } next)
             {
                 Credit(entry);
-                ready.Remove(next, out _, out _);
+                if (ready.Remove(next, out _, out var rank)) StartSection(next, rank);
                 Current = next;
                 Status = worker.Status;
                 return;

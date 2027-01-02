@@ -80,6 +80,28 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
+    public void A_higher_level_discovery_on_an_extra_swing_reports_both_ranges_at_the_end_of_the_route()
+    {
+        var worker = new GatheringWorker { InSections = true, Offered = { Quartz.ItemId } };
+        worker.Routes[Near.Id] = worker.Routes[Quartz.Id] = new(8, Land: new(210, Local: true, SameJob: true));
+        var seller = new SaleVisit();
+        var run = InSections(worker, seller, Near, Quartz);
+        Go(run, Seven);
+        Assert.Equal(Near, run.Current);
+        worker.Credit[Near.Id] = true;
+        Go(run, Seven.AddSeconds(1));
+        Assert.Equal(Quartz, run.Current);
+        Assert.Empty(run.TakeNotes());
+        worker.Credit[Quartz.Id] = true;
+        worker.Finished = true;
+        Go(run, Seven.AddSeconds(2));
+        Assert.Equal(2, run.Added);
+        Assert.Single(worker.Starts);
+        Assert.Equal(1, seller.Visits);
+        Assert.Equal(["Levels 1 to 10 are done for now.", "Levels 11 to 20 are done for now."], run.TakeNotes());
+    }
+
+    [Fact]
     public void Equal_trips_favour_the_exact_point_with_another_missing_item_but_never_over_a_short_opening()
     {
         var worker = new GatheringWorker { InSections = true };
