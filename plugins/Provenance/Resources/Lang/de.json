@@ -5375,6 +5375,7 @@
  "Couldn't get right over the landing spot {0}; not landing beside it.": "Nicht genau über den Landeplatz {0} gekommen; daneben wird nicht gelandet.",
  "Couldn't land on the spot for {0}.": "Auf der Stelle für {0} ließ sich nicht landen.",
  "Provenance couldn't land on the ledge {0} stands on. Get onto it yourself and use {1}.": "Provenance konnte nicht auf dem Vorsprung landen, auf dem {0} liegt. Geh selbst hinauf und nutze {1}.",
+ "No open air inside the spot to land from.": "Über dem Bereich gibt es keinen freien Luftraum, aus dem man darin landen könnte.",
  "No open air close enough over the spot to land right on it.": "Über der Stelle ist kein freier Luftraum nah genug, um genau darauf zu landen.",
  "Unlock classes": "Klassen freischalten",
  "Needs a combat job at level 10 first: the guilds take you on after its level 10 class quest.": "Braucht zuerst einen Kampfjob auf Stufe 10: Die Gilden nehmen dich nach dessen Klassenquest der Stufe 10 auf.",
