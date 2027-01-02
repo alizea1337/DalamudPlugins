@@ -24,8 +24,10 @@ public static class MapTravelTimes
     /// </summary>
     /// <param name="mayFly">The character may fly in the zone (its flight is unlocked there): the plan flies where that is quicker.</param>
     /// <param name="mayMount">The zone allows riding: the plan rides where that is quicker (a town's streets are walked).</param>
+    /// <param name="exits">The zone's exits as the trip itself is kept out of them (null: not known): a place whose only way leads through one has no way.</param>
     public static async Task<IReadOnlyList<float?>> Estimate(ITripMaps maps, Func<Vector3, Vector3?> onGround, IReadOnlyList<Vector3> froms, Vector3 goal,
-        float range, bool mayFly, TripTimeModel times, CancellationToken cancel, bool mayMount = true, IReadOnlyList<NavLink>? links = null)
+        float range, bool mayFly, TripTimeModel times, CancellationToken cancel, bool mayMount = true, IReadOnlyList<NavLink>? links = null,
+        IReadOnlyList<ZoneExit>? exits = null)
     {
         // This estimate prices the legs before and after aethernet hops. Let the planner account for
         // changes of floor, not another hop that the caller won't take on those legs. Every ferry is left out with
@@ -41,7 +43,7 @@ public static class MapTravelTimes
             {
                 ExactLanding = true,
             };
-            var plan = await TripPlanner.Plan(maps, request, cancel, links: lifts, variation: TripVariation.ExactMode, times: times).ConfigureAwait(false);
+            var plan = await TripPlanner.Plan(maps, request, cancel, links: lifts, variation: TripVariation.ExactMode, times: times, exits: exits).ConfigureAwait(false);
             if (plan.Failure != null)
             {
                 if (plan.MapAnswer && OnMainGround(maps, from, to)) seconds[i] = float.PositiveInfinity;

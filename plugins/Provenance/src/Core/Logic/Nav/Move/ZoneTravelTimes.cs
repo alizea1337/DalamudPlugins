@@ -62,10 +62,11 @@ public sealed class ZoneTravelTimes(NavMaps maps, Action<string> log)
     /// <summary>
     /// The planned seconds from each of <paramref name="froms"/> to <paramref name="goal"/> in <paramref name="zone"/> (null for one with no
     /// way found), or null for all when the zone has no map to plan on (not saved, too big, damaged). <paramref name="mayMount"/>: the
-    /// zone allows riding (a town doesn't: its times are walked).
+    /// zone allows riding (a town doesn't: its times are walked). <paramref name="exits"/>: the zone's exits, readable only where the character is.
     /// </summary>
     public Task<IReadOnlyList<float?>?> Estimate(uint zone, Vector3 goal, float range, IReadOnlyList<Vector3> froms, bool mayFly, TripTimeModel times,
-        CancellationToken cancel, bool mayMount = true, IReadOnlyList<NavLink>? links = null, bool nodeTour = false)
+        CancellationToken cancel, bool mayMount = true, IReadOnlyList<NavLink>? links = null, bool nodeTour = false,
+        IReadOnlyList<ZoneExit>? exits = null)
         => Task.Run(async () =>
         {
             Interlocked.Increment(ref waiting);
@@ -79,7 +80,7 @@ public sealed class ZoneTravelTimes(NavMaps maps, Action<string> log)
                     NavMaps.AskBuiltTilesOnly();
                     var live = new NavTripMaps(maps, LiveWait);
                     return await MapTravelTimes.Estimate(live, p => maps.Nearest(p, SnapAcross, nodeTour ? 5f : SnapRise, walkOnly: true) is { IsReady: true, Value: { } at } ? at : null,
-                        froms, goal, range, mayFly, times, cancel, mayMount, links).ConfigureAwait(false);
+                        froms, goal, range, mayFly, times, cancel, mayMount, links, exits).ConfigureAwait(false);
                 }
                 // Gathering stands have known heights and belong to this visit only.
                 if (nodeTour) return null;

@@ -177,6 +177,19 @@ public class NavExitGuardTests
         Assert.Equal(next, kept.Legs[0].Points[kept.Legs[0].Points.ToList().IndexOf(corner) + 1]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnAetheryteWhoseOnlyWayLeadsThroughAListedExitHasNoWayToTheGoal(bool listed)
+    {
+        // From the start straight through the exit; from beyond it the way is clear.
+        Vector3 beyond = new(70, 0, 0);
+        var times = await MapTravelTimes.Estimate(new Field(), p => p, [Start, beyond], Goal, 1f, mayFly: false, new TripTimeModel(), CancellationToken.None,
+            exits: [Exit(new(50, 0, 0), listed)]);
+        Assert.Equal(listed, float.IsPositiveInfinity(times[0]!.Value));
+        Assert.True(float.IsFinite(times[1]!.Value));
+    }
+
     [Fact]
     public void OnlyAnExitWhereTheTableHasItIsTakenAtItsWord()
     {

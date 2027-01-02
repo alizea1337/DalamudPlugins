@@ -1211,11 +1211,11 @@ internal sealed unsafe class OwnNavigator : IDisposable
         LinkRules rules, bool mayMount = true, TripTimeModel? times = null)
     {
         if (!maps.Enabled) return null;
-        // Availability (quests, bad links and live holders) is read on the framework thread.
-        var links = UsableLinks(zone, zone == Services.ClientState.TerritoryType
-            ? Services.Objects.LocalPlayer?.Position : null, rules);
+        // Availability (quests, bad links and live holders) is read on the framework thread, and so are the exits of the zone the character is in.
+        var here = zone == Services.ClientState.TerritoryType;
+        var links = UsableLinks(zone, here ? Services.Objects.LocalPlayer?.Position : null, rules);
         return travelTimes.Estimate(zone, goal, range, froms, mayFly, times ?? TimesIn(zone), cancel,
-            mayMount: mayMount && MayRideIn(zone), links: links);
+            mayMount: mayMount && MayRideIn(zone), links: links, exits: here ? ReadExits() : null);
     }
 
     public void LoadAhead(uint zone)
