@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Logbook.Logic;
 using Xunit;
@@ -16,13 +17,15 @@ public partial class LogbookSessionTests
     {
         public Vector3? Position { get; set; } = Vector3.Zero;
         public CancellationToken Token;
-        public bool Wait;
+        public bool Wait, SeparateZones, BlockBoth;
         public VisitTour Compare(IReadOnlyList<LogEntry> entries, Vector3 start, DateTime now)
-            => new(entries.Select(e => new TourStop(130, new(e.Id, 0, 0))).ToList(), 130, start, now, _ => new([], 10),
+            => new(entries.Select(e => new TourStop(SeparateZones && e == Far ? 140u : 130u, new(e.Id, 0, 0))).ToList(), 130, start, now,
+                zone => zone == 130 ? new([], 10) : new([new TeleportOption(zone, "crystal", Vector3.UnitZ, 0)], 10),
                 (stop, _, token) =>
                 {
                     Token = token;
                     if (Wait) return new TaskCompletionSource<IReadOnlyList<float?>?>().Task;
+                    if (SeparateZones) return Task.FromResult<IReadOnlyList<float?>?>([BlockBoth || stop.Zone == 130 ? float.PositiveInfinity : 4]);
                     // Visit 1 is physically closer, but the only short way through both starts at 2.
                     return Task.FromResult<IReadOnlyList<float?>?>(stop.At.X == 1 ? [2, 1] : [5, 40]);
                 });
@@ -36,6 +39,17 @@ public partial class LogbookSessionTests
         for (var i = 0; i < 5; i++) run.Tick(Now, 130);
         Assert.Equal(Far.Id, Assert.Single(worker.Starts).Id);
         Assert.True(worker.Token.IsCancellationRequested);
+    }
+
+    [Theory]
+    [InlineData(false, 2u)]
+    [InlineData(true, 1u)]
+    public void Hunt_tries_a_reachable_zone_before_a_blocked_local_mark_but_keeps_all_marks(bool bothBlocked, uint first)
+    {
+        var worker = new TourWorker { SeparateZones = true, BlockBoth = bothBlocked };
+        var run = Make(worker, Near, Far);
+        for (var i = 0; i < 5; i++) run.Tick(Now, 130);
+        Assert.Equal(first, Assert.Single(worker.Starts).Id);
     }
 
     [Theory]

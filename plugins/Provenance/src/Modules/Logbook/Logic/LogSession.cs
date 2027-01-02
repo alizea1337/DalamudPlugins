@@ -492,7 +492,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (plan.StartsAt(surveyTerritory, position))
         {
             if (!plan.TryFinish(now.UtcDateTime, out var result)) return true;
-            preferred = candidates[result.Order[0]];
+            // A known dead end must not win solely because it's local. Retry it later, even if every approach looks blocked.
+            var first = result.Order.FirstOrDefault(i => !result.Blocked.Contains(i), result.Order[0]);
+            preferred = candidates[first];
         }
         EndComparison();
         return false;
