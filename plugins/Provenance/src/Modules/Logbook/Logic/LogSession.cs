@@ -79,8 +79,10 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private readonly LogNodeRest nodeRest = new();
     /// <summary>Entries of a log without batches to try again later (<see cref="ILogWorker.TryLater"/>): when, and how often they were tried.</summary>
     private readonly Dictionary<LogEntry, (DateTimeOffset At, int Times)> later = [];
-    // Two empty sites must not keep handing off to each other. Each gets one detour until a discovery.
+    // After a detour, let this group check its other spawn spots on the next visit.
+    // A discovery somewhere else must not send it away again at the same first empty spot.
     private readonly HashSet<(uint Territory, uint Group)> yieldedSites = [];
+    private DateTimeOffset? finishSearchFrom;
     private readonly List<(LogEntry Entry, DateTimeOffset? Opens)> landEntries = [];
     private int nextAlternative;
     private DateTimeOffset checkAlternativesAt;
@@ -460,6 +462,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             workerStopping = stoppingForBags = false;
             confirmedKill = false;
             deadline = now.Add(ActionTime);
+            // Until the opening, even a return trip may give way to a point that just became available.
+            finishSearchFrom = opportunity.Site is { } site && yieldedSites.Remove(site) ? opportunity.OpensAt ?? now : null;
             // A timed detour doesn't finish the ordinary levels we passed over.
             if (rank.Section is not (OpenNode or EarlyTrip)) begun = Math.Max(begun, LogSection.Of(entry.Level));
             leftovers = worker.InSections;
@@ -1000,12 +1004,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         Added++;
         recorded.Add(entry);
         later.Remove(entry);
-        yieldedSites.Clear();
     }
 
     private void CheckOtherWindows(IGatheringLogWorker land, LogEntry current, DateTimeOffset now)
     {
-        if (landEntries.Count < 2 || now < checkAlternativesAt) return;
+        if (landEntries.Count < 2 || now < checkAlternativesAt || now >= finishSearchFrom) return;
         checkAlternativesAt = now.AddSeconds(1);
         if (land.WaitingAt is not { } here || yieldedSites.Contains(here)) return;
         // The survey predates travel. Recheck a slice, including ordinary entries and retries now due.
@@ -1014,9 +1017,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         for (var n = 0; n < Math.Min(48, landEntries.Count); n++)
         {
             if (n > 0 && Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 2) break;
-            var (entry, opens) = landEntries[nextAlternative];
+            var entry = landEntries[nextAlternative].Entry;
             nextAlternative = (nextAlternative + 1) % landEntries.Count;
-            if (entry == current || opens > now || land.Recorded(entry) != false) continue;
+            // The old journey may have missed an open window that is now in range.
+            // Only the explicit retry delay survives a change of position.
+            if (entry == current || (later.TryGetValue(entry, out var retry) && retry.At > now) || land.Recorded(entry) != false) continue;
             var trip = land.Inspect(entry, now);
             if (trip.Site == null || trip.Site == here || trip.Blocked != null || trip.OpensAt > now
                 || trip.RetryAt > now || trip.ArrivesAt >= endsAt || trip.ClosesAt <= now) continue;
