@@ -195,12 +195,18 @@ internal sealed unsafe class DiademAccess
         var outcome = registration.Problem(state, time, queue.EnteredQueueTimestamp, popped, queue.QueueReadyTimestamp);
         LogQueue(ref queue, outcome);
         if (outcome is { } reason) { Fail(reason); return; }
+        if (step == Step.Offer && registration.Commenced) { AwaitDuty(now); return; } // the player was faster
         if (state != DutyQueueState.Ready || queue.PoppedQueueEntry.Id == 0 || Scene.Busy) return;
         var confirm = (AddonContentsFinderConfirm*)Interact.Ready("ContentsFinderConfirm");
         if (confirm == null || !Interact.ButtonReady(confirm->CommenceButton) ||
             !registration.ClaimClick(queue.PoppedQueueEntry.Id, queue.QueueReadyTimestamp, time)) return;
-        MoveIntent.Expect(50, "entering the Diadem");
+        AwaitDuty(now);
         new AddonMaster.ContentsFinderConfirm((nint)confirm).Commence();
+    }
+
+    private void AwaitDuty(DateTime now)
+    {
+        MoveIntent.Expect(50, "entering the Diadem");
         if (step != Step.Entering) deadline = now + DiademOrder.LoadLimit;
         step = Step.Entering;
         Status = L("Entering the Diadem");

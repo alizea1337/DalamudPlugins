@@ -22,6 +22,7 @@ internal static unsafe class DutyFinderQueue
     {
         ContentsFinderQueueState.Pending or ContentsFinderQueueState.Queued => DutyQueueState.Queued,
         ContentsFinderQueueState.Ready => DutyQueueState.Ready,
+        ContentsFinderQueueState.Accepted => DutyQueueState.Accepted,
         ContentsFinderQueueState.None => DutyQueueState.None,
         _ => DutyQueueState.Other,
     };
