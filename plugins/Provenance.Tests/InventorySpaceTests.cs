@@ -28,6 +28,47 @@ public class InventorySpaceTests
         Assert.Equal(0, stock.SpaceGain(Recipe, free, 2, i => i == 501 ? 1 : 999));
     }
 
+    [Theory]
+    [InlineData("top-up")]
+    [InlineData("reserve")]
+    [InlineData("different recipe")]
+    [InlineData("no plan")]
+    [InlineData("unreadable")]
+    [InlineData("excluded")]
+    public void A_space_craft_withdraws_on_a_changed_balance_even_on_a_retry(string change)
+    {
+        RecipeStock Bags(int amount, bool allowed = true) => new(
+            new Dictionary<uint, int> { [201] = amount, [202] = amount, [13] = 1 },
+            allowed, null, bagHq: new Dictionary<uint, int>());
+        var space = new SpaceCraft(Recipe.RecipeId);
+        Assert.True(space.Check(Recipe, Bags(2), 4, 2, _ => 999));
+        Assert.True(space.Check(Recipe, Bags(2), 4, 2, _ => 999));
+        var next = change == "different recipe" ? Recipe with { RecipeId = 99 } : change == "no plan" ? null : Recipe;
+        var stock = change == "unreadable" ? null : Bags(change == "top-up" ? 4 : 2, change != "excluded");
+        Assert.False(space.Check(next, stock, change == "reserve" ? 3 : 4, 2, _ => 999));
+        Assert.True(space.Withdrawn);
+        Assert.False(space.Check(Recipe, Bags(2), 4, 2, _ => 999));
+    }
+
+    [Theory]
+    [InlineData("direct", true)]
+    [InlineData("double", false)]
+    [InlineData("part", false)]
+    [InlineData("buy", false)]
+    [InlineData("withdraw", false)]
+    [InlineData("missing", false)]
+    public void Only_a_single_craft_with_inputs_in_the_bags_can_start_for_space(string kind, bool expected)
+    {
+        var target = new PlanLine { Recipe = Recipe, ItemId = Recipe.ItemId, Supply = Supply.Craft, Crafts = kind == "double" ? 2 : 1 };
+        var ingredient = new PlanLine { ItemId = 201, Needed = 2, FromStock = kind is "buy" or "missing" ? 0 : 2,
+            Supply = kind == "missing" ? Supply.Manual : Supply.Vendor };
+        var stock = new RecipeStock(new Dictionary<uint, int> { [201] = kind == "withdraw" ? 1 : 2 }, true,
+            new Dictionary<uint, int> { [201] = 4 });
+        var plan = new Plan(new() { [target.ItemId] = target, [201] = ingredient },
+            kind == "part" ? [ingredient, target] : [target], []);
+        Assert.Equal(expected ? Recipe : null, stock.DirectCraft(plan));
+    }
+
     [Fact]
     public void One_nonstacking_result_spends_a_whole_slot_even_if_a_copy_is_already_in_the_bags()
     {

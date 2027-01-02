@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Logbook.Logic;
 using Xunit;
 
@@ -29,6 +30,37 @@ public partial class LogbookBatchSessionTests
         Assert.Equal(0, seller.Visits);
         Assert.Equal(1, run.Added);
         Assert.Equal(Ids(File, Saw), worker.Batches.Last().Ids);
+        Assert.Null(worker.Space);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Lost_space_after_departure_yields_once_without_credit_or_a_premature_sale(bool review, bool pause)
+    {
+        var seller = new SaleVisit();
+        var worker = new Worker { Room = new(4, 2, null) };
+        worker.Facts[Pick.Id] = Needs([]) with { SpaceGain = 1 };
+        var run = new LogSession(worker, [Pick, Saw], 5000, sales: seller);
+        Frames(run, Now, sell: true, free: 4);
+        Assert.Equal(Ids(Pick), Assert.Single(worker.Batches).Ids);
+        var space = Assert.IsType<SpaceCraft>(worker.Space);
+        Assert.False(space.Check(null, null, 3, 2, _ => 999));
+        Frames(run, Now.AddSeconds(1), sell: true, free: 3);
+        Assert.Equal(1, worker.Handoffs);
+        Assert.Equal(0, seller.Visits);
+        Assert.False(worker.Cancelled);
+        if (pause) run.Pause(Now.AddSeconds(2));
+        worker.Finished = true;
+        if (review) { worker.NeedsReview = true; worker.Failure = "Review the last action."; }
+        Frames(run, Now.AddSeconds(3), sell: true, free: 3);
+        Assert.True(worker.Cancelled);
+        Assert.Single(worker.Batches);
+        Assert.Equal(0, run.Added);
+        Assert.Equal(review || pause, run.Paused);
+        Assert.Equal(review || pause ? 0 : 1, seller.Visits);
+        if (!review && !pause) Assert.Equal(Ids(Saw, Pick), Assert.Single(seller.Asked).KeepFor);
     }
 
     [Theory]

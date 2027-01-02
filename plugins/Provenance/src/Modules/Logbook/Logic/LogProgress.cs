@@ -131,7 +131,8 @@ internal interface ILogBatchWorker : ILogWorker
     /// <summary>Recheck the chosen group with stock and intermediate yields shared across the recipes.</summary>
     LogBatchFacts ProbeTogether(IReadOnlyList<LogEntry> entries);
     /// <param name="handBack">End the run (without a problem) when only closed timed nodes are left for long.</param>
-    void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack);
+    /// <param name="space">A single direct craft chosen to free a slot. Check it again before each synthesis attempt.</param>
+    void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack, SpaceCraft? space = null);
     /// <summary>Entries of the last batch left out (entry id → why).</summary>
     IReadOnlyDictionary<uint, string> LeftOut { get; }
     /// <summary>

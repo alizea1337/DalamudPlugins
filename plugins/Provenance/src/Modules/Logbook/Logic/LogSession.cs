@@ -122,6 +122,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private bool leftovers, sectionSale;
     private bool selling;
     private bool sellAfterProbes, skipSpaceOnce;
+    private SpaceCraft? spaceCraft;
     /// <summary>Entries this survey left out of every batch because they need a node others are parked for: they join that group later.</summary>
     private readonly List<(LogEntry Entry, Rank Rank)> heldBack = [];
     /// <summary>Nothing else can go: every section's <see cref="heldBack"/> entries are looked at once more, for the rest of what they need.</summary>
@@ -799,7 +800,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         // Handing back only pays when there is other work to turn to meanwhile. A group going back for its node may hand back too: for a
         // second timed node, or a window it missed. On its way to the first it never does, as it sets off within the run's margin.
         // Entries that only got the rest join the group they were held back for. One held back until its used-up node is up again is other work too.
-        StartBatch(batcher, startWith, ranks, now, handBack: ready.Count > 0 || retryAlone.Count > 0 || heldBack.Count > 0 || choice.RestOnly);
+        StartBatch(batcher, startWith, ranks, now, handBack: ready.Count > 0 || retryAlone.Count > 0 || heldBack.Count > 0 || choice.RestOnly,
+            makeRoom: room != null);
 
         // On the way to a node, what goes along was chosen as it needs nothing from elsewhere. What the bags hold may cover each entry but not
         // all of them.
@@ -901,7 +903,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     }
 
     private void StartBatch(ILogBatchWorker batcher, IReadOnlyList<LogBatchCandidate> candidates, IReadOnlyDictionary<LogEntry, Rank> ranks,
-        DateTimeOffset now, bool handBack)
+        DateTimeOffset now, bool handBack, bool makeRoom = false)
     {
         var entries = candidates.Select(c => c.Entry).ToList();
         batchFacts.Clear();
@@ -917,7 +919,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         recordsBy = null;
         deadline = now.Add(ActionTime);
         if (entries.Count > 1) notes.Add(L($"Planning {entries.Count} entries together: {Names(entries)}."));
-        batcher.Begin(entries, startingGil, handBack);
+        spaceCraft = makeRoom ? new SpaceCraft(entries[0].Id) : null;
+        batcher.Begin(entries, startingGil, handBack, spaceCraft);
         progress = batcher.Progress;
         heldBefore.Clear();
         foreach (var item in candidates.SelectMany(c => c.Facts.Obtain)) heldBefore[item] = batcher.Held(item);
@@ -967,6 +970,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             RequestWorkerStop(now);
         }
         worker.Tick();
+        // The last bag check is at the synthesis button. Leave the log before choosing another trip.
+        if (spaceCraft?.Withdrawn == true && !worker.Finished && !worker.NeedsReview && worker.Failure == null)
+            RequestWorkerStop(now);
         Status = requestedStop ?? requestedPause ?? worker.Status;
         if (worker.NeedsReview)
         {
@@ -1048,7 +1054,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             return;
         }
         // Stopping to sell or for a parked group's window, a failure on the way out is the stop's, not an entry's.
-        if (stoppingForBags || stoppingForWindow)
+        var lostSpace = spaceCraft?.Withdrawn == true && failure == null;
+        if (lostSpace) skipSpaceOnce = true;
+        if (stoppingForBags || stoppingForWindow || lostSpace)
         {
             Current = null;
             checkSalesAt = default;

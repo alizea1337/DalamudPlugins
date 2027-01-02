@@ -332,6 +332,8 @@ internal sealed unsafe partial class Crafter
     }
 
     public Func<RecipeInfo, bool>? CanCraftBetweenWindows { get; init; }
+    /// <summary>A hosted single craft to free space. On refusal its owner requests a normal handoff.</summary>
+    public Func<RecipeInfo, bool>? CanStartForSpace { get; set; }
     /// <summary>The host needs the free slots for its own plan (a batch crafted to make room): no materia meanwhile.</summary>
     public Func<bool>? HoldMateria { get; init; }
     private bool Allowed(CraftJob job) => !availability.BetweenWindows || CanCraftBetweenWindows?.Invoke(job.Recipe) != false;
@@ -990,7 +992,7 @@ internal sealed unsafe partial class Crafter
             }
             lastPlan = (GameState.CurrentJob, stats);
             // Far above a recipe that wants no quality: the game's Quick Synthesis instead of a rotation.
-            if ((quickBatch = QuickSynthesizer.Plan(Current!, doneThisJob, stats, core.Config.Crafting, pending,
+            if (CanStartForSpace == null && (quickBatch = QuickSynthesizer.Plan(Current!, doneThisJob, stats, core.Config.Crafting, pending,
                     id => IngredientCount(id, false), quickRefused)) > 0)
             {
                 Go(Step.OpenRecipe);
@@ -1543,6 +1545,7 @@ internal sealed unsafe partial class Crafter
             if (result != null) { Fail(UnconfirmedSynthesis(), reviewResult: true); return; }
             // Travel, extraction or the previous result can have changed the available space.
             if (!Allowed(job)) { DeferCurrent(); return; }
+            if (CanStartForSpace?.Invoke(job.Recipe) == false) return;
             if (GameState.CurrentJob != job.Recipe.Job.ClassJobId()) { RecoverRecipeJob(); return; }
             var servingDue = job.UseConsumables && NextServing(report: false) != null;
             var start = CraftStartCheck.Decide(plannedFor, GameState.LiveStats(Discipline.Hand), job.UseConsumables, preClickReplans, servingDue);

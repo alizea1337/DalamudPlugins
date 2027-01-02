@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Crafting;
+using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.SavedPlaces;
 using Provenance.Modules.Logbook.Logic;
@@ -64,8 +65,10 @@ public partial class LogbookBatchSessionTests
         public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now)
             => new(TravelCost: Cost.GetValueOrDefault(entry.Id, entry.Id), Blocked: Blocked.GetValueOrDefault(entry.Id));
         public void Begin(LogEntry entry, int startingGil) => throw new InvalidOperationException("A batch worker begins with a list.");
-        public void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack)
+        public SpaceCraft? Space;
+        public void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack, SpaceCraft? space = null)
         {
+            Space = space;
             Batches.Add((entries.Select(e => e.Id).ToArray(), handBack));
             Craft = new();
             guard = new();

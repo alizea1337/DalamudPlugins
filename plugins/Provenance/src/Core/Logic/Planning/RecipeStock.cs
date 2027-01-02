@@ -5,6 +5,20 @@ using Provenance.Core.Logic.Inventory;
 
 namespace Provenance.Core.Logic.Planning;
 
+/// <summary>Permission for one direct synthesis intended to make room. A withdrawn batch must hand back control.</summary>
+internal sealed class SpaceCraft(uint recipeId)
+{
+    public bool Withdrawn { get; private set; }
+
+    public bool Check(RecipeInfo? recipe, RecipeStock? stock, int free, int reserve, System.Func<uint, int> limit)
+    {
+        if (!Withdrawn && recipe != null && recipe.RecipeId == recipeId
+            && stock?.SpaceGain(recipe, free, reserve, limit) > 0) return true;
+        Withdrawn = true;
+        return false;
+    }
+}
+
 /// <summary>Stock for one Crafting Log batch. Only ordinary bag items and planned withdrawals can
 /// reach a synthesis. After the retainer visit only items actually in the bags count.</summary>
 internal sealed class RecipeStock
@@ -83,6 +97,12 @@ internal sealed class RecipeStock
         Available = Count();
         return Available;
     }
+
+    /// <summary>One direct result, with no intermediate crafts, purchases, other errands or withdrawals.</summary>
+    public RecipeInfo? DirectCraft(Plan plan)
+        => plan.CraftSteps is [{ Crafts: 1 } step] && plan.Missing.Count == 0
+            && !plan.Lines.Any(l => l.Remaining > 0 && l.Supply != Supply.Craft || ToWithdraw(l) > 0)
+            ? step.Recipe : null;
 
     /// <summary>Only a fresh bag snapshot can promise space. Never count stock at a bell or assume which quality is reserved.</summary>
     public int SpaceGain(RecipeInfo recipe, int free, int reserve, System.Func<uint, int> limit)

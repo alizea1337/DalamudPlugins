@@ -143,8 +143,8 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
         var newStacks = stock.NewStacks(plan, id => Stock.ArmouryRoom(id) is var (part, free) ? (part, toArmoury ? free : 0) : null);
         if (entries.Count == 1) zonesOf[entries[0].Id] = zones;
         // A chain of intermediate crafts can spend slots before it frees any. Only promise the single direct output.
-        var space = tightBags is { } bags && entries.Count == 1 && obtain.Count == 0 && plan.CraftSteps is [{ Crafts: 1 } step]
-            && step.Recipe?.RecipeId == entries[0].Id ? stock.SpaceGain(recipes[0], bags.FreeSlots, bags.Reserve, Stock.StackLimit) : 0;
+        var space = tightBags is { } bags && entries.Count == 1 && stock.DirectCraft(plan) is { } direct
+            && direct.RecipeId == entries[0].Id ? stock.SpaceGain(direct, bags.FreeSlots, bags.Reserve, Stock.StackLimit) : 0;
         return new LogBatchFacts(null, obtain, timed, newStacks, plan.VendorGil)
         {
             SpaceGain = space,
@@ -154,7 +154,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
         };
     }
 
-    public void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack)
+    public void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack, SpaceCraft? space = null)
     {
         failure = null;
         unavailable.Clear();
@@ -167,7 +167,7 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
             failure = L("The selected recipe is unavailable.");
             return;
         }
-        core.RecipeProduction.Begin(recipes, handBack, strictPlace: true);
+        core.RecipeProduction.Begin(recipes, handBack, strictPlace: true, space);
     }
 
     // A log entry's id is its recipe's id, so the production's recipe ids are entry ids.
