@@ -241,13 +241,13 @@ public class ReservationConsumerTests
     public void Order_space_counts_reserved_copies_as_filling_slots_but_not_as_usable()
     {
         // 990 of a 999 stack in the bags, 500 of them reserved: the stack has room for 9, the order may use 490.
-        var stack = new OrderStack(990, 0, 999, ReservedNq: 500);
+        var stack = new MaterialStack(990, 0, 999, ReservedNq: 500);
         Assert.Equal(9, stack.Room(false));
         Assert.Equal(490, stack.Available);
-        Assert.True(OrderSpace.NeedsSlot(new GatherTarget(MapleLumber, Supply.Gather, 10, 10u), 10, stack));
-        Assert.False(OrderSpace.NeedsSlot(new GatherTarget(MapleLumber, Supply.Gather, 9, 9u), 9, stack));
+        Assert.True(InventorySpace.NeedsSlot(new GatherTarget(MapleLumber, Supply.Gather, 10, 10u), 10, stack));
+        Assert.False(InventorySpace.NeedsSlot(new GatherTarget(MapleLumber, Supply.Gather, 9, 9u), 9, stack));
         // Nothing reserved: as before.
-        Assert.Equal(990, new OrderStack(990, 0, 999).Available);
+        Assert.Equal(990, new MaterialStack(990, 0, 999).Available);
     }
 
     [Fact]
@@ -264,15 +264,15 @@ public class ReservationConsumerTests
     public void Reserved_copies_stay_in_their_stacks_so_using_the_rest_frees_no_slot()
     {
         // 10 NQ, 6 reserved: using the 4 others never empties the stack.
-        Assert.Equal(4, new OrderStack(10, 0, 999, ReservedNq: 6).Available);
-        Assert.Equal(0, new OrderStack(10, 0, 999, ReservedNq: 6).Released(4));
-        Assert.Equal(1, new OrderStack(10, 0, 999).Released(10));
+        Assert.Equal(4, new MaterialStack(10, 0, 999, ReservedNq: 6).Available);
+        Assert.Equal(0, new MaterialStack(10, 0, 999, ReservedNq: 6).Released(4));
+        Assert.Equal(1, new MaterialStack(10, 0, 999).Released(10));
         // 6 NQ and 4 HQ, the HQ reserved: the NQ stack empties, the HQ one never does.
-        var mixed = new OrderStack(10, 4, 999, ReservedHq: 4);
+        var mixed = new MaterialStack(10, 4, 999, ReservedHq: 4);
         Assert.Equal(6, mixed.Available);
         Assert.Equal(1, mixed.Released(6));
         Assert.Equal(1, mixed.Released(10));
-        Assert.Equal(2, new OrderStack(10, 4, 999).Released(10));
+        Assert.Equal(2, new MaterialStack(10, 4, 999).Released(10));
     }
 
     [Fact]
@@ -280,15 +280,15 @@ public class ReservationConsumerTests
     {
         var catalog = new FakeCatalog();
         var recipe = catalog.AddRecipe(9001, Job.Alchemist, 50, 1, (9002, 2), (9003, 1));
-        OrderStack Output() => new(20, 10, 999);
+        MaterialStack Output() => new(20, 10, 999);
         // Without reservations: 5 crafts empty both ingredient stacks.
-        var plain = new Dictionary<uint, OrderStack> { [9001] = Output(), [9002] = new(10, 0, 999), [9003] = new(5, 0, 999) };
-        Assert.Equal(5, OrderSpace.Batch(recipe, 10, 5, 2, id => plain[id]));
+        var plain = new Dictionary<uint, MaterialStack> { [9001] = Output(), [9002] = new(10, 0, 999), [9003] = new(5, 0, 999) };
+        Assert.Equal(5, InventorySpace.Batch(recipe, 10, 5, 2, id => plain[id]));
         // 6 NQ of the first ingredient reserved: 2 crafts would free no slot, so none.
-        var nq = new Dictionary<uint, OrderStack> { [9001] = Output(), [9002] = new(10, 0, 999, ReservedNq: 6), [9003] = new(5, 0, 999) };
-        Assert.Equal(0, OrderSpace.Batch(recipe, 10, 5, 2, id => nq[id]));
+        var nq = new Dictionary<uint, MaterialStack> { [9001] = Output(), [9002] = new(10, 0, 999, ReservedNq: 6), [9003] = new(5, 0, 999) };
+        Assert.Equal(0, InventorySpace.Batch(recipe, 10, 5, 2, id => nq[id]));
         // Its 4 HQ reserved instead: 3 crafts empty its NQ stack.
-        var hq = new Dictionary<uint, OrderStack> { [9001] = Output(), [9002] = new(10, 4, 999, ReservedHq: 4), [9003] = new(5, 0, 999) };
-        Assert.Equal(3, OrderSpace.Batch(recipe, 10, 5, 2, id => hq[id]));
+        var hq = new Dictionary<uint, MaterialStack> { [9001] = Output(), [9002] = new(10, 4, 999, ReservedHq: 4), [9003] = new(5, 0, 999) };
+        Assert.Equal(3, InventorySpace.Batch(recipe, 10, 5, 2, id => hq[id]));
     }
 }
