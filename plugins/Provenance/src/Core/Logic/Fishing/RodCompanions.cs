@@ -1,0 +1,70 @@
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Provenance.Core.Logic.Fishing;
+
+/// <summary>Two ordinary, unrestricted fish can share tackle without changing the route, buffs or bait purchase.</summary>
+internal readonly record struct RodMatch(uint Spot, uint Bait, bool Snag)
+{
+    public static RodMatch? For(FishInfo? fish, uint spot)
+        => fish is { ItemId: > 0, Spear: false, Ocean: false, Voyage: null, Big: false, Restricted: false,
+                Mooched: false, NeedsIntuition: false, Bait: > 0, SurfaceSlap: 0, Tug: not Tug.Unknown,
+                Lure: "None" or "", HookSet: HookSet.Precise or HookSet.Powerful or HookSet.Hook }
+            && spot != 0 && fish.Spots.Contains(spot) ? new(spot, fish.Bait, fish.Snag) : null;
+}
+
+/// <summary>Extra bites on a single-target rod trip. Only the lead can start a trip, change tackle or request stock.</summary>
+internal sealed class RodCompanions(RodMatch match, IEnumerable<uint> items) : ICatchStrategy
+{
+    private readonly HashSet<uint> wanted = items.ToHashSet();
+    private readonly HashSet<uint> eligible = [], landed = [];
+    private CatchPlan? remaining;
+
+    public bool Contains(uint id) => wanted.Contains(id);
+    public bool Caught(uint id) => landed.Contains(id);
+
+    public void Landed(uint id)
+    {
+        if (eligible.Remove(id) && landed.Add(id)) remaining = null;
+    }
+
+    public ICatchStrategy? At(FishInfo lead, uint spot, uint bait)
+    {
+        eligible.Clear();
+        remaining = null;
+        return bait == match.Bait && RodMatch.For(lead, spot) == match && wanted.Any(id => id != lead.ItemId && !landed.Contains(id))
+            ? this : null;
+    }
+
+    public CatchPlan Plan(CatchRequest request)
+    {
+        var plan = CatchPlanner.Plan(request);
+        eligible.Clear();
+        remaining = null;
+        if (plan.Problem != null || plan.TargetRoute.Bait != match.Bait || RodMatch.For(plan.Target, match.Spot) != match) return plan;
+        var extra = new List<HookRule>();
+        foreach (var fish in request.SpotFish)
+        {
+            if (fish.ItemId == plan.Target.ItemId || !wanted.Contains(fish.ItemId) || landed.Contains(fish.ItemId)
+                || RodMatch.For(fish, match.Spot) != match || !eligible.Add(fish.ItemId)) continue;
+            extra.Add(CatchPlanner.Rule(fish, CatchRole.Target, 0, request.SpotFish));
+        }
+        // The lead wins a shared tug. Keep each species' own bite range in both tackle contexts.
+        return extra.Count == 0 ? plan : plan with
+        {
+            Rules = plan.Rules.ToDictionary(p => p.Key, p => (IReadOnlyList<HookRule>)p.Value.Concat(extra).ToArray()),
+        };
+    }
+
+    public RodMove Next(CatchPlan plan, RodSnapshot rod)
+    {
+        // A physical catch retires its rule immediately. The caller waits for the guide before crediting it.
+        if (landed.Count == 0) return CatchDecider.Next(plan, rod);
+        remaining ??= plan with
+        {
+            Rules = plan.Rules.ToDictionary(p => p.Key,
+                p => (IReadOnlyList<HookRule>)p.Value.Where(r => !landed.Contains(r.FishId)).ToArray()),
+        };
+        return CatchDecider.Next(remaining, rod);
+    }
+}
