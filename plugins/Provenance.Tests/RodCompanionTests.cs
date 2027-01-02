@@ -61,6 +61,26 @@ public class RodCompanionTests
     }
 
     [Fact]
+    public void Delayed_hook_and_retries_recheck_the_slot_and_never_let_an_optional_fish_displace_the_lead()
+    {
+        var space = true;
+        var visit = new RodCompanions(Match, [Late.ItemId]) { MayHook = _ => space };
+        var strategy = visit.At(Straight, 1, Lugworm)!;
+        var plan = strategy.Plan(Request(Straight, Late));
+        var bite = Biting(Tug.Strong, 17, CastContext.Tackle(false));
+        var move = strategy.Next(plan, bite);
+        Assert.Equal(RodMoveKind.Hook, move.Kind);
+        Assert.Equal(Late.ItemId, move.Fish);
+        Assert.True(strategy.CanHook(plan, move.Fish));
+        space = false;
+        Assert.False(strategy.CanHook(plan, move.Fish));
+        Assert.True(strategy.CanHook(plan, Straight.ItemId));
+        space = true;
+        Assert.False(strategy.CanHook(plan, move.Fish));
+        Assert.Equal(RodMoveKind.Rest, strategy.Next(plan, bite).Kind);
+    }
+
+    [Fact]
     public void The_lead_wins_a_shared_tug_and_another_direct_bite_extends_the_cast()
     {
         var visit = new RodCompanions(Match, [Goby.ItemId, Straight.ItemId, 900, Goby.ItemId]);

@@ -22,10 +22,20 @@ internal sealed class RodCompanions(RodMatch match, IEnumerable<uint> items) : I
     private CatchPlan? remaining;
     private int planned;
 
-    /// <summary>Checked at the stand and on a bite on the framework thread. Never called by the catch hook.</summary>
+    /// <summary>Checked at the stand, on a bite and before sending the action. Never called by the catch hook.</summary>
     public Predicate<uint>? MayHook { get; init; }
     public bool Contains(uint id) => wanted.Contains(id);
     public bool Caught(uint id) => landed.Contains(id);
+
+    public bool CanHook(CatchPlan plan, uint fish)
+    {
+        if (fish == plan.Target.ItemId) return true;
+        if (!eligible.Contains(fish)) return false;
+        if (MayHook?.Invoke(fish) != false) return true;
+        eligible.Remove(fish);
+        remaining = null;
+        return false;
+    }
 
     public void Landed(uint id)
     {

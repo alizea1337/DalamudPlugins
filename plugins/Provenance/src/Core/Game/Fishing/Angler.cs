@@ -849,6 +849,11 @@ internal sealed unsafe class Angler : IDisposable
         if (move.Kind == RodMoveKind.Hook)
         {
             if (phase != RodPhase.Bite) return;
+            if (job?.Strategy?.CanHook(plan!, move.Fish) == false)
+            {
+                Status = L("Letting the bite go");
+                return;
+            }
             // The hookset (or the mission's action) may have become unusable meanwhile (GP, Patience ran out): plain Hook then.
             var id = ActionReady(move.Id) ? move.Id : FishingIds.Hook;
             if (ActionReady(id) && UseAction(id))
