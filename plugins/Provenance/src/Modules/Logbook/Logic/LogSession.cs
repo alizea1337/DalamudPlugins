@@ -967,7 +967,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         var leftOut = batcher.LeftOut;
         var open = batch.Where(e => !recordedInBatch.Contains(e) && !leftOut.ContainsKey(e.Id)).ToList();
         Current = batch.FirstOrDefault(e => e.Id == crafting && crafting != 0) ?? open.FirstOrDefault() ?? Current;
-        if (!workerStopping && open.Count == 0 && !worker.Finished) RequestWorkerStop(now);
+        if (!workerStopping && (open.Count == 0 || spaceCraft?.Withdrawn == true) && !worker.Finished) RequestWorkerStop(now);
         // A parked group's node is about to open: finish the current action and go back for it.
         if (!workerStopping && !worker.Finished && DueWithin(TimeSpan.Zero, now))
         {

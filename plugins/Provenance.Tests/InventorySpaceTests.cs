@@ -23,9 +23,9 @@ public class InventorySpaceTests
     {
         var counts = new Dictionary<uint, int> { [201] = 2, [202] = 2, [13] = 1, [501] = result };
         var stock = new RecipeStock(counts, true, null, bagHq: new Dictionary<uint, int> { [501] = hq });
-        Assert.Equal(gain, stock.SpaceGain(Recipe, free, 2, _ => 999));
-        Assert.Equal(0, stock.SpaceGain(Recipe, free, 2, i => i == 501 ? 0 : 999));
-        Assert.Equal(0, stock.SpaceGain(Recipe, free, 2, i => i == 501 ? 1 : 999));
+        Assert.Equal(gain, stock.SpaceGain(Recipe, new(free, 2, _ => 999, _ => true)));
+        Assert.Equal(0, stock.SpaceGain(Recipe, new(free, 2, i => i == 501 ? 0 : 999, _ => true)));
+        Assert.Equal(0, stock.SpaceGain(Recipe, new(free, 2, i => i == 501 ? 1 : 999, _ => true)));
     }
 
     [Theory]
@@ -41,13 +41,13 @@ public class InventorySpaceTests
             new Dictionary<uint, int> { [201] = amount, [202] = amount, [13] = 1 },
             allowed, null, bagHq: new Dictionary<uint, int>());
         var space = new SpaceCraft(Recipe.RecipeId);
-        Assert.True(space.Check(Recipe, Bags(2), 4, 2, _ => 999));
-        Assert.True(space.Check(Recipe, Bags(2), 4, 2, _ => 999));
+        Assert.True(space.Check(Recipe, Bags(2), new(4, 2, _ => 999, _ => true)));
+        Assert.True(space.Check(Recipe, Bags(2), new(4, 2, _ => 999, _ => true)));
         var next = change == "different recipe" ? Recipe with { RecipeId = 99 } : change == "no plan" ? null : Recipe;
         var stock = change == "unreadable" ? null : Bags(change == "top-up" ? 4 : 2, change != "excluded");
-        Assert.False(space.Check(next, stock, change == "reserve" ? 3 : 4, 2, _ => 999));
+        Assert.False(space.Check(next, stock, new(change == "reserve" ? 3 : 4, 2, _ => 999, _ => true)));
         Assert.True(space.Withdrawn);
-        Assert.False(space.Check(Recipe, Bags(2), 4, 2, _ => 999));
+        Assert.False(space.Check(Recipe, Bags(2), new(4, 2, _ => 999, _ => true)));
     }
 
     [Theory]
@@ -76,10 +76,10 @@ public class InventorySpaceTests
         var bags = new Dictionary<uint, int> { [201] = 2, [202] = 2, [13] = 1, [gear.ItemId] = 1 };
         int Limit(uint id) => id == gear.ItemId ? 1 : 999;
         var stock = new RecipeStock(bags, true, null, bagHq: new Dictionary<uint, int>());
-        Assert.Equal(1, stock.SpaceGain(gear, 4, 2, Limit));
-        Assert.Equal(0, stock.SpaceGain(gear, 3, 2, Limit));
-        Assert.Equal(0, stock.SpaceGain(gear, 4, 2, id => id == gear.ItemId ? 0 : Limit(id)));
-        Assert.Equal(0, stock.SpaceGain(gear with { Yield = 2 }, 4, 2, Limit));
+        Assert.Equal(1, stock.SpaceGain(gear, new(4, 2, Limit, _ => true)));
+        Assert.Equal(0, stock.SpaceGain(gear, new(3, 2, Limit, _ => true)));
+        Assert.Equal(0, stock.SpaceGain(gear, new(4, 2, id => id == gear.ItemId ? 0 : Limit(id), _ => true)));
+        Assert.Equal(0, stock.SpaceGain(gear with { Yield = 2 }, new(4, 2, Limit, _ => true)));
         // A running order still only spends spare time on stackable parts.
         Assert.Equal(0, InventorySpace.Batch(gear, 1, 4, 2, id => new(bags[id], 0, Limit(id))));
     }
@@ -89,7 +89,7 @@ public class InventorySpaceTests
     {
         var bags = new Dictionary<uint, int> { [201] = 4, [202] = 8, [13] = 1 };
         var stock = new RecipeStock(bags, true, null, bagHq: new Dictionary<uint, int> { [201] = 2 });
-        Assert.Equal(1, stock.SpaceGain(Recipe, 5, 2, id => id == 201 ? 1 : 999));
+        Assert.Equal(1, stock.SpaceGain(Recipe, new(5, 2, id => id == 201 ? 1 : 999, _ => true)));
         var stack = new MaterialStack(4, 2, 1, ReservedNq: 1, ReservedHq: 1);
         Assert.Equal(2, stack.GuaranteedRelease(2));
         Assert.Equal(0, stack.GuaranteedRelease(3));
@@ -98,12 +98,30 @@ public class InventorySpaceTests
     }
 
     [Fact]
+    public void A_manual_armoury_choice_cannot_promise_to_empty_a_bag_slot()
+    {
+        var upgrade = Recipe with { Yield = 1, Ingredients = [new(201, 1), new(202, 2)] };
+        var stock = new RecipeStock(new Dictionary<uint, int> { [201] = 1, [202] = 2 }, true, null,
+            bagHq: new Dictionary<uint, int>());
+        var clear = new BagSpace(4, 2, id => id is 201 or 501 ? 1 : 999, id => id == 201);
+        var ambiguous = clear with { OnlyInBags = _ => false }; // Equipped, in the Armoury Chest, or unreadable.
+        Assert.Equal(1, stock.SpaceGain(upgrade, clear));
+        Assert.Equal(0, stock.SpaceGain(upgrade, ambiguous));
+        Assert.Equal(0, ambiguous.InputLimit(201));
+        Assert.Equal(999, ambiguous.InputLimit(202));
+        var space = new SpaceCraft(upgrade.RecipeId);
+        Assert.True(space.Check(upgrade, stock, clear));
+        Assert.False(space.Check(upgrade, stock, ambiguous));
+        Assert.True(space.Withdrawn);
+    }
+
+    [Fact]
     public void Starting_items_reservations_retainers_and_stale_quality_counts_cannot_make_room()
     {
         var bags = new Dictionary<uint, int> { [201] = 2, [202] = 2, [13] = 1 };
         var high = new Dictionary<uint, int>();
         var reserved = new Dictionary<uint, int> { [201] = 1 };
-        int Gain(RecipeStock stock) => stock.SpaceGain(Recipe, 5, 2, _ => 999);
+        int Gain(RecipeStock stock) => stock.SpaceGain(Recipe, new(5, 2, _ => 999, _ => true));
         Assert.Equal(0, Gain(new(bags, true, null)));
         Assert.Equal(0, Gain(new(bags, false, null, starting: reserved, bagHq: high)));
         Assert.Equal(0, Gain(new(bags, true, reserved, held: reserved, bagHq: high)));

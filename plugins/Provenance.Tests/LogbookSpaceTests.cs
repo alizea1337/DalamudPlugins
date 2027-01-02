@@ -46,7 +46,7 @@ public partial class LogbookBatchSessionTests
         Frames(run, Now, sell: true, free: 4);
         Assert.Equal(Ids(Pick), Assert.Single(worker.Batches).Ids);
         var space = Assert.IsType<SpaceCraft>(worker.Space);
-        Assert.False(space.Check(null, null, 3, 2, _ => 999));
+        Assert.False(space.Check(null, null, new(3, 2, _ => 999, _ => true)));
         Frames(run, Now.AddSeconds(1), sell: true, free: 3);
         Assert.Equal(1, worker.Handoffs);
         Assert.Equal(0, seller.Visits);

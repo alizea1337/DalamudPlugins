@@ -45,6 +45,17 @@ internal readonly record struct MaterialStack(int Total, int Hq, int Limit, int 
     }
 }
 
+/// <summary>Bag limits and equipment provenance at the moment a space-saving craft is checked.</summary>
+internal readonly record struct BagSpace(int Free, int Reserve, Func<uint, int> Limit, Func<uint, bool> OnlyInBags)
+{
+    public int InputLimit(uint item)
+    {
+        var limit = Limit(item);
+        // A manual selection might consume the copy in the Armoury Chest, leaving the bag slot occupied.
+        return limit == 1 && !OnlyInBags(item) ? 0 : limit;
+    }
+}
+
 internal static class InventorySpace
 {
     // Room for an NQ and an HQ stack, plus one empty slot above the player's stop.

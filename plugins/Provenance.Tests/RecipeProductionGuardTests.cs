@@ -1,6 +1,10 @@
 using System;
+using System.Collections.Generic;
+using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Combat;
 using Provenance.Core.Logic.Crafting;
+using Provenance.Core.Logic.Inventory;
+using Provenance.Core.Logic.Planning;
 using Provenance.Modules.Orders.Logic;
 using Xunit;
 
@@ -9,6 +13,40 @@ namespace Provenance.Tests;
 public sealed class RecipeProductionGuardTests
 {
     private static readonly DateTime Start = new(2026, 1, 1);
+
+    [Theory]
+    [InlineData("steady")]
+    [InlineData("vendor")]
+    [InlineData("bell")]
+    [InlineData("scrips")]
+    [InlineData("last slot")]
+    [InlineData("ordinary")]
+    public void A_quality_wait_cannot_turn_a_space_craft_into_a_shopping_trip(string change)
+    {
+        var recipe = new RecipeInfo(101, 501, Job.Alchemist, 50, 0, 1, false,
+            [new(201, 2), new(202, 2)], RequiredQuality: 150);
+        var product = new PlanLine { Recipe = recipe, ItemId = 501, Supply = Supply.Craft, Needed = 1, Crafts = 1 };
+        var material = new PlanLine { ItemId = 201, Needed = 2, FromStock = change is "vendor" or "ordinary" ? 1 : 2, Supply = Supply.Vendor };
+        var plan = new Plan(new() { [501] = product, [201] = material }, [product], []);
+        var held = new Dictionary<uint, int> { [201] = 2, [202] = 2 };
+        var stock = new RecipeStock(held, true, null, bagHq: new Dictionary<uint, int>());
+        var bags = new BagSpace(4, 2, _ => 999, _ => true);
+        var guard = new SpaceCraft(recipe.RecipeId);
+        Assert.True(guard.Check(recipe, stock, bags));
+        if (change == "last slot") bags = bags with { Free = 3 };
+        if (change == "bell")
+            stock = new RecipeStock(new Dictionary<uint, int> { [201] = 1, [202] = 2 }, true,
+                new Dictionary<uint, int> { [201] = 1 }, bagHq: new Dictionary<uint, int>());
+        bool Check(RecipeInfo? next) => guard.Check(next, stock, bags);
+        var actual = RecipeProductionGuard.AfterQuality(change == "ordinary" ? null : Check, stock, plan, change == "scrips");
+        Assert.Equal(change switch
+        {
+            "ordinary" => RecipeDispatch.Source,
+            "steady" => RecipeDispatch.Craft,
+            _ => RecipeDispatch.HandBack,
+        }, actual);
+        Assert.Equal(change is not ("ordinary" or "steady"), guard.Withdrawn);
+    }
 
     [Fact]
     public void A_knockout_during_a_hosted_hunt_yield_holds_with_the_hunt_reason()

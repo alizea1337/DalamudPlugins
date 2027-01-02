@@ -10,10 +10,10 @@ internal sealed class SpaceCraft(uint recipeId)
 {
     public bool Withdrawn { get; private set; }
 
-    public bool Check(RecipeInfo? recipe, RecipeStock? stock, int free, int reserve, System.Func<uint, int> limit)
+    public bool Check(RecipeInfo? recipe, RecipeStock? stock, BagSpace space)
     {
         if (!Withdrawn && recipe != null && recipe.RecipeId == recipeId
-            && stock?.SpaceGain(recipe, free, reserve, limit) > 0) return true;
+            && stock?.SpaceGain(recipe, space) > 0) return true;
         Withdrawn = true;
         return false;
     }
@@ -105,16 +105,17 @@ internal sealed class RecipeStock
             ? step.Recipe : null;
 
     /// <summary>Only a fresh bag snapshot can promise space. Never count stock at a bell or assume which quality is reserved.</summary>
-    public int SpaceGain(RecipeInfo recipe, int free, int reserve, System.Func<uint, int> limit)
+    public int SpaceGain(RecipeInfo recipe, BagSpace space)
     {
         if (bagHq == null || recipe.Ingredients.Any(i => OnHand(i.ItemId) != Bags.GetValueOrDefault(i.ItemId))) return 0;
         MaterialStack Stack(uint id)
         {
             var total = Bags.GetValueOrDefault(id);
             var high = bagHq.GetValueOrDefault(id);
-            return high >= 0 && high <= total ? new(total, high, limit(id)) : default;
+            var limit = id == recipe.ItemId ? space.Limit(id) : space.InputLimit(id);
+            return high >= 0 && high <= total ? new(total, high, limit) : default;
         }
-        return InventorySpace.Gain(recipe, free, reserve, Stack);
+        return InventorySpace.Gain(recipe, space.Free, space.Reserve, Stack);
     }
 
     private IReadOnlyDictionary<uint, int> Count()

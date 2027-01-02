@@ -333,7 +333,7 @@ internal sealed unsafe partial class Crafter
 
     public Func<RecipeInfo, bool>? CanCraftBetweenWindows { get; init; }
     /// <summary>A hosted single craft to free space. On refusal its owner requests a normal handoff.</summary>
-    public Func<RecipeInfo, bool>? CanStartForSpace { get; set; }
+    public Func<RecipeInfo?, bool>? CanStartForSpace { get; set; }
     /// <summary>The host needs the free slots for its own plan (a batch crafted to make room): no materia meanwhile.</summary>
     public Func<bool>? HoldMateria { get; init; }
     private bool Allowed(CraftJob job) => !availability.BetweenWindows || CanCraftBetweenWindows?.Invoke(job.Recipe) != false;

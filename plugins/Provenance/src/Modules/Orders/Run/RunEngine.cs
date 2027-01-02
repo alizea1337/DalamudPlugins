@@ -455,6 +455,11 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         qualityPlan = null;
         var earning = previousPools;
         previousPools = null;
+        switch (RecipeProductionGuard.AfterQuality(Crafter.CanStartForSpace, plans.LogStock, plans.Plan, scripPhase))
+        {
+            case RecipeDispatch.HandBack: return;
+            case RecipeDispatch.Craft: StartCrafting(); return;
+        }
         if (earning != null && TurnInDropped(earning)) return;
         if (turnInFirst)
         {

@@ -42,7 +42,8 @@ internal sealed partial class RunEngine
             int HeldHq(uint id) => Math.Min(holds.Held(id, true), hq.GetValueOrDefault(id));
             var outstanding = Targets.Select(t => (Target: t, Left: Left(t))).Where(x => x.Left > 0).ToList();
             var gatheringMore = outstanding.Select(x => x.Target.ItemId).ToHashSet();
-            MaterialStack Stack(uint id) => new(bags.GetValueOrDefault(id), hq.GetValueOrDefault(id), Stock.StackLimit(id),
+            var space = Stock.Space(free, MinFreeSlots);
+            MaterialStack Stack(uint id) => new(bags.GetValueOrDefault(id), hq.GetValueOrDefault(id), space.InputLimit(id),
                 Crafter.ReservedHq(id), gatheringMore.Contains(id), HeldNq(id), HeldHq(id));
             if (!outstanding.Any(x => InventorySpace.NeedsSlot(x.Target, x.Left, Stack(x.Target.ItemId)))) return false;
             var progress = GatherTargets.Progress(Targets, Left);
@@ -79,9 +80,11 @@ internal sealed partial class RunEngine
     {
         if (!orderSpace.Active) return true;
         if (!orderSpace.Allows(recipe)) return false;
+        var space = Stock.Space(Stock.FreeSlots(), MinFreeSlots);
+        if (recipe.Ingredients.Any(i => space.InputLimit(i.ItemId) <= 0)) return false;
         var id = recipe.ItemId;
         var hq = GameState.BagCount(id, true);
         var output = new MaterialStack(GameState.BagCount(id, false) + hq, hq, Stock.StackLimit(id));
-        return InventorySpace.OutputFits(recipe, output, Stock.FreeSlots(), MinFreeSlots);
+        return InventorySpace.OutputFits(recipe, output, space.Free, space.Reserve);
     }
 }
