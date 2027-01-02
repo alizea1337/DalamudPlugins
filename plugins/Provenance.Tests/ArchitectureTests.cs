@@ -138,6 +138,24 @@ public class ArchitectureTests
     }
 
     [Fact]
+    public void A_changed_zone_stops_the_grouped_approach_before_using_old_stand_coordinates()
+    {
+        var worker = CodeOnly(File.ReadAllText(Path.Combine(SourceFolder(), "Core/Workers/Fishing/Fisher.cs")));
+        var tick = Regex.Match(worker, @"public void Tick\(\).*?\n    \}", RegexOptions.Singleline);
+        Assert.True(tick.Success);
+        var dispatch = tick.Value.IndexOf("case Step.Travel:", StringComparison.Ordinal);
+        Assert.True(dispatch > 0);
+        var guard = Regex.Match(tick.Value[..dispatch], @"if \(SingleCatch && rodCompanions != null.*?\n        \}", RegexOptions.Singleline);
+        Assert.True(guard.Success);
+        Assert.Contains("TerritoryType", guard.Value);
+        foreach (var phase in new[] { "Travel", "Land", "Face", "CastCheck", "Jiggle" })
+            Assert.Contains("Step." + phase, guard.Value);
+        Assert.Contains("travel.Cancel()", guard.Value);
+        Assert.Contains("Navigator.Stop()", guard.Value);
+        Assert.Contains("Go(Step.Choose)", guard.Value);
+    }
+
+    [Fact]
     public void Modules_and_the_core_keep_to_themselves()
     {
         var src = SourceFolder();

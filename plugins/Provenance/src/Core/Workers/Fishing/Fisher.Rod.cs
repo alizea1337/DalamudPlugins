@@ -224,6 +224,9 @@ internal sealed unsafe partial class Fisher
 
     // ------------------------------------------------------------------ the place to stand
 
+    private bool CanReuseStand(uint spotId)
+        => standKey is { } key && key.Spot == spotId && !failedStands.Contains(key);
+
     /// <summary>Picks a place to stand at the spot (the one in use when it still works) and travels there.</summary>
     private void StartStand(IGameObject me)
     {
@@ -237,7 +240,7 @@ internal sealed unsafe partial class Fisher
             SetTarget(pick, keepBait: true);
             s = pick.Spot;
         }
-        if (standKey is { } k && k.Spot == s.Id && !failedStands.Contains(k)) { TravelToStand(s); return; }
+        if (CanReuseStand(s.Id)) { TravelToStand(s); return; }
         var stands = Data.StandsFor(s.Id);
         var positions = stands.Select(x => new Vector3(x.X, x.Y, x.Z)).ToList();
         // In the zone: the nearest stand. From elsewhere: the one nearest the aetheryte the teleport lands at
@@ -266,11 +269,11 @@ internal sealed unsafe partial class Fisher
         standKey = Key(s.Id, standPos);
     }
 
-    private void LimitStandTravel(bool local)
+    private void LimitStandTravel(bool localGroupTrip)
     {
         // Local group estimates assume a direct journey with no fare.
-        travel.AllowInZoneTeleport = !local;
-        travel.NoPaidLinks = local;
+        travel.AllowInZoneTeleport = !localGroupTrip;
+        travel.NoPaidLinks = localGroupTrip;
     }
 
     private void TravelToStand(FishingSpotInfo s)
@@ -279,24 +282,17 @@ internal sealed unsafe partial class Fisher
         landing = default;
         lastJiggle = default;
         var target = standPos;
-        var local = SingleCatch && rodCompanions != null && s.TerritoryId == Services.ClientState.TerritoryType;
-        LimitStandTravel(local);
+        var localGroupTrip = SingleCatch && rodCompanions != null && s.TerritoryId == Services.ClientState.TerritoryType;
+        LimitStandTravel(localGroupTrip);
         // The exact point: the stand's height decides between a pier and the beach under it.
         travel.GoTo(SpotName(s), s.TerritoryId, Xz(target), SpotStands.StandRange, () => target,
-            useAethernet: !local, useSavedLanding: !local);
+            useAethernet: !localGroupTrip, useSavedLanding: !localGroupTrip);
         nextCheck = DateTime.UtcNow.AddSeconds(5);
         Go(Step.Travel);
     }
 
     private void TravelTick(IGameObject me)
     {
-        if (!travel.AllowInZoneTeleport && Services.ClientState.TerritoryType != spot!.TerritoryId)
-        {
-            travel.Cancel();
-            Navigator.Stop();
-            Go(Step.Choose);
-            return;
-        }
         travel.Tick();
         Status = travel.Status;
         if (travel.Current == Travel.State.Failed)

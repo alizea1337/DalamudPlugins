@@ -403,6 +403,19 @@ internal sealed unsafe partial class Fisher : IDisposable
             return;
         }
 
+        // A zone change can invalidate the final walk even after Travel reports arrival.
+        // A normal trip from another area still needs to reach its destination.
+        if (SingleCatch && rodCompanions != null && spot?.TerritoryId != Services.ClientState.TerritoryType
+            && (step is Step.Land or Step.Face or Step.CastCheck or Step.Jiggle
+                || step == Step.Travel && !travel.AllowInZoneTeleport))
+        {
+            travel.Cancel();
+            Navigator.Stop();
+            standKey = null;
+            Go(Step.Choose);
+            return;
+        }
+
         // The angler and the spearfishing game need every frame while they work (and from the frame they start).
         if (OurAngler) angler.Tick();
         if (spear.Active || step == Step.Spear) spear.Tick();

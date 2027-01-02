@@ -285,7 +285,7 @@ internal sealed partial class Fisher
         if (Services.Objects.LocalPlayer is not { } me) return null;
         var from = me.Position;
         // A wary fish can pin a different stand from the nearest one at the same hole.
-        if (SingleCatch && rodCompanions != null && standKey is { } key && key.Spot == spot.Id && !failedStands.Contains(key))
+        if (SingleCatch && rodCompanions != null && CanReuseStand(spot.Id))
             return Vector3.Distance(from, standPos);
         return PositionsFor(spot).Select(p => (double?)Vector3.Distance(from, p)).Min();
     }
