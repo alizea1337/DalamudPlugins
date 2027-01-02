@@ -2174,6 +2174,28 @@ public class NavMoveTripTests
         Assert.True(Vector2.Distance(new(at.X, at.Z), new(spot.X, spot.Z)) <= 0.41f, $"brought down at {at}, too far from {spot}");
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(8)]
+    public void AMountComingInOverABrinkIsBroughtDownOnTheGroundNotShortOfIt(int seed)
+    {
+        // The spot lies half a yalm in from the edge the flight comes in over; the ground below the edge is far down.
+        var spot = new Vector3(0, 0, 100);
+        const float edge = 99.5f;
+        var sim = new Sim { Mounted = true, Flying = true, Speed = 20, At = new Vector3(0, 20, 0), GroundAt = at => at.Z < edge ? -60 : 0 };
+        var r = new TripRequest(sim.At, spot, 1, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false);
+        var trip = new Trip(r, seed, null, groundTo: (_, to) => to.Z >= edge);
+        trip.Planned(new TripPlan([new TripLeg(LegKind.Fly, [sim.At, new Vector3(0, 12, 60), spot + Vector3.UnitY * TripPlanner.Hover], AirMode.Fly, Land: true)], false, "", null), 0);
+        sim.Run(trip, 40, t => t.Phase == TripPhase.Land);
+        var over = sim.T;
+        sim.Run(trip, 40);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Equal(0, sim.At.Y);
+        // Getting over the ground takes a moment, no search for the exact spot.
+        Assert.InRange(sim.T - over, 0, 4);
+    }
+
     [Fact]
     public void ALandingOnTheGoalItselfThatDriftedAfterTheFirstPressIsNotPressedAgain()
     {

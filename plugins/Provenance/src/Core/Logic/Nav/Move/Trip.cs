@@ -179,7 +179,8 @@ public sealed partial class Trip
     private const float LandOver = 1f;
     /// <summary>
     /// The same for a trip that lands on its goal itself (<see cref="TripRequest.LandOnGoal"/>: a vista on a plank about two yalms
-    /// wide): the mount comes straight down, so this near the middle keeps it on the plank.
+    /// wide): the mount comes straight down, so this near the middle keeps it on the plank. Also where the ground ends between the spot
+    /// and the mount (<see cref="PastTheGround"/>): a landing may lie half a yalm from a brink or a rock.
     /// </summary>
     private const float LandOnGoalOver = 0.4f;
     /// <summary>Down within this across of the spot is down on it, for such a trip (the trip's own reach, as Travel arrives).</summary>
@@ -1719,7 +1720,7 @@ public sealed partial class Trip
             Enter(TripPhase.Replanning, s.Time);
             return TripOrder.Still();
         }
-        var over = Request.LandOnGoal ? LandOnGoalOver : LandOver;
+        var over = Request.LandOnGoal || PastTheGround(spot, s.Position) ? LandOnGoalOver : LandOver;
         if (tries == 0 && Across(s.Position, spot) > over)
         {
             if (s.Time - phaseSince < LandSettle)
@@ -1775,6 +1776,13 @@ public sealed partial class Trip
         if (press == TripPress.Dismount) LandPressed(s.Time);
         return TripOrder.Still(press.Value);
     }
+
+    /// <summary>
+    /// The map has ground at a landing spot, but not all the way from there to under the mount: brought down now, it would come down past a
+    /// brink or on what stands beside the spot. Asked from the spot, as only the far end of the line is taken as it is.
+    /// </summary>
+    private bool PastTheGround(Vector3 spot, Vector3 at)
+        => groundTo != null && !groundTo(spot, at with { Y = spot.Y }) && groundTo(spot, spot);
 
     /// <summary>A bounded step: presses at the start of each try; null once both tries have run out.</summary>
     private TripPress? Try(TripSense s, double each, TripPress press)
