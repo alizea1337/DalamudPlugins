@@ -32,6 +32,16 @@ var sample = Exchange.Read(File.ReadAllText(Path.Combine(AppContext.BaseDirector
 profiles.Add(sample with { Profile = "Static A" });
 try
 {
+    var offTank = EncounterData.For("FRU").Template() with
+    {
+        Profile = "Private static",
+        Jobs = new() { ["OT"] = "GNB" },
+        Uses = [new("p1-9cea-1", "OT", "Reprisal", -3000)]
+    };
+    profiles.Remember("FRU", profiles.Add(offTank), "OT", false);
+    Show("FRU", 1402, 705, 1, Scenario.BugReport);
+    Show("FRU", 1280, 720, 1.25f, Scenario.BugReport);
+    Show("FRU", 920, 510, 1, Scenario.BugReport);
     var top = EncounterData.For("TOP").Template() with
     {
         Profile = "TOP LPDU · MT PLD / OT GNB",
@@ -189,7 +199,15 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
     if (keyboard)
         ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.NavEnableKeyboard;
     var raid = new Raid();
-    using var window = new Window(profiles, raid, new ActionArt(renderer.Icon)) { Open = true };
+    var reports = new List<string>();
+    bool CopyReport(string report)
+    {
+        reports.Add(report);
+        if (reports.Count == 3)
+            throw new InvalidOperationException("Simulated clipboard contention.");
+        return reports.Count == 1;
+    }
+    using var window = new Window(profiles, raid, new ActionArt(renderer.Icon), CopyReport) { Open = true };
 
     bool inCombat = false;
     string? playerJob = null;
@@ -247,6 +265,7 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
     var encounter = Encounter.Find(name)!;
     var (initialJob, expectedSlot) = name switch
     {
+        "FRU" when scenario == Scenario.BugReport => ("GNB", "OT"),
         "M9S" => ("MCH", "R2"),
         "TOP" => ("GNB", "OT"),
         "FRU" => ("SCH", "H2"),
@@ -277,6 +296,41 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
         if (raid.ProfileId != id || raid.Tracking)
             throw new InvalidOperationException("The role picker armed a disabled assignment from a superseded profile.");
         profiles.Replace(id, plan);
+        return;
+    }
+    if (scenario == Scenario.BugReport)
+    {
+        window.Open = true;
+        inCombat = true;
+        raid.Update(-1, false, true, []);
+        raid.Update(0, true, true, []);
+        raid.Update(7500, true, true, [new BossCast(0x9CD0, 17819, 928611, 0, 6500)]);
+        raid.Update(81700, true, true, [new BossCast(0x9CEA, 17819, 928611, 0, 5000)], check: _ => new(Gate.NoButton));
+        raid.Update(83700, true, true, [], check: _ => new(Gate.NoButton));
+        Capture("Report");
+        var savedId = raid.ProfileId;
+        var x = width - 70 * scale;
+        var y = 26 * scale;
+        ImGui.GetIO().AddMousePosEvent(x, y);
+        Capture("Report-hover");
+        if (reports.Count != 0)
+            throw new InvalidOperationException("Hovering the bug icon must not copy anything.");
+        Click(x, y);
+        Capture("Report-copied");
+        if (reports.Count != 1 || !reports[0].Contains("FRU OT GNB") || !reports[0].Contains("Reprisal") ||
+            !reports[0].Contains("skipped | no matching visible direct button") || !reports[0].Contains("editor=Confirmed") ||
+            reports[0].Contains("Private static") || reports[0].Contains("928611") ||
+            !Renderer.HasColour(Kit.Accent, 100, 750, height - 46, height))
+            throw new InvalidOperationException($"Could not copy the safe report in combat at width {width}.");
+        File.WriteAllText(Path.Combine(folder, "Example-report.txt"), reports[0]);
+        Click(x, y);
+        Capture("Report-error");
+        if (reports.Count != 2 || !Renderer.HasColour(Kit.Danger, 100, 750, height - 46, height) ||
+            !window.Open || !raid.Tracking || raid.ProfileId != savedId)
+            throw new InvalidOperationException("A clipboard error should leave reminders and the editor running.");
+        Click(x, y);
+        if (reports.Count != 3 || !window.Open || !raid.Tracking || raid.ProfileId != savedId)
+            throw new InvalidOperationException("An exception copying the report escaped into the editor.");
         return;
     }
     if (name == "FRU" && raid.Tracking)
@@ -893,4 +947,4 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
     }
 }
 
-internal enum Scenario { Normal, Sync, WebSocket, ChangeDuringPick, NewProfile, DeleteProfile, MissingTarget, Picker, UnknownAction, PreviewJob }
+internal enum Scenario { Normal, Sync, WebSocket, ChangeDuringPick, NewProfile, DeleteProfile, MissingTarget, Picker, UnknownAction, PreviewJob, BugReport }

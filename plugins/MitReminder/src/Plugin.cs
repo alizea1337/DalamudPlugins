@@ -38,7 +38,8 @@ public sealed class Plugin : IDalamudPlugin
         this.client = client;
         this.duties = duties;
         this.log = log;
-        profiles = new Profiles(plugin.GetPluginConfigDirectory());
+        var directory = plugin.GetPluginConfigDirectory();
+        profiles = new Profiles(directory);
         battle = new Battle(client, duties, conditions, objects, targets, gui);
         window = new Window(profiles, battle.Raid, new ActionArt(new ActionIcons(data, textures, log).Find));
 
@@ -56,6 +57,7 @@ public sealed class Plugin : IDalamudPlugin
         plugin.UiBuilder.OpenMainUi += Open;
         plugin.UiBuilder.OpenConfigUi += Open;
         plugin.UiBuilder.Draw += Draw;
+        battle.Raid.Log.Start(new DiagnosticFile(directory));
     }
 
     private void OnCommand(string command, string args)
@@ -97,6 +99,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         catch (Exception ex)
         {
+            battle.Raid.Log.Fault(display: false);
             battle.Clear();
             battle.Raid.Suspend();
             window.Stop();
@@ -108,9 +111,16 @@ public sealed class Plugin : IDalamudPlugin
 
     private void Draw()
     {
-        if (disposed || Volatile.Read(ref pending) != 0 || !battle.CanDraw ||
-            Environment.TickCount64 - battle.FrameTime is < 0 or > 200)
+        if (disposed)
             return;
+        bool resetting = Volatile.Read(ref pending) != 0;
+        if (resetting || !battle.CanDraw || Environment.TickCount64 - battle.FrameTime is < 0 or > 200)
+        {
+            if (battle.Notice is { } stale)
+                battle.Raid.Log.Hidden(stale, resetting ? HiddenReason.PendingReset :
+                    !battle.CanDraw ? HiddenReason.GameUi : HiddenReason.StaleFrame);
+            return;
+        }
         try
         {
             battle.ViewportSize = ImGui.GetMainViewport().Size;
@@ -118,6 +128,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         catch (Exception ex)
         {
+            battle.Raid.Log.Fault(display: true);
             window.Stop();
             window.Open = false;
             if (!reportedDraw)
@@ -141,6 +152,7 @@ public sealed class Plugin : IDalamudPlugin
         client.Logout -= OnLogout;
         commands.RemoveHandler(Command);
         battle.Clear();
+        battle.Raid.Log.Stop();
         window.Dispose();
     }
 }

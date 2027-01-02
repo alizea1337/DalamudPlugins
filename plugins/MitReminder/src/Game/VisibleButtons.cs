@@ -16,13 +16,15 @@ internal sealed unsafe class VisibleButtons(IGameGui gui)
         "_ActionCross", "_ActionDoubleCrossL", "_ActionDoubleCrossR"
     ];
 
-    public int Read(uint job, uint action, Span<Rect> output, bool preview = false)
+    public int Read(uint job, uint action, Span<Rect> output, out ButtonScan scan, bool preview = false)
     {
+        scan = default;
         if (gui.GameUiHidden || action == 0)
             return 0;
         var module = RaptureHotbarModule.Instance();
         if (module == null || !module->ModuleReady || module->PvPHotbarsActive || module->ActiveHotbarClassJobId != job)
             return 0;
+        scan.Ready = true;
         int count = 0;
         foreach (var name in Names)
         {
@@ -36,7 +38,7 @@ internal sealed unsafe class VisibleButtons(IGameGui gui)
                 continue;
             for (int i = 0; i < bar->SlotCount; i++)
             {
-                if (!TryMap(name, bar, i, out var set, out var slot))
+                if (!TryMap(name, bar, i, out var set, out var slot, out var mode))
                     continue;
 
                 ref var command = ref module->Hotbars[set].Slots[slot];
@@ -46,7 +48,7 @@ internal sealed unsafe class VisibleButtons(IGameGui gui)
                     command.CommandType == RaptureHotbarModule.HotbarSlotType.Action &&
                     command.ApparentSlotType == RaptureHotbarModule.HotbarSlotType.Action,
                     command.CommandId, command.ApparentActionId, cell.ActionId);
-                if (!button.Matches(action) || cell.ComponentDragDrop == null)
+                if (!scan.Check(mode, button, action) || cell.ComponentDragDrop == null)
                     continue;
                 var icon = cell.ComponentDragDrop->AtkComponentIcon;
                 if (!HotbarIcon.TryBounds(icon, bar->RootNode, preview, out var rect) || output[..count].Contains(rect))
@@ -59,11 +61,11 @@ internal sealed unsafe class VisibleButtons(IGameGui gui)
         return count;
     }
 
-    private static bool TryMap(string name, AddonActionBarBase* bar, int i, out int set, out int slot)
+    private static bool TryMap(string name, AddonActionBarBase* bar, int i, out int set, out int slot, out Bar mode)
     {
         set = bar->RaptureHotbarId;
         slot = -1;
-        var mode = Bar.Normal;
+        mode = Bar.Normal;
         if (name == "_ActionCross")
         {
             if (!bar->IsCrossHotbar || bar->SlotCount != 16)

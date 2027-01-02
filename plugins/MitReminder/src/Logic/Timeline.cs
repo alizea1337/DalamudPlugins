@@ -29,6 +29,9 @@ internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
     public uint ActorBase => lastAnchor == null ? 0 : phases[phaseIndex].Anchors[lastIndex].DataId;
     public string? LastSignal { get; private set; }
     public bool FromAct { get; private set; }
+    public (uint Action, uint Base) Signal { get; private set; }
+    public int ReferenceMs => referenceMs;
+    public (uint Action, string Reason)? Rejection { get; private set; }
 
     // Unknown actions from the tracked actor can contradict the cast we just accepted.
     public bool Relevant(BossCast cast) => lastAnchor != null && cast.ActorId == actor ||
@@ -38,6 +41,8 @@ internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
     {
         running = true;
         LastSignal = null;
+        Signal = default;
+        Rejection = null;
         knownPull = !late;
         origin = late ? null : now;
         phaseIndex = lastIndex = -1;
@@ -57,6 +62,7 @@ internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
     public void LoseSync()
     {
         lastAnchor = origin = corrected = null;
+        Rejection = null;
         FromAct = false;
         previousCast = null;
         knownPull = false;
@@ -86,7 +92,7 @@ internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
             {
                 var previous = phases[phaseIndex].Anchors[lastIndex];
                 if (start - prior < previous.DurationMs - 500 && cast.ActionId != previous.ActionId)
-                    return Reject(now);
+                    return Reject(now, cast.ActionId, "overlapping casts");
             }
             var known = false;
             Match? found = null;
@@ -103,15 +109,15 @@ internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
                         continue;
                     if (p == phaseIndex && lastAnchor != null && actor != cast.ActorId &&
                         phases[phaseIndex].Anchors[lastIndex].DataId == cast.DataId)
-                        return Reject(now);
+                        return Reject(now, cast.ActionId, "source changed");
                     if (found != null)
-                        return Reject(now);
+                        return Reject(now, cast.ActionId, "ambiguous cast");
                     found = new Match(p, i, start, cast.ActorId);
                 }
             }
 
             if (known && found == null)
-                return Reject(now);
+                return Reject(now, cast.ActionId, "timing, duration or phase mismatch");
             if (found is not { } signal)
                 continue;
             // A simultaneous second boss can confirm the occurrence but cannot set the target.
@@ -121,13 +127,13 @@ internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
             {
                 // Many frames can observe the same cast, including while a second boss starts casting.
                 if (lastAnchor == null || signal.Actor != actor || Math.Abs(signal.Start - lastAnchor.Value) > 500)
-                    return Reject(now);
+                    return Reject(now, cast.ActionId, "inconsistent repeat");
                 if (FromAct && corrected == lastAnchor)
                     Accept(signal, false);
                 continue;
             }
             if (candidate != null)
-                return Reject(now);
+                return Reject(now, cast.ActionId, "multiple simultaneous casts");
             candidate = signal;
         }
 
@@ -142,6 +148,7 @@ internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
 
     private void Accept(Match next, bool fromAct)
     {
+        Rejection = null;
         if (next.Phase != phaseIndex || next.Index != lastIndex)
             previousCast = lastAnchor is long prior ? new Match(phaseIndex, lastIndex, prior, actor) : null;
         phaseIndex = next.Phase;
@@ -151,6 +158,7 @@ internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
         referenceMs = anchor.AtMs;
         origin = next.Start - referenceMs;
         LastSignal = anchor.Name;
+        Signal = (anchor.ActionId, anchor.DataId);
         FromAct = fromAct;
         actor = next.Actor;
     }
@@ -209,12 +217,13 @@ internal sealed partial class Timeline(Phase[] phases, Hit[]? hits = null)
         return true;
     }
 
-    private Position? Reject(long now)
+    private Position? Reject(long now, uint action, string reason)
     {
         // A contradictory cast remains visible across frames. Loss of the origin must not
         // reclassify that same cast as unambiguous late entry on the next update.
         rejectedThrough = now + 500;
         LoseSync();
+        Rejection = (action, reason);
         return null;
     }
 
