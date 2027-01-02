@@ -68,14 +68,14 @@ Boss casts work on their own. For extra timing signals, choose **one** local Web
    The test requests only the server version. It cannot verify live fight timing.
 
 Sync starts off on new installs. Upgrading keeps your previous ACT setting and switches it to WebSocket.
-MitReminder no longer reads ACT log files. The setting and port stay on this device.
+MitReminder does not read ACT log files. The port stays on this device.
 
 While following the confirmed profile in combat, the footer shows the connection state.
 **WebSocket connected** means the connection is open. **Timing data received** means a recent cast
 or effect matched an action in this duty. **(WebSocket)** beside a mechanic means the timeline accepted
 the event as its last timing signal. The client retries automatically after a disconnect.
 Boss casts remain active if the server is unavailable or events arrive late. The live feed may include
-chat and names. MitReminder discards unrelated messages and saves no log lines.
+chat and names. MitReminder discards unrelated messages and never saves raw WebSocket messages.
 
 ## Choose your role
 
@@ -101,6 +101,27 @@ A countdown can continue while you cast. An immediate press prompt waits for the
 disappears if the safe window closes. A hidden button cannot block a different visible reminder.
 If you change away from the required enemy after a reminder appears, it stops for that use.
 Retargeting the boss does not replay the reminder.
+
+## Report a missing reminder
+
+1. Open `/mitreminder` and click the **bug icon** beside the close button, ideally just after the missed action.
+   It also works in combat. A tick confirms the copy.
+2. Paste with **Ctrl+V**. Include the action and mechanic you expected, for example “FRU, OT, Reprisal on the
+   first Burnished Glory”. For a long report you can paste into a text file and attach it.
+
+The report includes the build, duty, job, position, display settings, last confirmed assignments for your
+position and recent events from this pull and the previous one. It shows which actions were eligible,
+how the clock synced, why reminders stopped or were skipped, and which icons or pop-ups were drawn.
+Hotbar counts distinguish normal slots, cross hotbar (XHB) and double cross hotbar (WXHB). A preview is
+labelled separately. Opening a different profile in the editor does not change the confirmed assignments.
+
+Only the copy button puts the report on your clipboard. Nothing is sent automatically. Reports and local logs
+omit player names, chat, profile names, imported notes, actor IDs and raw ACT or IINACT lines.
+Each pull retains the latest 160 events and up to 48 earlier reminder decisions. The report lists up to
+96 assigned actions and 96 review items per plan and flags omissions. If you have changed the plan,
+the report also shows the first confirmed assignments for each retained pull. Copy before reloading the plugin.
+For older events, look in `%APPDATA%\XIVLauncher\pluginConfigs\MitReminder\logs` for `MitReminder.log` and
+`MitReminder.previous.log`. Each file holds up to 512 KiB. If writing fails, you can still copy the in-memory report.
 
 ## Import a plan
 
@@ -200,6 +221,7 @@ dotnet run --project plugins/MitReminder.Tests/Preview -c Release
 ```
 
 The Windows preview renders the same ImGui windows offscreen and checks click paths with temporary profiles.
+It checks the bug button with a simulated clipboard, including a failed copy during combat.
 It checks visible, dimmed, hidden, loading, dragged and macro icons using local copies of the game UI structures.
 Screenshots are written to `plugins/MitReminder.Tests/obj/screens`. The tests use simulated casts, fake HTTP
 responses and local files. They require no running game.

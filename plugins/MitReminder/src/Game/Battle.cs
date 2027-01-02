@@ -102,7 +102,10 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
         }
 
         if (!InCombat && CanDraw && preview != null && preview.Available(job, player.Level))
-            IconCount = buttons.Read(JobId, preview.Id, Icons, preview: true);
+        {
+            IconCount = buttons.Read(JobId, preview.Id, Icons, out var scan, preview: true);
+            Raid.Log.Buttons(preview, scan, IconCount);
+        }
         if (fight == null)
             return;
 
@@ -126,8 +129,8 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
             nextScan = now + 33;
         }
         currentDisplay = display;
-        var due = Raid.Update(now, InCombat, alive && n >= 0, casts[..Math.Max(0, n)], log[..logged],
-            check ??= CheckAvailability);
+        var due = Raid.Update(now, InCombat, alive, casts[..Math.Max(0, n)], log[..logged],
+            check ??= CheckAvailability, overflow: n < 0);
         if (due is not { } cue || !CanDraw || !duties.IsDutyStarted)
         {
             effects.Reset();
@@ -181,31 +184,39 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
 
     private unsafe Availability CheckAvailability(Notice cue)
     {
-        if (!CanDraw || !duties.IsDutyStarted || objects.LocalPlayer is not { } player ||
-            objects.SearchByEntityId(cue.Actor) is not IBattleNpc npc || npc.IsDead ||
-            !Raid.MatchesActor(npc.EntityId, npc.BaseId))
-            return Availability.Unavailable;
+        if (!CanDraw) return new(Gate.HiddenUi);
+        if (!duties.IsDutyStarted) return new(Gate.DutyNotStarted);
+        if (objects.LocalPlayer is not { } player) return new(Gate.PlayerMissing);
+        if (objects.SearchByEntityId(cue.Actor) is not IBattleNpc npc) return new(Gate.ActorMissing);
+        if (npc.IsDead) return new(Gate.ActorDead);
+        if (!Raid.MatchesActor(npc.EntityId, npc.BaseId)) return new(Gate.ActorChanged);
         var skill = cue.Skill;
         var am = ActionManager.Instance();
-        if (am == null || am->GetAdjustedActionId(skill.Id) != skill.Id)
-            return Availability.Unavailable;
+        if (am == null) return new(Gate.ManagerMissing);
+        uint adjusted = am->GetAdjustedActionId(skill.Id);
+        if (adjusted != skill.Id) return new(Gate.Replaced, (int)adjusted);
 
         IBattleChara holder = player;
         ulong target = player.GameObjectId;
         if (skill.Target is "enemy" or "nearbyEnemies")
         {
-            if (!npc.IsTargetable || (npc.StatusFlags & StatusFlags.InCombat) == 0 ||
-                !Raid.Data!.CanBind(cue.Row, npc.BaseId))
-                return Availability.Unavailable;
+            if (!npc.IsTargetable) return new(Gate.Untargetable);
+            if ((npc.StatusFlags & StatusFlags.InCombat) == 0) return new(Gate.NotEngaged);
+            if (!Raid.Data!.CanBind(cue.Row, npc.BaseId)) return new(Gate.SourceMismatch);
             holder = npc;
             if (skill.Target == "enemy")
             {
                 if ((targets.SoftTarget ?? targets.Target)?.GameObjectId != npc.GameObjectId)
-                    return Availability.Unavailable;
+                    return new(Gate.WrongTarget);
                 target = npc.GameObjectId;
             }
-            else if (!(Vector3.Distance(player.Position, npc.Position) <= 5 + npc.HitboxRadius))
-                return Availability.Unavailable;
+            else
+            {
+                var distance = Vector3.Distance(player.Position, npc.Position);
+                var limit = 5 + npc.HitboxRadius;
+                if (!(distance <= limit))
+                    return new(Gate.OutOfRange, (int)MathF.Round(distance * 10), (int)MathF.Round(limit * 10));
+            }
         }
 
         var effect = CheckEffect(player, holder, skill);
@@ -213,14 +224,20 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
             return effect;
         // A hardcast can span the warning. Keep recasts and charges mandatory throughout.
         bool casting = player.IsCasting;
-        if (am->GetActionStatus(ActionType.Action, skill.Id, target, checkRecastActive: true, checkCastingActive: !casting) != 0 ||
-            am->GetCurrentCharges(skill.Id) == 0)
-            return Availability.Unavailable;
+        uint status = am->GetActionStatus(ActionType.Action, skill.Id, target, checkRecastActive: true, checkCastingActive: !casting);
+        if (status != 0) return new(Gate.ActionStatus, (int)status);
+        if (am->GetCurrentCharges(skill.Id) == 0) return new(Gate.NoCharges);
 
         // Check before the queue commits to a cue. A hidden button must not block a visible one.
-        int count = currentDisplay.Frame || currentDisplay.ButtonTime ? buttons.Read(JobId, skill.Id, Icons) : 0;
-        if (!Hotbar.CanShow(currentDisplay, Icons.AsSpan(0, count), ViewportSize))
-            return Availability.Unavailable;
+        int count = 0;
+        if (currentDisplay.Frame || currentDisplay.ButtonTime)
+        {
+            count = buttons.Read(JobId, skill.Id, Icons, out var scan);
+            Raid.Log.Buttons(skill, scan, count, cue.Row);
+        }
+        var output = Hotbar.Check(currentDisplay, Icons.AsSpan(0, count), ViewportSize);
+        if (output.Blocked)
+            return output;
         IconCount = count;
         return casting ? Availability.Casting : Availability.Ready;
     }
@@ -237,13 +254,16 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
                 !(skill.Conflict == "physicalRanged" && status.StatusId is 1934 or 1951 or 1826))
                 continue;
             if (status.StatusId != skill.StatusId)
-                return Availability.Unavailable;
+                return new(Gate.ConflictingEffect, (int)status.StatusId);
             source = status.SourceId;
             seconds = status.RemainingTime;
             break;
         }
         if (effects.Applied(player.EntityId, skill.Id, skill.StatusId, holder.EntityId, source, seconds))
             return Availability.Used;
-        return seconds > 0 ? Availability.Unavailable : Availability.Ready;
+        if (!(seconds > 0))
+            return Availability.Ready;
+        var gate = source == player.EntityId ? Gate.OwnEffect : source is 0 or 0xE0000000 ? Gate.UnknownEffect : Gate.OtherEffect;
+        return new(gate, (int)(seconds * 1000));
     }
 }

@@ -11,6 +11,7 @@ internal sealed class Overlay(ActionArt art)
     private long pressAt;
     public Skill? Preview { get; private set; }
     public bool Moving { get; private set; }
+    public int DrawnButtons { get; private set; }
 
     public void Play(Skill skill, Display settings, bool moving)
     {
@@ -27,6 +28,7 @@ internal sealed class Overlay(ActionArt art)
 
     public Display Draw(Display settings, Notice? notice, ReadOnlySpan<Rect> icons)
     {
+        DrawnButtons = 0;
         if (Preview != null && !Moving && Environment.TickCount64 >= pressAt + 1000)
             Stop();
         var skill = Preview ?? notice?.Skill;
@@ -42,6 +44,7 @@ internal sealed class Overlay(ActionArt art)
             {
                 if (!rect.Inside(viewport.Size))
                     continue;
+                DrawnButtons++;
                 var a = rect.Min + viewport.Pos;
                 var b = rect.Max + viewport.Pos;
                 if (settings.Frame)

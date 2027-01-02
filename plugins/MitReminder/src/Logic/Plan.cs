@@ -1,6 +1,6 @@
 namespace MitReminder.Logic;
 
-// Only these records cross the clipboard boundary. No visit, local job, display or sync state.
+// Only these records are shared as group plans. No visit, local job, display or sync state.
 internal sealed record Plan(
     string Format, int Version, string Fight, string Profile,
     List<Mechanic> Events, List<Assignment> Uses, List<Question> Review,

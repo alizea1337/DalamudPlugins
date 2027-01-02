@@ -10,6 +10,30 @@ internal readonly record struct Button(bool Visible, bool Occupied, bool Direct,
         action == Command && action == Apparent && action == Displayed;
 }
 
+// Only counts of mapped slots and matches leave the hotbar scan.
+internal record struct ButtonScan
+{
+    public bool Ready { get; set; }
+    public int Normal, Cross, DoubleCross, Rejected, Direct;
+    public bool OnNormal, OnCross, OnDoubleCross;
+
+    public bool Check(Bar bar, Button button, uint action)
+    {
+        bool matches = button.Matches(action);
+        switch (bar)
+        {
+            case Bar.Normal: Normal++; OnNormal |= matches; break;
+            case Bar.Cross: Cross++; OnCross |= matches; break;
+            case Bar.DoubleLeft or Bar.DoubleRight: DoubleCross++; OnDoubleCross |= matches; break;
+        }
+        if (matches)
+            Direct++;
+        else if (button.Command == action || button.Apparent == action || button.Displayed == action)
+            Rejected++;
+        return matches;
+    }
+}
+
 internal readonly record struct Node(Vector2 Position, Vector2 Origin, Vector2 Scale, float Rotation, bool Visible);
 internal readonly record struct Rect(Vector2 Min, Vector2 Max)
 {
@@ -19,15 +43,19 @@ internal readonly record struct Rect(Vector2 Min, Vector2 Max)
 
 internal static class Hotbar
 {
-    public static bool CanShow(Display display, ReadOnlySpan<Rect> icons, Vector2 viewport)
+    public static bool CanShow(Display display, ReadOnlySpan<Rect> icons, Vector2 viewport) =>
+        Check(display, icons, viewport).Reason == Gate.Ready;
+
+    public static Availability Check(Display display, ReadOnlySpan<Rect> icons, Vector2 viewport)
     {
         if (display.Popup)
-            return true;
-        if (display.Frame || display.ButtonTime)
-            foreach (var icon in icons)
-                if (icon.Inside(viewport))
-                    return true;
-        return false;
+            return Availability.Ready;
+        if (!display.Frame && !display.ButtonTime)
+            return new(Gate.DisplayOff);
+        foreach (var icon in icons)
+            if (icon.Inside(viewport))
+                return Availability.Ready;
+        return icons.IsEmpty ? new(Gate.NoButton) : new(Gate.OutsideViewport, icons.Length);
     }
 
     // Expanded holds do not have a verified correspondence between UI and command indices.

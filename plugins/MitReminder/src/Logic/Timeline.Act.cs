@@ -12,6 +12,7 @@ internal sealed partial class Timeline
     {
         Match? start = null;
         Hit? effect = null;
+        uint effectAction = 0;
         long effectAt = 0;
         foreach (var entry in log)
         {
@@ -53,6 +54,7 @@ internal sealed partial class Timeline
                 if (effect == null || hit.AtMs > effect.AtMs)
                 {
                     effect = hit;
+                    effectAction = entry.ActionId;
                     effectAt = time;
                 }
             }
@@ -67,6 +69,7 @@ internal sealed partial class Timeline
             origin = effectAt - referenceMs;
             FromAct = true;
             LastSignal = effect.Name;
+            Signal = (effectAction, effect.DataId);
         }
     }
 

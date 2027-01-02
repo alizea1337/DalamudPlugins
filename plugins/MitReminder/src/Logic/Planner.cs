@@ -1,17 +1,29 @@
 namespace MitReminder.Logic;
 
+// Diagnostics consume the code only. The explanation shown to the editor can include imported text.
+internal enum PlanIssue
+{
+    Origin, UnknownAction, JobOrLevel, Target, PrePull, Variant, MagicOnly, SingleHit,
+    Late, Duration, Recast, Overlap, Source
+}
+
+internal readonly record struct PlanProblem(PlanIssue Issue, string Message);
+
 internal sealed record Planned(Assignment Use, Mechanic Hit, Skill? Skill, string? Job)
 {
     public int Press => Hit.AtMs + Use.OffsetMs;
     public int AppliesAt => Press + (Skill?.CastMs ?? 0);
     public Mechanic[] LinkedHits { get; init; } = [];
-    public string? Problem { get; set; }
+    public PlanProblem? Failure { get; set; }
+    public string? Problem => Failure?.Message;
     public bool CheckRecast { get; set; }
-    public bool Active => Use.Enabled != false && Problem == null;
+    public bool Active => Use.Enabled != false && Failure == null;
 }
 
 internal static class Planner
 {
+    private static readonly PlanProblem Overlap = new(PlanIssue.Overlap, "These effects do not stack.");
+
     // One result per use, in the same order, even when two mechanics happen at the same time.
     public static Planned[] Check(Plan plan, string? slot = null, string? actualJob = null, int? actualLevel = null)
     {
@@ -30,11 +42,11 @@ internal static class Planner
                 LinkedHits = use.Covers?.Select(id => events[id]).ToArray() ?? []
             };
             if (!data.UsesOrigin(plan, row.Hit.Phase))
-                row.Problem = "Confirm the phase origin and event times before assigning this use.";
+                row.Failure = new(PlanIssue.Origin, "Confirm the phase origin and event times before assigning this use.");
             else if (skill == null)
-                row.Problem = "Choose a known defensive action.";
+                row.Failure = new(PlanIssue.UnknownAction, "Choose a known defensive action.");
             else
-                row.Problem = CheckUse(row, skill, level);
+                row.Failure = CheckUse(row, skill, level);
         }
         var known = rows.Where(r => r.Active).OrderBy(r => r.Press).ToArray();
         // Different phases have separate clocks. Do not assume the transition restores charges.
@@ -65,28 +77,28 @@ internal static class Planner
         return rows;
     }
 
-    private static string? CheckUse(Planned row, Skill skill, int level)
+    private static PlanProblem? CheckUse(Planned row, Skill skill, int level)
     {
         var use = row.Use;
         if (row.Job != null && !skill.Available(row.Job, level))
-            return $"{row.Job} cannot use {use.Action} at level {level}.";
+            return new(PlanIssue.JobOrLevel, $"{row.Job} cannot use {use.Action} at level {level}.");
         if (level < skill.MinLevel || level > skill.MaxLevel)
-            return $"{use.Action} is unavailable at level {level}.";
+            return new(PlanIssue.JobOrLevel, $"{use.Action} is unavailable at level {level}.");
         if (!skill.ValidTarget(use))
-            return "Check the party target for this action.";
+            return new(PlanIssue.Target, "Check the party target for this action.");
         if (row.Press < 0 || row.Hit.Kind == "preparation")
-            return "Pre-pull reminders need a verified countdown.";
+            return new(PlanIssue.PrePull, "Pre-pull reminders need a verified countdown.");
         if (row.Hit.Kind == "conditional-tankbuster" || row.LinkedHits.Any(hit => hit.Kind == "conditional-tankbuster"))
-            return "Confirm the tankbuster variant first.";
+            return new(PlanIssue.Variant, "Confirm the tankbuster variant first.");
         if (skill.MagicOnly && (row.Hit.DamageType == "physical" || row.LinkedHits.Any(hit => hit.DamageType == "physical")))
-            return "This action protects against magic only.";
+            return new(PlanIssue.MagicOnly, "This action protects against magic only.");
         if (use.Covers != null && (skill.OneHitOnly || skill.Effect == "shield"))
-            return "A single hit may consume this effect.";
+            return new(PlanIssue.SingleHit, "A single hit may consume this effect.");
         if (row.Hit.Kind is not ("custom" or "cast") && row.AppliesAt >= row.Hit.AtMs)
-            return "Allow time for the action to take effect before the hit.";
+            return new(PlanIssue.Late, "Allow time for the action to take effect before the hit.");
         var end = row.AppliesAt + skill.DurationMs;
         if ((skill.DurationMs > 0 && end <= row.Hit.AtMs) || row.LinkedHits.Any(hit => hit.AtMs >= end))
-            return "The planned duration does not cover every hit.";
+            return new(PlanIssue.Duration, "The planned duration does not cover every hit.");
         return null;
     }
 
@@ -116,10 +128,10 @@ internal static class Planner
                 pending.Dequeue();
             if (pending.Count >= row.Skill!.Charges)
             {
-                var reason = $"Shared recast needs {pending.Peek().Ready - row.Press} ms longer.";
-                row.Problem ??= reason;
+                var reason = new PlanProblem(PlanIssue.Recast, $"Shared recast needs {pending.Peek().Ready - row.Press} ms longer.");
+                row.Failure ??= reason;
                 foreach (var item in pending)
-                    item.Row.Problem ??= reason;
+                    item.Row.Failure ??= reason;
                 // Continue from the newest possible set of presses, so A/B and B/C are both
                 // flagged while a later use after a full recovery remains independent.
                 while (pending.Count >= row.Skill.Charges)
@@ -154,8 +166,8 @@ internal static class Planner
                     continue;
                 if (prior.Hit.Branch is { } a && row.Hit.Branch is { } b && a != b && data.Choice(a) == data.Choice(b))
                     continue;
-                prior.Problem ??= "These effects do not stack.";
-                row.Problem ??= "These effects do not stack.";
+                prior.Failure ??= Overlap;
+                row.Failure ??= Overlap;
             }
             // A GCD barrier may be consumed on the planned hit. Its 30s expiry does not
             // prevent a new shield after that hit. A clock marker alone consumes nothing.

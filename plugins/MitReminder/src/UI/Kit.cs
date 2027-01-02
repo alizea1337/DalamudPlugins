@@ -96,9 +96,10 @@ internal static partial class Kit
             ImGui.PopTextWrapPos();
     }
 
-    public static void Hint(string? text)
+    public static void Hint(string? text, bool onFocus = false)
     {
-        if (text != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+        if (text != null && (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled) ||
+            onFocus && ImGui.IsItemFocused() && ImGui.GetIO().NavVisible))
         {
             ImGui.BeginTooltip();
             ImGui.PushTextWrapPos(360 * S);

@@ -12,6 +12,7 @@ internal sealed partial class Window : IDisposable
     private readonly Profiles profiles;
     private readonly Raid raid;
     private readonly ActionArt art;
+    private readonly Func<string, bool> copyReport;
     private readonly Overlay overlay;
     private readonly Pastebin pastebin = new();
     private Display display;
@@ -48,11 +49,12 @@ internal sealed partial class Window : IDisposable
     public bool Open { get; set; }
     public Skill? Preview => Open ? overlay.Preview : null;
 
-    public Window(Profiles profiles, Raid raid, ActionArt art = default)
+    public Window(Profiles profiles, Raid raid, ActionArt art = default, Func<string, bool>? copyReport = null)
     {
         this.profiles = profiles;
         this.raid = raid;
         this.art = art;
+        this.copyReport = copyReport ?? CopyText;
         overlay = new Overlay(art);
         display = profiles.Display;
         var first = DefaultProfile("M12S");
@@ -168,6 +170,9 @@ internal sealed partial class Window : IDisposable
         if (serverCheck != null && (!Open || combat || pane != Pane.Group))
             CancelServerCheck();
         raid.WatchTimeline = Open && saved != null && saved == raid.ProfileId && !editor.Dirty;
+        if (Open || raid.Visit.Fight != null)
+            raid.Log.Settings(profiles.Display, !Open ? EditorView.Closed : raid.ProfileId == null ? EditorView.Unconfirmed :
+                saved == raid.ProfileId ? EditorView.Confirmed : EditorView.OtherProfile, editor.Dirty, profiles.ReadOnly);
         if (!combat)
             follow = true;
         if (!Open || combat)
@@ -206,10 +211,14 @@ internal sealed partial class Window : IDisposable
                 DrawRole();
             // ImGui can dismiss a combo at NewFrame. Its Escape must not also abandon the edit or skip the role.
             hadPopup = ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup);
+            if (notice is { } blocked && (showRole || raid.Position == null))
+                raid.Log.Hidden(blocked, showRole ? HiddenReason.RolePrompt : HiddenReason.NoSync);
             if (!showRole && (notice != null && raid.Position != null || Preview != null))
             {
                 bool wasMoving = overlay.Moving;
                 display = overlay.Draw(display, notice, showing == Preview ? icons : []);
+                if (notice is { } live && showing == null && Preview == null)
+                    raid.Log.Drawn(live, display, overlay.DrawnButtons);
                 if (wasMoving && !overlay.Moving)
                     Try(SaveDisplay);
             }
@@ -380,7 +389,9 @@ internal sealed partial class Window : IDisposable
         if ((blocked ?? ProfileLock) is { } reason)
             Hint(reason);
         ImGui.SameLine();
-        RightAlign(32 * S);
+        RightAlign(71 * S);
+        BugReportButton();
+        ImGui.SameLine();
         if (Button("×##close", width: 31 * S))
         {
             Open = false;
@@ -408,6 +419,12 @@ internal sealed partial class Window : IDisposable
             return;
         }
         ReviewButtons();
+        if (CopyFeedback is { } feedback)
+        {
+            ImGui.AlignTextToFramePadding();
+            Label(feedback, copied ? Accent : Danger);
+            return;
+        }
         string status = combat && !error ? CombatStatus() : message.Length > 0 ? message :
             raid.Visit.Slot != null ? $"{raid.Visit.Fight!.Code} · {raid.Visit.Slot} · {raid.Job} · Waiting for a cast" :
             "Reminders off · Confirm your position when you enter a duty.";
