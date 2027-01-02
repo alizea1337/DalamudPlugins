@@ -117,6 +117,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// <summary>A batch or an entry began since the last finished sale after a section; one of those is under way, or was interrupted.</summary>
     private bool leftovers, sectionSale;
     private bool selling;
+    private bool sellAfterProbes, skipSpaceOnce;
     /// <summary>Entries this survey left out of every batch because they need a node others are parked for: they join that group later.</summary>
     private readonly List<(LogEntry Entry, Rank Rank)> heldBack = [];
     /// <summary>Nothing else can go: every section's <see cref="heldBack"/> entries are looked at once more, for the rest of what they need.</summary>
@@ -241,6 +242,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void CheckInventory(DateTimeOffset now, string? securityStop, bool sellOutputs, int freeSlots)
     {
+        sellAfterProbes = false;
         selling = sellOutputs && sales != null;
         if (phase == Phase.Selling)
         {
@@ -267,6 +269,13 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             // Only a little more room: that can wait until a group's node, about to open, was seen to.
             if (securityStop != null || now >= checkSalesAt && !DueWithin(DueAllowance, now) && !StillDueNext)
             {
+                if (securityStop == null && batcher != null && phase == Phase.Choose && retryAlone.Count == 0
+                    && (picked.Count != 0 || ready.Count != 0))
+                {
+                    // Finish the usual bounded probes first. A ready recipe may save this sale.
+                    sellAfterProbes = true;
+                    return;
+                }
                 checkSalesAt = now.AddSeconds(1);
                 if (TrySell()) return;
             }
@@ -634,7 +643,28 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         var limits = batcher.Limits();
         // Room stays for what the group that goes back makes.
         var restLimits = limits with { Reserve = limits.Reserve + Math.Min(parked.Values.Count(InTime), LogBatch.MaxEntries) };
-        var choice = LogBatch.Choose(probed, limits, due, dueItems, parkedItems, batcher.Zones, restFor, restLimits);
+        var room = !skipSpaceOnce && limits.Tight && !DueWithin(DueAllowance, now) && !StillDueNext
+            ? probed.Where(c => c.Facts.MakesRoom(limits)).MaxBy(c => c.Facts.SpaceGain) : null;
+        skipSpaceOnce = false;
+        if (room != null)
+        {
+            // Probes can span several frames. Confirm from one fresh balance before committing to this one recipe.
+            if (batcher.RefreshStock() is { } problem) { Hold(problem); return; }
+            if (worker.Recorded(room.Entry) != false || worker.Inspect(room.Entry, now).Blocked != null
+                || !batcher.Probe(room.Entry).MakesRoom(batcher.Limits()))
+            {
+                skipSpaceOnce = true;
+                NewSurvey();
+                return;
+            }
+        }
+        else if (sellAfterProbes)
+        {
+            checkSalesAt = now.AddSeconds(1);
+            if (TrySell()) return;
+        }
+        var choice = room != null ? new LogBatchChoice([room.Entry], [])
+            : LogBatch.Choose(probed, limits, due, dueItems, parkedItems, batcher.Zones, restFor, restLimits);
         if (choice.RestOnly) limits = restLimits;
         // The batch crafts in its order: by job, then from low to high level (the ranking only chose which entries go).
         var entries = choice.Entries.Take(batchLimit).OrderBy(e => e.JobId).ThenBy(e => e.Level).ThenBy(e => e.Id).ToList();
@@ -728,7 +758,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private bool TrySell()
     {
         // The section about to begin counts too, unless the one before it has yet to be sold.
-        var next = !leftovers && ready.TryPeek(out _, out var rank) ? rank.Section : -1;
+        // The probe may already have taken the entire next section out of the queue.
+        var next = leftovers ? -1 : picked.Count > 0 ? picked[0].Rank.Section
+            : ready.TryPeek(out _, out var rank) ? rank.Section : -1;
         if (sales?.TryBegin(StillNeeded(next)) != true) return false;
         sectionSale = false;
         phase = Phase.Selling;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Inventory;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Logic;
@@ -23,10 +24,16 @@ internal sealed record LogBatchFacts(string? Blocked, IReadOnlySet<uint> Obtain,
     /// <summary>Some of its materials are with a retainer: a visit to a bell comes first.</summary>
     public bool FromRetainers { get; init; }
 
+    /// <summary>Bag slots guaranteed to be released by this direct synthesis, net of its result.</summary>
+    public int SpaceGain { get; init; }
+
     public static LogBatchFacts BlockedBy(string reason) => new(reason, new HashSet<uint>(), new HashSet<uint>(), new HashSet<uint>(), 0);
 
     /// <summary>Everything it needs is in the bags: it can be crafted straight away.</summary>
     public bool ReadyNow => Blocked == null && Obtain.Count == 0 && !FromRetainers;
+
+    public bool MakesRoom(LogBatchLimits limits) => SpaceGain > 0 && ReadyNow && TimedObtain.Count == 0 && !Scrips && Gil == 0
+        && limits.Tight && limits.LimitReason(NewStackItems.Count, Gil) == null;
 }
 
 internal sealed record LogBatchCandidate(LogEntry Entry, LogBatchFacts Facts);
@@ -38,6 +45,7 @@ internal sealed record LogBatchLimits(int FreeSlots, int Reserve, long? GilLeft)
 {
     /// <summary>New stacks a batch may bring: the reserve stays free, and one more slot for a craft's output.</summary>
     public int FreeStacks => FreeSlots - Reserve - 1;
+    public bool Tight => FreeSlots > Reserve && (FreeSlots < LogSession.SellBelowFreeSlots || InventorySpace.NearLimit(FreeSlots, Reserve));
     public string? LimitReason(int stacks, long gil)
     {
         if (stacks > FreeStacks) return L("Planning fewer recipes together to keep enough bag space free.");

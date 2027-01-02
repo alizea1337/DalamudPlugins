@@ -1,0 +1,90 @@
+using System;
+using System.Linq;
+using Provenance.Modules.Logbook.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public partial class LogbookBatchSessionTests
+{
+    [Theory]
+    [InlineData(true, 8, 5)]
+    [InlineData(false, 8, 5)]
+    [InlineData(true, 13, 10)]
+    public void Tight_bags_pick_one_confirmed_room_maker_then_recheck_the_bags(bool sell, int free, int reserve)
+    {
+        var seller = new SaleVisit();
+        var worker = new Worker { Room = new(free, reserve, 10) };
+        worker.Facts[File.Id] = Needs([]) with { SpaceGain = 1 };
+        worker.Facts[Pick.Id] = Needs([]) with { SpaceGain = 2 };
+        var run = new LogSession(worker, [File, Saw, Pick], 5000, sales: seller);
+        Frames(run, Now, sell: sell, free: free);
+        Assert.Equal(0, seller.Visits);
+        Assert.Equal(Ids(Pick), Assert.Single(worker.Batches).Ids);
+        Assert.Equal(2, worker.ProbeCalls[Pick.Id]);
+        Assert.Equal(0, run.Added);
+        worker.Credit[Pick.Id] = worker.Finished = true;
+        worker.Room = new(25, reserve, 10);
+        Frames(run, Now.AddMinutes(1), sell: sell, free: 25);
+        Assert.Equal(0, seller.Visits);
+        Assert.Equal(1, run.Added);
+        Assert.Equal(Ids(File, Saw), worker.Batches.Last().Ids);
+    }
+
+    [Theory]
+    [InlineData("retainer")]
+    [InlineData("gil")]
+    [InlineData("scrip")]
+    [InlineData("gather")]
+    [InlineData("timed")]
+    [InlineData("blocked")]
+    [InlineData("no gain")]
+    [InlineData("stale")]
+    [InlineData("reserve")]
+    [InlineData("too many stacks")]
+    public void Space_detour_cannot_authorise_an_errand_or_bypass_a_stop(string kind)
+    {
+        var seller = new SaleVisit();
+        var free = kind == "reserve" ? 5 : 8;
+        var worker = new Worker { Room = new(free, 5, null) };
+        var ready = Needs([]) with { SpaceGain = 2 };
+        worker.Facts[Pick.Id] = kind switch
+        {
+            "retainer" => ready with { FromRetainers = true },
+            "gil" => ready with { Gil = 20 },
+            "scrip" => ready with { Scrips = true },
+            "gather" => Needs([Ore]) with { SpaceGain = 2 },
+            "timed" => Needs([], [TimedLog]) with { SpaceGain = 2 },
+            "blocked" => LogBatchFacts.BlockedBy("locked") with { SpaceGain = 2 },
+            "no gain" => Needs([]),
+            "too many stacks" => ready with { NewStackItems = new uint[] { 70, 71, 72 }.ToHashSet() },
+            _ => ready,
+        };
+        if (kind == "stale") worker.OnRecheck = Needs([Ore]);
+        var run = new LogSession(worker, [Pick, Saw], 5000, sales: seller);
+        Frames(run, Now, securityStop: kind == "reserve" ? "Bag reserve" : null, sell: true, free: free);
+        Assert.Empty(worker.Batches);
+        Assert.Equal(1, seller.Visits);
+        Assert.Equal(Ids(Saw, Pick), Assert.Single(seller.Asked).KeepFor);
+    }
+
+    [Fact]
+    public void A_due_timed_batch_and_its_materials_stay_ahead_of_a_recipe_that_could_free_space()
+    {
+        var seller = new SaleVisit();
+        var worker = new Worker { Room = new(7, 5, null) };
+        worker.Facts[Cane.Id] = Needs([], [TimedLog], stack: 900);
+        worker.Facts[File.Id] = Needs([Ore], stack: 901);
+        var run = new LogSession(worker, [Cane, File, Saw], 5000, sales: seller);
+        Frames(run, Now);
+        worker.HandBack = (Now.AddMinutes(61), [TimedLog]);
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(1));
+        worker.Facts[Saw.Id] = Needs([]) with { SpaceGain = 2 };
+        Frames(run, Now.AddMinutes(56), sell: true, free: 7);
+        worker.Finished = true;
+        Frames(run, Now.AddMinutes(57), sell: true, free: 7);
+        Assert.Contains(Cane.Id, worker.Batches.Last().Ids);
+        Assert.Equal(0, seller.Visits);
+    }
+}
