@@ -94,6 +94,15 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
     public (uint Territory, uint Group)? WaitingAt => !stopping && site.Timed && LogbookCharacter.Ready
         && !Scene.Busy && gatherer.WaitingAtEmptySite ? (site.Territory, site.BaseId) : null;
 
+    public TimeSpan OpeningLeft
+    {
+        get
+        {
+            var now = GameState.ScheduleNow;
+            return TimedNodeWindows.Closes(site.Mask, now) - now;
+        }
+    }
+
     public void DeferVisit()
     {
         gatherer.TimedWindows.RetryUnconfirmed(site.Territory, site.BaseId, site.Mask, GameState.ScheduleNow);

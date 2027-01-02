@@ -93,6 +93,8 @@ internal interface IGatheringLogWorker : ILogWorker
     LogEntry? ContinueAtNode(IEnumerable<LogEntry> candidates);
     /// <summary>Only set while idle at an empty timed spawn, with no interaction under way.</summary>
     (uint Territory, uint Group)? WaitingAt { get; }
+    /// <summary>The time until the opening this visit is for closes, also while it hasn't come yet.</summary>
+    TimeSpan OpeningLeft { get; }
     void DeferVisit();
 }
 

@@ -199,7 +199,8 @@ internal sealed unsafe class Gatherer
     /// <summary>A pinned visit is at rest with no node in sight or interaction under way.</summary>
     public bool WaitingAtEmptySite => visit != null && area == null && step == Step.Travel && travel.Current == Travel.State.Arrived
         && node is { Timed: true } timed && ObjectsReady(timed.TerritoryId) && !NodeUnderWay && !NodeWindowOpen
-        && (visit.OpensAt > GameState.ScheduleNow || timedLanding?.CanYield(DateTime.UtcNow) == true)
+        && TimedLanding.MayLeave(AirCheck.WindowAge(timed.Mask, GameState.ScheduleNow), timedLanding?.LandedFor(DateTime.UtcNow),
+            otherSpotsLeft: spotSearch.Remaining(SearchSpots(current!.Value.ItemId, timed), null).Any(s => s.Key != spot.Key), timed.OncePerWindow)
         && LiveNode(includeSkipped: true) == null;
     public bool Running => step is not (Step.Idle or Step.Paused);
     public bool OnNode => Services.Condition[ConditionFlag.Gathering];

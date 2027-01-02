@@ -94,17 +94,20 @@ internal sealed class TimedNodeWindows
         return DateTimeOffset.FromUnixTimeMilliseconds(close);
     }
 
+    /// <summary>When the opening under way closes, or the coming one while the node is away.</summary>
+    public static DateTimeOffset Closes(uint mask, DateTimeOffset now)
+    {
+        // Match Eorzea's millisecond clock.
+        if (Eorzea.UntilOpen(mask, now) is { } wait && wait > TimeSpan.Zero)
+            now = now.AddMilliseconds(Math.Round(wait.TotalMilliseconds));
+        return Closing(mask, now);
+    }
+
     private Sweep CurrentSweep(uint territory, uint group, uint mask, DateTimeOffset now)
     {
         var key = (territory, group, mask);
-        if (!sweeps.TryGetValue(key, out var sweep) || now >= sweep.Close)
-        {
-            // Logbook may travel before the opening. Count a failed approach against that window,
-            // even though UpFor would be zero right now. Match Eorzea's millisecond clock.
-            if (Eorzea.UntilOpen(mask, now) is { } wait && wait > TimeSpan.Zero)
-                now = now.AddMilliseconds(Math.Round(wait.TotalMilliseconds));
-            sweeps[key] = sweep = new(Closing(mask, now));
-        }
+        // Logbook may travel before the opening. Count a failed approach against that window.
+        if (!sweeps.TryGetValue(key, out var sweep) || now >= sweep.Close) sweeps[key] = sweep = new(Closes(mask, now));
         return sweep;
     }
 

@@ -47,6 +47,29 @@ public class AirCheckTests
         Assert.Equal(SpotArrival.Unreachable, Look(60, 2, false));
     }
 
+    [Theory]
+    // Before the opening nothing is missed, wherever the visit stands.
+    [InlineData(0, null, true, true, true)]
+    [InlineData(0, null, false, false, true)]
+    // The opening has come, but the visit hasn't looked yet, or the node may still be due.
+    [InlineData(40, null, false, false, false)]
+    [InlineData(5, 4, false, false, false)]
+    [InlineData(28, 28, false, false, false)]
+    [InlineData(40, 2, false, false, false)]
+    // The round's last spot, or not.
+    [InlineData(40, 4, false, false, true)]
+    [InlineData(40, 4, true, false, false)]
+    // Always up: no opening to wait for.
+    [InlineData(null, 4, false, false, true)]
+    // The sweep of a group that opens once ends its visit by itself.
+    [InlineData(40, 4, false, true, false)]
+    [InlineData(40, 4, true, true, false)]
+    public void Other_work_may_take_over_only_when_no_node_is_missed_by_it(int? windowAge, int? landedFor, bool otherSpotsLeft, bool opensOnce, bool leaves)
+    {
+        static TimeSpan? Seconds(int? s) => s is { } value ? TimeSpan.FromSeconds(value) : null;
+        Assert.Equal(leaves, TimedLanding.MayLeave(Seconds(windowAge), Seconds(landedFor), otherSpotsLeft, opensOnce));
+    }
+
     [Fact]
     public void AVisibleNodeIsPresentWhateverElseIsTrue()
     {

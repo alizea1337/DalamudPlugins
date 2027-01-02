@@ -1,5 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Logic.Timing;
 using Provenance.Modules.Logbook.Logic;
 using Xunit;
 
@@ -59,5 +64,85 @@ public partial class LogbookSessionTests
         Assert.Equal(usedUp, run.Paused);
         if (usedUp) Assert.Contains(NoLanding, run.Status);
         else Assert.Equal(Seven + Day * LogSession.TryLaterTimes, run.NextWindow);
+    }
+
+    [Theory]
+    [InlineData(-60, 525)] // on the way to the opening
+    [InlineData(0, 525)]
+    [InlineData(300, 525)]
+    [InlineData(525, 4725)]
+    public void A_detour_is_remembered_until_the_opening_the_visit_was_for_closes(int now, int closes)
+        => Assert.Equal(Seven.AddSeconds(closes), TimedNodeWindows.Closes(Rare.Mask, Seven.AddSeconds(now)));
+
+    /// <summary>Two rare groups of three spots, each in its own zone and open at the same hours, whose node never shows.</summary>
+    private sealed class EmptyGroupsWorker(double leg) : Worker, IGatheringLogWorker
+    {
+        private const double SpotLeg = 12;
+        private static readonly GatheringSpot[] Spots = [new(1, default), new(1, new Vector3(110, 0, 0)), new(1, new Vector3(220, 0, 0))];
+        private static readonly GatherPoint[] Groups = [new(1, 232, 139, 17, 50, true, 0x380, 0, 50, false, true), new(1, 3, 134, 16, 50, true, 0x380, 0, 50, false, true)];
+        private readonly TimedNodeWindows windows = new();
+        private GatherPoint? zone, group;
+        private GatheringSpot spot;
+        private TimedLanding? landing;
+        private DateTimeOffset arrives, opens;
+        public DateTimeOffset Clock;
+
+        private static GatherPoint Group(LogEntry entry) => Groups[entry == Orange ? 0 : 1];
+        private GatheringWindow Window(LogEntry entry)
+        {
+            var at = Group(entry);
+            return GatheringRoute.Pick([new(at.BaseId, at.TerritoryId, default, at == zone ? SpotLeg : leg, true, at.Mask)], Clock, windows: windows)!.Value;
+        }
+        LogOpportunity ILogWorker.Inspect(LogEntry entry, DateTimeOffset now) => Window(entry) is var w
+            ? new(w.Site.TravelSeconds, w.OpensAt, DepartsAt: w.DepartsAt, ClosesAt: w.ClosesAt, Site: (w.Site.Territory, w.Site.BaseId)) : default;
+        void ILogWorker.Begin(LogEntry entry, int startingGil)
+        {
+            base.Begin(entry, startingGil);
+            WindowClosed = false;
+            var window = Window(entry);
+            opens = window.OpensAt ?? Clock;
+            zone = group = Group(entry);
+            GoTo(windows.Remaining(group, Spots, default(Vector3), Clock)[0], window.Site.TravelSeconds);
+        }
+        private void GoTo(GatheringSpot next, double seconds) => (spot, landing, arrives) = (next, null, Clock.AddSeconds(seconds));
+        void ILogWorker.Tick()
+        {
+            if (Finished || Clock < arrives || Clock < opens) return;
+            if (windows.Wait(group!.TerritoryId, group.BaseId, group.Mask, Clock) != TimeSpan.Zero) { WindowClosed = Finished = true; return; }
+            landing ??= new(spot.At, Clock.UtcDateTime);
+            if (landing.Observe(Clock.UtcDateTime, 1, spot.At, true, false, AirCheck.WindowAge(group.Mask, Clock)) != SpotArrival.Empty) return;
+            windows.Arrival(group, spot, Clock, true, null, null);
+            if (windows.Remaining(group, Spots, spot.At, Clock) is [var next, ..]) { GoTo(next, SpotLeg); return; }
+            if (windows.FinishSweep(group, Clock).Closed) NoUseNow(this);
+            else WindowClosed = Finished = true;
+        }
+        public TimeSpan? RetryDelay => null;
+        public LogEntry? ContinueAtNode(IEnumerable<LogEntry> candidates) => null;
+        public (uint Territory, uint Group)? WaitingAt => !Finished && Clock >= arrives
+            && TimedLanding.MayLeave(AirCheck.WindowAge(group!.Mask, Clock), landing?.LandedFor(Clock.UtcDateTime),
+                windows.Remaining(group, Spots, null, Clock).Any(s => s != spot), group.OncePerWindow) ? (group.TerritoryId, group.BaseId) : null;
+        public TimeSpan OpeningLeft => TimedNodeWindows.Closes(group!.Mask, Clock) - Clock;
+        public void DeferVisit()
+        {
+            windows.RetryUnconfirmed(group!.TerritoryId, group.BaseId, group.Mask, Clock);
+            WindowClosed = Finished = true;
+        }
+    }
+
+    [Theory]
+    [InlineData(25)]
+    [InlineData(45)]
+    [InlineData(70)]
+    public void Two_groups_that_never_show_a_node_leave_their_entries_out_after_three_openings(int leg)
+    {
+        var worker = new EmptyGroupsWorker(leg) { InSections = true };
+        var run = InSections(worker, new SaleVisit { Available = false }, Orange, Timed);
+        var end = Seven + Day * (LogSession.TryLaterTimes - 1) + TimeSpan.FromSeconds(525);
+        for (worker.Clock = Seven.AddMinutes(-5); worker.Clock < end && !run.Paused; worker.Clock = worker.Clock.AddSeconds(0.5)) run.Tick(worker.Clock, 134);
+
+        Assert.True(run.Paused);
+        Assert.Contains(NoLanding, run.Status);
+        // A look round and a second one to be sure, in each opening.
+        Assert.All(new[] { Orange, Timed }, e => Assert.Equal(2 * LogSession.TryLaterTimes, worker.Starts.Count(s => s.Id == e.Id)));
     }
 }
