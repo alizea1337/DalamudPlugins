@@ -38,17 +38,21 @@ internal sealed record CompanyGearOrder(VendorPurchase Order, int Page, ulong Em
             && source is { Slot: >= 0 and < 64 } at && at.Page == Page && (EmptySlots & (1UL << at.Slot)) != 0;
 }
 
-internal enum GearPurchase { Buy, InChest, Unreadable }
+internal enum GearPurchase { Buy, InChest, InGearset, Unreadable }
 
 /// <summary>The copies of a requested piece in the Armoury Chest.</summary>
-/// <param name="Kept">Those that are never handed in (a gearset, materia, dye, glamour). Null: the gearsets or the chest can't be read.</param>
-internal readonly record struct ArmouryCopies(int Held, int? Kept)
+/// <param name="Kept">Those that are never handed in and that no shop sells (materia, dye, glamour, high quality in a gearset).
+/// Null: the gearsets or the chest can't be read.</param>
+/// <param name="PlainInGearset">A gearset holds the plain piece. The game knows a gearset's pieces by what they are, not by where they
+/// lie, so one fresh from the shop would belong to it as well and could never be handed in.</param>
+internal readonly record struct ArmouryCopies(int Held, int? Kept, bool PlainInGearset = false)
 {
     /// <summary>One could be handed in, or was bought before a restart: a reason not to buy another.</summary>
     public bool Blocks => Held > (Kept ?? 0);
 
     public GearPurchase Check(bool readable, bool boughtBefore)
-        => boughtBefore || Blocks ? GearPurchase.InChest : readable ? GearPurchase.Buy : GearPurchase.Unreadable;
+        => boughtBefore ? GearPurchase.InChest : PlainInGearset ? GearPurchase.InGearset : Blocks ? GearPurchase.InChest
+            : readable ? GearPurchase.Buy : GearPurchase.Unreadable;
 }
 
 /// <summary>Leave: nothing was moved, so the piece stays where it is. Stop: a move was asked for and is in doubt.</summary>
