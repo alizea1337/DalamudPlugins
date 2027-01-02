@@ -23,7 +23,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <item>The corners of a flight the mount is turned at standing (<see cref="AirSwing"/>; behaviour, also in exact mode): nothing moves.</item>
 /// </list>
 /// The way's time is estimated again when anything changed (the candidates keep the seconds they were scored with). Nothing
-/// here is searched for: only the chosen way is shaped, so the candidates were scored on their plain corners.
+/// here is searched for.
 /// </summary>
 internal static class HumanisingPass
 {
@@ -99,7 +99,8 @@ internal static class HumanisingPass
         }
         if (changed == null) return plan;
         // The legs' lengths changed: their times and the estimate with them. The candidate keeps the seconds it was scored with,
-        // so the log shows the choice as it was made (the shaped way's time is logged beside it).
+        // so the log shows a choice made by score as it was made (the shaped way's time is logged beside it); a choice among
+        // finished ways gives each candidate its finished seconds itself.
         return plan.Reestimated(changed, candidateFollows: false);
     }
 

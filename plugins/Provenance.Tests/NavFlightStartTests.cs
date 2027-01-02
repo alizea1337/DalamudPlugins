@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Provenance.Core.Logic.Nav;
 using Provenance.Core.Logic.Nav.Air;
 using Provenance.Core.Logic.Nav.Ground;
+using Provenance.Core.Logic.Nav.Links;
 using Provenance.Core.Logic.Nav.Maps;
 using Provenance.Core.Logic.Nav.Move;
 using Xunit;
@@ -112,6 +113,26 @@ public class NavFlightStartTests
         var maps = new BesideARock();
         maps.Solid.Add(new Box3(new Vector3(x, y, z), new Vector3(x2, y2, z2)));
         Assert.Null(Flown(maps).Ramp);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NoOtherStartLeadsIntoAZoneExitUnderTheFlight(bool ground)
+    {
+        // The exit lies ten yalms on, under the flight as planned.
+        var exit = new ZoneExit(1, 7, new TriggerRange(PieceShape.Box, Matrix4x4.CreateScale(1, 4, 2) * Matrix4x4.CreateTranslation(-10, 5, 0)), true) { Listed = true };
+        static bool Under(FlightStart s) => s.Leg.Points.Zip(s.Leg.Points.Skip(1)).Any(l => l.First.X >= -10 && l.Second.X < -10
+            && float.Lerp(l.First.Y, l.Second.Y, (l.First.X + 10) / (l.First.X - l.Second.X)) < 9);
+        IReadOnlyList<FlightStart> Starts(params ZoneExit[] exits)
+        {
+            var plan = TripPlanner.Plan(new BesideARock { Ground = ground }, Asked, CancellationToken.None, exits: exits).GetAwaiter().GetResult();
+            Assert.Null(plan.Failure);
+            Assert.Empty(plan.ExitsMet);
+            return plan.Legs[0].Starts;
+        }
+        Assert.Contains(Starts(), Under);
+        Assert.DoesNotContain(Starts(exit), Under);
     }
 
     [Fact]

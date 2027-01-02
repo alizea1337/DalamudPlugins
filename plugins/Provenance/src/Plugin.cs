@@ -659,7 +659,7 @@ public sealed class Plugin : IDalamudPlugin
                 return;
             case "off":
                 mover.Exact = false;
-                Services.Chat.Print("[Provenance] " + L("Exact mode off: trips from now on vary their routes again."));
+                Services.Chat.Print("[Provenance] " + L("Exact mode off: trips from now on vary where they end again."));
                 return;
             default:
                 Services.Chat.Print("[Provenance] " + (mover.Exact

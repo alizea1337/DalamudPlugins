@@ -178,17 +178,23 @@ public class NavSecondRouteTests
     {
         using var ground = Build(Pillar());
         var maps = new GroundMaps(ground) { AvoidIgnoresLine = true };
-        var sides = new HashSet<int>();
         for (var seed = 1; seed <= 30; seed++)
         {
             var plan = Plan(maps, OnFoot(West, East), new TripVariation(seed));
-            Assert.Contains(plan.Candidates, c => c.Kind == RouteKind.SecondGround);
+            var second = Assert.Single(plan.Candidates, c => c.Kind == RouteKind.SecondGround);
             var way = Way(plan);
             Assert.True(ground.GroundPathClear(way), $"seed {seed}: {string.Join(" ", way)}");
             Assert.True(TripPlanner.GetsThere(way[^1], East, 1f));
-            sides.Add(Side(way));
+            // The way over the via point goes round the other side of the pillar.
+            var plainWay = Way(Assert.Single(plan.Considered, w => w.Kind == RouteKind.Ground).Plan);
+            var secondWay = Way(Assert.Single(plan.Considered, w => w.Kind == RouteKind.SecondGround).Plan);
+            Assert.True(ground.GroundPathClear(secondWay), $"seed {seed}: {string.Join(" ", secondWay)}");
+            Assert.Equal(-Side(plainWay), Side(secondWay));
+            // It turns at the via point: finished like the other, but not drawn beside a walk with no corner at all.
+            Assert.Equal(1, second.Shape!.Value.Corners);
+            var plain = Assert.Single(plan.Candidates, c => c.Kind == RouteKind.Ground);
+            if (plain.Shape!.Value.Corners == 0) Assert.Equal(RouteKind.Ground, plan.Kind);
         }
-        Assert.Equal(new HashSet<int> { 1, -1 }, sides);
     }
 
     [Fact]

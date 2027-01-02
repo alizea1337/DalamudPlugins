@@ -146,7 +146,7 @@ public sealed partial class Trip
     /// <summary>A trip worked out again this many times in a row for a walk leg in the air ends: the ways keep coming back on the ground.</summary>
     private const int WalkInAirReplans = 3;
     /// <summary>A corner sharper than this, on foot, earns a short pause.</summary>
-    private const float SharpCorner = 100f * MathF.PI / 180f;
+    internal const float SharpCorner = 100f * MathF.PI / 180f;
     private const double PauseShortest = 0.15, PauseLongest = 0.4;
     /// <summary>A ridden corner turned standing ends once the character really faces this close to the way on.</summary>
     private const float RiddenFacing = 8f * MathF.PI / 180f;
