@@ -620,7 +620,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             {
                 if (TryLandingOnSpot(spot, "ended on other ground")) return;
                 Done(VistaDive.UnderWater(spot.Id)
-                    ? L($"{spot.Name} is under water, and Provenance couldn't dive to it. Dive down yourself and use {spot.Emote}.")
+                    ? L($"{spot.Name} is under water, and Provenance didn't get down to it. Dive down yourself and use {spot.Emote}.")
                     : L($"{spot.Name} stands on a ledge Provenance's ground map doesn't have. Get onto it yourself and use {spot.Emote}."), true);
                 return;
             }
