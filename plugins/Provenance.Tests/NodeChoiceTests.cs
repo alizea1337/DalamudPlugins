@@ -48,6 +48,19 @@ public class NodeChoiceTests
     }
 
     [Fact]
+    public void A_discovery_hint_only_breaks_ties_at_an_eligible_point()
+    {
+        GatherPoint Point(uint id) => new(id, 1, 134, 16, 5, false, 0, 0, 0, false);
+        var target = new GatherTarget(10, Supply.Gather, 1, 1);
+        var pick = NodeChoice.Pick([(target, Point(1), 0), (target, Point(2), 0)], preferredPoint: 2);
+        Assert.Equal(2u, pick?.Point.PointId);
+        Assert.Equal(2, pick!.Value.Shared[2]);
+        var missing = NodeChoice.Pick([(target, Point(1), 0)], preferredPoint: 2);
+        Assert.False(missing!.Value.Shared.ContainsKey(2));
+        Assert.Equal(1u, NodeChoice.Pick([(target, Point(1), 0), (target, Point(2), 1)], preferredPoint: 2)?.Point.PointId);
+    }
+
+    [Fact]
     public void The_three_material_point_beats_a_sibling_with_only_two()
     {
         GatherPoint Point(uint id) => new(id, 1, 134, 16, 5, false, 0, 0, 0, false);
@@ -87,6 +100,14 @@ public class NodeChoiceTests
                     < NodeChoice.Score(timed: false, teleportCost: 0, inView: null, sameJob: false));
         // A gil of teleport cost still counts for more than changing job.
         Assert.True(NodeChoice.Score(false, 0, null, sameJob: false) < NodeChoice.Score(false, 1, null, sameJob: true));
+    }
+
+    [Fact]
+    public void Opening_exactly_at_the_boundary_is_already_too_late_for_this_node()
+    {
+        var left = System.TimeSpan.FromSeconds(NodeChoice.OpeningSeconds);
+        Assert.True(NodeChoice.ClosesFirst(left, teleport: false, yalms: 0));
+        Assert.False(NodeChoice.ClosesFirst(left.Add(System.TimeSpan.FromTicks(1)), teleport: false, yalms: 0));
     }
 
     [Fact]

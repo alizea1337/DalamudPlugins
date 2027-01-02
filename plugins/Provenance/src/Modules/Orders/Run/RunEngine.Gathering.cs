@@ -4,6 +4,7 @@ using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Scrips;
@@ -433,7 +434,7 @@ internal sealed partial class RunEngine
             // Both qualities share the count; an HQ result or a by-catch fish may still open a stack of its own.
             var hq = GameState.BagCount(id, true);
             var fits = orderSpace.Active && wait != null && left > 0
-                && OrderSpace.WindowFits(left, new(GameState.BagCount(id, false) + hq, hq, StackLimit(id)), free, MinFreeSlots,
+                && InventorySpace.WindowFits(left, new(GameState.BagCount(id, false) + hq, hq, Core.Data.Stock.StackLimit(id)), free, MinFreeSlots,
                     (MayComeHq(id) ? 1 : 0) + (fish ? 1 : 0));
             return new(id, fish ? Supply.Fish : timed ? Supply.GatherTimed : Supply.Gather,
                 left, timed ? catalog.TimedMask(id) : 0, wait, fits, Resting: !timed && !fish && Gather.Resting(id));

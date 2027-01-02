@@ -1,7 +1,11 @@
 using System;
+using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Crafting;
+using Provenance.Core.Logic.Planning;
 
 namespace Provenance.Modules.Orders.Logic;
+
+internal enum RecipeDispatch { Source, Craft, HandBack }
 
 internal enum ProductionAction
 {
@@ -12,6 +16,13 @@ internal enum ProductionAction
 /// <summary>An expedition yields after its current synthesis, fishing wind-down, purchase, fight against an attacker or post-hunt combat check.</summary>
 internal sealed class RecipeProductionGuard
 {
+    /// <summary>A quality check can take several frames. A direct craft never starts a new material errand.</summary>
+    public static RecipeDispatch AfterQuality(Func<RecipeInfo?, bool>? check, RecipeStock? stock, Plan plan, bool scrips)
+    {
+        if (check == null) return RecipeDispatch.Source;
+        return check(stock?.DirectCraft(plan, scrips)) ? RecipeDispatch.Craft : RecipeDispatch.HandBack;
+    }
+
     private static readonly TimeSpan StopLimit = TimeSpan.FromMinutes(2);
     private DateTime? stopBy;
     private DateTime? sceneSince;

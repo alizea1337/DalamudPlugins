@@ -120,6 +120,58 @@ public sealed class GatheringLogTests
     }
 
     [Fact]
+    public void Trip_estimates_skip_unreachable_windows_without_changing_a_visit_already_under_way()
+    {
+        var windows = new TimedNodeWindows();
+        var now = DateTimeOffset.UnixEpoch.AddSeconds(169);
+        var site = new TimedNodeSite(139, 232, 1, [Vector3.Zero], []);
+        Assert.Equal(TimeSpan.Zero, windows.TripWait(site, now, 139, Vector3.Zero));
+        Assert.Equal(TimeSpan.FromSeconds(4031), windows.TripWait(site, now, 138, Vector3.Zero));
+        Assert.Equal(TimeSpan.Zero, windows.Wait(139, 232, 1, now));
+        windows.RetryUnconfirmed(139, 232, 1, now);
+        Assert.Equal(TimeSpan.FromSeconds(4031), windows.TripWait(site, now, 139, Vector3.Zero));
+        Assert.Equal(now.AddSeconds(30), windows.DeferredUntil(139, 232, 1));
+        Assert.Null(windows.TripWait(new(139, 232, 0, [], []), now, 139, Vector3.Zero));
+    }
+
+    [Fact]
+    public void A_new_trip_skips_a_missed_window_but_respects_arrival_and_an_authorised_early_departure()
+    {
+        var windows = new TimedNodeWindows();
+        var now = DateTimeOffset.UnixEpoch.AddSeconds(172);
+        var site = new TimedNodeSite(139, 232, 1, [Vector3.Zero], []);
+        Assert.Equal(TimeSpan.FromSeconds(4028), windows.TripWait(site, now, 139, Vector3.Zero));
+        Assert.Equal(TimeSpan.Zero, windows.TripWait(site, now, 139, Vector3.Zero, onVisit: true));
+        windows.RetryUnconfirmed(139, 232, 1, now);
+        Assert.Equal(TimeSpan.FromSeconds(4028), windows.TripWait(site, now, 139, Vector3.Zero, onVisit: true));
+        Assert.Equal(TimeSpan.FromSeconds(4028), windows.TripWait(site, now, 139, Vector3.Zero, opensAhead: now.AddSeconds(1)));
+        var before = now.AddSeconds(4000);
+        Assert.Equal(TimeSpan.FromSeconds(28), windows.TripWait(site, before, 138, Vector3.Zero));
+        Assert.Equal(TimeSpan.Zero, windows.TripWait(site, before, 138, Vector3.Zero, opensAhead: before.AddSeconds(28)));
+        Assert.Equal(TimeSpan.FromSeconds(28), windows.TripWait(site, before, 138, Vector3.Zero, opensAhead: before));
+    }
+
+    [Fact]
+    public void Trip_windows_allow_the_fastest_approach_to_any_spawn_and_follow_the_current_position()
+    {
+        var windows = new TimedNodeWindows();
+        var now = DateTimeOffset.UnixEpoch.AddSeconds(150); // 25 seconds left.
+        var later = TimeSpan.FromSeconds(4050);
+        Vector3[] spawns = [new(1_500, 60, 0), new(1_000, 30, 0)];
+        var remote = new TimedNodeSite(139, 232, 1, spawns, [Vector3.Zero]);
+        Assert.Equal(later, windows.TripWait(remote, now, 138, new Vector3(1_500, 60, 0)));
+        Assert.Equal(later, windows.TripWait(remote, now, 139, Vector3.Zero));
+        Assert.Equal(TimeSpan.Zero, windows.TripWait(remote, now, 139, new Vector3(990, 0, 0)));
+        Assert.Equal(TimeSpan.Zero, windows.TripWait(remote, now, 139, null));
+        var near = new TimedNodeSite(139, 232, 1, spawns, [Vector3.Zero, new Vector3(1_002, -30, 0)]);
+        Assert.Equal(TimeSpan.Zero, windows.TripWait(near, now, 138, Vector3.Zero));
+        Assert.Equal(TimeSpan.Zero, windows.TripWait(near, now, 139, Vector3.Zero));
+        var uncertain = new TimedNodeSite(139, 232, 1, spawns, [Vector3.Zero, null]);
+        Assert.Equal(TimeSpan.Zero, windows.TripWait(uncertain, now, 138, Vector3.Zero));
+        Assert.Equal(TimeSpan.Zero, windows.Wait(139, 232, 1, now));
+    }
+
+    [Fact]
     public void A_late_confirmation_needs_enough_time_to_open_the_node()
     {
         var site = new GatheringSite(683, 816, Vector3.Zero, 3, true, 1);

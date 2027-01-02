@@ -1,8 +1,27 @@
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Inventory;
 
 namespace Provenance.Core.Logic.Planning;
+
+/// <summary>Permission for one direct synthesis intended to make room. A withdrawn batch must hand back control.</summary>
+internal sealed class SpaceCraft(uint recipeId)
+{
+    public bool Withdrawn { get; private set; }
+
+    /// <summary>A late shortage withdraws only an optional space detour. Strict HQ failures stay with the crafter.</summary>
+    public static bool ReturnOnShortage(bool requireHq, System.Func<RecipeInfo?, bool>? check)
+        => !requireHq && check?.Invoke(null) == false;
+
+    public bool Check(RecipeInfo? recipe, RecipeStock? stock, BagSpace space)
+    {
+        if (!Withdrawn && recipe != null && recipe.RecipeId == recipeId
+            && stock?.SpaceGain(recipe, space) > 0) return true;
+        Withdrawn = true;
+        return false;
+    }
+}
 
 /// <summary>Stock for one Crafting Log batch. Only ordinary bag items and planned withdrawals can
 /// reach a synthesis. After the retainer visit only items actually in the bags count.</summary>
@@ -83,6 +102,26 @@ internal sealed class RecipeStock
         if (afterRetainers) withdrawals = null;
         Available = Count();
         return Available;
+    }
+
+    /// <summary>One direct result, with no intermediate crafts, purchases, other errands or withdrawals.</summary>
+    public RecipeInfo? DirectCraft(Plan plan, bool scrips)
+        => !scrips && plan.CraftSteps is [{ Crafts: 1 } step] && plan.Missing.Count == 0
+            && !plan.Lines.Any(l => l.Remaining > 0 && l.Supply != Supply.Craft || ToWithdraw(l) > 0)
+            ? step.Recipe : null;
+
+    /// <summary>Only a fresh bag snapshot can promise space. Never count stock at a bell or assume which quality is reserved.</summary>
+    public int SpaceGain(RecipeInfo recipe, BagSpace space)
+    {
+        if (bagsHq == null || recipe.Ingredients.Any(i => OnHand(i.ItemId) != Bags.GetValueOrDefault(i.ItemId))) return 0;
+        MaterialStack Stack(uint id)
+        {
+            var total = Bags.GetValueOrDefault(id);
+            var high = bagsHq.GetValueOrDefault(id);
+            var limit = id == recipe.ItemId ? space.Limit(id) : space.InputLimit(id);
+            return high >= 0 && high <= total ? new(total, high, limit) : default;
+        }
+        return InventorySpace.Gain(recipe, space.Free, space.Reserve, Stack);
     }
 
     private IReadOnlyDictionary<uint, int> Count()

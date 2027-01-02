@@ -5,6 +5,7 @@ using Lumina.Excel.Sheets;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Run;
 using Provenance.Modules.Orders.Logic;
 using static Provenance.Core.Logic.Text.Loc;
@@ -31,7 +32,7 @@ internal sealed partial class RunEngine
     {
         if (!orderSpace.Active)
         {
-            if (hosted || scripPhase || !OrderSpace.NearLimit(free, MinFreeSlots) || !craftQueueBuilt || !CraftingLeft()
+            if (hosted || scripPhase || !InventorySpace.NearLimit(free, MinFreeSlots) || !craftQueueBuilt || !CraftingLeft()
                 || tripSpot != null || switchingTo != null || LandWorkInProgress || Fish.UpkeepBusy
                 || worker == Worker.Land && busy || GameState.AreaLoads.Loading || InDuty) return false;
             // A slot taken since the last look (a by-catch, a new stack) is looked at at once.
@@ -48,9 +49,10 @@ internal sealed partial class RunEngine
             int HeldHq(uint id) => Math.Min(holds.Held(id, true), hq.GetValueOrDefault(id));
             var outstanding = Targets.Select(t => (Target: t, Left: Left(t))).Where(x => x.Left > 0).ToList();
             var gatheringMore = outstanding.Select(x => x.Target.ItemId).ToHashSet();
-            OrderStack Stack(uint id) => new(bags.GetValueOrDefault(id), hq.GetValueOrDefault(id), StackLimit(id),
+            var space = Stock.Space(free, MinFreeSlots);
+            MaterialStack Stack(uint id) => new(bags.GetValueOrDefault(id), hq.GetValueOrDefault(id), space.InputLimit(id),
                 Crafter.ReservedHq(id), gatheringMore.Contains(id), HeldNq(id), HeldHq(id));
-            if (!outstanding.Any(x => OrderSpace.NeedsSlot(x.Target, x.Left, Stack(x.Target.ItemId)))) return false;
+            if (!outstanding.Any(x => InventorySpace.NeedsSlot(x.Target, x.Left, Stack(x.Target.ItemId)))) return false;
             var progress = GatherTargets.Progress(Targets, Left);
             if (!orderSpace.TryStart(Crafter.RemainingBatches(), free, MinFreeSlots, progress.Got, Stack)) return false;
         }
@@ -80,17 +82,16 @@ internal sealed partial class RunEngine
 
     private static bool MayComeHq(uint id) => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(id) is { CanBeHq: true };
 
-    private static int StackLimit(uint id)
-        => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(id) is { IsCollectable: false } row ? (int)row.StackSize : 0;
-
     // Called again just before each synthesis. The previous output might have used a new HQ stack.
     private bool MayCraftForSpace(RecipeInfo recipe)
     {
         if (!orderSpace.Active) return true;
         if (!orderSpace.Allows(recipe)) return false;
+        var space = Stock.Space(Stock.FreeSlots(), MinFreeSlots);
+        if (recipe.Ingredients.Any(i => space.InputLimit(i.ItemId) <= 0)) return false;
         var id = recipe.ItemId;
         var hq = GameState.BagCount(id, true);
-        var output = new OrderStack(GameState.BagCount(id, false) + hq, hq, StackLimit(id));
-        return OrderSpace.OutputFits(recipe, output, Stock.FreeSlots(), MinFreeSlots);
+        var output = new MaterialStack(GameState.BagCount(id, false) + hq, hq, Stock.StackLimit(id));
+        return InventorySpace.OutputFits(recipe, output, space.Free, space.Reserve);
     }
 }

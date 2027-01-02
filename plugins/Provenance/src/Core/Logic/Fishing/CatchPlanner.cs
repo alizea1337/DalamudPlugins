@@ -30,6 +30,8 @@ internal interface ICatchStrategy
 {
     CatchPlan Plan(CatchRequest request);
     RodMove Next(CatchPlan plan, RodSnapshot rod);
+    /// <summary>Final permission just before each delayed hook attempt, including a retry.</summary>
+    bool CanHook(CatchPlan plan, uint fish) => true;
 }
 
 /// <summary>

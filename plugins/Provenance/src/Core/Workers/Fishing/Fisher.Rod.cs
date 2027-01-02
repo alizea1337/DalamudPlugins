@@ -37,6 +37,10 @@ internal sealed unsafe partial class Fisher
     private WorkerLanding landing;
     private DateTime lastJiggle;
     private DateTime nextCheck;
+    /// <summary>The trip under way goes straight to the stand (<see cref="StandTrips.Straight"/>).</summary>
+    private bool straightTrip;
+    /// <summary>The hole a straight trip couldn't reach: its stands get ordinary trips from then on.</summary>
+    private uint ordinaryHole;
     private bool standLearned;
     /// <summary>Asked the angler to stop after this catch for a fish whose window needs the fisher now.</summary>
     private bool switching;
@@ -59,6 +63,8 @@ internal sealed unsafe partial class Fisher
 
     private void ResetRod()
     {
+        LimitStandTravel(false);
+        ordinaryHole = 0;
         failedStands.Clear();
         unbuyable.Clear();
         buyFails.Clear();
@@ -223,11 +229,23 @@ internal sealed unsafe partial class Fisher
 
     // ------------------------------------------------------------------ the place to stand
 
+    private bool CanReuseStand(uint spotId)
+        => standKey is { } key && key.Spot == spotId && !failedStands.Contains(key);
+
     /// <summary>Picks a place to stand at the spot (the one in use when it still works) and travels there.</summary>
     private void StartStand(IGameObject me)
     {
         if (spot is not { } s || fish == null) { Go(Step.Choose); return; }
-        if (standKey is { } k && k.Spot == s.Id && !failedStands.Contains(k)) { TravelToStand(s); return; }
+        if (SharedTrip)
+        {
+            // Gear, bait, a failed stand or a wary relocation can all change the cheaper choice.
+            if (GameState.BagCount(bait) <= 0) { Go(Step.Bait); return; }
+            var pick = Ranked(fresh: true, departing: true).FirstOrDefault();
+            if (pick == null || pick.Target.ItemId != current?.ItemId) { Go(Step.Choose); return; }
+            SetTarget(pick, keepBait: true);
+            s = pick.Spot;
+        }
+        if (CanReuseStand(s.Id)) { TravelToStand(s); return; }
         var stands = Data.StandsFor(s.Id);
         var positions = stands.Select(x => new Vector3(x.X, x.Y, x.Z)).ToList();
         // In the zone: the nearest stand. From elsewhere: the one nearest the aetheryte the teleport lands at
@@ -256,14 +274,23 @@ internal sealed unsafe partial class Fisher
         standKey = Key(s.Id, standPos);
     }
 
+    private void LimitStandTravel(bool straight)
+    {
+        straightTrip = straight;
+        travel.AllowInZoneTeleport = !straight;
+        travel.NoPaidLinks = straight;
+    }
+
     private void TravelToStand(FishingSpotInfo s)
     {
         standWalks = faceTries = jiggles = 0;
         landing = default;
         lastJiggle = default;
         var target = standPos;
+        LimitStandTravel(StandTrips.Straight(SharedTrip, s.TerritoryId == Services.ClientState.TerritoryType, ordinaryHole == s.Id));
         // The exact point: the stand's height decides between a pier and the beach under it.
-        travel.GoTo(SpotName(s), s.TerritoryId, Xz(target), SpotStands.StandRange, () => target);
+        travel.GoTo(SpotName(s), s.TerritoryId, Xz(target), SpotStands.StandRange, () => target,
+            useAethernet: !straightTrip);
         nextCheck = DateTime.UtcNow.AddSeconds(5);
         Go(Step.Travel);
     }
@@ -276,12 +303,32 @@ internal sealed unsafe partial class Fisher
         {
             if (travel.TicketFailure is { } ticket) { Fail(ticket); return; }
             var why = travel.Failure ?? L("the way there failed");
-            if (Services.ClientState.TerritoryType != spot!.TerritoryId)
+            var sameZone = Services.ClientState.TerritoryType == spot!.TerritoryId;
+            if (!sameZone && straightTrip)
+            {
+                // It set off inside the zone and ran out of it over a zone line: choose again from here, the hole isn't to blame.
+                log(L($"Couldn't get to {SpotLabel(spot)}: {why} Choosing again."), false);
+                travel.Cancel();
+                Navigator.Stop();
+                standKey = null;
+                Go(Step.Choose);
+                return;
+            }
+            if (!sameZone)
             {
                 // Not even in the zone (the teleport failed): another stand won't help.
                 var broken = Rest(spot, L("couldn't get there"), broken: true);
                 log(L($"Couldn't get to {SpotLabel(spot)}: {why.TrimEnd('.')}; {AfterRest(broken)}."), true);
                 Go(Step.Choose, 2);
+                return;
+            }
+            if (StandTrips.TryOrdinary(straightTrip, sameZone))
+            {
+                log(L($"No direct way to {SpotName(spot)}: {why.TrimEnd('.')}. Trying again, teleports and ferries allowed."), false);
+                ordinaryHole = spot.Id;
+                travel.Cancel();
+                Navigator.Stop();
+                TravelToStand(spot);
                 return;
             }
             StandFailed(L($"Couldn't get to the place to stand at {SpotName(spot)}: {why}"));
@@ -451,6 +498,7 @@ internal sealed unsafe partial class Fisher
         {
             // The fish living here let the angler tell a missing predator apart and hook a tug only the target has.
             SpotFish = Data.FishAt(s.Id),
+            Strategy = rodCompanions?.At(fish!, s.Id, bait),
             // A predator whose own bait isn't in the bags may be fished with Versatile Lure only when the setting allows it.
             FallbackBait = CanSubstituteBait ? FishAccess.VersatileLure : 0,
             Ownership = ProtectManualGear ? gear : null,
@@ -613,6 +661,7 @@ internal sealed unsafe partial class Fisher
                 return;
             }
             var at = Teleporter.Position(leaveTo.AetheryteId) ?? Vector3.Zero;
+            LimitStandTravel(false);
             travel.GoTo(leaveTo.Name, leaveTo.TerritoryId, Xz(at), 1000f, null);
         }
         travel.Tick();

@@ -9,7 +9,6 @@ using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
-using Provenance.Core.Logic.Timing;
 using Provenance.Core.Workers.Gathering;
 using Provenance.Modules.Logbook.Data;
 using Provenance.Modules.Logbook.Game;
@@ -131,18 +130,15 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         }
         var at = GameState.ScheduleNow;
         var (trip, point) = survey.Inspect(entry, at);
-        // LogSession's limits, retries and departure countdowns all run on the local clock.
-        return trip with
+        return GatheringRoute.LocalTime(trip, at, now) with
         {
             Site = point is { } p ? (p.Territory, p.BaseId) : null,
-            OpensAt = ScheduleClock.Translate(trip.OpensAt, at, now),
-            DepartsAt = ScheduleClock.Translate(trip.DepartsAt, at, now),
-            ArrivesAt = ScheduleClock.Translate(trip.ArrivesAt, at, now),
-            ClosesAt = ScheduleClock.Translate(trip.ClosesAt, at, now),
         };
     }
 
-    public void Begin(LogEntry entry, int startingGil)
+    public void Begin(LogEntry entry, int startingGil) => BeginVisit(entry, startingGil, 0);
+
+    public void BeginVisit(LogEntry entry, int startingGil, uint preferredPoint)
     {
         pendingFailure = null;
         RetryDelay = null;
@@ -171,7 +167,8 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         nextCheck = default;
         var target = new GatherTarget(discovery.NodeItemId, site.Timed ? Supply.GatherTimed : Supply.Gather, 1, 1);
         gatherer.Begin([target], _ => Recorded(entry) == false ? 1 : 0, () => NoCollectables,
-            visit: new GatherVisit(site.BaseId, site.Territory, site.Position, discovery.NodeItemId != entry.ItemId, opportunity.OpensAt));
+            visit: new GatherVisit(site.BaseId, site.Territory, site.Position, discovery.NodeItemId != entry.ItemId, opportunity.OpensAt,
+                site.JobId, site.Point == preferredPoint ? preferredPoint : 0));
         Finished = false;
     }
 

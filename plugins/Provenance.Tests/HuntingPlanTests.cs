@@ -13,6 +13,16 @@ public class HuntingPlanTests
     private static readonly HuntingArea Fate = new("Fate", HuntingPlace.Fate, 140, new Vector2(1, 1), 5);
 
     [Fact]
+    public void The_nearer_eligible_field_wins_within_the_same_zone()
+    {
+        var close = Field with { Position = new Vector2(90, 90) };
+        var high = High with { Territory = Field.Territory, Position = new Vector2(99, 99) };
+        var target = Target(10, Field, high, close, Duty, Fate);
+        Assert.Same(close, HuntingPlan.Area(target, 1, 20, _ => true, 140, new Vector2(100, 100)));
+        Assert.Same(Field, HuntingPlan.Area(target, 1, 20, _ => true, 140, Vector2.Zero));
+    }
+
+    [Fact]
     public void Only_targets_in_a_field_the_job_can_hunt_are_taken()
     {
         var open = new[]

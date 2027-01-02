@@ -145,15 +145,15 @@ internal sealed partial class RunEngine
             else Start();
         }
 
-        public void Begin(IReadOnlyList<RecipeInfo> recipes, bool handBackForWindows, bool strictPlace)
+        public void Begin(IReadOnlyList<RecipeInfo> recipes, bool handBackForWindows, bool strictPlace, SpaceCraft? space = null)
         {
             if (!Reset(isBatch: true, handBackForWindows, strictPlace)) return;
             // Others of the batch may be ready to craft while a node that was given up can't be tried again yet.
             run.Gather.LeaveRatherThanRetry |= recipes.Count > 1;
-            StartBatch(recipes);
+            StartBatch(recipes, space);
         }
 
-        private void StartBatch(IReadOnlyList<RecipeInfo> recipes)
+        private void StartBatch(IReadOnlyList<RecipeInfo> recipes, SpaceCraft? space = null)
         {
             if (Stock.ForRecipes(core.Config, StartingBags) is not { } stock)
             {
@@ -162,7 +162,20 @@ internal sealed partial class RunEngine
                 return;
             }
             Failure = ApplyBatch(PlanBlame.Settle(recipes, PrepareBatch(stock)));
-            if (Failure == null) Start();
+            if (Failure != null) return;
+            if (space != null)
+            {
+                var direct = recipes.Count == 1 ? stock.DirectCraft(plans.Plan, plans.ScripTasks.Count != 0) : null;
+                if (!space.Check(direct, stock, Stock.Space(Stock.FreeSlots(), core.Config.Security.MinFreeSlots))) return;
+                run.Crafter.CanStartForSpace = recipe =>
+                {
+                    var fresh = Stock.ForRecipes(core.Config, StartingBags);
+                    var current = fresh?.DirectCraft(plans.Plan, plans.ScripTasks.Count != 0);
+                    return space.Check(current?.RecipeId == recipe?.RecipeId ? recipe : null, fresh,
+                        Stock.Space(Stock.FreeSlots(), core.Config.Security.MinFreeSlots));
+                };
+            }
+            Start();
         }
 
         /// <param name="noScripRound">
@@ -450,6 +463,7 @@ internal sealed partial class RunEngine
             if (pendingStart)
             {
                 pendingStart = false;
+                if (run.Crafter.CanStartForSpace?.Invoke(kept[0]) == false) { Finished = true; return; }
                 Failure = run.TryStart();
                 if (Failure != null) Finished = true;
                 else CheckEnd();
@@ -595,6 +609,7 @@ internal sealed partial class RunEngine
                 NeedsReview = true;
             }
             pendingStart = false;
+            run.Crafter.CanStartForSpace = null;
             departure = null;
             failedAtNode = null;
             Finished = true;

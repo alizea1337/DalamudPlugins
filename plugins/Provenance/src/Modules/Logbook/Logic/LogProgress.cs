@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
+using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 
 namespace Provenance.Modules.Logbook.Logic;
@@ -52,7 +55,7 @@ internal sealed class LogScan(IReadOnlyList<LogEntry> entries)
 /// <param name="RetryAt">Every place that could do has to rest: when the first can be tried again.</param>
 internal readonly record struct LogOpportunity(double TravelCost = 0, DateTimeOffset? OpensAt = null,
     string? Blocked = null, DateTimeOffset? DepartsAt = null, DateTimeOffset? ArrivesAt = null, DateTimeOffset? ClosesAt = null,
-    DateTimeOffset? RetryAt = null, (uint Territory, uint Group)? Site = null);
+    DateTimeOffset? RetryAt = null, (uint Territory, uint Group)? Site = null, DiscoveryStop? Land = null, RodOptions? Rod = null);
 
 /// <summary>A worker can finish its physical action before the game publishes completion of the log entry.</summary>
 internal interface ILogWorker
@@ -66,7 +69,7 @@ internal interface ILogWorker
     string? Failure { get; }
     /// <summary>A player-picked target ends at its destination or final count. Nothing else is queued.</summary>
     bool SingleTarget => false;
-    /// <summary>The log is worked through ten levels at a time (<see cref="LogSection"/>), with a sale of what is left over after each.</summary>
+    /// <summary>Track levels in groups of ten (<see cref="LogSection"/>) for progress and sales. A gathering route can span several groups.</summary>
     bool InSections => false;
     /// <summary>A completed Hunting Log entry stays credited while fighting off further attackers.</summary>
     bool TrackKillCredit => false;
@@ -84,11 +87,29 @@ internal interface ILogWorker
     void Cancel();
 }
 
+/// <summary>A whole-book hunt can compare a small tour between fights.</summary>
+internal interface ITourLogWorker : ILogWorker
+{
+    Vector3? Position { get; }
+    VisitTour? Compare(IReadOnlyList<LogEntry> entries, Vector3 start, DateTime now);
+}
+
+/// <summary>The lead owns the rod trip. Its companions can only add matching bites.</summary>
+internal interface IFishingLogWorker : ILogWorker
+{
+    /// <summary>Free bag slots after the reserve and one slot for the lead.</summary>
+    int CompanionSlots { get; }
+    void BeginVisit(LogEntry lead, int startingGil, RodMatch rod, IReadOnlyList<LogEntry> companions);
+    bool Landed(LogEntry companion);
+}
+
 /// <summary>Land gathering can use a short opening across level brackets and visit a closed node early when idle.</summary>
 internal interface IGatheringLogWorker : ILogWorker
 {
     /// <summary>How long the entry rests after a failure worth another try; null for the usual rest (<see cref="GatheringSite.AfterFailure"/>).</summary>
     TimeSpan? RetryDelay { get; }
+    /// <summary>A sibling point may also offer a second discovery. Only the live node can confirm its slot.</summary>
+    void BeginVisit(LogEntry entry, int startingGil, uint preferredPoint);
     /// <summary>After a confirmed discovery, take another eligible entry at this same open window, if possible.</summary>
     LogEntry? ContinueAtNode(IEnumerable<LogEntry> candidates);
     /// <summary>Only set while idle at an empty timed spawn, with no interaction under way.</summary>
@@ -116,7 +137,8 @@ internal interface ILogBatchWorker : ILogWorker
     /// <summary>Recheck the chosen group with stock and intermediate yields shared across the recipes.</summary>
     LogBatchFacts ProbeTogether(IReadOnlyList<LogEntry> entries);
     /// <param name="handBack">End the run (without a problem) when only closed timed nodes are left for long.</param>
-    void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack);
+    /// <param name="space">A single direct craft chosen to free a slot. Check it again before each synthesis attempt.</param>
+    void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack, SpaceCraft? space = null);
     /// <summary>Entries of the last batch left out (entry id → why).</summary>
     IReadOnlyDictionary<uint, string> LeftOut { get; }
     /// <summary>

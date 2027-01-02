@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Crafting;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
@@ -23,7 +25,7 @@ public class OrderSpaceTests
         var stock = new GatherStock(id => bags.GetValueOrDefault(id));
         GatherTarget[] targets = [new(44034, Supply.Gather, 134, 134), new(44071, Supply.Gather, 134, 134),
             new(13, Supply.Gather, 536, 536), new(44040, Supply.Gather, 200, 200)];
-        var crafts = OrderSpace.Batch(Water, 67, 5, 2, id => new(bags.GetValueOrDefault(id), 0, 999));
+        var crafts = InventorySpace.Batch(Water, 67, 5, 2, id => new(bags.GetValueOrDefault(id), 0, 999));
         Assert.Equal(67, crafts);
         for (var i = 0; i < crafts; ++i)
         {
@@ -126,7 +128,7 @@ public class OrderSpaceTests
     public void One_owned_ingredient_does_not_put_the_rest_of_a_job_ahead_of_its_prerequisite()
     {
         var draught = Water with { RecipeId = 37820, ItemId = 49235, Ingredients = [new(44051, 1), new(44040, 1)] };
-        OrderStack Stock(uint id) => new(id is 44051 or 44040 ? 1 : 0, 0, 999);
+        MaterialStack Stock(uint id) => new(id is 44051 or 44040 ? 1 : 0, 0, 999);
         var space = new OrderSpace();
         Assert.False(space.TryStart([(Water, 1), (draught, 2)], 5, 2, 0, Stock));
         Assert.False(space.TryStart([(draught, 2), (Water, 1)], 5, 2, 0, Stock));
@@ -136,13 +138,13 @@ public class OrderSpaceTests
     [Fact]
     public void A_timed_window_must_fit_the_whole_target_above_the_stop()
     {
-        Assert.False(OrderSpace.WindowFits(2, new(0, 0, 1), 4, 2));
-        Assert.False(OrderSpace.WindowFits(2, new(0, 0, 0), 4, 2));
-        Assert.True(OrderSpace.WindowFits(1, new(0, 0, 1), 4, 2));
-        Assert.False(OrderSpace.WindowFits(1, new(0, 0, 1), 3, 2));
-        Assert.True(OrderSpace.WindowFits(99, new(900, 0, 999), 3, 2));
-        Assert.False(OrderSpace.WindowFits(100, new(900, 0, 999), 3, 2));
-        Assert.False(OrderSpace.WindowFits(1000, new(0, 0, 999), 4, 2));
+        Assert.False(InventorySpace.WindowFits(2, new(0, 0, 1), 4, 2));
+        Assert.False(InventorySpace.WindowFits(2, new(0, 0, 0), 4, 2));
+        Assert.True(InventorySpace.WindowFits(1, new(0, 0, 1), 4, 2));
+        Assert.False(InventorySpace.WindowFits(1, new(0, 0, 1), 3, 2));
+        Assert.True(InventorySpace.WindowFits(99, new(900, 0, 999), 3, 2));
+        Assert.False(InventorySpace.WindowFits(100, new(900, 0, 999), 3, 2));
+        Assert.False(InventorySpace.WindowFits(1000, new(0, 0, 999), 4, 2));
     }
 
     [Fact]
@@ -180,25 +182,25 @@ public class OrderSpaceTests
     [Fact]
     public void Do_not_reopen_the_same_stack_after_each_node()
     {
-        OrderStack Stock(uint id) => id switch
+        MaterialStack Stock(uint id) => id switch
         {
             44034 => new(134, 0, 999),
             44071 => new(4, 0, 999, GatheringMore: true),
             13 => new(536, 0, 9999),
             _ => new(30, 20, 999)
         };
-        Assert.Equal(0, OrderSpace.Batch(Water, 67, 5, 2, Stock));
+        Assert.Equal(0, InventorySpace.Batch(Water, 67, 5, 2, Stock));
     }
 
     [Fact]
     public void No_batch_spends_reserved_materials_counts_crystals_as_slots_or_risks_the_last_empty_slot()
     {
-        var stock = new Dictionary<uint, OrderStack>
+        var stock = new Dictionary<uint, MaterialStack>
         {
             [44034] = new(134, 0, 999), [44071] = new(134, 0, 999),
             [13] = new(536, 0, 9999), [44051] = new(0, 0, 999)
         };
-        int Count(int free) => OrderSpace.Batch(Water, 67, free, 2, id => stock[id]);
+        int Count(int free) => InventorySpace.Batch(Water, 67, free, 2, id => stock[id]);
         Assert.Equal(0, Count(4)); // Leaving room for two possible qualities would hit the two-slot stop.
         Assert.Equal(0, Count(2));
         stock[44071] = new(134, 2, 999, 2);
@@ -210,16 +212,16 @@ public class OrderSpaceTests
         Assert.Equal(0, Count(5));
         stock[44051] = new(30, 20, 999);
         Assert.Equal(67, Count(3)); // Both qualities fit in existing stacks.
-        Assert.True(OrderSpace.OutputFits(Water, stock[44051], 3, 2));
-        Assert.False(OrderSpace.OutputFits(Water, new(999, 0, 999), 3, 2));
-        Assert.True(OrderSpace.OutputFits(Water, new(999, 0, 999), 4, 2));
+        Assert.True(InventorySpace.OutputFits(Water, stock[44051], 3, 2));
+        Assert.False(InventorySpace.OutputFits(Water, new(999, 0, 999), 3, 2));
+        Assert.True(InventorySpace.OutputFits(Water, new(999, 0, 999), 4, 2));
     }
 
     [Fact]
     public void Only_the_selected_batch_runs_and_a_failed_trip_waits_for_more_gathering()
     {
         var space = new OrderSpace();
-        OrderStack Stock(uint id) => id switch
+        MaterialStack Stock(uint id) => id switch
         {
             44034 or 44071 => new(4, 0, 999),
             13 => new(16, 0, 9999),
@@ -242,35 +244,52 @@ public class OrderSpaceTests
     }
 
     [Fact]
+    public void Repeated_ingredient_rows_are_one_physical_stack_and_must_all_be_available()
+    {
+        var paired = Water with { Ingredients = [new(44034, 2), new(44034, 2)] };
+        MaterialStack Stock(uint id) => new(id == 44034 ? 2 : 0, 0, 999);
+        Assert.Equal(0, InventorySpace.Batch(paired, 1, 5, 2, Stock));
+    }
+
+    [Fact]
     public void Partly_spending_two_split_stacks_does_not_guarantee_a_free_slot()
     {
-        Assert.Equal(0, new OrderStack(1000, 0, 999).Released(2));
-        Assert.Equal(2, new OrderStack(1000, 0, 999).Released(1000));
+        Assert.Equal(0, new MaterialStack(1000, 0, 999).ReleasedAtExtremeSplits(2));
+        Assert.Equal(2, new MaterialStack(1000, 0, 999).ReleasedAtExtremeSplits(1000));
     }
 
     [Fact]
     public void A_smaller_batch_can_fit_both_qualities_in_existing_stacks()
     {
-        OrderStack Stock(uint id) => id switch
+        MaterialStack Stock(uint id) => id switch
         {
             44034 => new(4, 2, 999),
             44071 => new(4, 0, 999),
+            44040 => new(2, 1, 999),
             13 => new(16, 0, 9999),
             _ => new(1992, 996, 999)
         };
-        Assert.Equal(1, OrderSpace.Batch(Water, 2, 3, 2, Stock));
+        // There is room for one synthesis of either quality, not two. A one-copy ingredient
+        // with one of each quality in the bags always empties a stack, whichever the game picks.
+        var withHerb = Water with { Ingredients = [.. Water.Ingredients, new(44040, 1)] };
+        Assert.Equal(1, InventorySpace.Batch(withHerb, 2, 3, 2, Stock));
+
+        // Two NQ plus two HQ can look like the same opportunity. The game also accepts one of each,
+        // leaving both stacks occupied. The original ingredients alone can't promise a free slot.
+        Assert.Equal(IngredientPick.Ready, CraftStartCheck.Pick(2, (1, 1), (2, 2), hqFirst: false));
+        Assert.Equal(0, InventorySpace.Batch(Water, 2, 3, 2, Stock));
     }
 
     [Fact]
     public void No_detour_for_items_that_stack_or_go_in_the_crystal_pouch()
     {
         var target = new GatherTarget(44040, Supply.Gather, 200, 200);
-        Assert.False(OrderSpace.NeedsSlot(target, 199, new(1, 0, 999)));
-        Assert.True(OrderSpace.NeedsSlot(target, 200, new(800, 0, 999)));
-        Assert.True(OrderSpace.NeedsSlot(target, 1, new(0, 0, 999)));
-        Assert.False(OrderSpace.NeedsSlot(target with { ItemId = 13 }, 536, new(0, 0, 9999)));
-        Assert.True(OrderSpace.NeedsSlot(target with { Supply = Supply.Reduce }, 10, new(100, 0, 999)));
-        Assert.False(OrderSpace.NeedsSlot(target, 0, new(0, 0, 999)));
+        Assert.False(InventorySpace.NeedsSlot(target, 199, new(1, 0, 999)));
+        Assert.True(InventorySpace.NeedsSlot(target, 200, new(800, 0, 999)));
+        Assert.True(InventorySpace.NeedsSlot(target, 1, new(0, 0, 999)));
+        Assert.False(InventorySpace.NeedsSlot(target with { ItemId = 13 }, 536, new(0, 0, 9999)));
+        Assert.True(InventorySpace.NeedsSlot(target with { Supply = Supply.Reduce }, 10, new(100, 0, 999)));
+        Assert.False(InventorySpace.NeedsSlot(target, 0, new(0, 0, 999)));
     }
 
     [Fact]
@@ -282,7 +301,7 @@ public class OrderSpaceTests
         var now = DateTimeOffset.UnixEpoch;
         Assert.False(FullBags.SlotStop(free, reserve, false));
         var decision = Interleave.Decide(targets, now, TimeSpan.FromMinutes(2), canCraft: false,
-            makeRoom: OrderSpace.NearLimit(free, reserve));
+            makeRoom: InventorySpace.NearLimit(free, reserve));
         Assert.Equal(GatherMode.CraftForSpace, decision.Mode);
         Assert.Null(decision.NextWindow);
         var waiting = new GatheringWait();
@@ -291,16 +310,16 @@ public class OrderSpaceTests
         Assert.False(decision.YieldCrafting(67, false, false, false, false));
         Assert.True(decision.YieldCrafting(1, false, false, true, false));
         Assert.True(FullBags.SlotStop(reserve, reserve, false));
-        Assert.False(OrderSpace.NearLimit(reserve, reserve));
-        Assert.False(OrderSpace.NearLimit(6, reserve));
-        Assert.True(OrderSpace.NearLimit(13, 10));
+        Assert.False(InventorySpace.NearLimit(reserve, reserve));
+        Assert.False(InventorySpace.NearLimit(6, reserve));
+        Assert.True(InventorySpace.NearLimit(13, 10));
     }
 
     [Fact]
     public void Two_failed_trips_in_a_row_end_the_detours_until_a_batch_is_made()
     {
         var space = new OrderSpace();
-        OrderStack Stock(uint id) => id == 13 ? new(16, 0, 9999) : new(id == Water.ItemId ? 0 : 4, 0, 999);
+        MaterialStack Stock(uint id) => id == 13 ? new(16, 0, 9999) : new(id == Water.ItemId ? 0 : 4, 0, 999);
         Assert.True(space.TryStart([(Water, 67)], 5, 2, 8, Stock));
         space.End();
         Assert.True(space.TryStart([(Water, 67)], 5, 2, 9, Stock));
@@ -313,7 +332,7 @@ public class OrderSpaceTests
     public void A_made_batch_clears_an_earlier_failed_trip()
     {
         var space = new OrderSpace();
-        OrderStack Stock(uint id) => id == 13 ? new(16, 0, 9999) : new(id == Water.ItemId ? 0 : 4, 0, 999);
+        MaterialStack Stock(uint id) => id == 13 ? new(16, 0, 9999) : new(id == Water.ItemId ? 0 : 4, 0, 999);
         Assert.True(space.TryStart([(Water, 67)], 5, 2, 8, Stock));
         space.End();
         Assert.True(space.TryStart([(Water, 67)], 5, 2, 9, Stock));
@@ -327,18 +346,18 @@ public class OrderSpaceTests
     [Fact]
     public void A_window_leaves_a_slot_for_high_quality_results_and_by_catch()
     {
-        Assert.True(OrderSpace.WindowFits(99, new(900, 0, 999), 3, 2));
-        Assert.False(OrderSpace.WindowFits(99, new(900, 0, 999), 3, 2, extraSlots: 1));
-        Assert.True(OrderSpace.WindowFits(99, new(900, 0, 999), 4, 2, extraSlots: 1));
-        Assert.False(OrderSpace.WindowFits(99, new(900, 0, 999), 4, 2, extraSlots: 2));
-        Assert.False(OrderSpace.WindowFits(1, new(0, 0, 1), 4, 2, extraSlots: 1));
+        Assert.True(InventorySpace.WindowFits(99, new(900, 0, 999), 3, 2));
+        Assert.False(InventorySpace.WindowFits(99, new(900, 0, 999), 3, 2, extraSlots: 1));
+        Assert.True(InventorySpace.WindowFits(99, new(900, 0, 999), 4, 2, extraSlots: 1));
+        Assert.False(InventorySpace.WindowFits(99, new(900, 0, 999), 4, 2, extraSlots: 2));
+        Assert.False(InventorySpace.WindowFits(1, new(0, 0, 1), 4, 2, extraSlots: 1));
     }
 
     [Fact]
     public void A_batch_cut_short_by_a_window_still_counts_as_made()
     {
         var space = new OrderSpace();
-        OrderStack Stock(uint id) => id == 13 ? new(16, 0, 9999) : new(id == Water.ItemId ? 0 : 4, 0, 999);
+        MaterialStack Stock(uint id) => id == 13 ? new(16, 0, 9999) : new(id == Water.ItemId ? 0 : 4, 0, 999);
         Assert.True(space.TryStart([(Water, 67)], 5, 2, 8, Stock));
         space.End();
         Assert.True(space.TryStart([(Water, 67)], 5, 2, 9, Stock));

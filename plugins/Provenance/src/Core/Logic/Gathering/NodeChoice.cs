@@ -17,17 +17,27 @@ public static class NodeChoice
         return most == 0 ? open : open.FindAll(s => shared.GetValueOrDefault(s.Point) == most);
     }
 
+    /// <summary>One vote per outstanding item at the exact point, including when several jobs can get the item.</summary>
+    internal static Dictionary<uint, int> SharedItems(IEnumerable<(uint Point, uint Item)> candidates)
+    {
+        var counts = new Dictionary<uint, int>();
+        foreach (var (point, _) in candidates.Distinct())
+            counts[point] = counts.GetValueOrDefault(point) + 1;
+        return counts;
+    }
+
     /// <summary>Break equal travel scores by the number of distinct outstanding materials at the exact point.</summary>
     internal static (GatherTarget Target, GatherPoint Point, Dictionary<uint, int> Shared)? Pick(
-        List<(GatherTarget Target, GatherPoint Point, long Score)> candidates)
+        List<(GatherTarget Target, GatherPoint Point, long Score)> candidates, uint preferredPoint = 0)
     {
         if (candidates.Count == 0) return null;
         var lowest = candidates.Min(c => c.Score);
-        var shared = candidates.GroupBy(c => c.Point.PointId)
-            .ToDictionary(g => g.Key, g => g.Select(c => c.Target.ItemId).Distinct().Count());
+        var shared = SharedItems(candidates.Select(c => (c.Point.PointId, c.Target.ItemId)));
+        // A pinned first discovery can have a second slot to try. Keep all other eligible siblings as fallbacks.
+        if (preferredPoint != 0 && candidates.Any(c => c.Point.PointId == preferredPoint && c.Score == lowest))
+            shared[preferredPoint] = Math.Max(2, shared[preferredPoint]);
         var point = candidates.Where(c => c.Score == lowest).GroupBy(c => c.Point.PointId)
             .MaxBy(group => shared[group.Key])!;
-
 
         // Travel can visit any sibling point for the primary item. Lead with the most restricted
         // material so a nearby sibling carrying only the common material cannot draw us away.
@@ -74,7 +84,10 @@ public static class NodeChoice
     /// </summary>
     /// <param name="yalms">From the character, or from the aetheryte with <paramref name="teleport"/>; 0 when unknown.</param>
     public static bool ClosesFirst(TimeSpan openFor, bool teleport, float yalms)
-        => openFor.TotalSeconds < (teleport ? SavedPlaces.TripTime.TeleportSeconds : 0) + yalms / TripTimeModel.StartingFlySpeed + OpeningSeconds;
+        => openFor.TotalSeconds <= FastestTrip(teleport, yalms) + OpeningSeconds;
+
+    internal static double FastestTrip(bool teleport, float yalms)
+        => (teleport ? SavedPlaces.TripTime.TeleportSeconds : 0) + yalms / TripTimeModel.StartingFlySpeed;
 
     /// <summary>Landing and opening the node.</summary>
     public const double OpeningSeconds = 5;
