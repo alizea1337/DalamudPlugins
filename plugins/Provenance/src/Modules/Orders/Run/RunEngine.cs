@@ -375,6 +375,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             if (SaveCheckpoint(recovery) is { } problem) return problem;
             plans.TrackSaddlebag(stockAtRunStart);
             doneMarked = false;
+            lastGains.Forget();
             notGot.Clear();
             core.Config.LastLoop = "order";
             if (!queued) DebugLog.BeginSession("order");
@@ -512,6 +513,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             return;
         }
 
+        if (UsingUp) lastGains.Forget();
         // The crafter, the gatherer and the fisher need every frame; the checks below only twice a second.
         var working = !pausedForDuty && !knockedOut && Phase is RunPhase.Running or RunPhase.Pausing or RunPhase.Stopping;
         if (!working)
@@ -563,6 +565,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         if (DateTime.UtcNow < nextCheck) return;
         nextCheck = DateTime.UtcNow + CheckEvery;
 
+        LookAtGains();
         if (!Services.ClientState.IsLoggedIn) { Stop(L("You logged out."), true, now: true); return; }
         NoteSettingsChange();
         var player = Services.Objects.LocalPlayer;
