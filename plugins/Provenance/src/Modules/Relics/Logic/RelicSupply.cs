@@ -20,12 +20,21 @@ internal sealed class RelicSupply(IDiademSupply supply, IActivity owner, DiademR
     internal IReadOnlyList<DiademRequest> Plan => Order.Result == DiademResult.Working ? atDeparture : [];
     internal string Status => expired ? L("The Diadem trip took too long.") : Order.Status;
 
-    internal enum Traveller { Ready, Waiting, Changed, TimedOut }
+    internal enum Traveller { Ready, Waiting, Changed, TimedOut, Fallen }
+
+    /// <summary>The character as the game shows it in one frame. Alive is null while there is no character object.</summary>
+    internal readonly record struct Frame(bool LoggedIn, bool LoggingOut, bool? Alive, bool ChangingArea, uint Territory, uint Job, bool BagsReady);
+
+    internal Traveller CheckCharacter(long at, ulong expected, ulong current, Frame seen) => CheckCharacter(at, expected, current,
+        connected: seen.LoggedIn && !seen.LoggingOut,
+        loading: seen.Alive == null || seen.ChangingArea || seen.Territory == 0 || seen.Job == 0 || !seen.BagsReady,
+        alive: seen.Alive != false);
 
     // Both the frame observer and the active trip see the temporary zero while the player is loading.
-    internal Traveller CheckCharacter(long at, ulong expected, ulong current, bool connected, bool loading)
+    internal Traveller CheckCharacter(long at, ulong expected, ulong current, bool connected, bool loading, bool alive = true)
     {
         if (!connected || expected == 0 || current != 0 && current != expected) return Traveller.Changed;
+        if (!alive && current == expected) return Traveller.Fallen;
         if (at >= loadBy) return Traveller.TimedOut;
         if (current == 0 || loading)
         {

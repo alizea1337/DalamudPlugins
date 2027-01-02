@@ -438,6 +438,9 @@ internal sealed class RelicsPage(CoreContext core, RelicObserver observer, Relic
                     L($"For crafting, bring {count:N0} × {catalog.ItemName(offer.Item)}. At the exchange this costs {count * offer.Cost:N0} {catalog.ItemNamePlural(offer.Currency)}."));
             foreach (var request in status.Diadem)
                 Ui.Note(FontAwesomeIcon.Box, Palette.Text, RelicSupply.Describe(request, catalog.ItemName));
+            if (status.Diadem.Count > 0)
+                Ui.Note(FontAwesomeIcon.InfoCircle, Palette.TextMuted,
+                    L("Only what’s in your bags counts here. Take materials out of your saddlebag and retainers first."));
         }
         if (status.GilBait is { } bait && (!Settings.AllowExchange || !Settings.MakeMissingItems || Config.Fishing.BuyBait))
             DrawReason(bait, catalog, relics, job, false, status);

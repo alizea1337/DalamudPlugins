@@ -130,8 +130,11 @@ In *Kupo of Fortune*, choose an eligible delivery to earn a voucher or use vouch
 Pick the left stamp for second to fourth prize, the right side for a chance at first or fifth, or *Choose in game* to keep the voucher.
 
 For the final Skysteel stage, *Relics* lists the Diadem materials you still need, even if you gather them yourself.
+Only what is in your bags counts, so take materials out of your saddlebag and retainers first, and have raw items
+you gathered yourself inspected.
 To have Provenance fetch them, turn on *Let Provenance exchange relic tools* and *Make missing items for the stage*,
-then review the stage before starting. Provenance checks your bags after each trip. Crafters need two approved
+then review the stage before starting. Provenance checks your bags after each trip. If a trip ends early,
+**Continue** sets off again for what is still missing. Crafters need two approved
 materials. For Miner or Botanist, accept the final quest on that class and equip the matching Skysung tool.
 Oddly Delicate Raw Jade and Oddly Delicate Birch Logs go straight to the exchange without inspection.
 During a relic trip, **Plan** also shows what was missing at departure when no order is open.

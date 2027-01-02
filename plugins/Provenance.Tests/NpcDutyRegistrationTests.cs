@@ -53,6 +53,44 @@ public class NpcDutyRegistrationTests
         Assert.Equal(RegistrationOutcome.QueueEnded, reg.Read(DutyQueueState.None, 502));
     }
 
+    // The player can be faster than the run's own click: the duty loads then just the same.
+    [Fact]
+    public void Our_offer_accepted_by_the_player_counts_like_the_commence_click()
+    {
+        var reg = new NpcDutyRegistration(Duty, 100, commenceLimit: 75);
+        Assert.Equal(RegistrationOutcome.Wait, reg.Read(DutyQueueState.Queued, 101));
+        Assert.Equal(RegistrationOutcome.Wait, reg.Read(DutyQueueState.Ready, 140, 0, Duty, 140));
+        Assert.False(reg.Commenced);
+        Assert.Equal(RegistrationOutcome.Wait, reg.Read(DutyQueueState.Accepted, 142));
+        Assert.True(reg.Commenced);
+        Assert.Equal(RegistrationOutcome.Wait, reg.Read(DutyQueueState.None, 143));
+        Assert.Equal(RegistrationOutcome.Wait, reg.Read(DutyQueueState.None, 216));
+        Assert.Equal(RegistrationOutcome.CommenceTimedOut, reg.Read(DutyQueueState.None, 217));
+
+        // Back in the queue: that offer is gone, and an ended queue ends the wait again.
+        var requeued = new NpcDutyRegistration(Duty, 100);
+        Assert.Equal(RegistrationOutcome.Wait, requeued.Read(DutyQueueState.Ready, 101, 0, Duty, 101));
+        Assert.Equal(RegistrationOutcome.Wait, requeued.Read(DutyQueueState.Accepted, 102));
+        Assert.Equal(RegistrationOutcome.Wait, requeued.Read(DutyQueueState.Queued, 103));
+        Assert.False(requeued.Commenced);
+        Assert.Equal(RegistrationOutcome.Wait, requeued.Read(DutyQueueState.Accepted, 104));
+        Assert.Equal(RegistrationOutcome.QueueEnded, requeued.Read(DutyQueueState.None, 105));
+    }
+
+    [Theory]
+    [InlineData(false, 0u, 0L)]     // no offer was read at all
+    [InlineData(true, 0u, 0L)]      // the offer's duty was never written
+    [InlineData(true, Duty, 97L)]   // an offer from before the Yes
+    public void An_accepted_offer_that_was_never_read_as_ours_changes_nothing(bool offered, uint popped, long readyAt)
+    {
+        var reg = new NpcDutyRegistration(Duty, 100);
+        Assert.Equal(RegistrationOutcome.Wait, reg.Read(DutyQueueState.Queued, 101));
+        if (offered) Assert.Equal(RegistrationOutcome.Wait, reg.Read(DutyQueueState.Ready, 103, 0, popped, readyAt));
+        Assert.Equal(RegistrationOutcome.Wait, reg.Read(DutyQueueState.Accepted, 104));
+        Assert.False(reg.Commenced);
+        Assert.Equal(RegistrationOutcome.QueueEnded, reg.Read(DutyQueueState.None, 113));
+    }
+
     [Theory]
     [InlineData(97L, RegistrationOutcome.Wait)]            // an earlier pop not yet rewritten
     [InlineData(98L, RegistrationOutcome.OtherDutyReady)]

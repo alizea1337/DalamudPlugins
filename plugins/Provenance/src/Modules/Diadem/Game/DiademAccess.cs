@@ -119,7 +119,12 @@ internal sealed unsafe class DiademAccess
             Fail(L($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}."));
             return;
         }
-        if (observeOnly) return;
+        if (observeOnly)
+        {
+            // The player can accept the offer while a scene holds our click back.
+            if (Entering && now >= next) TickOffer(now, observeOnly: true);
+            return;
+        }
         if (leaving)
         {
             if (!Inside) { Fail(L("The character left the Diadem for another area.")); return; }
@@ -143,7 +148,7 @@ internal sealed unsafe class DiademAccess
         }
         if (now < next) return;
         if (step == Step.Talk) TickAurvael(now);
-        else if (Entering) TickOffer(now);
+        else if (Entering) TickOffer(now, observeOnly: false);
     }
 
     private void TickAurvael(DateTime now)
@@ -177,7 +182,7 @@ internal sealed unsafe class DiademAccess
 
     // Aurvael's registration as Ocean's (0.52.2): the first queue after the Yes is ours and the Diadem's own pop decides;
     // the queue's entries, class job and entry time only matter for withdrawal (see DiademRegistration).
-    private void TickOffer(DateTime now)
+    private void TickOffer(DateTime now, bool observeOnly)
     {
         if (registration == null) return;
         var time = GameState.ServerTime();
@@ -195,12 +200,18 @@ internal sealed unsafe class DiademAccess
         var outcome = registration.Problem(state, time, queue.EnteredQueueTimestamp, popped, queue.QueueReadyTimestamp);
         LogQueue(ref queue, outcome);
         if (outcome is { } reason) { Fail(reason); return; }
-        if (state != DutyQueueState.Ready || queue.PoppedQueueEntry.Id == 0 || Scene.Busy) return;
+        if (step == Step.Offer && registration.Commenced) { AwaitDuty(now); return; } // the player was faster
+        if (observeOnly || state != DutyQueueState.Ready || queue.PoppedQueueEntry.Id == 0 || Scene.Busy) return;
         var confirm = (AddonContentsFinderConfirm*)Interact.Ready("ContentsFinderConfirm");
         if (confirm == null || !Interact.ButtonReady(confirm->CommenceButton) ||
             !registration.ClaimClick(queue.PoppedQueueEntry.Id, queue.QueueReadyTimestamp, time)) return;
-        MoveIntent.Expect(50, "entering the Diadem");
+        AwaitDuty(now);
         new AddonMaster.ContentsFinderConfirm((nint)confirm).Commence();
+    }
+
+    private void AwaitDuty(DateTime now)
+    {
+        MoveIntent.Expect(50, "entering the Diadem");
         if (step != Step.Entering) deadline = now + DiademOrder.LoadLimit;
         step = Step.Entering;
         Status = L("Entering the Diadem");

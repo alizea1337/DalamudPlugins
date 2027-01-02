@@ -162,6 +162,27 @@ public class DiademSafetyTests
         => Assert.Equal(DiademSafety.Verdict.Wait, DiademSafety.Classify(true, true, false, busy: true,
             Now, waitingSince: Now - DiademSafety.Bound + TimeSpan.FromSeconds(1)));
 
+    // A hosted trip gets no tick during a scene: it only sees the scene's own frames.
+    [Fact]
+    public void One_unbroken_scene_holds_a_hosted_trip_for_no_longer_than_the_bound()
+    {
+        var scene = new SceneWait();
+        for (var s = 0; s < 60; s++) Assert.False(scene.TooLong(Now.AddSeconds(s)));
+        Assert.True(scene.TooLong(Now.AddSeconds(60)));
+    }
+
+    [Fact]
+    public void A_frame_without_a_scene_starts_the_wait_again()
+    {
+        // The swings at a node: many short scenes, longer together than one may be.
+        var scene = new SceneWait();
+        for (var s = 0; s < 300; s++)
+        {
+            if (s % 5 == 4) scene.Over();
+            else Assert.False(scene.TooLong(Now.AddSeconds(s)));
+        }
+    }
+
     [Theory]
     [InlineData(false, true, false)]
     [InlineData(true, false, false)]
