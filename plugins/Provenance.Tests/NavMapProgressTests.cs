@@ -64,6 +64,33 @@ public class NavMapProgressTests
         Assert.Null(missing.ServerBarText);
     }
 
+    /// <summary>The flight map is flown on before its small columns are made: for the player the zone is ready then, whatever is still being made.</summary>
+    [Fact]
+    public void AZoneThatCanBeWalkedAndFlownIsToldAsReady()
+    {
+        var usable = Building(100, 100, FlightState.Ready);
+        Assert.Null(usable.LoadingLabel);
+        Assert.Equal("Map: Ready", usable.ServerBarText);
+        Assert.Equal("Map: Ready", usable.BarText);
+        Assert.Equal(100, usable.Percent);
+        Assert.Equal("Ready", usable.State);
+        Assert.Equal("Ready", usable.Words);
+        Assert.Equal(MapPhase.Building, usable.Phase);
+    }
+
+    [Theory]
+    [InlineData(99, FlightState.Ready, "Building meshes…")]
+    [InlineData(100, FlightState.Building, "Building flight map…")]
+    [InlineData(100, FlightState.NotHere, "Finishing map…")]
+    [InlineData(100, FlightState.Failed, "Finishing map…")]
+    public void AZoneWithSomethingMissingIsStillToldAsBuilding(int done, FlightState flight, string label)
+    {
+        var progress = Building(done, 100, flight);
+        Assert.Equal(label, progress.LoadingLabel);
+        Assert.Null(progress.ServerBarText);
+        Assert.InRange(progress.Percent, 1, 99);
+    }
+
     [Fact]
     public void WithoutAFlightMapThePercentIsTheTilesBuilt()
     {

@@ -156,7 +156,7 @@ internal sealed class NavigationPage : Page
         var s = Ui.S;
         var progress = Maps.Progress;
         var word = progress.State;
-        var (colour, icon) = progress.Phase switch
+        var (colour, icon) = progress.Shown switch
         {
             MapPhase.Off => (Palette.TextMuted, FontAwesomeIcon.PowerOff),
             MapPhase.Waiting => (Palette.TextMuted, FontAwesomeIcon.HourglassHalf),
@@ -205,7 +205,7 @@ internal sealed class NavigationPage : Page
         var barTop = ImGui.GetCursorScreenPos();
         Ui.Bar("##mapbar", progress.Percent / 100f, Palette.Accent, inner - percentW - 12 * s);
         ImGui.SetCursorScreenPos(new Vector2(barTop.X + inner - percentW, barTop.Y + (6 * s - ImGui.GetTextLineHeight()) / 2));
-        Ui.Text(percent, progress.Phase == MapPhase.Ready ? Palette.Accent : Palette.Text);
+        Ui.Text(percent, progress.Shown == MapPhase.Ready ? Palette.Accent : Palette.Text);
         ImGui.SetCursorScreenPos(new Vector2(barTop.X, MathF.Max(barTop.Y + 6 * s, ImGui.GetItemRectMax().Y) + 8 * s));
 
         var counts = Maps.Counts;
