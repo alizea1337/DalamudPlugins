@@ -1271,8 +1271,8 @@ public static partial class TripPlanner
     private const float ViaClearance = 1f;
 
     /// <summary>
-    /// Whether a second way of <paramref name="kind"/> is looked for: only where it may be taken. Not in exact mode (the best is taken,
-    /// and a second way is the longer: skipped to save the time), not on a re-plan after getting stuck (the best), not when the trip
+    /// Whether a second way of <paramref name="kind"/> is looked for: only where it may be taken. Not in exact mode (a second
+    /// way is the longer: skipped to save the time), not on a re-plan after getting stuck (the best), not when the trip
     /// keeps another kind (<see cref="TripVariation.Keep"/>: a trip that took the second way keeps it, where it still exists).
     /// </summary>
     private static bool SecondWanted(TripVariation variation, RouteKind kind)

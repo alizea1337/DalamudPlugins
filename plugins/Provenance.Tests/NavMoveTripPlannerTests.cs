@@ -2009,7 +2009,7 @@ public class NavMoveTripPlannerTests
     }
 
     [Fact]
-    public void AFareIsNeverPaidForAWayThatIsNotTheQuickest()
+    public void AWayWithAFareIsMarkedAndStillTakenWhereItIsFarQuicker()
     {
         var r = Request(new Vector3(20, 90, 0), mayMount: false);
         var ferry = CloseLift with { Gil = 40 };
@@ -2018,6 +2018,7 @@ public class NavMoveTripPlannerTests
         Assert.False(Assert.Single(plan.Candidates, c => c.Kind == RouteKind.Ground).Paid);
         // Far quicker than the walk, it is still taken.
         Assert.Equal(RouteKind.Links, Plan(TwoFloors(600), r, ferry).Kind);
+        Assert.Contains("costs a fare", RouteChoice.Line(plan));
     }
 
     [Fact]

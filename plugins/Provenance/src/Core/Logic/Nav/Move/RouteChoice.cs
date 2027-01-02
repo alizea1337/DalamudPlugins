@@ -293,7 +293,7 @@ public static class RouteChoice
         var parts = plan.Candidates.Select((c, i) => c.Dropped
             ? $"{Name(c.Kind)}: dropped, the plan's time ran out"
             : string.Create(CultureInfo.InvariantCulture, $"{Name(c.Kind)} {c.Seconds:0.0} s, risk {c.Risk}, score {c.Score:0.0}{(c.Shape is { } s ? $", {s}" : "")}")
-              + (c.Fallback ? " (fallback only)" : "") + (i == plan.Chosen ? " <- taken" : ""));
+              + (c.Fallback ? " (fallback only)" : "") + (c.Paid ? " (costs a fare: only as the quickest)" : "") + (i == plan.Chosen ? " <- taken" : ""));
         var shaped = plan.Chosen >= 0 && plan.Chosen < plan.Candidates.Count && MathF.Abs(plan.Seconds - plan.Candidates[plan.Chosen].Seconds) >= 0.05f
             ? string.Create(CultureInfo.InvariantCulture, $"; taken as shaped: {plan.Seconds:0.0} s") : "";
         var spot = plan.EndSpot is { } at ? string.Create(CultureInfo.InvariantCulture, $"; ends at a varied spot {at.X:0.00} {at.Y:0.00} {at.Z:0.00}") : "";
