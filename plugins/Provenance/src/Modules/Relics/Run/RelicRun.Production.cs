@@ -78,7 +78,7 @@ internal sealed partial class RelicRun
 
     private void BeginTrip(DiademRequest request, RelicStock stock, Plan preview, IReadOnlyList<DiademRequest> materials)
     {
-        if (!CanProduce || run.Supplied.Contains(request.ItemId))
+        if (!CanProduce || !run.MayTrip(request))
         {
             Stop(L("Check the items from the Diadem in your bags before continuing."));
             return;

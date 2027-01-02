@@ -227,12 +227,22 @@ public sealed partial class RelicRunState
         activePass = null;
     }
 
+    // Every item a trip of this stage set off for, also one that was cut short.
     public HashSet<uint> Supplied { get; set; } = [];
+    // One trip per item until the player presses Continue. Not saved: nothing else takes a saved run up again.
+    private readonly HashSet<uint> trips = [];
     internal uint ProductionTool(RelicStage stage, DiademRequest? trip) =>
         trip?.MainHand ?? (Supplied.Count > 0 ? stage.RequiredTool : 0);
 
-    internal bool BeginSupply(DiademRequest request) =>
-        Pending == null && !Delivered && Supplied.Add(request.ItemId);
+    internal void AllowTrips() => trips.Clear();
+    internal bool MayTrip(DiademRequest request) => !trips.Contains(request.ItemId);
+
+    internal bool BeginSupply(DiademRequest request)
+    {
+        if (Pending != null || Delivered || !trips.Add(request.ItemId)) return false;
+        Supplied.Add(request.ItemId);
+        return true;
+    }
 
     internal bool TryPass(IReadOnlyList<ProductionItem> items, bool splitQuotas = false)
     {

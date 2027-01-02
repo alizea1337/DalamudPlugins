@@ -164,6 +164,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
             Jobs = [state.Job],
             Approved = [new(state.Job, chosen.Number, state.Quest, state.Previous, state.Tool, state.Coffer, state.GearsetConsent)],
         };
+        state.AllowTrips();
         Begin(data, chosen, state, true);
     }
 

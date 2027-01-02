@@ -678,7 +678,7 @@ public class SkysteelTests
     }
 
     [Fact]
-    public void EachItemGetsJustOneTripUntilTheStageChangesEvenAfterProductionAndReload()
+    public void EachItemGetsJustOneTripPerRunEvenAfterProduction()
     {
         var source = new Supply();
         var owner = new Expedition();
@@ -696,7 +696,9 @@ public class SkysteelTests
         Gather(31995, 100);
         Assert.True(run.TryPass([new(31750, false, 20, 1230)]));
         Assert.False(run.BeginSupply(new(31991, 5, true)));
+        // A reload ends the run. Only the player's Continue takes the saved stage up again.
         run = JsonConvert.DeserializeObject<RelicRunState>(JsonConvert.SerializeObject(run))!;
+        Assert.True(run.BeginSupply(new(31995, 5, true)));
         Assert.False(run.BeginSupply(new(31995, 5, true)));
         Assert.Equal(new[] { 100, 100 }, source.Requests.Select(r => r.Count));
         var stage = Carpenter().Stages[0];
@@ -704,6 +706,37 @@ public class SkysteelTests
         var status = new RelicStatus(new(stage, false, [], 0, 0), []).WithPlan(8, stock, 29679);
         run = new RelicJourney { Jobs = [8] }.BeginStage(status, stock, run);
         Gather(31991, 5);
+    }
+
+    [Fact]
+    public void Each_Continue_allows_one_more_trip_for_what_the_bags_still_lack()
+    {
+        var stage = RelicTrack.Skysteel.Stage(16, 5, 30302, 31723, 510,
+            [new(31747, 25, [], Barter: new(1770332, 1, 31769, 30, true))]);
+        DiademRequest Missing(params RelicSlot[] jade)
+        {
+            var raw = Assert.Single(RelicPlan.From(16, stage, Stock([Spare(16), Bag(30302, 1, 16), .. jade]), produce: true).Production);
+            return RelicSupply.Need(stage, new() { ItemId = raw.ItemId, Needed = raw.Count }, new HashSet<uint>())!.Value;
+        }
+        var run = new RelicRunState { Job = 16, Quest = 69519 };
+        Assert.Equal(new DiademRequest(31769, 750, MainHand: 30302), Missing());
+        Assert.True(run.BeginSupply(Missing()));
+        // Cut short with 400 in the bags: this run stops, the next one fetches the other 350.
+        var rest = Missing(Bag(31769, 400));
+        Assert.Equal(350, rest.Count);
+        Assert.False(run.MayTrip(rest));
+        Assert.False(run.BeginSupply(rest));
+        run.AllowTrips();
+        Assert.True(run.MayTrip(rest));
+        Assert.True(run.BeginSupply(rest));
+        Assert.False(run.BeginSupply(rest));
+
+        run.AllowTrips();
+        run.Pending = new() { Decision = RelicDecision.Barter };
+        Assert.False(run.BeginSupply(rest));
+        run.Pending = null;
+        Assert.True(run.BeginSupply(rest));
+        Assert.False(run.BeginSupply(rest));
     }
 
     [Theory]
