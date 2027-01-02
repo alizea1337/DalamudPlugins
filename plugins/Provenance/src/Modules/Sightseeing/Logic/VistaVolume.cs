@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using System.Text.Json;
+using Provenance.Core.Logic.Nav.Move;
 
 namespace Provenance.Modules.Sightseeing.Logic;
 
@@ -17,34 +18,21 @@ public readonly record struct VistaVolume(Vector3 Centre, Vector3 Half, float Ya
     /// <summary>A Level without a shipped volume: a cylinder of its radius (at least half a yalm), one yalm up and down.</summary>
     public static VistaVolume FromLevel(Vector3 at, float radius) => new(at, new Vector3(MathF.Max(radius, 0.5f), 1f, MathF.Max(radius, 0.5f)), 0, true);
 
-    public Vector3 ToLocal(Vector3 world)
-    {
-        var o = world - Centre;
-        var (s, c) = MathF.SinCos(Yaw);
-        return new Vector3(o.X * c - o.Z * s, o.Y, o.X * s + o.Z * c);
-    }
+    /// <summary>The same space as the navigation knows it: a flight may come down anywhere in it.</summary>
+    public LandingArea Area => new(Centre, Half, Yaw, Cylinder);
 
-    public Vector3 ToWorld(Vector3 local)
-    {
-        var (s, c) = MathF.SinCos(Yaw);
-        return new Vector3(Centre.X + local.X * c + local.Z * s, Centre.Y + local.Y, Centre.Z - local.X * s + local.Z * c);
-    }
+    public Vector3 ToLocal(Vector3 world) => Area.ToLocal(world);
 
-    private float Narrowest => MathF.Min(Half.X, Half.Z);
+    public Vector3 ToWorld(Vector3 local) => Area.ToWorld(local);
+
+    private float Narrowest => Area.Narrowest;
 
     /// <summary>How far inside the side walls the point is, in yalms (negative outside).</summary>
-    public float HorizontalMargin(Vector3 world)
-    {
-        var l = ToLocal(world);
-        if (!Cylinder) return MathF.Min(Half.X - MathF.Abs(l.X), Half.Z - MathF.Abs(l.Z));
-        var x = l.X / Half.X;
-        var z = l.Z / Half.Z;
-        return (1f - MathF.Sqrt(x * x + z * z)) * Narrowest;
-    }
+    public float HorizontalMargin(Vector3 world) => Area.HorizontalMargin(world);
 
-    public float VerticalMargin(Vector3 world) => Half.Y - MathF.Abs(world.Y - Centre.Y);
+    public float VerticalMargin(Vector3 world) => Area.VerticalMargin(world);
 
-    public bool Contains(Vector3 world) => HorizontalMargin(world) >= 0 && VerticalMargin(world) >= 0;
+    public bool Contains(Vector3 world) => Area.Contains(world);
 
     /// <summary>
     /// Where to stand: the Level point when it lies well inside (it is on the ground the designers chose), else the middle

@@ -99,7 +99,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     {
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
         "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--no-shortcuts", "--drop-extra", "--bow-side", "--raise",
-        "--varied-end", "--end-spot", "--raised-by", "--landing", "--exact-landing", "--land-on-goal", "--end-range", "--blocked-end", "--blocked-landing",
+        "--varied-end", "--end-spot", "--raised-by", "--landing", "--exact-landing", "--land-on-goal", "--land-in", "--end-range", "--blocked-end", "--blocked-landing",
         "--refused-landing", "--refused-before", "--refused-known", "--occupied", "--ride-follows", "--through", "--rise", "--floor-hint", "--search",
     };
 
@@ -194,6 +194,12 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         }
         if (r.ExactLanding) parts.Add("--exact-landing");
         if (r.LandOnGoal) parts.Add("--land-on-goal");
+        if (r.LandIn is { } area)
+        {
+            parts.Add("--land-in");
+            float[] numbers = [area.Centre.X, area.Centre.Y, area.Centre.Z, area.Half.X, area.Half.Y, area.Half.Z, area.Yaw];
+            parts.Add(string.Join(",", numbers.Select(Number)) + (area.Cylinder ? ",cylinder" : ",box"));
+        }
         if (r.RideFollows) parts.Add("--ride-follows");
         if (!r.WalkOff) parts.Add("--no-walk-off");
         parts.Add("--floor");
@@ -329,6 +335,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
             Occupied = Values("--occupied").Select(text => ReadSpot(text, "--occupied")).ToArray(),
             ExactLanding = Has("--exact-landing"),
             LandOnGoal = Has("--land-on-goal"),
+            LandIn = Value("--land-in") is { } areaText ? ReadArea(areaText) : null,
             RideFollows = Has("--ride-follows"),
             Rise = Value("--rise") is { } riseText ? ReadFloat(riseText, "--rise") : TripPlanner.BesideRise,
             Floor = floor,
@@ -391,6 +398,15 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         var parts = text.Split('/');
         if (parts.Length != 3) throw new FormatException($"{option}: \"{text}\" is no x/y/z.");
         return new Vector3(ReadFloat(parts[0], option), ReadFloat(parts[1], option), ReadFloat(parts[2], option));
+    }
+
+    /// <summary>The area a trip lands in, as <c>x,y,z,hx,hy,hz,yaw,box|cylinder</c>: its middle, its half sizes and how it is turned.</summary>
+    private static LandingArea ReadArea(string text)
+    {
+        var parts = text.Split(',');
+        if (parts.Length != 8 || parts[7] is not ("box" or "cylinder")) throw new FormatException($"--land-in: \"{text}\" is no x,y,z,hx,hy,hz,yaw,box|cylinder.");
+        var n = parts.Take(7).Select(p => ReadFloat(p, "--land-in")).ToArray();
+        return new LandingArea(new Vector3(n[0], n[1], n[2]), new Vector3(n[3], n[4], n[5]), n[6], parts[7] == "cylinder");
     }
 
     private static Vector3 ReadPoint(IReadOnlyList<string> args, int at)

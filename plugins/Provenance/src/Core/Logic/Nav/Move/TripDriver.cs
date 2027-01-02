@@ -273,7 +273,7 @@ public sealed class TripDriver
     private static bool SameWayOfTravel(TripRequest old, TripRequest next) =>
         old.MayFly == next.MayFly && old.MayMount == next.MayMount && old.PreciseEnd == next.PreciseEnd && old.VariedEnd == next.VariedEnd
         && old.EndRange == next.EndRange && old.RideFollows == next.RideFollows && old.ExactLanding == next.ExactLanding
-        && old.LandOnGoal == next.LandOnGoal && old.WalkOff == next.WalkOff;
+        && old.LandOnGoal == next.LandOnGoal && old.LandIn == next.LandIn && old.WalkOff == next.WalkOff;
 
     /// <summary>The trip moving the character for <paramref name="request"/> can take another goal without stopping (<see cref="Trip.CanRedirect"/>).</summary>
     public bool CanRedirect(ulong? request) => request.HasValue && request == ActiveRequest && trip is { Over: false, CanRedirect: true };
@@ -363,10 +363,10 @@ public sealed class TripDriver
                 off = foundTarget ? Math.Min(off, fromMarker) : fromMarker;
             }
             // A re-aimed request keeps the old one's end setting, so a different one (varied or not, the caller's reach, how far above or
-            // below counts as there) is a new trip.
+            // below counts as there, the area it lands in) is a new trip.
             var sameMode = (keepRoute || foundTarget) && old.MayFly == r.MayFly && old.PreciseEnd == r.PreciseEnd
                 && old.MayMount == r.MayMount && old.VariedEnd == r.VariedEnd
-                && old.EndRange == r.EndRange && old.RideFollows == r.RideFollows && old.Rise == r.Rise;
+                && old.EndRange == r.EndRange && old.RideFollows == r.RideFollows && old.Rise == r.Rise && old.LandIn == r.LandIn;
             var sameWithin = r.PreciseEnd ? r.Range : Math.Clamp(r.Range, SameLeast, SameMost);
             // The caller wants to come nearer than it asked for before (from casting range to melee). A trip walking or flying along its
             // way takes that like a goal that moved; in any other step it carries on with the range it has. A wider range changes nothing.

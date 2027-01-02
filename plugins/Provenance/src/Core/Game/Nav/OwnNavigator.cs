@@ -256,10 +256,10 @@ internal sealed unsafe class OwnNavigator : IDisposable
 
     public bool MoveCloseTo(Vector3 destination, bool fly, float range, LinkRules rules, bool mayMount = true, bool preciseEnd = false,
         double? mapWaitSeconds = null, RouteFloor floor = RouteFloor.Exact, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, bool knownHeight = false,
-        TripMisses? misses = null)
+        float rise = 0, bool landOnGoal = false, LandingArea? landIn = null, ulong? continuing = null, bool targetMoved = false, bool redirect = false,
+        bool knownHeight = false, TripMisses? misses = null)
         => Go(destination, fly, MathF.Max(range, preciseEnd ? 0.10f : 0.5f), mayMount, announce: false, rules, preciseEnd, floor, mapWaitSeconds, variedWithin,
-            exactLanding, rideFollows, rise, landOnGoal, continuing, targetMoved, redirect, knownHeight, misses);
+            exactLanding, rideFollows, rise, landOnGoal, landIn, continuing, targetMoved, redirect, knownHeight, misses);
 
     /// <summary>
     /// A trip (the one going on carries on when it goes there already, or takes the new goal when it moved a little).
@@ -274,6 +274,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <param name="rideFollows">The caller mounts up straight after this walk (<see cref="TripRequest.RideFollows"/>).</param>
     /// <param name="rise">How far above or below the goal counts as there (<see cref="TripRequest.Rise"/>); 0: the usual.</param>
     /// <param name="landOnGoal">A flight lands on the goal itself (<see cref="TripRequest.LandOnGoal"/>).</param>
+    /// <param name="landIn">A flight lands anywhere in this area (<see cref="TripRequest.LandIn"/>).</param>
     /// <param name="continuing">The active request when Travel follows the same moving target.</param>
     /// <param name="targetMoved">Travel saw the target itself move: the trip is a pursuit (<see cref="TripDriver.Go"/>).</param>
     /// <param name="redirect">The caller's goal changed for another while moving: the trip under way takes it (<see cref="TripDriver.Go"/>).</param>
@@ -282,8 +283,8 @@ internal sealed unsafe class OwnNavigator : IDisposable
     /// <param name="misses">The ledges missed so far for whoever asks (<see cref="TripDriver.Go"/>).</param>
     public bool Go(Vector3 to, bool mayFly, float range, bool mayMount, bool announce, LinkRules rules, bool preciseEnd = false,
         RouteFloor floor = RouteFloor.Exact, double? mapWaitSeconds = null, float variedWithin = 0, bool exactLanding = false, bool rideFollows = false,
-        float rise = 0, bool landOnGoal = false, ulong? continuing = null, bool targetMoved = false, bool redirect = false, bool knownHeight = false,
-        TripMisses? misses = null)
+        float rise = 0, bool landOnGoal = false, LandingArea? landIn = null, ulong? continuing = null, bool targetMoved = false, bool redirect = false,
+        bool knownHeight = false, TripMisses? misses = null)
     {
         if (disposed) return false;
         // A trip takes over from a direct drive: a caller still steering is told on its next ask.
@@ -311,7 +312,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
             MayFly: mayFly && (state.Flying || state.Diving || Travel.MayFlyHere()),
             MayMount: mayMount && (row?.Mount ?? false),
             Mounted: state.Mounted, Flying: state.Flying, Diving: state.Diving)
-            { PreciseEnd = preciseEnd, VariedEnd = variedWithin > 0 && !preciseEnd, EndRange = preciseEnd ? 0 : variedWithin, ExactLanding = exactLanding, RideFollows = rideFollows && (row?.Mount ?? false), Floor = floor, KnownHeight = knownHeight, LandOnGoal = landOnGoal, MapWaitSeconds = mapWaitSeconds,
+            { PreciseEnd = preciseEnd, VariedEnd = variedWithin > 0 && !preciseEnd, EndRange = preciseEnd ? 0 : variedWithin, ExactLanding = exactLanding, RideFollows = rideFollows && (row?.Mount ?? false), Floor = floor, KnownHeight = knownHeight, LandOnGoal = landOnGoal, LandIn = landIn, MapWaitSeconds = mapWaitSeconds,
               Links = rules, Rise = preciseEnd ? TripPlanner.BesideRise : rise,
               Occupied = preciseEnd ? Array.Empty<Vector3>() : PlayersNear(to, MathF.Max(variedWithin, 0f) + OccupiedReach + LandingReach) };
         var lookedFor = driver.Trip is { Over: false } before ? before.Request.Floor : RouteFloor.Exact;

@@ -20,8 +20,9 @@ public sealed class VistaReachCommand : ICommand
 {
     public string Name => "vistareach";
     public string Help => "vistareach all|<territory>[,<territory>...] [--threads N] [--only id,id,...] [--aim-inside]\n"
-        + "Plans each vista's trip as the plugin does (nearest aetheryte to the Level point within 5, flying where the zone has a flight map),\n"
-        + "then the precise walk into the shipped volume, then the landing on the Level point where the walk misses. Prints one line per vista\n"
+        + "Plans each vista's visit as the plugin does: a flight that lands anywhere inside the shipped volume where the zone has a flight map, else\n"
+        + "the trip from the nearest aetheryte to the Level point within 5 and the precise walk into the volume, then the landing on the Level point\n"
+        + "where that walk misses (the plugin asks for that landing before the trip, too). Prints one line per vista\n"
         + "and the misses at the end. Maps come from the plugin's own map session; each trip starts on joined ground next to an aetheryte.\n"
         + "--aim-inside aims the trip at walkable ground inside the volume on its exact floor (as .scratch/research/vista-reach/zenith.patch).";
 
@@ -127,6 +128,13 @@ public sealed class VistaReachCommand : ICommand
         var variation = new TripVariation(1);
         var times = new TripTimeModel();
         TripPlan Plan(TripRequest r) => TripPlanner.Plan(maps, r, CancellationToken.None, links, variation, times).GetAwaiter().GetResult();
+
+        // First a flight that lands anywhere inside the volume.
+        if (mayFly && !JumpRoutes.NeedsPuzzle(id))
+        {
+            var into = Plan(new TripRequest(from, level, Trip.LandOnGoalNear, mayFly, mayMount, Mounted: false, Flying: false, Diving: false) { LandIn = volume.Area });
+            if (into.Failure == null) return ("lands in", $"first flight, {Vector3.Distance(End(into), level):0.00} from the point, {Margins(volume, End(into))}");
+        }
 
         // The trip to the Level point: the floor resolved as the game's navigator does before planning.
         var request = new TripRequest(from, level, TripRange, mayFly, mayMount, Mounted: false, Flying: false, Diving: false) { Floor = RouteFloor.Nearby };

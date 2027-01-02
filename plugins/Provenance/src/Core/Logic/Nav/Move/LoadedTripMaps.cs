@@ -47,6 +47,8 @@ public sealed class LoadedTripMaps(GroundMap ground, AirMap? air, ZoneFixes fixe
 
     public Vector3? DiveSurface(Vector3 free) => air?.DiveSurface(free);
 
+    public float? SolidUnder(Vector3 free) => air?.FloorUnder(free);
+
     public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => air != null && air.Snap(point, mode, from, out var free) ? free : null;
 
     public AirPath Fly(Vector3 from, Vector3 to, AirMode mode) => air?.Find(from, to, mode) ?? AirPath.None(AirReason.StartNotFree);

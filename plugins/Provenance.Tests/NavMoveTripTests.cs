@@ -2303,6 +2303,54 @@ public class NavMoveTripTests
         Assert.Contains("Came down away from the landing spot", trip.Failure);
     }
 
+    /// <summary>A flight into an area (a vista's), 5 yalms to each side of the planned spot, that comes down <paramref name="drift"/> beside that spot.</summary>
+    private static (Sim Sim, Trip Trip) IntoAnArea(Vector3 drift, float floor = 0)
+    {
+        var landing = new Vector3(0, 0, 120);
+        var sim = new Sim { Mounted = true, Flying = true, At = new Vector3(0, 20, 0), Speed = 15f, LandDrift = drift, GroundAt = _ => floor };
+        var r = new TripRequest(sim.At, landing + new Vector3(4, 0.9f, 0), 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false)
+            { LandIn = new LandingArea(landing + new Vector3(0, 0.5f, 0), new Vector3(5, 0.5f, 5), 0, Cylinder: false) };
+        var trip = Started(sim, r, LevelThenDown(landing) with { Legs = [LevelThenDown(landing).Legs[0]] });
+        sim.Run(trip, 60, t => t.Phase == TripPhase.Replanning || t.Over);
+        return (sim, trip);
+    }
+
+    [Theory]
+    [InlineData(3f, 0f)]
+    [InlineData(-4.5f, 0f)]
+    [InlineData(0f, -0.25f)] // The feet read a little under the area's own bottom.
+    public void DownAnywhereInsideTheAreaIsThere(float drift, float floor)
+    {
+        var (sim, trip) = IntoAnArea(new Vector3(0, 0, drift), floor);
+        Assert.Null(trip.Failure);
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Equal(drift, sim.At.Z - 120, 0.5);
+    }
+
+    [Theory]
+    [InlineData(6f, 0f)]
+    [InlineData(0f, -1f)]
+    public void DownOutsideTheAreaEndsTheTripRatherThanWorkingOutAWay(float drift, float floor)
+    {
+        var (_, trip) = IntoAnArea(new Vector3(0, 0, drift), floor);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.Contains("Came down away from the landing spot", trip.Failure);
+    }
+
+    [Fact]
+    public void ALandingInTheAreaTheGameRefusesEndsTheTripInTheAir()
+    {
+        var spot = new Vector3(0, 0, 50);
+        var sim = new Sim { Mounted = true, Flying = true, At = spot + new Vector3(0, TripPlanner.Hover, 0), LandWorks = false };
+        var r = new TripRequest(sim.At, spot, 1f, MayFly: true, MayMount: true, Mounted: true, Flying: true, Diving: false)
+            { LandIn = new LandingArea(spot, new Vector3(5, 1, 5), 0, Cylinder: true) };
+        var trip = Started(sim, r, new TripPlan(new[] { new TripLeg(LegKind.Fly, new[] { sim.At, sim.At }, AirMode.Fly, Land: true) }, false, "", null));
+        sim.Run(trip, 60, t => t.Phase == TripPhase.Replanning || t.Over);
+        Assert.Equal(TripPhase.Failed, trip.Phase);
+        Assert.True(trip.LandingRefused);
+        Assert.Equal(2, sim.Presses.Count(p => p == TripPress.Dismount));
+    }
+
     [Fact]
     public void ALandingTheGameRefusesIsTriedOnceElsewhereThenTheTripEndsWithAReason()
     {

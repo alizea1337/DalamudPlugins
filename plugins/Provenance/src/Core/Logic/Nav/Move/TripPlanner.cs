@@ -62,6 +62,12 @@ public interface ITripMaps
     /// </summary>
     NavAnswer<float?> GroundUnder(Vector3 point, float depth);
 
+    /// <summary>
+    /// The floor the flight map itself has under a free point (a rock, a roof or an awning the ground map has no ground on; the top of
+    /// water too); null where it has none or there is no flight map.
+    /// </summary>
+    float? SolidUnder(Vector3 free) => null;
+
     /// <summary>Whether the ground at a point is marked "no landing" by the game's own material; false where that can't be told.</summary>
     bool NoLanding(Vector3 point) => false;
 
@@ -267,6 +273,13 @@ public sealed record TripRequest(Vector3 From, Vector3 To, float Range, bool May
     /// and the landing is strict (<see cref="Trip"/>: over the spot within a little, never down elsewhere).
     /// </summary>
     public bool LandOnGoal { get; init; }
+    /// <summary>
+    /// The trip lands anywhere inside this area (a vista's), as near its goal as there is a good floor with free air over it, and as
+    /// strictly as <see cref="LandOnGoal"/>: inside it, or it fails before it moves. Null: no such area.
+    /// </summary>
+    public LandingArea? LandIn { get; init; }
+    /// <summary>Only a landing on the spot itself will do: a walk there is no use, nor a landing anywhere else.</summary>
+    internal bool LandsStrictly => LandOnGoal || LandIn != null;
     /// <summary>The original map point when To has been projected onto its floor.</summary>
     internal Vector3? FloorHint { get; init; }
     public double? MapWaitSeconds { get; init; }
@@ -660,7 +673,7 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
 /// and replacement goals. They are left for stage 4 because they are mostly about the special places that stage maps
 /// (doors, gates, Cosmic stages, houses), and the learned spots need the stuck reports stage 3 starts to collect.
 /// </remarks>
-public static class TripPlanner
+public static partial class TripPlanner
 {
     /// <summary>Further than this on the ground, ride.</summary>
     public const float RideFrom = 40f;
@@ -763,7 +776,7 @@ public static class TripPlanner
     /// </summary>
     private static IEnumerable<TripRequest> StandIns(ITripMaps maps, TripRequest r)
     {
-        if (r.PreciseEnd || r.Range <= GoalSnapAcross) yield break;
+        if (r.PreciseEnd || r.LandIn != null || r.Range <= GoalSnapAcross) yield break;
         if (maps.JoinedGroundNear(r.To, GoalSnapAcross, GoalSnapRise, r.From) != null) yield break;
         // Looked for from a little towards the character, so the ground on its side of the base comes first, not the far side's.
         var towards = new Vector2(r.From.X - r.To.X, r.From.Z - r.To.Z);
@@ -988,6 +1001,7 @@ public static class TripPlanner
             if (made != null) await AddSecondFlight(maps, r, ways, made, fromAir, cancel, turns, variation, model).ConfigureAwait(false);
             return null;
         }
+        if (r.LandIn != null) return await IntoTheArea(maps, r, ways, cancel, turns, variation, model).ConfigureAwait(false);
         Func<NavLink, float> linkCost = model.LinkYalms;
 
         // Far enough to be flown whatever the ground says: the flight first, as the walk there waits for every part of the map on its way.
@@ -1858,6 +1872,7 @@ public static class TripPlanner
         CancellationToken cancel, Turns turns, TripVariation variation)
     {
         // Straight down is beside a vista's plank, never on it.
+        if (r.LandIn != null) return MapFailure(NoLandingInArea, flight == NavStatus.NotReady, goalSide: false);
         if (r.LandOnGoal) return MapFailure(L("No open air close enough over the spot to land right on it."), flight == NavStatus.NotReady, goalSide: false);
         if (!r.Diving && !below.IsReady) return NotAnswered(below.Status, L("the ground below you"));
         // Straight down is no landing where the game refused one this trip: bringing the mount down there again does nothing.
@@ -1897,6 +1912,11 @@ public static class TripPlanner
         if (maps.Lift(lifted, r.Diving ? AirMode.Dive : mode) is not { } start)
             return (null, r.Diving ? L("there's no mapped water where you're diving") : L("there's no open air to take off into here"), null);
         if (mode == AirMode.Fly && !r.InAir) start = StraightLift(maps, r.From, r.To, start);
+        if (r.LandIn is { } area)
+        {
+            var (into, flight) = FlownInto(maps, r, area, start, mode, ground, cancel, turns, variation, model);
+            return (into, "", flight);
+        }
         var goal = maps.AirNear(swimming ? r.To : r.To + Vector3.UnitY, mode, start);
         var surface = swimming && goal is { } water ? SurfaceGoal(maps, water, r) : null;
         if (swimming && surface == null && (goal == null || Vector3.Distance(goal.Value, r.To) > r.Range))
@@ -2125,6 +2145,7 @@ public static class TripPlanner
     {
         var end = air.Points[^1];
         var miss = Vector3.Distance(end.Position, r.To);
+        if (r.LandIn is { } area) return (InArea(maps, r, area, air, mode, turns, takeOff), NoLandingInArea);
         if (r.LandOnGoal)
         {
             // Only right on the goal: a landing beside a plank or an awning is the ground below it.
@@ -2177,7 +2198,7 @@ public static class TripPlanner
     /// </summary>
     private static TripPlan? DiveOver(TripRequest r, AirPath air, AirMode mode, Turns turns, Departure takeOff)
     {
-        if (!air.Complete || air.Points[^1] is not { Medium: AirMedium.Water } end || end.Position.Y < r.To.Y || r.LandOnGoal) return null;
+        if (!air.Complete || air.Points[^1] is not { Medium: AirMedium.Water } end || end.Position.Y < r.To.Y || r.LandsStrictly) return null;
         var miss = Vector3.Distance(end.Position, r.To);
         var leg = Along(air, mode, null, turns, takeOff);
         if (miss > MathF.Max(r.Range, Beside))

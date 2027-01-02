@@ -1679,9 +1679,11 @@ public sealed partial class Trip
         {
             Landed(s.Time);
             // Off a plank or an awning there is no way back up on foot: the trip ends rather than working one out (before any re-plan).
-            if (Request.LandOnGoal)
+            if (Request.LandsStrictly)
             {
-                if (Across(s.Position, spot) <= LandOnGoalNear && MathF.Abs(s.Position.Y - spot.Y) <= LandedLevel) NextLeg(s.Time);
+                // Down anywhere inside the area will do, however far from the planned spot.
+                if (Request.LandIn?.Holds(s.Position)
+                    ?? Across(s.Position, spot) <= LandOnGoalNear && MathF.Abs(s.Position.Y - spot.Y) <= LandedLevel) NextLeg(s.Time);
                 else Fail(L($"Came down away from the landing spot {NavText.Where(spot)}, at {NavText.Where(s.Position)}."));
                 return TripOrder.Still();
             }
@@ -1710,7 +1712,7 @@ public sealed partial class Trip
             Enter(TripPhase.Replanning, s.Time);
             return TripOrder.Still();
         }
-        var over = Request.LandOnGoal || PastTheGround(spot, s.Position) ? LandOnGoalOver : LandOver;
+        var over = Request.LandsStrictly || PastTheGround(spot, s.Position) ? LandOnGoalOver : LandOver;
         if (tries == 0 && Across(s.Position, spot) > over)
         {
             if (s.Time - phaseSince < LandSettle)
@@ -1720,7 +1722,7 @@ public sealed partial class Trip
                 return new TripOrder(MathF.Abs(Heading.Wrap(heading - wanted)) <= FlightFacing, heading, pitch, TripPress.None, false);
             }
             // Brought down beside a plank, the mount would land on the ground far below: the trip ends in the air instead.
-            if (Request.LandOnGoal)
+            if (Request.LandsStrictly)
             {
                 Fail(L($"Couldn't get right over the landing spot {NavText.Where(spot)}; not landing beside it."));
                 return TripOrder.Still();
@@ -1731,13 +1733,13 @@ public sealed partial class Trip
             (descentLow, descentAt) = (s.Position.Y, s.Time);
         var press = Try(s, LandTry, TripPress.Dismount);
         // A later press for a spot on a plank: only while still right over it (the mount may have drifted after the first).
-        if (press == TripPress.Dismount && Request.LandOnGoal && Across(s.Position, spot) > over)
+        if (press == TripPress.Dismount && Request.LandsStrictly && Across(s.Position, spot) > over)
         {
             Fail(L($"Couldn't get right over the landing spot {NavText.Where(spot)}; not landing beside it."));
             return TripOrder.Still();
         }
         if (press == null && s.Time - descentAt < StillAfter && s.Time - phaseSince < LandLongest) return TripOrder.Still();
-        if (press == null && Request.LandOnGoal)
+        if (press == null && Request.LandsStrictly)
         {
             // Landing elsewhere is no use for a spot on a plank: the trip ends with the mount still up.
             LandingRefused = true;

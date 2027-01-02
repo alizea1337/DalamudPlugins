@@ -195,6 +195,14 @@ internal sealed class TravelLeg(ulong? request = null)
         => !toEndSpot && InArrivalRange(me, target, range, maxRise);
 
     /// <summary>
+    /// A trip that may come down anywhere in an area (<see cref="TripRequest.LandIn"/>) has arrived once the character is down inside it,
+    /// however far from the target itself: a walk on to the target could lead off the rock it landed on. Asked before the distance is.
+    /// </summary>
+    /// <param name="ownLanding">The trip is still setting the character down: it says itself when that is done.</param>
+    public static bool ArrivesIn(LandingArea area, Vector3 me, bool inFlight, bool ownLanding)
+        => !inFlight && !ownLanding && area.Holds(me);
+
+    /// <summary>
     /// A flight of Provenance's own navigation lands on the first spot that works, not on one drawn among several
     /// (<see cref="TripRequest.ExactLanding"/>), when the trip heads for a spot to land on: one of its own
     /// (<paramref name="ownSpot"/>: a landing the player saved, or the spot the caller lands at, such as a tribe's quest giver's), or the

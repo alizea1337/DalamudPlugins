@@ -37,6 +37,23 @@ public class TravelLegTests
     }
 
     [Fact]
+    public void ATripIntoAnAreaHasArrivedWhereverItIsDownInsideItHoweverFarFromTheGoal()
+    {
+        var area = new LandingArea(new Vector3(100, 20, 50), new Vector3(6, 2, 3), 0, Cylinder: false);
+        var farEnd = new Vector3(105, 20, 50);
+        var goal = new Vector3(95, 20, 50);
+        Assert.False(TravelLeg.Arrives(farEnd, goal, 1f, 3f, toEndSpot: false));
+        Assert.True(TravelLeg.ArrivesIn(area, farEnd, inFlight: false, ownLanding: false));
+
+        // In the air inside it the landing is still to come, and a trip that is just setting down has its own say first.
+        Assert.False(TravelLeg.ArrivesIn(area, farEnd, inFlight: true, ownLanding: false));
+        Assert.False(TravelLeg.ArrivesIn(area, farEnd, inFlight: false, ownLanding: true));
+        // Beside it, and on the ground under it.
+        Assert.False(TravelLeg.ArrivesIn(area, new Vector3(107, 20, 50), inFlight: false, ownLanding: false));
+        Assert.False(TravelLeg.ArrivesIn(area, new Vector3(105, 12, 50), inFlight: false, ownLanding: false));
+    }
+
+    [Fact]
     public void AlternateLaunchWalkAllowsSixSecondsButEndsAsSoonAsNavigationStops()
     {
         var start = DateTime.UnixEpoch;
