@@ -41,7 +41,7 @@ internal sealed class NavigationPage : Page
 
     /// <summary>A pulsing dot in the sidebar while this zone is being mapped.</summary>
     public override (Vector4 Color, bool Pulse)? Live
-        => Maps.Progress.Phase is MapPhase.Reading or MapPhase.Building ? (Palette.Accent, true) : null;
+        => Maps.Progress.Shown is MapPhase.Reading or MapPhase.Building ? (Palette.Accent, true) : null;
 
     public override void Draw()
     {
