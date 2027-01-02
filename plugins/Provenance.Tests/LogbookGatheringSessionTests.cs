@@ -29,6 +29,8 @@ public partial class LogbookSessionTests
             WindowClosed = Finished = true;
         }
         public TimeSpan OpeningLeft { get; set; } = TimeSpan.FromMinutes(6);
+        public bool Resting;
+        public bool Rechecking(LogEntry entry) => Resting;
         public readonly HashSet<uint> Offered = [];
         public int Checks;
         public LogEntry? ContinueAtNode(IEnumerable<LogEntry> candidates)

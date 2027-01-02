@@ -1044,7 +1044,8 @@ internal sealed unsafe class Gatherer
         if (visit?.OpensAt is { } opens && opens > schedule)
         {
             var local = ScheduleClock.Translate(opens, schedule, DateTimeOffset.UtcNow);
-            Status = L($"Waiting for {Catalog.ItemName(current!.Value.ItemId)}. The node opens at {local?.LocalDateTime:g} local time.");
+            Status = TimedNodeWindows.IsRecheck(node.Mask, opens, schedule) ? L("Waiting to check the node again")
+                : L($"Waiting for {Catalog.ItemName(current!.Value.ItemId)}. The node opens at {local?.LocalDateTime:g} local time.");
             Wait(0.5);
             return;
         }

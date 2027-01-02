@@ -478,15 +478,16 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (NextWindow is { } next && windowEntry is { } timed)
         {
             var when = next.LocalDateTime.ToString("g", Provenance.Core.Logic.Text.Loc.Culture);
+            var rests = windowIsRest || worker is IGatheringLogWorker land && land.Rechecking(timed);
             if (next >= runUntil)
             {
-                Hold(windowIsRest ? L($"The next try for {timed.Name} would come after your run time limit.")
+                Hold(rests ? L($"The next try for {timed.Name} would come after your run time limit.")
                     : L($"The next window for {timed.Name} opens at {when} local time, beyond your run time limit."));
                 return;
             }
             phase = Phase.Wait;
             checkWindowsAt = now.AddSeconds(30);
-            Status = windowIsRest ? L($"Couldn't get {timed.Name} for now. Trying again at {when} local time.")
+            Status = rests ? L($"Couldn't get {timed.Name} for now. Trying again at {when} local time.")
                 : L($"Waiting for {timed.Name}. The next window opens at {when} local time.");
             return;
         }

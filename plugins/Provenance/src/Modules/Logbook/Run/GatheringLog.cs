@@ -48,6 +48,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
     public string? Failure => Finished || NeedsReview ? pendingFailure : null;
     public bool NeedsReview { get; private set; }
     public bool InSections => true;
+    public string? DoneText => LogJobs.DoneText(core.Config.LogbookGatheringJobs);
     public string? TakeRepairProblem() => gatherer.TakeRepairProblem();
     public bool WindowClosed { get; private set; }
     public bool TryLater { get; private set; }
@@ -103,6 +104,12 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
             var now = GameState.ScheduleNow;
             return TimedNodeWindows.Closes(site.Mask, now) - now;
         }
+    }
+
+    public bool Rechecking(LogEntry entry)
+    {
+        var at = GameState.ScheduleNow;
+        return survey?.Inspect(entry, at) is { Site: { } point, Opportunity.OpensAt: { } opens } && TimedNodeWindows.IsRecheck(point.Mask, opens, at);
     }
 
     public void DeferVisit()

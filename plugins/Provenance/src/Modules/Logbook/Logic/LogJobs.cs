@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Logic;
 
@@ -57,6 +58,11 @@ internal static class LogJobs
             if (job != 0 && tally.FirstOrDefault(t => t.JobId == job) is { JobId: not 0 } hit) return hit;
         return null;
     }
+
+    /// <summary>What to say once the picked job's part of the Gathering Log is done; null with both, which cover the whole log.</summary>
+    public static string? DoneText(GatheringLogJobs picked)
+        => (picked switch { GatheringLogJobs.Miner => L("Miner"), GatheringLogJobs.Botanist => L("Botanist"), _ => null }) is { } job
+            ? L($"All {job} entries in this log are complete.") : null;
 
     /// <summary>Whether the picked jobs still have a missing entry a run can work on (not one that needs a voyage).</summary>
     public static bool CanStart(LogProgress progress, IReadOnlyCollection<uint> picked)

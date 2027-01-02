@@ -103,6 +103,43 @@ public partial class LogbookSessionTests
     public void A_detour_is_remembered_until_the_opening_the_visit_was_for_closes(int now, int closes)
         => Assert.Equal(Seven.AddSeconds(closes), TimedNodeWindows.Closes(Rare.Mask, Seven.AddSeconds(now)));
 
+    [Theory]
+    [InlineData(60, 90, true)]
+    [InlineData(510, 540, false)] // the rest outlasts the window
+    [InlineData(60, 4200, false)] // used up
+    [InlineData(-60, 0, false)]
+    [InlineData(-60, 20, false)] // left early: still closed
+    public void A_second_look_in_an_open_window_is_not_an_opening(int now, int opens, bool recheck)
+        => Assert.Equal(recheck, TimedNodeWindows.IsRecheck(Rare.Mask, Seven.AddSeconds(opens), Seven.AddSeconds(now)));
+
+    [Theory]
+    [InlineData(true, false, "Couldn't get Blood Orange for now. Trying again at ")]
+    [InlineData(false, false, "Waiting for Blood Orange. The next window opens at ")]
+    [InlineData(true, true, "The next try for Blood Orange would come after your run time limit.")]
+    [InlineData(false, true, "The next window for Blood Orange opens at ")]
+    public void The_status_names_an_opening_only_while_the_window_is_closed(bool resting, bool limit, string status)
+    {
+        var worker = new GatheringWorker { InSections = true, Resting = resting };
+        worker.Routes[Orange.Id] = new(1, Seven.AddSeconds(90), DepartsAt: Seven.AddSeconds(89));
+        var run = InSections(worker, new SaleVisit { Available = false }, Orange);
+        Go(run, Seven.AddSeconds(60), until: limit ? Seven.AddSeconds(80) : null);
+        Assert.StartsWith(status, run.Status);
+    }
+
+    [Fact]
+    public void A_run_through_one_jobs_entries_ends_with_that_jobs_text()
+    {
+        Assert.Null(LogJobs.DoneText(GatheringLogJobs.Both));
+        Assert.Equal("All Miner entries in this log are complete.", LogJobs.DoneText(GatheringLogJobs.Miner));
+        Assert.Equal("All Botanist entries in this log are complete.", LogJobs.DoneText(GatheringLogJobs.Botanist));
+
+        var worker = new GatheringWorker { InSections = true, DoneText = LogJobs.DoneText(GatheringLogJobs.Botanist), Credit = { [Orange.Id] = true } };
+        var run = InSections(worker, new SaleVisit { Available = false }, Orange);
+        Go(run, Seven);
+        Assert.False(run.Active);
+        Assert.Equal("All Botanist entries in this log are complete.", run.Status);
+    }
+
     /// <summary>Two rare groups of three spots, each in its own zone and open at the same hours, whose node never shows.</summary>
     private sealed class EmptyGroupsWorker(double leg) : Worker, IGatheringLogWorker
     {
@@ -150,6 +187,7 @@ public partial class LogbookSessionTests
         public (uint Territory, uint Group)? WaitingAt => !Finished && Clock >= arrives
             && TimedLanding.MayLeave(AirCheck.WindowAge(group!.Mask, Clock), landing?.LandedFor(Clock.UtcDateTime),
                 windows.Remaining(group, Spots, null, Clock).Any(s => s != spot), group.OncePerWindow) ? (group.TerritoryId, group.BaseId) : null;
+        public bool Rechecking(LogEntry entry) => false;
         public TimeSpan OpeningLeft => TimedNodeWindows.Closes(group!.Mask, Clock) - Clock;
         public void DeferVisit()
         {

@@ -95,6 +95,8 @@ internal interface IGatheringLogWorker : ILogWorker
     (uint Territory, uint Group)? WaitingAt { get; }
     /// <summary>The time until the opening this visit is for closes, also while it hasn't come yet.</summary>
     TimeSpan OpeningLeft { get; }
+    /// <summary>The entry waits for a second look at a point that is open now, not for an opening.</summary>
+    bool Rechecking(LogEntry entry);
     void DeferVisit();
 }
 

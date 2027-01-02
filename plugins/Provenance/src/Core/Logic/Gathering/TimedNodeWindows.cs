@@ -103,6 +103,10 @@ internal sealed class TimedNodeWindows
         return Closing(mask, now);
     }
 
+    /// <summary>Whether a planned visit only waits for a group's rest to end, in a window that is open now.</summary>
+    public static bool IsRecheck(uint mask, DateTimeOffset opens, DateTimeOffset now)
+        => Eorzea.IsUp(mask, now) && opens < Closes(mask, now);
+
     private Sweep CurrentSweep(uint territory, uint group, uint mask, DateTimeOffset now)
     {
         var key = (territory, group, mask);
