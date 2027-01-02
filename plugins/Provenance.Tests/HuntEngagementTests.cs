@@ -62,18 +62,66 @@ public sealed class HuntEngagementTests
     }
 
     [Fact]
+    public void Failed_and_repeated_stops_cannot_close_a_different_retainers_windows()
+    {
+        foreach (var step in new[] { RetainerStep.RetainerMenu, RetainerStep.Withdraw, RetainerStep.Dismiss })
+        {
+            Assert.Equal(RetainerCleanup.Inventory, RetainerWithdrawal.Cleanup(step, inventoryVisible: true, sameRetainer: true, ours: true));
+            Assert.Equal(RetainerCleanup.None, RetainerWithdrawal.Cleanup(step, inventoryVisible: true, sameRetainer: false, ours: true));
+            Assert.Equal(RetainerCleanup.None, RetainerWithdrawal.Cleanup(step, inventoryVisible: false, sameRetainer: true, ours: true));
+        }
+        foreach (var step in new[] { RetainerStep.Idle, RetainerStep.Travel, RetainerStep.Done, RetainerStep.Failed })
+        {
+            Assert.Equal(RetainerCleanup.None, RetainerWithdrawal.Cleanup(step, inventoryVisible: true, sameRetainer: true, ours: true));
+            Assert.Equal(RetainerCleanup.None, RetainerWithdrawal.Cleanup(step, inventoryVisible: false, sameRetainer: false, ours: true));
+        }
+        Assert.Equal(RetainerCleanup.List, RetainerWithdrawal.Cleanup(RetainerStep.CloseList, inventoryVisible: false, sameRetainer: false, ours: true));
+        Assert.Equal(RetainerCleanup.None, RetainerWithdrawal.Cleanup(RetainerStep.CloseList, inventoryVisible: true, sameRetainer: false, ours: true));
+    }
+
+    [Fact]
     public void Stopping_a_retainer_visit_requires_review_until_the_menu_and_transfer_are_resolved()
     {
         foreach (var step in new[] { RetainerStep.RetainerMenu, RetainerStep.Withdraw, RetainerStep.Dismiss, RetainerStep.CloseList })
-            Assert.True(RetainerWithdrawal.NeedsReviewOnStop(step, false, false));
-        Assert.True(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.PickRetainer, false, true));
-        Assert.True(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Talk, true, false));
-        Assert.True(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Talk, false, true));
-        Assert.False(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Talk, false, false));
-        Assert.False(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Travel, false, false));
-        Assert.False(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Done, false, false));
+            Assert.True(RetainerWithdrawal.NeedsReviewOnStop(step, false, false, ours: true));
+        Assert.True(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.PickRetainer, false, true, ours: true));
+        Assert.True(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Talk, true, false, ours: true));
+        Assert.True(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Talk, false, true, ours: true));
+        Assert.False(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Talk, false, false, ours: true));
+        Assert.False(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Travel, false, false, ours: true));
+        Assert.False(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.Done, false, false, ours: true));
         // The visit ended at a pause, with every window closed.
-        Assert.False(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.RetainerMenu, false, false, held: true));
+        Assert.False(RetainerWithdrawal.NeedsReviewOnStop(RetainerStep.RetainerMenu, false, false, ours: true, held: true));
+    }
+
+    /// <summary>The player opened the bell's list, and the run is stopped before it has clicked the bell or called a retainer.</summary>
+    [Fact]
+    public void A_retainer_list_the_player_opened_is_left_open_when_the_run_stops()
+    {
+        foreach (var step in new[] { RetainerStep.Talk, RetainerStep.PickRetainer, RetainerStep.CloseList })
+        {
+            Assert.Equal(RetainerCleanup.None, RetainerWithdrawal.Cleanup(step, inventoryVisible: false, sameRetainer: false, ours: false));
+            // Nothing to finish first either: a stop that waits for the visit would end at the list again.
+            Assert.False(RetainerWithdrawal.NeedsReviewOnStop(step, opening: false, listVisible: true, ours: false));
+            // The same stop at a list the run opened tidies up.
+            Assert.Equal(RetainerCleanup.List, RetainerWithdrawal.Cleanup(step, inventoryVisible: false, sameRetainer: false, ours: true));
+            Assert.True(RetainerWithdrawal.NeedsReviewOnStop(step, opening: false, listVisible: true, ours: true));
+        }
+        // The second stop comes after the visit has ended, whatever the player has opened since.
+        foreach (var step in new[] { RetainerStep.Idle, RetainerStep.Failed })
+            Assert.Equal(RetainerCleanup.None, RetainerWithdrawal.Cleanup(step, inventoryVisible: false, sameRetainer: false, ours: true));
+    }
+
+    /// <summary>The game may let the retainer go as soon as Quit is chosen, with the farewell still up.</summary>
+    [Fact]
+    public void A_farewell_is_clicked_on_when_the_game_has_already_let_the_retainer_go()
+    {
+        Assert.True(RetainerWithdrawal.ClicksFarewell(inventoryVisible: false, active: 0));
+        // A retainer is still at the bell: this visit's has its own way, and another one's talk is the player's.
+        Assert.False(RetainerWithdrawal.ClicksFarewell(inventoryVisible: false, active: 7));
+        // No farewell with a retainer's inventory open, and no guess while the retainers can't be read.
+        Assert.False(RetainerWithdrawal.ClicksFarewell(inventoryVisible: true, active: 0));
+        Assert.False(RetainerWithdrawal.ClicksFarewell(inventoryVisible: false, active: null));
     }
 
     [Fact]

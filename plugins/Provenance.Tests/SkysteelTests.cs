@@ -294,6 +294,65 @@ public class SkysteelTests
     }
 
     [Fact]
+    public void A_delegated_trip_survives_a_temporary_missing_character_without_acting_or_restarting()
+    {
+        var source = new Supply();
+        var trip = new RelicSupply(source, new Expedition(), new(31991, 88, true), 0);
+        Assert.Equal(RelicSupply.Traveller.Waiting, trip.CheckCharacter(50, 42, 0, true, true));
+        trip.Tick(50, waiting: true);
+        Assert.Equal(RelicSupply.Traveller.Waiting, trip.CheckCharacter(76000, 42, 0, true, false));
+        trip.Tick(76000, waiting: true);
+        Assert.Equal(DiademResult.Working, trip.Order.Result);
+        Assert.Equal(0, source.Received);
+        Assert.Equal(RelicSupply.Traveller.Waiting, trip.CheckCharacter(77000, 42, 42, true, true));
+        Assert.Equal(RelicSupply.Traveller.Ready, trip.CheckCharacter(78000, 42, 42, true, false));
+        trip.Tick(78000, waiting: false);
+        Assert.Single(source.Requests);
+        Assert.Equal(DiademResult.Done, trip.Order.Result);
+    }
+
+    [Fact]
+    public void A_missing_character_is_bounded_and_never_excuses_a_logout_or_a_different_character()
+    {
+        var trip = new RelicSupply(new Supply(), new Expedition(), new(31991, 88, true), 0);
+        Assert.Equal(RelicSupply.Traveller.Waiting, trip.CheckCharacter(100, 42, 0, true, false));
+        Assert.Equal(RelicSupply.Traveller.Changed, trip.CheckCharacter(200, 42, 99, true, true));
+        Assert.Equal(RelicSupply.Traveller.Changed, trip.CheckCharacter(200, 42, 0, false, true));
+        Assert.Equal(RelicSupply.Traveller.Changed, trip.CheckCharacter(200, 42, 42, false, true));
+        Assert.Equal(RelicSupply.Traveller.TimedOut, trip.CheckCharacter(120100, 42, 0, true, true));
+    }
+
+    [Fact]
+    public void A_knock_out_a_logout_and_a_loading_screen_each_mean_something_else_to_a_trip()
+    {
+        var standing = new RelicSupply.Frame(LoggedIn: true, LoggingOut: false, Alive: true,
+            ChangingArea: false, Territory: 939, Job: 16, BagsReady: true);
+        (string Frame, ulong Who, RelicSupply.Frame Seen, RelicSupply.Traveller Expected)[] table =
+        [
+            ("on the way", 42, standing, RelicSupply.Traveller.Ready),
+            ("loading screen", 42, standing with { ChangingArea = true }, RelicSupply.Traveller.Waiting),
+            ("no character object yet", 42, standing with { Alive = null }, RelicSupply.Traveller.Waiting),
+            ("between two zones", 42, standing with { Territory = 0 }, RelicSupply.Traveller.Waiting),
+            ("class not loaded", 42, standing with { Job = 0 }, RelicSupply.Traveller.Waiting),
+            ("bags not loaded", 42, standing with { BagsReady = false }, RelicSupply.Traveller.Waiting),
+            ("character id not loaded", 0, standing, RelicSupply.Traveller.Waiting),
+            ("knocked out", 42, standing with { Alive = false }, RelicSupply.Traveller.Fallen),
+            ("knocked out, bags not loaded", 42, standing with { Alive = false, BagsReady = false }, RelicSupply.Traveller.Fallen),
+            ("knocked out, character id not loaded", 0, standing with { Alive = false }, RelicSupply.Traveller.Waiting),
+            ("logged out", 42, standing with { LoggedIn = false }, RelicSupply.Traveller.Changed),
+            ("logging out", 42, standing with { LoggingOut = true }, RelicSupply.Traveller.Changed),
+            ("logging out while knocked out", 42, standing with { LoggingOut = true, Alive = false }, RelicSupply.Traveller.Changed),
+            ("another character", 99, standing, RelicSupply.Traveller.Changed),
+            ("another character, knocked out", 99, standing with { Alive = false }, RelicSupply.Traveller.Changed),
+        ];
+        foreach (var (frame, who, seen, expected) in table)
+        {
+            var trip = new RelicSupply(new Supply(), new Expedition(), new(31769, 750, MainHand: 30302), 0);
+            Assert.Equal((frame, expected), (frame, trip.CheckCharacter(100, 42, who, seen)));
+        }
+    }
+
+    [Fact]
     public void StoppingASupplyTripForcesAnImmediateStopAndKeepsTheProblemFlag()
     {
         var source = new Supply();
@@ -397,6 +456,93 @@ public class SkysteelTests
         Assert.False(swap.OwnsPrompt(2, 20, 21, 20, 21, 0, 0));
     }
 
+
+    [Fact]
+    public void The_final_crafter_stage_shows_both_approved_materials_even_with_production_off()
+    {
+        var line = Carpenter();
+        var recipe = new RelicRecipe(34587, true,
+            [new(31758, 1), new(31991, 5), new(31995, 5), new(14, 3), new(15, 3)], new(31758, 1770907, 33913, 20, 0));
+        var stage = line.Stages[4] with
+        {
+            Components = [new(31736, 60, [new(31750, new(470, 850, 1230, 1, 2, 3), Recipe: recipe)])],
+        };
+        var held = new Dictionary<uint, int> { [30293] = 1, [31991] = 12 };
+        var reading = new RelicReading(new HashSet<uint>(), new Dictionary<uint, uint>(), held, [], true, new Dictionary<uint, int>())
+            { Inspected = new HashSet<uint> { 31991, 31995 } };
+        RelicStatus Preview(RelicReading state) => RelicProgress.Reconcile(line with { Stages = [stage] }, 29679, state);
+
+        var status = Preview(reading);
+        Assert.NotNull(status.QuestBlocker);
+        Assert.Null(status.Trip);
+        Assert.Equal(20, status.Next!.CraftsAtBestRating);
+        Assert.Equal(400, status.Next.MaterialScrips);
+        Assert.Equal(new DiademRequest[] { new(31991, 88, true), new(31995, 100, true) }, status.Diadem);
+
+        held[31991] = 100;
+        var withCredit = Preview(reading with { Collectables = [new(31750, 1230, 2)] });
+        Assert.Equal(new DiademRequest(31995, 90, true), Assert.Single(withCredit.Diadem));
+        held[31995] = 100;
+        Assert.Empty(Preview(reading).Diadem);
+    }
+
+    [Fact]
+    public void The_active_trip_keeps_the_stage_list_for_the_Plan_page_but_only_orders_one_item()
+    {
+        var source = new Supply();
+        var first = new DiademRequest(31991, 88, Inspected: true);
+        var second = new DiademRequest(31995, 100, Inspected: true);
+        var stage = new List<DiademRequest> { first, second };
+        var trip = new RelicSupply(source, new Expedition(), first, 0, stage);
+        stage.Clear();
+        Assert.Equal(new[] { first, second }, trip.Plan);
+        Assert.Equal(first, Assert.Single(source.Requests));
+        trip.Tick(1, waiting: true);
+        Assert.Equal(2, trip.Plan.Count);
+        trip.Tick(2, waiting: false);
+        Assert.Empty(trip.Plan);
+        var next = new RelicSupply(source, new Expedition(), second, 3);
+        Assert.Equal(second, Assert.Single(next.Plan));
+        next.Stop(problem: false);
+        Assert.Empty(next.Plan);
+        Assert.Equal(new[] { first, second }, source.Requests);
+    }
+
+    [Fact]
+    public void The_preview_and_consent_list_all_shortfalls_but_only_one_trip_starts_at_a_time()
+    {
+        var stage = Carpenter().Stages[4];
+        var stock = Stock(Spare(8), Bag(30293, 1, 8));
+        var first = new DiademRequest(31991, 88, true);
+        var second = new DiademRequest(31995, 100, true);
+        var status = new RelicStatus(new(stage, false, [], 20, 400), [])
+        {
+            Plan = RelicPlan.From(8, stage, stock, produce: true),
+            ProductionTrips = [first, second],
+        };
+        Assert.Equal(first, status.Trip);
+        Assert.Null((status with { ProductionProblems = ["Missing an ingredient."] }).Trip);
+        Assert.Equal(second, (status with { ProductionTrips = [second] }).Trip);
+        var route = new RelicRoute([8], [RelicApproval.From(8, status)]);
+        var message = route.Consent(_ => "Carpenter", i => i.ToString(), "Spanner", i => i.ToString());
+        Assert.Contains("88 more × 31991", message);
+        Assert.Contains("100 more × 31995", message);
+        Assert.DoesNotContain("× 31758", message);
+        Assert.False(route.Matches(new([8], [RelicApproval.From(8, status with { ProductionTrips = [second] })])));
+    }
+
+    [Theory]
+    [InlineData(16, 30302, 31723, 31747, 31769)]
+    [InlineData(17, 30301, 31722, 31745, 31767)]
+    public void A_direct_Diadem_barter_needs_only_missing_raw_units_and_no_inspection(uint job, uint tool, uint result, uint part, uint raw)
+    {
+        var stage = RelicTrack.Skysteel.Stage(job, 5, tool, result, 510,
+            [new(part, 25, [], Barter: new(1770332, 1, raw, 30, true))]);
+        var held = new Dictionary<uint, int> { [tool] = 1, [part] = 5, [raw] = 17 };
+        Assert.Equal(new DiademRequest(raw, 583, MainHand: tool), Assert.Single(RelicProgress.Next([stage], held, [])!.Diadem));
+        held[raw] = 600;
+        Assert.Empty(RelicProgress.Next([stage], held, [])!.Diadem);
+    }
 
     [Fact]
     public void MaterialsAreQuotedForTheRemainingCraftsWithoutSpendingScripsOnTheBase()
@@ -532,7 +678,7 @@ public class SkysteelTests
     }
 
     [Fact]
-    public void EachItemGetsJustOneTripUntilTheStageChangesEvenAfterProductionAndReload()
+    public void EachItemGetsJustOneTripPerRunEvenAfterProduction()
     {
         var source = new Supply();
         var owner = new Expedition();
@@ -550,7 +696,9 @@ public class SkysteelTests
         Gather(31995, 100);
         Assert.True(run.TryPass([new(31750, false, 20, 1230)]));
         Assert.False(run.BeginSupply(new(31991, 5, true)));
+        // A reload ends the run. Only the player's Continue takes the saved stage up again.
         run = JsonConvert.DeserializeObject<RelicRunState>(JsonConvert.SerializeObject(run))!;
+        Assert.True(run.BeginSupply(new(31995, 5, true)));
         Assert.False(run.BeginSupply(new(31995, 5, true)));
         Assert.Equal(new[] { 100, 100 }, source.Requests.Select(r => r.Count));
         var stage = Carpenter().Stages[0];
@@ -558,6 +706,54 @@ public class SkysteelTests
         var status = new RelicStatus(new(stage, false, [], 0, 0), []).WithPlan(8, stock, 29679);
         run = new RelicJourney { Jobs = [8] }.BeginStage(status, stock, run);
         Gather(31991, 5);
+    }
+
+    [Fact]
+    public void A_further_trip_counts_the_raw_items_an_unfinished_one_left_uninspected()
+    {
+        var logs = new DiademRequest(31991, 100, Inspected: true);
+        var jade = new DiademRequest(31769, 750, MainHand: 30302);
+        var run = new RelicRunState { Job = 8, Quest = 69519 };
+        // Raw items the player had before the first trip are theirs.
+        Assert.Equal(logs, run.NextTrip(logs));
+        Assert.True(run.BeginSupply(logs));
+        Assert.True(run.BeginSupply(jade));
+        run = JsonConvert.DeserializeObject<RelicRunState>(JsonConvert.SerializeObject(run))!;
+        Assert.Equal(logs with { Held = int.MaxValue }, run.NextTrip(logs));
+        // Jade needs no inspection: what is in the bags is already off the count.
+        Assert.Equal(jade, run.NextTrip(jade));
+        Assert.Equal(0, run.NextTrip(new(31995, 100, Inspected: true)).Held);
+    }
+
+    [Fact]
+    public void Each_Continue_allows_one_more_trip_for_what_the_bags_still_lack()
+    {
+        var stage = RelicTrack.Skysteel.Stage(16, 5, 30302, 31723, 510,
+            [new(31747, 25, [], Barter: new(1770332, 1, 31769, 30, true))]);
+        DiademRequest Missing(params RelicSlot[] jade)
+        {
+            var raw = Assert.Single(RelicPlan.From(16, stage, Stock([Spare(16), Bag(30302, 1, 16), .. jade]), produce: true).Production);
+            return RelicSupply.Need(stage, new() { ItemId = raw.ItemId, Needed = raw.Count }, new HashSet<uint>())!.Value;
+        }
+        var run = new RelicRunState { Job = 16, Quest = 69519 };
+        Assert.Equal(new DiademRequest(31769, 750, MainHand: 30302), Missing());
+        Assert.True(run.BeginSupply(Missing()));
+        // Cut short with 400 in the bags: this run stops, the next one fetches the other 350.
+        var rest = Missing(Bag(31769, 400));
+        Assert.Equal(350, rest.Count);
+        Assert.False(run.MayTrip(rest));
+        Assert.False(run.BeginSupply(rest));
+        run.AllowTrips();
+        Assert.True(run.MayTrip(rest));
+        Assert.True(run.BeginSupply(rest));
+        Assert.False(run.BeginSupply(rest));
+
+        run.AllowTrips();
+        run.Pending = new() { Decision = RelicDecision.Barter };
+        Assert.False(run.BeginSupply(rest));
+        run.Pending = null;
+        Assert.True(run.BeginSupply(rest));
+        Assert.False(run.BeginSupply(rest));
     }
 
     [Theory]

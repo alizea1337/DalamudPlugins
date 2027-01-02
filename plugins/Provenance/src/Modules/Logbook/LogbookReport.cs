@@ -13,7 +13,7 @@ internal sealed class LogbookReport(CoreContext core, LogbookRun run) : IReportS
     public void Write(ReportWriter r) => r.Part("The Logbook run", () =>
     {
         r.Section("Logbook");
-        r.Line($"Settings: jobs [{string.Join(",", core.Config.LogbookCraftJobs)}], sell when low {core.Config.LogbookSellWhenLow}, leave out voyages {core.Config.LogbookLeaveOutVoyages}, slots kept free {core.Config.Security.MinFreeSlots}");
+        r.Line($"Settings: crafting jobs [{string.Join(",", core.Config.LogbookCraftJobs)}], gathering jobs {core.Config.LogbookGatheringJobs}, sell when low {core.Config.LogbookSellWhenLow}, leave out voyages {core.Config.LogbookLeaveOutVoyages}, slots kept free {core.Config.Security.MinFreeSlots}");
         foreach (var line in run.Describe()) r.Line(line);
         foreach (var line in run.Lines) r.Line($"{line.At.ToLocalTime():HH:mm:ss} {(line.Problem ? "[!] " : "")}{line.Text}");
     });

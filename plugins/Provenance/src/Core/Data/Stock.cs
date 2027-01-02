@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using Provenance.Core.Game;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Planning;
 
 namespace Provenance.Core.Data;
@@ -31,20 +33,29 @@ internal static unsafe class Stock
     /// <param name="lessReserved">Leave out the items reserved for an activity (the planner's view; <see cref="Game.Reservations"/>).</param>
     /// <param name="collectable">When given, a collectable copy counts only for the items it says yes to (an order that wants
     /// collectables); a synthesis can't use one as a material. Null: every copy counts.</param>
-    public static Dictionary<uint, int> Snapshot(Configuration config, Dictionary<uint, int>? hq = null, bool lessReserved = false,
-        Func<uint, bool>? collectable = null)
+    /// <param name="stashed">The saddlebag share of these same counts. Books there cannot be read in place.</param>
+    public static Dictionary<uint, int>? Snapshot(Configuration config, Dictionary<uint, int>? hq = null, bool lessReserved = false,
+        Func<uint, bool>? collectable = null, Dictionary<uint, int>? stashed = null)
     {
         var settings = config.Stock;
         var counts = new Dictionary<uint, int>();
-        var manager = InventoryManager.Instance();
-        if (manager == null) return counts;
+        hq?.Clear();
+        stashed?.Clear();
+        var manager = BagReader.Manager;
+        if (manager == null) return null;
         if (settings.Inventory)
         {
-            Add(manager, Bags, counts, hq, collectable: collectable);
+            if (!Add(manager, Bags, counts, hq, collectable: collectable)) return null;
             // Reserved items are in the bags: taken off the bags' part only.
             if (lessReserved) Game.Reservations.For(config).Subtract(counts, hq);
         }
-        if (settings.Saddlebag) Add(manager, Saddlebags, counts, hq, collectable: collectable);
+        if (settings.Saddlebag && !AddSaddlebag(manager, stashed ?? counts, hq, collectable))
+        {
+            stashed?.Clear();
+            return null;
+        }
+        if (stashed != null)
+            foreach (var (id, n) in stashed) counts[id] = counts.GetValueOrDefault(id) + n;
         if (settings.Retainers)
             foreach (var (id, n) in RetainerCache.Totals(config))
                 counts[id] = counts.GetValueOrDefault(id) + n;
@@ -53,21 +64,20 @@ internal static unsafe class Stock
 
     /// <summary>
     /// Everything owned as far as can be seen, as <see cref="Snapshot"/> counts it but whatever the stock settings: the
-    /// bags and crystals, the saddlebag (with <paramref name="withSaddlebag"/>) and the retainers as last seen. A run
+    /// bags and crystals, the first <paramref name="pages"/> saddlebag pages and the retainers as last seen. A run
     /// counts what it gained from these, so moving items between them is no gain. Null when the inventory can't be read.
     /// </summary>
     /// <param name="hq">Filled with the high-quality ones in the bags and saddlebag.</param>
     /// <param name="retainers">Filled with the retainers' part (quality isn't known there).</param>
-    public static Dictionary<uint, int>? Everywhere(Configuration config, Dictionary<uint, int> hq, Dictionary<uint, int> retainers, bool withSaddlebag,
+    public static Dictionary<uint, int>? Everywhere(Configuration config, Dictionary<uint, int> hq, Dictionary<uint, int> retainers, int pages,
         IReadOnlyCollection<ulong>? knownRetainers = null)
     {
         hq.Clear();
         retainers.Clear();
         var counts = new Dictionary<uint, int>();
-        var manager = InventoryManager.Instance();
-        if (manager == null) return null;
-        Add(manager, Bags, counts, hq);
-        if (withSaddlebag) Add(manager, Saddlebags, counts, hq);
+        var manager = BagReader.Manager;
+        if (manager == null || !Add(manager, Bags, counts, hq)) return null;
+        if (pages != 0 && !Add(manager, Saddlebags.AsSpan(0, pages), counts, hq)) return null;
         foreach (var (id, n) in RetainerCache.Totals(config, knownRetainers, skippedToo: true))
         {
             counts[id] = counts.GetValueOrDefault(id) + n;
@@ -114,43 +124,111 @@ internal static unsafe class Stock
 
     public static bool BagsReady(bool verifyCollectables)
     {
-        var manager = InventoryManager.Instance();
+        var manager = BagReader.Manager;
         if (manager == null) return false;
         foreach (var type in Bags)
         {
             var bag = manager->GetInventoryContainer(type);
-            if (bag == null || !bag->IsLoaded) return false;
+            if (!BagReader.Ready(bag, type)) return false;
             if (verifyCollectables && type != InventoryType.Crystals &&
-                !Logic.Scrips.ScripStock.CompleteBag(bag->Items != null, bag->Size, slot => bag->GetInventorySlot(slot) != null))
+                !Logic.Scrips.ScripStock.CompleteBag(bag->Items != null, bag->Size, slot => BagReader.Slot(bag, type, slot) != null))
                 return false;
         }
         return true;
     }
 
-    /// <summary>The game has the saddlebag's contents (it can't be counted before that).</summary>
-    public static bool SaddlebagLoaded()
+    /// <summary>Check again on the dispatch frame. A drag can start after the planner's last poll.</summary>
+    public static bool ReadyForDispatch(bool countSaddlebag, int? requiredPages)
     {
-        var manager = InventoryManager.Instance();
-        if (manager == null) return false;
-        var container = manager->GetInventoryContainer(InventoryType.SaddleBag1);
-        return container != null && container->IsLoaded;
+        if (!BagsReady(verifyCollectables: true)) return false;
+        if (!countSaddlebag && !requiredPages.HasValue) return true;
+        var manager = BagReader.Manager;
+        if (manager == null || SaddlebagPages(manager) is not { } loaded) return false;
+        if (requiredPages.HasValue && requiredPages != loaded) return false;
+        for (var i = 0; i < loaded; i++)
+        {
+            var type = Saddlebags[i];
+            var page = manager->GetInventoryContainer(type);
+            if (!BagReader.Page(page, type).Complete(slot => BagReader.Slot(page, type, slot) != null)) return false;
+        }
+        return true;
     }
 
-    /// <summary>What the saddlebag holds, by item (normal and high quality together).</summary>
-    public static Dictionary<uint, int> InSaddlebag()
+    /// <summary>Of everything <see cref="ReadyForDispatch"/> needs, the saddlebag is what is missing.</summary>
+    public static bool MissesSaddlebag(bool countSaddlebag, int? requiredPages)
     {
-        var counts = new Dictionary<uint, int>();
-        var manager = InventoryManager.Instance();
-        if (manager != null) Add(manager, Saddlebags, counts);
-        return counts;
+        var manager = BagReader.Manager;
+        return manager != null && BagPage.MissesSaddlebag(BagsReady(verifyCollectables: true), countSaddlebag, requiredPages, SaddlebagPages(manager));
+    }
+
+    /// <summary>Zero before loading, null while the pages disagree. An unreadable baseline cannot measure gains.</summary>
+    public static int? PagesForRun(bool? included, bool? premium)
+    {
+        var manager = BagReader.Manager;
+        if (manager == null || SaddlebagPages(manager) is not { } loaded) return null;
+        // Wait for newly loaded pairs to enter the baseline before crediting any gain.
+        return BagPage.Compare(loaded, included, premium).Comparable;
+    }
+
+    public static SaddlebagAddition? AdditionalPages(bool included, bool? premium)
+    {
+        if (included && premium != false) return null; // Already complete, or a legacy checkpoint awaiting resume.
+        var manager = BagReader.Manager;
+        if (manager == null || SaddlebagPages(manager) is not { } loaded ||
+            BagPage.Compare(loaded, included, premium).AdditionalFrom is not { } previous) return null;
+        var all = new Dictionary<uint, int>();
+        var hq = new Dictionary<uint, int>();
+        return Add(manager, Saddlebags.AsSpan(previous, loaded - previous), all, hq)
+            ? new SaddlebagAddition(loaded, all, hq) : null;
+    }
+
+    /// <summary>Known copies outside the main bags and gear. For identifying new equipment,
+    /// even a retainer left out of planning is evidence that the player may own another piece.</summary>
+    public static int? StoredCopies(Configuration config, uint item, int expectedPages)
+    {
+        var manager = BagReader.Manager;
+        // A whole pair can disappear at once during a reload, and the player can open the saddlebag meanwhile.
+        if (manager == null || !BagPage.KnownStorage(SaddlebagPages(manager), expectedPages)) return null;
+        var count = 0;
+        for (var i = 0; i < expectedPages; i++)
+        {
+            var type = Saddlebags[i];
+            var page = manager->GetInventoryContainer(type);
+            if (!BagReader.Ready(page, type)) return null;
+            for (var j = 0; j < page->Size; j++)
+            {
+                var slot = BagReader.Slot(page, type, j);
+                if (slot == null) return null;
+                if (slot->ItemId == item) count += slot->Quantity;
+            }
+        }
+        if (RetainerCache.For(config, Services.PlayerState.ContentId) is { } known)
+            foreach (var stock in known.Values) count += stock.Items.GetValueOrDefault(item);
+        return count;
+    }
+
+    private static int? SaddlebagPages(InventoryManager* manager)
+    {
+        BagPage Page(InventoryType type) => BagReader.Page(manager->GetInventoryContainer(type), type);
+        return BagPage.SaddlebagPages(Page(Saddlebags[0]), Page(Saddlebags[1]), Page(Saddlebags[2]), Page(Saddlebags[3]));
+    }
+
+    private static bool AddSaddlebag(InventoryManager* manager, Dictionary<uint, int> counts, Dictionary<uint, int>? hq,
+        Func<uint, bool>? collectable = null)
+    {
+        if (SaddlebagPages(manager) is { } pages)
+            return Add(manager, Saddlebags.AsSpan(0, pages), counts, hq, collectable: collectable);
+        hq?.Clear();
+        return false;
     }
 
     /// <summary>HQ stock outside the main bags that can satisfy a restock line.</summary>
     public static Dictionary<uint, int> SaddlebagHq()
     {
         var hq = new Dictionary<uint, int>();
-        var manager = InventoryManager.Instance();
-        if (manager != null) Add(manager, Saddlebags, new(), hq);
+        var manager = BagReader.Manager;
+        // With no complete reading, keep ordered HQ copies in the main bags.
+        if (manager != null) AddSaddlebag(manager, new(), hq);
         return hq;
     }
 
@@ -160,53 +238,34 @@ internal static unsafe class Stock
     {
         var hq = new Dictionary<uint, int>();
         // Each quality is held only from the copies of that quality in the bags.
-        if (InBags(hq) is not { } bags) return null;
-        var own = starting?.In(bags, hq, Collectables());
+        var collectables = starting == null ? null : new Dictionary<uint, int>();
+        if (InBags(hq, collectables) is not { } bags) return null;
+        var own = starting?.In(bags, hq, collectables);
         return new RecipeStock(bags, config.Stock.Inventory, config.Stock.Retainers ? RetainerCache.Totals(config) : null,
             Game.Reservations.For(config).HeldCounts(bags, hq), own, own == null ? hq : starting!.Hq, bagsHq: hq);
     }
 
     /// <summary>Bags and saddlebag counted by the order's stock settings, without the bags' reserved items (as the planner counts them).</summary>
     /// <param name="collectable">As for <see cref="Snapshot"/>: the items whose collectable copies count.</param>
-    public static Dictionary<uint, int> OnHand(Configuration config, Func<uint, bool>? collectable = null)
+    public static Dictionary<uint, int>? OnHand(Configuration config, Func<uint, bool>? collectable = null)
     {
         var counts = new Dictionary<uint, int>();
-        var manager = InventoryManager.Instance();
-        if (manager == null) return counts;
+        var manager = BagReader.Manager;
         var hq = new Dictionary<uint, int>();
-        Add(manager, Bags, counts, hq, collectable: collectable);
+        if (manager == null || !Add(manager, Bags, counts, hq, collectable: collectable)) return null;
         Game.Reservations.For(config).Subtract(counts, hq);
-        if (config.Stock.Saddlebag) Add(manager, Saddlebags, counts, collectable: collectable);
-        return counts;
-    }
-
-    /// <summary>The collectables in the bags, by item.</summary>
-    private static Dictionary<uint, int> Collectables()
-    {
-        var counts = new Dictionary<uint, int>();
-        var manager = InventoryManager.Instance();
-        if (manager == null) return counts;
-        foreach (var type in new[] { InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4 })
-        {
-            var bag = manager->GetInventoryContainer(type);
-            if (bag == null || bag->Items == null) continue;
-            for (var i = 0; i < bag->Size; i++)
-                if (bag->GetInventorySlot(i) is var slot && slot != null && slot->ItemId != 0 && slot->IsCollectable())
-                    counts[slot->GetBaseItemId()] = counts.GetValueOrDefault(slot->GetBaseItemId()) + 1;
-        }
+        if (config.Stock.Saddlebag && !AddSaddlebag(manager, counts, null, collectable)) return null;
         return counts;
     }
 
     /// <summary>Materials available for a recipe or ordinary delivery right now, including crystals.</summary>
-    public static Dictionary<uint, int>? InBags(Dictionary<uint, int>? hq = null)
+    public static Dictionary<uint, int>? InBags(Dictionary<uint, int>? hq = null, Dictionary<uint, int>? collectables = null)
     {
         hq?.Clear();
+        collectables?.Clear();
         var counts = new Dictionary<uint, int>();
-        var manager = InventoryManager.Instance();
-        if (manager == null) return null;
-        if (Add(manager, Bags, counts, hq, ordinaryOnly: true)) return counts;
-        hq?.Clear();
-        return null;
+        var manager = BagReader.Manager;
+        return manager != null && Add(manager, Bags, counts, hq, ordinaryOnly: true, collectables: collectables) ? counts : null;
     }
 
     /// <summary>
@@ -222,8 +281,12 @@ internal static unsafe class Stock
 
     /// <summary>The part of the Armoury Chest this piece of gear goes to and the free places there; null for anything else, or while it can't be read.</summary>
     public static (int Part, int Free)? ArmouryRoom(uint itemId)
+        => ArmourySlots(itemId) is { } section ? ((int)section.Part, System.Numerics.BitOperations.PopCount(section.Empty)) : null;
+
+    /// <summary>One bit per empty slot, to identify new gear after a purchase without retaining pointers.</summary>
+    public static (InventoryType Part, ulong Empty)? ArmourySlots(uint itemId)
     {
-        var manager = InventoryManager.Instance();
+        var manager = BagReader.Manager;
         if (manager == null || Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(itemId)?.EquipSlotCategory.ValueNullable is not { } gear) return null;
         InventoryType? part = gear.MainHand > 0 ? InventoryType.ArmoryMainHand : gear.OffHand > 0 ? InventoryType.ArmoryOffHand
             : gear.Head > 0 ? InventoryType.ArmoryHead : gear.Body > 0 ? InventoryType.ArmoryBody : gear.Gloves > 0 ? InventoryType.ArmoryHands
@@ -232,11 +295,15 @@ internal static unsafe class Stock
             : gear.FingerR > 0 || gear.FingerL > 0 ? InventoryType.ArmoryRings : null;
         if (part is not { } type) return null;
         var container = manager->GetInventoryContainer(type);
-        if (container == null || !container->IsLoaded) return null;
-        var free = 0;
+        if (!BagReader.Ready(container, type)) return null;
+        ulong empty = 0;
         for (var i = 0; i < container->Size; i++)
-            if (container->GetInventorySlot(i) is var slot && slot != null && slot->ItemId == 0) free++;
-        return ((int)type, free);
+        {
+            var slot = BagReader.ArmourySlot(container, type, i);
+            if (slot == null) return null;
+            if (slot->ItemId == 0) empty |= 1UL << i;
+        }
+        return (type, empty);
     }
 
     /// <summary>Empty slots across the four main bags (for the 2-slot safety stop).</summary>
@@ -246,34 +313,36 @@ internal static unsafe class Stock
         return manager == null ? 0 : (int)manager->GetEmptySlotsInBag();
     }
 
-    private static bool Add(InventoryManager* manager, InventoryType[] types, Dictionary<uint, int> counts, Dictionary<uint, int>? hq = null,
-        bool ordinaryOnly = false, Func<uint, bool>? collectable = null)
+    private static bool Add(InventoryManager* manager, ReadOnlySpan<InventoryType> types, Dictionary<uint, int> counts, Dictionary<uint, int>? hq = null,
+        bool ordinaryOnly = false, Func<uint, bool>? collectable = null, Dictionary<uint, int>? collectables = null)
     {
         foreach (var type in types)
         {
             var container = manager->GetInventoryContainer(type);
-            if (container == null || !container->IsLoaded || container->Size <= 0)
-            {
-                if (ordinaryOnly) return false;
-                continue;
-            }
+            if (!BagReader.Ready(container, type)) return Incomplete();
             for (var i = 0; i < container->Size; i++)
             {
-                var slot = container->GetInventorySlot(i);
-                if (slot == null)
+                var slot = BagReader.Slot(container, type, i);
+                if (slot == null) return Incomplete();
+                var id = slot->ItemId;
+                if (id == 0 || slot->Quantity == 0) continue;
+                if ((slot->Flags & InventoryItem.ItemFlags.Collectable) != 0)
                 {
-                    if (ordinaryOnly) return false;
-                    continue;
+                    if (collectables != null) collectables[id] = collectables.GetValueOrDefault(id) + 1;
+                    if (ordinaryOnly || collectable?.Invoke(id) == false) continue;
                 }
-                if (ordinaryOnly && (slot->IsSymbolic || slot->IsCollectable())) continue;
-                var id = slot->GetBaseItemId();
-                if (id == 0) continue;
-                if (collectable != null && slot->IsCollectable() && !collectable(id)) continue;
-                counts[id] = counts.GetValueOrDefault(id) + (int)slot->GetQuantity();
-                if (hq != null && slot->GetFlags().HasFlag(InventoryItem.ItemFlags.HighQuality))
-                    hq[id] = hq.GetValueOrDefault(id) + (int)slot->GetQuantity();
+                counts[id] = counts.GetValueOrDefault(id) + slot->Quantity;
+                if (hq != null && (slot->Flags & InventoryItem.ItemFlags.HighQuality) != 0)
+                    hq[id] = hq.GetValueOrDefault(id) + slot->Quantity;
             }
         }
         return true;
+
+        bool Incomplete()
+        {
+            hq?.Clear();
+            collectables?.Clear();
+            return false;
+        }
     }
 }

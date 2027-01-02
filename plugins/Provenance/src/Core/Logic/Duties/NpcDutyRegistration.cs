@@ -1,7 +1,7 @@
 namespace Provenance.Core.Logic.Duties;
 
 /// <summary>The Duty Finder's queue state as an NPC registration reads it. Other includes an unreadable Duty Finder.</summary>
-public enum DutyQueueState { Other, None, Queued, Ready }
+public enum DutyQueueState { Other, None, Queued, Ready, Accepted }
 
 /// <summary>What one Duty Finder reading means for the registration. Every outcome but Wait stops the entry.</summary>
 public enum RegistrationOutcome
@@ -12,7 +12,7 @@ public enum RegistrationOutcome
     /// <summary>The queue ended (or never started) before Commence was clicked.</summary>
     QueueEnded,
     OtherDutyReady,
-    /// <summary>The duty didn't begin within the commence limit after the first Commence click.</summary>
+    /// <summary>The duty didn't begin within the commence limit after the first Commence click, the player's included.</summary>
     CommenceTimedOut,
 }
 
@@ -24,7 +24,7 @@ public enum RegistrationOutcome
 /// values, so they don't decide it; the duty's own pop does. A queue that ends before Commence, or another duty's pop,
 /// ends the wait. The caller bounds the whole wait.
 /// </summary>
-/// <param name="commenceLimit">Seconds the duty may take to begin after the first Commence click; 0 leaves it to the caller.</param>
+/// <param name="commenceLimit">Seconds the duty may take to begin after the first Commence click, the player's included; 0 leaves it to the caller.</param>
 public sealed class NpcDutyRegistration(uint dutyId, long registeredAt, long commenceLimit = 0)
 {
     /// <summary>Seconds after the Yes in which the first queue is the registration.</summary>
@@ -39,7 +39,7 @@ public sealed class NpcDutyRegistration(uint dutyId, long registeredAt, long com
     /// <summary>Seconds between two Commence clicks on one offer.</summary>
     public const long ClickGap = 4;
 
-    private bool seen, handedOff, commenced;
+    private bool seen, handedOff, offered, commenced;
     private long queueEntered, enteredBy, readyOffer, nextClick;
     private uint offerDuty;
     private int clicks;
@@ -48,6 +48,9 @@ public sealed class NpcDutyRegistration(uint dutyId, long registeredAt, long com
     public bool AwaitingQueue(long now) => !seen && now < registeredAt + QueueWindow;
 
     public bool HandedOff => handedOff;
+
+    /// <summary>Our offer was taken, by the run's click or by the player's own: the duty is loading.</summary>
+    public bool Commenced => commenced;
 
     /// <summary>No queue has been read yet and the hand-off clock runs.</summary>
     public bool Verifying => verifyBy.HasValue;
@@ -86,10 +89,13 @@ public sealed class NpcDutyRegistration(uint dutyId, long registeredAt, long com
             // The offer is gone then too: the next pop is a new one, even after an offer whose ready time stayed unwritten.
             if (state == DutyQueueState.Queued)
             {
-                (commenced, commenceBy, offerDuty, readyOffer) = (false, null, 0, 0);
+                (offered, commenced, commenceBy, offerDuty, readyOffer) = (false, false, null, 0, 0);
                 return RegistrationOutcome.Wait;
             }
+            if (poppedDuty is { } popped && OwnsOffer(popped)) offered = true;
         }
+        // The player can accept our offer before the run's own click.
+        if (state == DutyQueueState.Accepted && offered) Commence(now);
         if (now >= commenceBy) return RegistrationOutcome.CommenceTimedOut;
         // After Commence the duty loads and the queue reads None.
         if (state == DutyQueueState.None && !commenced && !AwaitingQueue(now)) return RegistrationOutcome.QueueEnded;
@@ -120,8 +126,13 @@ public sealed class NpcDutyRegistration(uint dutyId, long registeredAt, long com
         if (clicks >= MaxClicks || now < nextClick) return false;
         clicks++;
         nextClick = now + ClickGap;
+        Commence(now);
+        return true;
+    }
+
+    private void Commence(long now)
+    {
         commenced = true;
         if (commenceLimit > 0) commenceBy ??= now + commenceLimit;
-        return true;
     }
 }

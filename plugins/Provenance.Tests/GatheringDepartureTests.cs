@@ -26,6 +26,18 @@ public sealed class GatheringDepartureTests
         Assert.Equal(LeaveGathering.NeedsReview, departure.Next(Start.AddSeconds(3), safe: true, onNode: true, gathering: true, collectable: false, 31));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(31UL)]
+    public void Finishing_the_quota_transfers_only_the_original_confirmed_window(ulong? target)
+    {
+        var click = new GatheringInteraction(31, Start);
+        Assert.Equal(NodeAccess.Owned, click.Observe(Start.AddSeconds(1), true, 31));
+        var departure = new GatheringDeparture(Start.AddSeconds(3), click);
+        Assert.Equal(LeaveGathering.Wait, departure.Next(Start.AddSeconds(4), false, false, false, false, target));
+        Assert.Equal(LeaveGathering.NeedsReview, departure.Next(Start.AddSeconds(5), true, true, true, false, target));
+    }
+
     [Fact]
     public void A_moment_in_which_nothing_can_be_read_says_nothing_about_the_window()
     {

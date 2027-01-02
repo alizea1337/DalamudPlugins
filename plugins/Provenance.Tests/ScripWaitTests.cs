@@ -67,6 +67,33 @@ public class ScripWaitTests
         Assert.Equal(ScripBagStep.Ready, wait.Check(start.AddSeconds(10), true));
     }
 
+    [Theory]
+    [InlineData(2, (int)ScripBagStep.Ready)]
+    [InlineData(9.9, (int)ScripBagStep.Ready)]
+    [InlineData(10, (int)ScripBagStep.Stop)]
+    public void Every_stage_waits_a_moment_for_the_bags_before_the_next_one_counts_them(double unreadable, int after)
+    {
+        var wait = new ScripBagWait();
+        var start = DateTime.UnixEpoch;
+        // The saddlebag is half loaded: the main bags can be read, but the plan must not go on from them.
+        (ScripBagStep Step, int Free) At(double seconds, bool stock)
+            => wait.AtStage(start.AddSeconds(seconds), counting: false, handingOver: true, bagsReady: () => true, stockReady: () => stock, freeSlots: () => 4);
+        Assert.Equal((ScripBagStep.Wait, 0), At(0, false));
+        Assert.Equal((ScripBagStep.Wait, 0), At(unreadable - 0.5, false));
+        Assert.Equal((ScripBagStep)after, At(unreadable, stock: after == (int)ScripBagStep.Ready).Step);
+    }
+
+    [Fact]
+    public void A_stage_at_work_asks_for_the_bags_only_when_it_counts_collectables()
+    {
+        var wait = new ScripBagWait();
+        var now = DateTime.UnixEpoch;
+        bool Never() => throw new InvalidOperationException("nothing is handed over yet");
+        Assert.Equal((ScripBagStep.Ready, 4), wait.AtStage(now, counting: false, handingOver: false, Never, Never, () => 4));
+        Assert.Equal((ScripBagStep.Ready, 4), wait.AtStage(now, counting: true, handingOver: false, () => true, Never, () => 4));
+        Assert.Equal((ScripBagStep.InProgress, 0), wait.AtStage(now, counting: true, handingOver: false, () => false, Never, () => 4));
+    }
+
     private static readonly TimeSpan Lead = TimeSpan.FromMinutes(3);
     private static GatherDecision Waiting(int minutes) => new(GatherMode.Wait, TimeSpan.FromMinutes(minutes));
 

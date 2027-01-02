@@ -13,6 +13,7 @@ using Provenance.Core.Logic.Character;
 using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.Estimating;
 using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Planning;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -77,6 +78,36 @@ internal sealed class PlanService : IDisposable
     private Dictionary<uint, int> owned = new();
     /// <summary>The high-quality part of <see cref="owned"/> (bags and saddlebag).</summary>
     private Dictionary<uint, int> ownedHq = new();
+    private Dictionary<uint, int> stashed = new();
+    private bool stockAvailable;
+    /// <summary>The last complete counts remain visible while loading. Never dispatch a purchase from them.</summary>
+    public bool StockReady => LogStock != null || !Services.ClientState.IsLoggedIn || (stockSource ?? this).stockAvailable;
+
+    // Null outside a run. Even a run that began with zero pages must notice the first pair
+    // before comparing gains or dispatching work against the previous plan.
+    private int? requiredPages;
+    public void TrackSaddlebag(RunStock? start)
+    {
+        var pages = BagPage.RequiredPages(start?.Saddlebag, start?.PremiumSaddlebag);
+        if (pages > requiredPages)
+        {
+            // The last poll covered fewer pages. Rebuild before another worker can act on its quantities.
+            stockAvailable = false;
+            nextStockCheck = DateTime.MinValue;
+            dirty = true;
+        }
+        requiredPages = pages;
+    }
+
+    public bool CanDispatch() => StockReady && Stock.ReadyForDispatch(LogStock == null && config().Stock.Saddlebag, requiredPages);
+
+    /// <summary>What the player can do about it when <see cref="CanDispatch"/> says no.</summary>
+    public string DispatchProblem()
+        => !GameState.AreaLoads.Loading
+            && Stock.MissesSaddlebag(LogStock == null && config().Stock.Saddlebag, requiredPages ?? stockSource?.requiredPages)
+            ? L("Open your chocobo saddlebag once to refresh its contents.")
+            : L("Wait for your bags to finish loading.");
+
     // PerCraft also runs from Draw. Only the framework update checks the bags for its estimate.
     private volatile bool hasDelineations;
     private DateTime nextStockCheck = DateTime.MinValue;
@@ -161,7 +192,12 @@ internal sealed class PlanService : IDisposable
     // gearset's stats need a moment to settle first.
     private void OnClassJobChanged(uint classJobId) => autoCheckAt = DateTime.UtcNow.AddSeconds(2.5);
     private void OnLevelChanged(uint classJobId, uint level) => autoCheckAt = DateTime.UtcNow.AddSeconds(2.5);
-    private void OnLogin() => autoCheckAt = DateTime.UtcNow.AddSeconds(5);
+    private void OnLogin()
+    {
+        stockAvailable = false;
+        nextStockCheck = DateTime.MinValue;
+        autoCheckAt = DateTime.UtcNow.AddSeconds(5);
+    }
     private void OnLogout(int type, int code)
     {
         hasDelineations = false;
@@ -292,14 +328,15 @@ internal sealed class PlanService : IDisposable
     /// thread). The saddlebag only when <paramref name="withSaddlebag"/> says (null: when the game has it now), so a
     /// saddlebag the game only loads later in the run doesn't count as gained. Null when the inventory can't be read.
     /// </summary>
-    public RunStock? StockEverywhere(bool? withSaddlebag = null, IReadOnlyCollection<ulong>? knownRetainers = null)
+    public RunStock? StockEverywhere(bool? withSaddlebag = null, IReadOnlyCollection<ulong>? knownRetainers = null, bool? premium = null)
     {
-        var saddlebag = withSaddlebag ?? Stock.SaddlebagLoaded();
+        if (Stock.PagesForRun(withSaddlebag, premium) is not { } pages) return null;
         var hq = new Dictionary<uint, int>();
         var retainers = new Dictionary<uint, int>();
-        if (Stock.Everywhere(config(), hq, retainers, saddlebag, knownRetainers) is not { } all) return null;
+        if (Stock.Everywhere(config(), hq, retainers, pages, knownRetainers) is not { } all) return null;
         var byRetainer = RetainerCache.ByRetainer(config(), knownRetainers);
-        return new RunStock(all, hq, retainers, saddlebag) { ByRetainer = byRetainer, KnownRetainers = byRetainer.Keys.ToArray(), Gear = Stock.Gear() };
+        return new RunStock(all, hq, retainers, pages > 0)
+            { PremiumSaddlebag = pages == 4, ByRetainer = byRetainer, KnownRetainers = byRetainer.Keys.ToArray(), Gear = Stock.Gear() };
     }
 
     /// <summary>
@@ -316,6 +353,7 @@ internal sealed class PlanService : IDisposable
         {
             owned = stockSource.owned;
             ownedHq = stockSource.ownedHq;
+            stashed = stockSource.stashed;
         }
         Rebuild(recountScrips: true);
         if (Catalog is { } catalog)
@@ -336,10 +374,13 @@ internal sealed class PlanService : IDisposable
         if (catalog == null) return;
         if (stockSource != null)
         {
+            // No new plan without the stock: the same check would run again in every frame until it is readable.
+            if (!StockReady) return;
             if (dirty || owned != stockSource.owned || ownedHq != stockSource.ownedHq || DateTime.UtcNow >= nextRebuild)
             {
                 owned = stockSource.owned;
                 ownedHq = stockSource.ownedHq;
+                stashed = stockSource.stashed;
                 Rebuild();
                 Readiness = Data.Readiness.Check(Plan, catalog, Profile, config(), RotationProblem, Outlook, QualityNote, Order);
             }
@@ -405,14 +446,25 @@ internal sealed class PlanService : IDisposable
     private void RefreshStock()
     {
         nextStockCheck = DateTime.UtcNow.AddSeconds(1);
-        if (Services.Framework.IsInFrameworkUpdateThread) hasDelineations = GameState.Delineations >= 2;
+        if (!Services.Framework.IsInFrameworkUpdateThread || !Services.PlayerState.IsLoaded || GameState.AreaLoads.Loading
+            || requiredPages.HasValue && Stock.PagesForRun(null, null) != requiredPages)
+        {
+            stockAvailable = false;
+            nextStockCheck = DateTime.MinValue;
+            return;
+        }
+        hasDelineations = GameState.Delineations >= 2;
         RetainerCache.Tick(config());
         var hq = new Dictionary<uint, int>();
+        var saddlebag = new Dictionary<uint, int>();
         // Collectable copies are materials only for an order that wants the collectable itself.
-        var snapshot = Stock.Snapshot(config(), hq, lessReserved: true, collectable: NeedsCollectable);
-        if (SameCounts(snapshot, owned) && SameCounts(hq, ownedHq)) return;
+        var snapshot = Stock.Snapshot(config(), hq, lessReserved: true, collectable: NeedsCollectable, stashed: saddlebag);
+        stockAvailable = snapshot != null;
+        if (snapshot == null) return;
+        if (SameCounts(snapshot, owned) && SameCounts(hq, ownedHq) && SameCounts(saddlebag, stashed)) return;
         owned = snapshot;
         ownedHq = hq;
+        stashed = saddlebag;
         dirty = true;
     }
 
@@ -423,6 +475,18 @@ internal sealed class PlanService : IDisposable
     {
         var catalog = Catalog;
         if (catalog == null) return;
+        if (!StockReady) { dirty = true; return; }
+        RunStock? current = null;
+        if (temporaryOrder == null && stockAtRunStart is { } baseline)
+        {
+            current = StockEverywhere(baseline.Saddlebag, baseline.KnownRetainers, baseline.PremiumSaddlebag);
+            if (current == null)
+            {
+                stockAvailable = false;
+                dirty = true;
+                return;
+            }
+        }
         dirty = false;
         nextRebuild = DateTime.UtcNow.AddSeconds(10);
         var c = config();
@@ -432,11 +496,10 @@ internal sealed class PlanService : IDisposable
         earning.Clear();
         runGains = null;
         gearGained = null;
-        if (temporaryOrder == null && stockAtRunStart is { } start)
+        if (current != null && stockAtRunStart is { } start)
         {
-            var now = StockEverywhere(start.Saddlebag, start.KnownRetainers);
-            runGains = start.Gains(now);
-            if (now != null) gearGained = (item, hq) => start.GearGained(now, item, hq);
+            runGains = start.Gains(current);
+            gearGained = (item, hq) => start.GearGained(current, item, hq);
         }
         // Counting what is already there counts it where the game puts it.
         if (temporaryOrder == null && CountFinishedTargets && c.Stock.Inventory)
@@ -623,14 +686,14 @@ internal sealed class PlanService : IDisposable
     /// <summary>
     /// This plan's own stock counts the saddlebag, but the run can't read a book from it: such a book is held, not on
     /// hand. Only where the plan's counts are <see cref="owned"/> (callers with a stock of their own count it themselves);
-    /// the saddlebag is read once per plan, only when a book is asked about.
+    /// both counts are taken from the same observation, even when only a book's location changed.
     /// </summary>
     private PlannerOptions WithStashedBooks(PlannerOptions options)
     {
         if (!config().Stock.Saddlebag || LogStock != null || !Services.ClientState.IsLoggedIn) return options;
-        Dictionary<uint, int>? saddlebag = null;
+        var saddlebag = stashed;
         var counts = owned;
-        return options with { BookOnHand = id => Math.Max(0, counts.GetValueOrDefault(id) - (saddlebag ??= Stock.InSaddlebag()).GetValueOrDefault(id)) };
+        return options with { BookOnHand = id => Math.Max(0, counts.GetValueOrDefault(id) - saddlebag.GetValueOrDefault(id)) };
     }
 
     /// <summary>The character's recipe, source and bait choices, also used to plan a separate expedition.</summary>

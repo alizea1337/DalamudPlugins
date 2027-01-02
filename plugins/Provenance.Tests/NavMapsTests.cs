@@ -1408,6 +1408,9 @@ public class NavMapsTests
             // The tiles further off are built meanwhile, and the zone counts as being built until the whole flight map is there.
             Assert.True(SpinWait.SpinUntil(() => maps.Progress.TilesDone == maps.Progress.TilesTotal, Long));
             Assert.Equal(MapPhase.Building, maps.Progress.Phase);
+            // To the player it is ready all the same: trips set off on it, so no card says that it still loads.
+            Assert.Null(maps.Progress.LoadingLabel);
+            Assert.Equal("Map: Ready", maps.Progress.ServerBarText);
 
             var plan = new NavTripMaps(maps);
             Assert.Equal(NavStatus.Ready, await plan.FlightReady(default));

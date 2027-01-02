@@ -31,6 +31,7 @@ internal sealed partial class RunEngine
     // Both the initial plan and a new material tree exposed by a missing withdrawal must be runnable.
     private List<(uint ItemId, string Reason)> RecipeBlocks()
     {
+        if (!plans.StockReady) return [(0, L("Wait for your bags to finish loading."))];
         var blocks = plans.Plan.Missing
             .Select(m => (m.ItemId, $"{plans.Catalog!.ItemName(m.ItemId)}: {m.ManualReason ?? L("get this material first")}."))
             .ToList();

@@ -50,7 +50,7 @@ internal static unsafe class RelicReader
         var held = new Dictionary<uint, int>();
         var collectables = new List<RatedItem>();
         var balances = new Dictionary<uint, int>();
-        var inventory = InventoryManager.Instance();
+        var inventory = BagReader.Manager;
         var slots = new List<RelicSlot>();
         var sets = RaptureGearsetModule.Instance();
         var gearsets = new List<RelicGearset>();
@@ -83,7 +83,7 @@ internal static unsafe class RelicReader
             held[item] = stock.FreeInBags(item, hq: true);
         collectables.RemoveAll(s => reservations.HeldCollectables(s.Item, RelicExchange.Owner) > 0);
         var reading = new RelicReading(completed, accepted, held, collectables, loaded, balances, CompletedStages: completedStages,
-            StorageUnknown: true, CompletedUpgrades: upgrades);
+            StorageUnknown: true, CompletedUpgrades: upgrades) { Inspected = catalogue.Inspected };
         if (catalogue.Track.Series is RelicSeries.Lucis or RelicSeries.Resplendent)
         {
             var player = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState.Instance();
@@ -134,16 +134,15 @@ internal static unsafe class RelicReader
         }
     }
 
-    private static bool Loaded(InventoryContainer* container)
-        => container != null && container->IsLoaded && container->Items != null && container->Size > 0;
-
     private static bool ReadStorage(InventoryManager* inventory, HashSet<uint> tools, RelicStorage storage)
     {
-        ReadPages(0, Saddlebags);
+        if (inventory == null || inventory != BagReader.Manager) return false;
+        var bagCount = Stock.PagesForRun(null, null) == 2 ? 2 : Saddlebags.Length;
+        ReadPages(0, Saddlebags, bagCount);
         var manager = RetainerManager.Instance();
         if (manager == null) return false;
         var active = manager->GetActiveRetainer();
-        if (active != null && active->RetainerId != 0 && ReadPages(active->RetainerId, RetainerPages))
+        if (active != null && active->RetainerId != 0 && ReadPages(active->RetainerId, RetainerPages, RetainerPages.Length))
             storage.ReadRetainer(active->RetainerId, DateTime.UtcNow);
         if (!manager->IsReady) return false;
         var retainers = new List<ulong>();
@@ -154,21 +153,26 @@ internal static unsafe class RelicReader
             if (retainer == null || retainer->RetainerId == 0) return false;
             retainers.Add(retainer->RetainerId);
         }
-        return storage.Complete(Saddlebags.Length, retainers, RetainerPages.Length);
+        return storage.Complete(bagCount, retainers, RetainerPages.Length);
 
-        bool ReadPages(ulong owner, InventoryType[] pages)
+        bool ReadPages(ulong owner, InventoryType[] pages, int pageCount)
         {
-            var complete = true;
-            for (var i = 0; i < pages.Length; ++i)
+            var current = new HashSet<uint>?[pageCount];
+            for (var i = 0; i < current.Length; ++i)
             {
                 var type = pages[i];
-                if (!Loaded(inventory->GetInventoryContainer(type))) { complete = false; continue; }
+                var page = inventory->GetInventoryContainer(type);
+                if (!BagReader.Ready(page, type)) continue;
                 var stored = new HashSet<uint>();
-                foreach (var item in tools)
-                    if (inventory->GetItemCountInContainer(item, type) > 0) stored.Add(item);
-                storage.Observe(owner, i, stored);
+                for (var slot = 0; slot < page->Size; slot++)
+                {
+                    var item = BagReader.Slot(page, type, slot);
+                    if (item == null) { stored = null; break; }
+                    if (tools.Contains(item->ItemId)) stored.Add(item->ItemId);
+                }
+                current[i] = stored;
             }
-            return complete;
+            return storage.ObservePages(owner, current);
         }
     }
 
@@ -188,7 +192,7 @@ internal static unsafe class RelicReader
                 _ => RelicPlace.Bag,
             };
             var container = inventory->GetInventoryContainer(type);
-            if (!Loaded(container)) return false;
+            if (!BagReader.Ready(container, type)) return false;
             for (var i = 0; i < container->Size; i++)
             {
                 var slot = container->GetInventorySlot(i);

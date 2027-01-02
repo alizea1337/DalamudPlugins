@@ -74,9 +74,9 @@ internal sealed partial class CompanyPreparation
             return;
         }
 
-        if (plan.Lines.FirstOrDefault(l => l.Supply == Supply.Vendor && l.Remaining > 0 && shopper.WentToArmoury(l.ItemId)) is { } waiting)
+        if (plan.Lines.FirstOrDefault(l => l.Supply == Supply.Vendor && l.Remaining > 0 && InArmoury(l.ItemId)) is { } waiting)
         {
-            Block(waiting.ItemId, L("it is in your Armoury Chest. Move it to your bags, then start again."));
+            BlockArmoury(waiting.ItemId);
             return;
         }
         var purchases = sourceRetries.Select(MaterialStops.Purchases(core, plan, Log, shopper.TurnedAway), p => p.ItemId);
@@ -291,7 +291,11 @@ internal sealed partial class CompanyPreparation
         foreach (var (id, expected) in targetCounts)
         {
             if (blocked.ContainsKey(id)) continue;
-            if (Usable(id) < expected) unfinished.Add(id);
+            if (Usable(id) < expected)
+            {
+                if (step == Step.Shop && InArmoury(id)) BlockArmoury(id);
+                else unfinished.Add(id);
+            }
             else if (reserved.TryGetValue(id, out var amount) && CompanyOfficer.HandInQuantity(id) < amount)
                 Block(id, L("the new supplies arrived in separate stacks. Put the required quantity in one stack of the same quality."));
             if (id == baitRestocks.Pending && InBags(id) > 0) baitRestocks.FinishRequest();
@@ -300,6 +304,18 @@ internal sealed partial class CompanyPreparation
             if (!blocked.ContainsKey(id) && sourceRetries.BlockAfterFailure(id, batchSize)) Block(id, problem);
         if (step != Step.Hunt || !hunter.PostDrop) ReleaseWorker();
         Replan();
+    }
+
+    // A restart loses the shop receipt. A matching piece is a reason to avoid buying it twice,
+    // never permission to take equipment from the Armoury Chest.
+    private bool InArmoury(uint id) => reserved.ContainsKey(id) && CompanyOfficer.IsEquipment(id)
+        ? boughtGear.Contains(id) || CompanyPurchases.InChest(id).Blocks : shopper.WentToArmoury(id);
+
+    private void BlockArmoury(uint id)
+    {
+        inArmoury.Add(id);
+        blocked[id] = ArmouryMessage([id]);
+        Log($"item {id}: in Armoury Chest, skipping repeat purchase", true);
     }
 
     private void Block(uint id, string why)

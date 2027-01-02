@@ -13,6 +13,9 @@ public sealed class DiademRegistration(uint dutyId, long registeredAt)
 
     public bool HandedOff => queue.HandedOff;
 
+    /// <inheritdoc cref="NpcDutyRegistration.Commenced"/>
+    public bool Commenced => queue.Commenced;
+
     public bool AwaitingQueue(long now) => queue.AwaitingQueue(now);
 
     internal string Evidence => queue.Evidence;

@@ -32,7 +32,7 @@ namespace Provenance.Core.Workers.Gathering;
 /// </summary>
 internal sealed record GatherArea(uint Territory, Vector3 Centre, float Radius, uint PointBase, uint ClassJob, uint PointId = 0);
 
-/// <summary>A single discovery at a chosen node group, with the first known position to approach.</summary>
+/// <summary>A visit to a chosen node group, with the first known position to approach.</summary>
 internal sealed record GatherVisit(uint BaseId, uint Territory, Vector3 Position, bool MaximumCollectability, DateTimeOffset? OpensAt);
 
 /// <summary>
@@ -74,6 +74,13 @@ internal sealed unsafe class Gatherer
     private Func<GatherTarget, int> left = _ => 0;
     private Func<IReadOnlySet<uint>> neededCollectables = () => new HashSet<uint>();
     private GatherVisit? visit;
+    private GatheringOffer? offered;
+    private (GatheringOffer Offer, uint Item)? extra;
+    public bool VisitEnded { get; private set; }
+    /// <summary>The last swing of a node that opens once was made since <see cref="Begin"/>, and the node has closed.</summary>
+    public bool UsedUp { get; private set; }
+    /// <summary>The visit failed because the item's slot never showed in the open window.</summary>
+    public bool SlotMissing { get; private set; }
     /// <summary>Targets gathered at an area of their own (quest-only nodes), by item.</summary>
     private Dictionary<uint, GatherArea> areas = new();
     /// <summary>The area of the node chosen, when it's one of those (null for nodes the node data knows).</summary>
@@ -125,6 +132,7 @@ internal sealed unsafe class Gatherer
     private (ulong Id, GatheringSpot Spot)? liveDestination;
     /// <summary>The air check of the trip under way (one per trip to a spot; see <see cref="CheckFromAir"/>).</summary>
     private AirCheck? air;
+    private TimedLanding? timedLanding;
     /// <summary>Since when the object table has been usable on this trip's side of the last loading screen; null while it isn't.</summary>
     private DateTime? airSettledSince;
     private DateTime airLastLook;
@@ -196,6 +204,12 @@ internal sealed unsafe class Gatherer
     public bool Waiting { get; private set; }
     /// <summary>Waiting only because the nodes left were given up on for a while (not a timed window).</summary>
     public bool WaitingToRetry { get; private set; }
+    /// <summary>A pinned visit is at rest with no node in sight or interaction under way.</summary>
+    public bool WaitingAtEmptySite => visit != null && area == null && step == Step.Travel && travel.Current == Travel.State.Arrived
+        && node is { Timed: true } timed && ObjectsReady(timed.TerritoryId) && !NodeUnderWay && !NodeWindowOpen
+        && TimedLanding.MayLeave(AirCheck.WindowAge(timed.Mask, GameState.ScheduleNow), timedLanding?.LandedFor(DateTime.UtcNow),
+            otherSpotsLeft: spotSearch.Remaining(SearchSpots(current!.Value.ItemId, timed), null).Any(s => s.Key != spot.Key), timed.OncePerWindow)
+        && LiveNode(includeSkipped: true) == null;
     public bool Running => step is not (Step.Idle or Step.Paused);
     public bool OnNode => Services.Condition[ConditionFlag.Gathering];
     public bool NodeWindowOpen => OnNode || Interact.IsOpen("Gathering") || Interact.IsOpen("GatheringMasterpiece");
@@ -204,11 +218,38 @@ internal sealed unsafe class Gatherer
     public Func<int>? SlotsSpokenFor { init => upkeep.SlotsSpokenFor = value; }
     public bool NeedsReview { get; private set; }
     public bool OwnsNode => interaction.Confirmed;
-    private (uint Item, DateTime Until) lastClick;
+    private GatheringClick lastClick;
     /// <summary>The item clicked at the gatherer's own node a moment ago, or 0.</summary>
-    public uint ClickedItem => OwnsNode && DateTime.UtcNow <= lastClick.Until ? lastClick.Item : 0;
+    public uint ClickedItem => lastClick.OwnedItem(DateTime.UtcNow, OwnsNode, extra?.Item);
     /// <summary>The item the gatherer chose last (0 before its first choice), for the run to say why it gathers that one.</summary>
-    public uint CurrentItem => current?.ItemId ?? 0;
+    public uint CurrentItem => extra?.Item ?? current?.ItemId ?? 0;
+
+    public void ObserveVisitClick()
+    {
+        if (!lastClick.Watching || ClickedItem == 0) return;
+        lastClick = lastClick.Observe(Services.Condition[ConditionFlag.ExecutingGatheringAction],
+            OnNode ? GatheringWindow.Open()?.Integrity : null, DateTime.UtcNow);
+    }
+
+    // The notebook can credit a completed swing after its output claim has ended.
+    private bool RecentSwing => lastClick.Item == CurrentItem && DateTime.UtcNow <= lastClick.Until;
+
+    // A follow-up never becomes a travel target. The original, confirmed window must still be there.
+    public GatheringOffer? OtherDiscoveries => Running && wasOnNode && OnNode && leaving == null && RecentSwing
+        && interaction.Confirmed ? offered : null;
+
+    // The last swing can close the window before the game publishes the notebook entry.
+    // An expired or closed window never grants permission to interact or to claim items.
+    public bool AwaitingVisitResult => OtherDiscoveries != null || (visit != null && wasOnNode && !OnNode && RecentSwing);
+
+    public bool ContinueVisit(uint item)
+    {
+        if (OtherDiscoveries is not { } available || !available.Items.Contains(item) || !RoomForDiscovery) return false;
+        extra = (available, item);
+        offered = null;
+        return true;
+    }
+    private bool RoomForDiscovery => Stock.FreeSlots() > core.Config.Security.MinFreeSlots + 1;
     public bool OpeningNode => interaction.PendingUntil > DateTimeOffset.UtcNow || (OwnsNode && !OnNode && NodeWindowOpen);
     /// <summary>At a node, or one it clicked is still opening or closing: a pause waits for the end of that.</summary>
     public bool NodeUnderWay => OnNode || OpeningNode || leaving != null;
@@ -282,6 +323,9 @@ internal sealed unsafe class Gatherer
     {
         instanceTrip.Cancel();
         this.visit = visit;
+        offered = null;
+        extra = null;
+        VisitEnded = UsedUp = SlotMissing = false;
         lastClick = default;
         targets = gatherTargets.Where(t => t.Supply != Supply.Fish).ToList();
         if (Services.Objects.LocalPlayer is { } player) TimedWindows.SetCharacter(Services.PlayerState.ContentId, player.CurrentWorld.RowId);
@@ -331,7 +375,10 @@ internal sealed unsafe class Gatherer
     private void NodeClosed()
     {
         if (lastRareSwing && rareOpenedAt is { } opened && node is { OncePerWindow: true } rare)
+        {
             TimedWindows.Harvested(rare.TerritoryId, rare.BaseId, rare.Mask, opened);
+            UsedUp = true;
+        }
         ResetRareSwing();
         wasOnNode = false;
         interaction = new();
@@ -397,18 +444,19 @@ internal sealed unsafe class Gatherer
     /// <summary>Stops gathering now. Only an interaction this worker sent can claim a window for closing.</summary>
     public GatheringDeparture StopAtNode(DateTimeOffset now, bool landWorker = true)
     {
-        var departure = new GatheringDeparture(now, interaction, landWorker);
+        var onClosed = TimedWindows.HarvestOnClose(node, rareOpenedAt, landWorker && wasOnNode && lastRareSwing && OnNode);
+        var departure = new GatheringDeparture(now, interaction, landWorker, onClosed);
         Stop();
         return departure;
     }
 
-    public static LeaveGathering LeaveNode(GatheringDeparture departure, DateTimeOffset now)
+    public static LeaveGathering LeaveNode(GatheringDeparture departure, DateTimeOffset now, bool observeOnly = false)
     {
         var c = Services.Condition;
         var readable = Services.Framework.IsInFrameworkUpdateThread && Services.ClientState.IsLoggedIn && Services.PlayerState.IsLoaded
             && Services.Objects.LocalPlayer is { IsDead: false } && !c[ConditionFlag.BetweenAreas] && !c[ConditionFlag.BetweenAreas51]
             && !c[ConditionFlag.LoggingOut];
-        var safe = readable && !c[ConditionFlag.ExecutingGatheringAction] && !Scene.Busy;
+        var safe = !observeOnly && readable && !c[ConditionFlag.ExecutingGatheringAction] && !Scene.Busy;
         var action = departure.Next(now, safe, readable && c[ConditionFlag.Gathering], readable && Interact.IsOpen("Gathering"),
             readable && Interact.IsOpen("GatheringMasterpiece"), readable ? Services.Targets.Target?.GameObjectId : null, readable);
         if (action == LeaveGathering.CloseCollectable) Interact.Close("GatheringMasterpiece");
@@ -471,6 +519,7 @@ internal sealed unsafe class Gatherer
                 return;
             }
         }
+        if (extra != null && !OnNode) { VisitEnded = true; return; }
         if (instanceTrip.Busy)
         {
             if (finishOnly) { instanceTrip.Cancel(); return; }
@@ -832,9 +881,8 @@ internal sealed unsafe class Gatherer
         return site.CanVisit(me?.HomeWorld.RowId ?? 0, me?.CurrentWorld.RowId ?? 0);
     }
 
-    private bool WindowAvailable(GatherPoint p, DateTimeOffset now) => visit is { } v
-        ? v.OpensAt > now || Eorzea.IsUp(p.Mask, now)
-        : TimedWindows.Wait(p.TerritoryId, p.BaseId, p.Mask, now) == TimeSpan.Zero;
+    private bool WindowAvailable(GatherPoint p, DateTimeOffset now)
+        => visit?.OpensAt > now || TimedWindows.Wait(p.TerritoryId, p.BaseId, p.Mask, now) == TimeSpan.Zero;
 
     /// <summary>
     /// Leaves a timed node whose window closed on the way or between its spots, and chooses again: what's up now
@@ -924,17 +972,21 @@ internal sealed unsafe class Gatherer
                 }
                 if (ConfirmEmptySite)
                 {
-                    if (TimedWindows.DeferFailedSweep(node, now) is { } why)
-                    {
-                        GiveUpGroup(why, nextOpening: true);
-                        return;
-                    }
                     if (spots.Count == 0 || node.Mask == Eorzea.AllHours)
                     {
                         GiveUpGroup(L($"Couldn't confirm the spawn spots and next opening for {Catalog.ItemName(current.Value.ItemId)}."));
                         return;
                     }
-                    if (TimedWindows.RetryAfterSweep(node.TerritoryId, node.BaseId, node.Mask, now))
+                    var sweep = TimedWindows.FinishSweep(node, now);
+                    if (sweep.Closed && visit != null)
+                    {
+                        // A pinned visit ends here. Its owner counts retries across visits and can try another group.
+                        FailedItems = TryAgain = [current.Value.ItemId];
+                        Fail(sweep.Failure ?? L($"Could not find an available node for {Catalog.ItemName(current.Value.ItemId)}."));
+                        return;
+                    }
+                    if (sweep.Failure is { } why) { GiveUpGroup(why, nextOpening: true); return; }
+                    if (sweep.Closed)
                         log(L($"No node found at the {Catalog.ItemName(current.Value.ItemId)} spawn spots this window. Trying again at its next opening."), false);
                     Go(Step.Choose);
                     return;
@@ -970,6 +1022,7 @@ internal sealed unsafe class Gatherer
         var range = AntEggLedge.IsNode(spot.Point, spot.At) ? AntEggLedge.HandoffRange : 2.8f;
         // An ordinary node (stood beside, not at a recorded stand) is left from a varied spot on the side the trip comes from.
         air = null;
+        timedLanding = null;
         var item = Catalog.ItemName(current!.Value.ItemId);
         if (onArrival.FromArrival)
             DebugLog.Write("gather", $"spot chosen again on arrival in zone {node.TerritoryId}: "
@@ -1021,7 +1074,7 @@ internal sealed unsafe class Gatherer
                         && (includeSkipped || !skipNodes.TryGetValue(o.GameObjectId, out var until) || now >= until));
     }
 
-    private bool ConfirmEmptySite => node is { OncePerWindow: true } && visit == null;
+    private bool ConfirmEmptySite => node is { OncePerWindow: true };
 
     private void TravelTick(IGameObject me)
     {
@@ -1061,11 +1114,33 @@ internal sealed unsafe class Gatherer
         if (visit?.OpensAt is { } opens && opens > schedule)
         {
             var local = ScheduleClock.Translate(opens, schedule, DateTimeOffset.UtcNow);
-            Status = L($"Waiting for {Catalog.ItemName(current!.Value.ItemId)}. The node opens at {local?.LocalDateTime:g} local time.");
+            Status = TimedNodeWindows.IsRecheck(node.Mask, opens, schedule) ? L("Waiting to check the node again")
+                : L($"Waiting for {Catalog.ItemName(current!.Value.ItemId)}. The node opens at {local?.LocalDateTime:g} local time.");
             Wait(0.5);
             return;
         }
         var live = LiveNode();
+        if (visit != null && node.Timed)
+        {
+            var now = DateTime.UtcNow;
+            timedLanding ??= new TimedLanding(spot.At, now);
+            var ready = ObjectsReady(node.TerritoryId) && (live != null ||
+                GatherActions.HasStatus(GatherActions.Prospect(node.ClassJobId).Status) &&
+                (!node.OncePerWindow || GatherActions.HasStatus(GatherActions.Truth(node.ClassJobId).Status)));
+            var age = AirCheck.WindowAge(node.Mask, schedule);
+            switch (timedLanding.Observe(now, GameState.AreaLoads.Sequence, me.Position, ready, live != null, age))
+            {
+                case SpotArrival.WaitForNode:
+                    Status = L("Waiting to check the node again");
+                    Wait(0.25);
+                    return;
+                case SpotArrival.Unreachable:
+                    TimedWindows.RetryUnconfirmed(node.TerritoryId, node.BaseId, node.Mask, schedule);
+                    FailedItems = TryAgain = [current!.Value.ItemId];
+                    Fail(L("Couldn't check the timed node. Check your gathering actions and try again."));
+                    return;
+            }
+        }
         LogRangeSample(me, live);
         if (ConfirmEmptySite)
         {
@@ -1114,6 +1189,14 @@ internal sealed unsafe class Gatherer
         Go(Step.Approach);
     }
 
+    private static bool ObjectsReady(uint territory)
+    {
+        var c = Services.Condition;
+        return Services.ClientState.TerritoryType == territory && !GameState.AreaLoads.Loading
+            && !c[ConditionFlag.BetweenAreas] && !c[ConditionFlag.BetweenAreas51]
+            && !c[ConditionFlag.OccupiedInCutSceneEvent] && !c[ConditionFlag.WatchingCutscene] && !c[ConditionFlag.WatchingCutscene78];
+    }
+
     /// <summary>
     /// While a trip to a spot is under way, calls the spot empty from the object table once the character is near it and no node
     /// of the group shows (see <see cref="AirCheck"/>), so the run skips it without landing. Every doubt (loading, cutscene,
@@ -1122,11 +1205,8 @@ internal sealed unsafe class Gatherer
     private void CheckFromAir(IGameObject me)
     {
         if (!core.Config.Run.CheckNodesFromTheAir || node == null || area != null || visit != null || liveDestination != null) return;
-        var c = Services.Condition;
         var now = DateTime.UtcNow;
-        var usable = Services.ClientState.TerritoryType == node.TerritoryId && !GameState.AreaLoads.Loading
-            && !c[ConditionFlag.BetweenAreas] && !c[ConditionFlag.BetweenAreas51]
-            && !c[ConditionFlag.OccupiedInCutSceneEvent] && !c[ConditionFlag.WatchingCutscene] && !c[ConditionFlag.WatchingCutscene78];
+        var usable = ObjectsReady(node.TerritoryId);
         // Frames the worker skipped (a loading screen, a pause) mean the table was not watched: start the settling over.
         if (!usable || airLoads != GameState.AreaLoads.Sequence || now - airLastLook > TimeSpan.FromSeconds(1)) airSettledSince = null;
         airLoads = GameState.AreaLoads.Sequence;
@@ -1558,6 +1638,7 @@ internal sealed unsafe class Gatherer
 
     private void OnVisitStart()
     {
+        offered = null;
         lastClick = default;
         lastIntegrity = -1;
         stall.Reset();
@@ -1672,6 +1753,7 @@ internal sealed unsafe class Gatherer
             LeaveAndFail(L("Nothing happened at the node for a while. Check your bags and the gathering window."));
             return;
         }
+        if (extra != null && masterpiece != null) { VisitEnded = true; return; }
         if (masterpiece != null) { lastIntegrity = masterpiece.Integrity; WorkCollectable(masterpiece); return; }
         if (window == null) { Wait(0.1); return; }
 
@@ -1682,15 +1764,46 @@ internal sealed unsafe class Gatherer
         ObserveGatheringSlot?.Invoke(null);
         if (window.Integrity > 1) lastRareSwing = false;
         // Luck of the Pioneer reveals hidden items when the wanted one is hidden.
-        var wantHidden = !reviving && current is { } cur && Catalog.GatherPoints(cur.ItemId).Any(p => p.Hidden) && slots.All(s => s.ItemId != cur.ItemId);
+        var wantHidden = extra == null && !reviving && current is { } cur && Catalog.GatherPoints(cur.ItemId).Any(p => p.Hidden) && slots.All(s => s.ItemId != cur.ItemId);
+        if (!wantHidden && visit != null && area == null && extra == null && node is { Timed: true } && OwnsNode)
+        {
+            switch (stall.TimedSlot(CurrentItem, slots, DateTime.UtcNow))
+            {
+                case SlotAvailability.Wait:
+                    Wait(0.1);
+                    return;
+                case SlotAvailability.Missing:
+                    // This item was missing. Another item at the same point may still be available.
+                    SlotMissing = true;
+                    FailedItems = TryAgain = [CurrentItem];
+                    LeaveAndFail(L($"{Catalog.ItemName(CurrentItem)} didn't appear at this gathering point."));
+                    return;
+            }
+        }
         if (wantHidden && !luckUsed && !window.AnyUnhidden() && GatherActions.Learned(GatherAction.Luck, GameState.JobLevel(job), job))
         {
             luckUsed = true;
             if (GatherActions.Use(GatherAction.Luck, job)) { Wait(0.6); return; }
         }
 
-        var (useSkills, slot) = PickSlot(slots);
-        if (slot == null || (visit != null && !wantHidden && slot.ItemId != current?.ItemId))
+        bool useSkills;
+        GatherSlot? slot;
+        if (extra is { } follow)
+        {
+            // Wait for the previous swing to settle. A bonus discovery gets just one click, never
+            // a filler slot, a hidden-item action, a second trip or a retry in a different window.
+            var next = follow.Offer.Next(follow.Item, lastClick.Item, DateTime.UtcNow < lastClick.Until, window.Integrity, slots);
+            if (next.Wait) { Wait(0.1); return; }
+            slot = next.Slot;
+            if (slot == null || !FitsCrystalLimit(slot) || !OwnsNode || node == null || node.ClassJobId != job
+                || node.TerritoryId != Services.ClientState.TerritoryType || !OnGatheringWorld(node)
+                || !RoomForDiscovery)
+            { VisitEnded = true; return; }
+            useSkills = false;
+        }
+        else (useSkills, slot) = PickSlot(slots);
+        // A pinned Diadem point may never fall back to another slot, even if a different source hides the item.
+        if (slot == null || (visit != null && (area != null || !wantHidden) && slot.ItemId != CurrentItem))
         {
             Interact.Close("Gathering");
             lastIntegrity = -1; // left, not used up: it stays where it is
@@ -1707,8 +1820,10 @@ internal sealed unsafe class Gatherer
         }
         void TakeSlot()
         {
+            var discovery = visit is { MaximumCollectability: false } && area == null && OwnsNode && slot.Ordinary && slot.ItemId == CurrentItem;
+            offered = discovery ? GatheringOffer.After(lastNodePoint, window.Integrity, slot, slots) : null;
             lastRareSwing = rareOpenedAt.HasValue && interaction.Confirmed && !slot.Collectable && window.Integrity == 1;
-            lastClick = (slot.ItemId, DateTime.UtcNow.AddSeconds(3));
+            lastClick = new(slot.ItemId, DateTime.UtcNow.AddSeconds(3), discovery ? window.Integrity : null);
             window.Gather(slot.Index);
             if (rareOpenedAt.HasValue) rareSlotsTried.Add(slot.ItemId);
         }
@@ -1752,6 +1867,8 @@ internal sealed unsafe class Gatherer
         Wait(0.6);
     }
 
+    private static bool FitsCrystalLimit(GatherSlot s) => !Items.IsCrystal(s.ItemId) || GameState.BagCount(s.ItemId) + Math.Max(1, s.Yield) <= MostCrystals;
+
     /// <summary>
     /// The slot to take: spread a rare node's swings across the order, otherwise prefer the current item;
     /// with nothing needed any more the node is still gathered to the end (the wanted item, crystals,
@@ -1759,24 +1876,23 @@ internal sealed unsafe class Gatherer
     /// </summary>
     private (bool UseSkills, GatherSlot? Slot) PickSlot(List<GatherSlot> slots)
     {
-        bool Fits(GatherSlot s) => !Items.IsCrystal(s.ItemId) || GameState.BagCount(s.ItemId) + Math.Max(1, s.Yield) <= MostCrystals;
         bool Needed(GatherSlot s) => targets.Any(t => t.ItemId == s.ItemId && left(t) > 0);
-        bool Wanted(GatherSlot s) => Needed(s) && Fits(s);
+        bool Wanted(GatherSlot s) => Needed(s) && FitsCrystalLimit(s);
         // No node can bring it any more: without this the run would go from node to node for it.
         foreach (var s in slots)
-            if (Needed(s) && !Fits(s)) fullAt[s.ItemId] = GameState.BagCount(s.ItemId);
+            if (Needed(s) && !FitsCrystalLimit(s)) fullAt[s.ItemId] = GameState.BagCount(s.ItemId);
         if (rareOpenedAt.HasValue && visit == null)
         {
             var wanted = from s in slots
                          join t in targets on s.ItemId equals t.ItemId
-                         where Fits(s)
+                         where FitsCrystalLimit(s)
                          select (s.ItemId, left(t), s.Yield);
             var item = TimedNodeWindows.PickItem(wanted, rareSlotsTried, current?.ItemId ?? 0);
             if (item != 0) return (true, slots.First(s => s.ItemId == item));
         }
         if (current is { } cur && slots.FirstOrDefault(s => s.ItemId == cur.ItemId && Wanted(s)) is { } mine) return (true, mine);
         if (slots.FirstOrDefault(Wanted) is { } other) return (true, other);
-        if (!reviving && current is { } c2 && slots.FirstOrDefault(s => s.ItemId == c2.ItemId && Fits(s)) is { } same)
+        if (!reviving && current is { } c2 && slots.FirstOrDefault(s => s.ItemId == c2.ItemId && FitsCrystalLimit(s)) is { } same)
             return (false, same);
         var take = NodeRevival.Filler(slots.Where(s => !s.Collectable).Select(s => s.ItemId).ToList(), Items.IsCrystal,
             i => GameState.BagCount(i, false), roomForNew: !reviving || Stock.FreeSlots() > core.Config.Security.MinFreeSlots + 1);

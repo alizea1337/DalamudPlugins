@@ -8,16 +8,49 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Modules.Relics.Logic;
 
 /// <summary>One expedition for the shortfall in this reading. Re-read stock before requesting another.</summary>
-internal sealed class RelicSupply(IDiademSupply supply, IActivity owner, DiademRequest request, long now)
+internal sealed class RelicSupply(IDiademSupply supply, IActivity owner, DiademRequest request, long now,
+    IReadOnlyList<DiademRequest>? materials = null)
 {
     private readonly long deadline = now + RelicGuard.ProductionLimit;
+    private readonly DiademRequest[] atDeparture = materials?.ToArray() ?? [request];
+    private long? loadBy;
     private bool expired;
     internal uint Item => request.ItemId;
     internal DiademOrder Order { get; } = supply.GatherFor(owner, request);
+    internal IReadOnlyList<DiademRequest> Plan => Order.Result == DiademResult.Working ? atDeparture : [];
     internal string Status => expired ? L("The Diadem trip took too long.") : Order.Status;
+
+    internal enum Traveller { Ready, Waiting, Changed, TimedOut, Fallen }
+
+    /// <summary>The character as the game shows it in one frame. Alive is null while there is no character object.</summary>
+    internal readonly record struct Frame(bool LoggedIn, bool LoggingOut, bool? Alive, bool ChangingArea, uint Territory, uint Job, bool BagsReady);
+
+    internal Traveller CheckCharacter(long at, ulong expected, ulong current, Frame seen) => CheckCharacter(at, expected, current,
+        connected: seen.LoggedIn && !seen.LoggingOut,
+        loading: seen.Alive == null || seen.ChangingArea || seen.Territory == 0 || seen.Job == 0 || !seen.BagsReady,
+        alive: seen.Alive != false);
+
+    // Both the frame observer and the active trip see the temporary zero while the player is loading.
+    internal Traveller CheckCharacter(long at, ulong expected, ulong current, bool connected, bool loading, bool alive = true)
+    {
+        if (!connected || expected == 0 || current != 0 && current != expected) return Traveller.Changed;
+        if (!alive && current == expected) return Traveller.Fallen;
+        if (at >= loadBy) return Traveller.TimedOut;
+        if (current == 0 || loading)
+        {
+            loadBy ??= at + (long)DiademOrder.LoadLimit.TotalMilliseconds;
+            return Traveller.Waiting;
+        }
+        loadBy = null;
+        return Traveller.Ready;
+    }
 
     internal static string? Preflight(IDiademSupply supply, DiademRequest request, string item) =>
         supply.Refusal(request) is { } why ? L($"Bring {request.Count:N0} more × {item} yourself. {why}") : null;
+
+    internal static string Describe(DiademRequest request, Func<uint, string> itemName) => request.Inspected
+        ? L($"The Diadem · {request.Count:N0} more × {itemName(request.ItemId)} after inspection.")
+        : L($"The Diadem · {request.Count:N0} more × {itemName(request.ItemId)}.");
 
     internal static DiademRequest? Need(RelicStage stage, PlanLine line, IReadOnlySet<uint> inspected)
     {

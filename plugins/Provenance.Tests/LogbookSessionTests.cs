@@ -12,7 +12,7 @@ public partial class LogbookSessionTests
     private static readonly LogEntry Far = new(2, 201, 16, 6, "Tin Ore");
     private static readonly LogEntry Timed = new(3, 202, 16, 50, "Gold Ore");
 
-    private sealed class Worker : ILogWorker
+    private class Worker : ILogWorker
     {
         public readonly Dictionary<uint, bool?> Credit = [];
         public readonly Dictionary<uint, LogOpportunity> Routes = [];
@@ -28,6 +28,7 @@ public partial class LogbookSessionTests
         public bool NeedsReview { get; set; }
         public bool WindowClosed { get; set; }
         public bool TryLater { get; set; }
+        public string? DoneText { get; set; }
         public string Status => "Gathering";
         public bool? Recorded(LogEntry entry) => Credit.GetValueOrDefault(entry.Id, false);
         public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now) => Routes.GetValueOrDefault(entry.Id);

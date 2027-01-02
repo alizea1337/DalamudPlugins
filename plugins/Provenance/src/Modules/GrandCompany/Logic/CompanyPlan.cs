@@ -103,6 +103,10 @@ public sealed class CompanyPlan
         Pending = Pending.Where(r => r.JobId != job).ToArray();
     }
 
+    /// <summary>A visit can still help if any other request remains or the player has moved a piece into a bag.</summary>
+    internal static bool OnlyArmouryLeft(IReadOnlyCollection<CompanyRequest> remaining, IReadOnlySet<uint> inArmoury, Func<uint, int> inBags)
+        => remaining.Count != 0 && remaining.All(r => inArmoury.Contains(r.ItemId) && inBags(r.ItemId) < r.Quantity);
+
     public CompanyDecision Next(CompanyDay live, Func<uint, int> inBags, bool prepared)
         => Next(live, id => new CompanyStock().Add(inBags(id), false), prepared, 0, null);
 

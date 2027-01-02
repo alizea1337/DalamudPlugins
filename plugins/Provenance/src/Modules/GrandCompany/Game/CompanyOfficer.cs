@@ -205,7 +205,9 @@ internal sealed unsafe partial class CompanyOfficer
         {
             var picker = Interact.Ready("ContextIconMenu");
             if (picker == null) return true;
-            if (!RequestMatches()) return false;
+            var parent = Interact.Ready("Request");
+            if (parent == null || !handOver.Owns(parent->Id) || !handOver.OwnsMenu(picker->ParentId, picker->BlockedParentId, picker->HostId)
+                || RequestMatches(parent) != true) return false;
             if (Dismiss(picker)) Interact.Close("ContextIconMenu");
             return true;
         }
@@ -213,7 +215,7 @@ internal sealed unsafe partial class CompanyOfficer
         {
             var trade = Interact.Ready("Request");
             if (trade == null) return true;
-            if (!RequestMatches()) return false;
+            if (!handOver.Owns(trade->Id) || RequestMatches(trade) != true) return false;
             var cancel = ((AddonRequest*)trade)->CancelButton;
             if (Interact.ButtonReady(cancel) && Dismiss(trade)) cancel->ClickAddonButton(trade);
             return true;
@@ -308,11 +310,14 @@ internal sealed unsafe partial class CompanyOfficer
         Status = status;
         deadline = DateTime.UtcNow.AddSeconds(seconds);
         nextAction = default;
+        fillWait = "not looked yet";
     }
 
     private bool CanTick()
     {
         if (DateTime.UtcNow < deadline) return DateTime.UtcNow >= nextAction;
+        if (step is Step.Request or Step.Options or Step.Filled)
+            DebugLog.Write("gc-supply", $"[!] filling the request timed out: {fillWait}, scene busy {Scene.Busy}, windows [{OpenWindows()}]");
         if (step == Step.Verify) DebugLog.Write("gc-supply", $"[!] hand-in confirmation timed out: {verifyWait}");
         if (step == Step.Leave) DebugLog.Write("gc-supply", $"[!] leaving timed out: scene busy {Scene.Busy}, in the talk {Services.Condition[ConditionFlag.OccupiedInQuestEvent]}, windows [{OpenWindows()}]");
         Fail(L($"Timed out. {Status}."));

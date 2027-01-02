@@ -360,6 +360,27 @@ public class GatheringTallyTests
         Assert.Equal(spots, windows.Remaining(site, spots, null, now.AddMinutes(70)));
     }
 
+    [Theory]
+    [InlineData(4190000)]
+    [InlineData(4180137)]
+    [InlineData(4199999)]
+    public void A_failed_approach_before_opening_is_not_sent_again_on_the_next_frame(int milliseconds)
+    {
+        var windows = new TimedNodeWindows();
+        var now = DateTimeOffset.UnixEpoch.AddMilliseconds(milliseconds);
+        var site = new GatherPoint(1, 10, 2, 16, 1, true, 1, 0, 0, false, true);
+        var spot = new GatheringSpot(1, Vector3.Zero);
+        var other = new GatheringSpot(2, Vector3.UnitX);
+        Assert.Equal(spot, Assert.Single(windows.Remaining(site, [spot], null, now)));
+        windows.FailedApproach(site, spot, now, "Could not reach this point.");
+        Assert.Empty(windows.Remaining(site, [spot], null, now));
+        Assert.Equal(other, Assert.Single(windows.Remaining(site, [spot, other], null, now.AddMilliseconds(10))));
+        Assert.Empty(windows.Remaining(site, [spot], null, now.AddSeconds(20)));
+        Assert.Equal((true, "Could not reach this point."), windows.FinishSweep(site, now.AddMilliseconds(10)));
+        Assert.Equal(DateTimeOffset.UnixEpoch.AddSeconds(4375), windows.DeferredUntil(2, 10, 1));
+        Assert.Equal(spot, Assert.Single(windows.Remaining(site, [spot], null, now.AddMinutes(70))));
+    }
+
     [Fact]
     public void An_exhausted_failed_sweep_stays_closed_after_the_group_cooldown_expires()
     {

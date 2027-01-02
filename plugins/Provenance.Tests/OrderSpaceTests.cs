@@ -161,6 +161,23 @@ public class OrderSpaceTests
     }
 
     [Fact]
+    public void An_open_timed_node_with_room_beats_an_early_trip_listed_first()
+    {
+        var lead = TimeSpan.FromMinutes(2);
+        var now = DateTimeOffset.UnixEpoch;
+        var later = new ScheduledTarget(7595, Supply.GatherTimed, 1, 0, lead, Fits: true);
+        var sooner = new ScheduledTarget(7593, Supply.GatherTimed, 1, 0, TimeSpan.FromSeconds(30), Fits: true);
+        var open = new ScheduledTarget(7591, Supply.GatherTimed, 1, 0, TimeSpan.Zero, Fits: true);
+        GatherDecision Pick(params ScheduledTarget[] choices) =>
+            Interleave.Decide(choices, now, lead, canCraft: false, makeRoom: true);
+
+        Assert.Equal(TimeSpan.Zero, Pick(later, sooner, open).NextWindow);
+        Assert.Equal(TimeSpan.Zero, Pick(open, later).NextWindow);
+        Assert.Equal(sooner.Wait, Pick(later, sooner, open with { Fits = false }).NextWindow);
+        Assert.Equal(GatherMode.CraftForSpace, Pick(open with { Fits = false }).Mode);
+    }
+
+    [Fact]
     public void Do_not_reopen_the_same_stack_after_each_node()
     {
         OrderStack Stock(uint id) => id switch

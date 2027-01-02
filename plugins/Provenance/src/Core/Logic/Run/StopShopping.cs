@@ -16,6 +16,9 @@ public enum StopShopping
     AwaitReceipt,
 }
 
+/// <summary>What the last look at the bags says before an order's Yes.</summary>
+public enum LastLook { GoOn, Hold, Decline }
+
 /// <summary>One rule for the stops that leave a vendor first: a production pass's own, the fisher's on a bait trip, the Grand Company's.</summary>
 internal static class StopShoppingRule
 {
@@ -24,6 +27,17 @@ internal static class StopShoppingRule
 
     /// <summary>What a stop leaves for the player when a purchase or a shop's windows didn't settle in time.</summary>
     public static string Unsettled => L("Could not finish at the shop. Check its window and your bags before continuing.");
+
+    /// <summary>
+    /// Stock can come into sight between choosing an amount and the shop's question, a saddlebag just opened for one: then the order
+    /// is for too many. Asked before every click that commits (the can't-equip warning's box and Yes, and the purchase's own). An order
+    /// whose Yes is sent is only waited for.
+    /// </summary>
+    /// <param name="sinceOrder">A hold ends early enough to decline before the order's own time limit.</param>
+    public static LastLook BeforeYes(bool canDecline, bool readable, bool outdated, TimeSpan sinceOrder)
+        => !canDecline ? LastLook.GoOn
+            : !readable ? sinceOrder < TimeSpan.FromSeconds(ExchangeReceipt.TimeoutSeconds / 2.0) ? LastLook.Hold : LastLook.Decline
+            : outdated ? LastLook.Decline : LastLook.GoOn;
 
     /// <param name="atVendor">The shopper has arrived; its visit, the leaving of the windows included, isn't over.</param>
     /// <param name="spending">The purchases' ledger, which other shoppers may share: only this one's order counts.</param>

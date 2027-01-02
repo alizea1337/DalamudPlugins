@@ -21,6 +21,56 @@ public class AirCheckTests
     }
 
     [Fact]
+    public void Timed_landing_accepts_a_late_spawn_and_does_not_count_an_empty_opening_frame()
+    {
+        var now = DateTime.UnixEpoch;
+        var check = new TimedLanding(Spot, now);
+        for (int i = 0; i < 30; i++)
+            Assert.Equal(SpotArrival.WaitForNode, check.Observe(now.AddSeconds(i), 4, Spot, true, false, TimeSpan.FromSeconds(i)));
+        Assert.Equal(SpotArrival.Approach, check.Observe(now.AddSeconds(30), 4, Spot, true, true, TimeSpan.FromSeconds(30)));
+    }
+
+    [Fact]
+    public void A_landing_needs_continuous_observations_in_the_same_load_and_has_a_bound()
+    {
+        var now = DateTime.UnixEpoch;
+        var check = new TimedLanding(Spot, now);
+        var age = TimeSpan.FromMinutes(2);
+        SpotArrival Look(int seconds, uint sequence = 1, bool ready = true)
+            => check.Observe(now.AddSeconds(seconds), sequence, Spot, ready, false, age);
+        for (var i = 0; i <= 4; i++) Assert.Equal(SpotArrival.WaitForNode, Look(i));
+        Assert.Equal(SpotArrival.WaitForNode, Look(5, 2));
+        Assert.Equal(SpotArrival.WaitForNode, Look(8, 2));
+        for (var i = 9; i <= 12; i++) Assert.Equal(SpotArrival.WaitForNode, Look(i, 2));
+        Assert.Equal(SpotArrival.Empty, Look(13, 2));
+        Assert.Equal(SpotArrival.WaitForNode, Look(14, 2, false));
+        Assert.Equal(SpotArrival.Unreachable, Look(60, 2, false));
+    }
+
+    [Theory]
+    // Before the opening nothing is missed, wherever the visit stands.
+    [InlineData(0, null, true, true, true)]
+    [InlineData(0, null, false, false, true)]
+    // The opening has come, but the visit hasn't looked yet, or the node may still be due.
+    [InlineData(40, null, false, false, false)]
+    [InlineData(5, 4, false, false, false)]
+    [InlineData(28, 28, false, false, false)]
+    [InlineData(40, 2, false, false, false)]
+    // The round's last spot, or not.
+    [InlineData(40, 4, false, false, true)]
+    [InlineData(40, 4, true, false, false)]
+    // Always up: no opening to wait for.
+    [InlineData(null, 4, false, false, true)]
+    // The sweep of a group that opens once ends its visit by itself.
+    [InlineData(40, 4, false, true, false)]
+    [InlineData(40, 4, true, true, false)]
+    public void Other_work_may_take_over_only_when_no_node_is_missed_by_it(int? windowAge, int? landedFor, bool otherSpotsLeft, bool opensOnce, bool leaves)
+    {
+        static TimeSpan? Seconds(int? s) => s is { } value ? TimeSpan.FromSeconds(value) : null;
+        Assert.Equal(leaves, TimedLanding.MayLeave(Seconds(windowAge), Seconds(landedFor), otherSpotsLeft, opensOnce));
+    }
+
+    [Fact]
     public void AVisibleNodeIsPresentWhateverElseIsTrue()
     {
         var air = new AirCheck([Spot]);

@@ -2,11 +2,9 @@ using System.Collections.Generic;
 using ECommons.Automation;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Gathering;
 
 namespace Provenance.Core.Workers.Gathering;
-
-/// <summary>One item slot of the gathering window.</summary>
-internal sealed record GatherSlot(int Index, uint ItemId, int Yield, int BoonChance, bool Bonus, bool GivingLand, bool Collectable, bool Hidden, bool Rare);
 
 /// <summary>
 /// The "Gathering" window: eight item slots (AtkValues from 5, eleven values each: item id at +1,

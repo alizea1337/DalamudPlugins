@@ -44,12 +44,20 @@ public readonly record struct MapProgress(uint Territory, MapPhase Phase, int Ti
     /// <summary>Nothing is built: the maps aren't switched on (before the first frame, or in the lab tool).</summary>
     public static MapProgress Off => new(0, MapPhase.Off, 0, 0, FlightState.NotHere);
 
+    /// <summary>
+    /// The phase as the player is told it: with all its ground there and its flight map flown on, a zone is ready for them, though the flight
+    /// map's small columns are still being made. What is saved, and what needs the whole map, goes by <see cref="Phase"/>.
+    /// </summary>
+    public MapPhase Shown => Phase == MapPhase.Building && TilesTotal > 0 && TilesDone >= TilesTotal && Flight == FlightState.Ready
+        ? MapPhase.Ready
+        : Phase;
+
     /// <summary>0 to 100.</summary>
     public int Percent
     {
         get
         {
-            if (Phase == MapPhase.Ready) return 100;
+            if (Shown == MapPhase.Ready) return 100;
             if (Phase != MapPhase.Building || TilesTotal <= 0) return 0;
             var flight = Flight is FlightState.NotHere or FlightState.Failed ? 0 : Math.Max(1, TilesTotal / 4);
             long done = Math.Clamp(TilesDone, 0, TilesTotal) + (Flight == FlightState.Ready ? flight : 0);
@@ -58,16 +66,29 @@ public readonly record struct MapProgress(uint Territory, MapPhase Phase, int Ti
         }
     }
 
-    /// <summary>The server bar's text: "Map: Ready", "Map: 40%", or a dash while there is no map to have.</summary>
-    public string BarText => Phase switch
+    /// <summary>The stage shown at the top of the screen, only while this zone's map is being made.</summary>
+    public string? LoadingLabel => Territory == 0 ? null : Shown switch
+    {
+        MapPhase.Reading => L("Loading assets…"),
+        MapPhase.Building when Flight == FlightState.Building => L("Building flight map…"),
+        MapPhase.Building when TilesTotal > 0 && TilesDone >= TilesTotal => L("Finishing map…"),
+        MapPhase.Building => L("Building meshes…"),
+        _ => null,
+    };
+
+    /// <summary>The server bar only offers its shortcut when this zone's map is ready.</summary>
+    public string? ServerBarText => Territory != 0 && Shown == MapPhase.Ready ? BarText : null;
+
+    /// <summary>The compact status on the Run page, including progress while building.</summary>
+    public string BarText => Shown switch
     {
         MapPhase.Ready => L("Map: Ready"),
         MapPhase.Waiting or MapPhase.Reading or MapPhase.Building => L($"Map: {Percent}%"),
         _ => L("Map: —"),
     };
 
-    /// <summary>The state in a word or three: the Navigation page's chip, and the start of <see cref="Words"/>. The one place that names the phases.</summary>
-    public string State => Phase switch
+    /// <summary>The state in a word or three for the Navigation page's chip and the start of <see cref="Words"/>.</summary>
+    public string State => Shown switch
     {
         MapPhase.Off => L("Off"),
         MapPhase.Waiting => L("Waiting for the zone to load"),
@@ -79,7 +100,7 @@ public readonly record struct MapProgress(uint Territory, MapPhase Phase, int Ti
     };
 
     /// <summary>This zone's state in full: the server bar's tooltip, the bug report.</summary>
-    public string Words => Phase switch
+    public string Words => Shown switch
     {
         MapPhase.Building => $"{State}, {Percent}%" + (Flight == FlightState.NotHere ? L("; no flight here") : ""),
         MapPhase.Ready => Flight switch

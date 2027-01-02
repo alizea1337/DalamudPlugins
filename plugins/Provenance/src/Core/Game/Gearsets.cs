@@ -17,6 +17,12 @@ internal static unsafe class Gearsets
     public static bool Protected(InventoryItem* slot) => slot->GlamourId != 0 || slot->Materia.ContainsAnyExcept((ushort)0)
         || slot->Stains.ContainsAnyExcept((byte)0);
 
+    /// <summary>Hand-ins must use a physical, unmodified item and the current character's gearsets.</summary>
+    public static bool CanHandIn(InventoryItem* slot, RaptureGearsetModule* sets)
+        => sets != null && sets->CharacterContentId != 0 && sets->CharacterContentId == Services.PlayerState.ContentId
+            && slot != null && !slot->IsSymbolic && !slot->IsCollectable() && !Protected(slot)
+            && !sets->IsItemRegisteredToGearset(slot);
+
     /// <summary>A window that can change gearsets or what is worn is visible (or the list can't be read).</summary>
     public static bool WindowOpen()
     {

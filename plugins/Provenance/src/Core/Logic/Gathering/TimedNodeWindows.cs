@@ -42,6 +42,10 @@ internal sealed class TimedNodeWindows
         return true;
     }
 
+    // A survey can look ahead without expiring the current character's actual cooldown.
+    public DateTimeOffset? DeferredUntil(uint territory, uint group, uint mask)
+        => resumeAt.TryGetValue((territory, group, mask), out var resume) ? resume : null;
+
     public TimeSpan? Wait(uint territory, uint group, uint mask, DateTimeOffset now)
     {
         var key = (territory, group, mask);
@@ -64,6 +68,18 @@ internal sealed class TimedNodeWindows
         return retry == null ? wait : $"{wait.TrimEnd('.')}. {retry}";
     }
 
+    // The log can award credit while the gathering action is still ending. Keep the original site,
+    // opening and owner until the handover confirms the node actually closed.
+    public Action? HarvestOnClose(GatherPoint? site, DateTimeOffset? openedAt, bool finalSwing)
+    {
+        if (!finalSwing || site is not { OncePerWindow: true } || openedAt is not { } opened) return null;
+        var who = owner;
+        return () =>
+        {
+            if (owner == who) Harvested(site.TerritoryId, site.BaseId, site.Mask, opened);
+        };
+    }
+
     // At the end of this opening the sheet supplies the next opening, including windows across midnight.
     public void Harvested(uint territory, uint group, uint mask, DateTimeOffset opened)
     {
@@ -78,11 +94,24 @@ internal sealed class TimedNodeWindows
         return DateTimeOffset.FromUnixTimeMilliseconds(close);
     }
 
+    /// <summary>When the opening under way closes, or the coming one while the node is away.</summary>
+    public static DateTimeOffset Closes(uint mask, DateTimeOffset now)
+    {
+        // Match Eorzea's millisecond clock.
+        if (Eorzea.UntilOpen(mask, now) is { } wait && wait > TimeSpan.Zero)
+            now = now.AddMilliseconds(Math.Round(wait.TotalMilliseconds));
+        return Closing(mask, now);
+    }
+
+    /// <summary>Whether a planned visit only waits for a group's rest to end, in a window that is open now.</summary>
+    public static bool IsRecheck(uint mask, DateTimeOffset opens, DateTimeOffset now)
+        => Eorzea.IsUp(mask, now) && opens < Closes(mask, now);
+
     private Sweep CurrentSweep(uint territory, uint group, uint mask, DateTimeOffset now)
     {
         var key = (territory, group, mask);
-        if (!sweeps.TryGetValue(key, out var sweep) || now >= sweep.Close)
-            sweeps[key] = sweep = new(Closing(mask, now));
+        // Logbook may travel before the opening. Count a failed approach against that window.
+        if (!sweeps.TryGetValue(key, out var sweep) || now >= sweep.Close) sweeps[key] = sweep = new(Closes(mask, now));
         return sweep;
     }
 
@@ -107,6 +136,14 @@ internal sealed class TimedNodeWindows
         var sweep = CurrentSweep(site.TerritoryId, site.BaseId, site.Mask, now);
         sweep.Failed.Add(spot);
         sweep.Failure = reason;
+    }
+
+    // Exhausting the spots closes a visit only on an approach failure or a second empty sweep.
+    // The first empty sweep gets a short confirmation wait without charging the caller a retry.
+    public (bool Closed, string? Failure) FinishSweep(GatherPoint site, DateTimeOffset now)
+    {
+        if (DeferFailedSweep(site, now) is { } why) return (true, why);
+        return (RetryAfterSweep(site.TerritoryId, site.BaseId, site.Mask, now), null);
     }
 
     // Called after exhausting the recorded spots. Keep this failure out of the scheduler until a fresh
@@ -137,6 +174,17 @@ internal sealed class TimedNodeWindows
     public bool WasEmpty(GatherPoint site, GatheringSpot spot, DateTimeOffset now)
         => sweeps.TryGetValue((site.TerritoryId, site.BaseId, site.Mask), out var sweep) && now < sweep.Close && sweep.Empty.Contains(spot);
 
+    public static readonly TimeSpan RecheckAfter = TimeSpan.FromSeconds(30);
+
+    // A landing without a readable node is no evidence of depletion. Let other sites go first,
+    // including other sources of this item, without shortening an existing rest for a spent node.
+    public void RetryUnconfirmed(uint territory, uint group, uint mask, DateTimeOffset now)
+    {
+        var key = (territory, group, mask);
+        var retry = now + RecheckAfter;
+        if (resumeAt.GetValueOrDefault(key) < retry) resumeAt[key] = retry;
+    }
+
     public bool RetryAfterSweep(uint territory, uint group, uint mask, DateTimeOffset now)
     {
         if (!Eorzea.IsUp(mask, now)) return false;
@@ -149,7 +197,7 @@ internal sealed class TimedNodeWindows
         }
         sweep.Empty.Clear();
         sweep.Confirming = true;
-        resumeAt[(territory, group, mask)] = now.AddSeconds(30);
+        RetryUnconfirmed(territory, group, mask, now);
         return false;
     }
 }

@@ -16,8 +16,10 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using Provenance.Core.Game;
+using Provenance.Core.Game.Quests;
 using Provenance.Core.Logic.Duties;
 using Provenance.Core.Logic.Nav.Links;
+using Provenance.Core.Logic.Run;
 using Provenance.Modules.Diadem.Logic;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -31,6 +33,7 @@ internal sealed unsafe class DiademAccess
     private const string EntranceText = "custom/006/CtsHwdSkyIsland_00636";
     private enum Step { Idle, Travel, Talk, Offer, Entering, Exit, Leaving, Done, Failed }
     private readonly Travel travel = new();
+    private DiademArrival arrival = new();
     private Step step;
     private DateTime deadline, next;
     private bool spoke, requested, leaveClicked;
@@ -82,31 +85,52 @@ internal sealed unsafe class DiademAccess
         Status = L("Leaving the Diadem");
     }
 
-    public void Tick()
+    private bool Leaving => step is Step.Exit or Step.Leaving;
+    private uint Destination => Leaving ? Travel.Firmament : Territory;
+
+    public void PauseArrival(DateTime now, uint territory) => arrival.Pause(now, deadline, territory == Destination);
+
+    public void Tick(DateTime now, bool observeOnly)
     {
         if (step is Step.Idle or Step.Done or Step.Failed) return;
-        var now = DateTime.UtcNow;
-        if (now >= deadline)
+        if (!DiademWindows.Ready) return; // the owning run bounds unavailable frames
+        var leaving = Leaving;
+        var territory = Services.ClientState.TerritoryType;
+        var seen = arrival.Seen;
+        var crossing = arrival.Observe(now, deadline, (territory, GameState.AreaLoads.Sequence),
+            Destination, observeOnly || QuestSteps.InCutscene || Scene.Busy, DiademWindows.InDuty);
+        if (!seen && arrival.Seen)
+            DebugLog.Write("diadem", $"[{step}] reached territory {territory}, load {GameState.AreaLoads.Sequence}, duty flag {DiademWindows.InDuty}, scene {Scene.Busy || QuestSteps.InCutscene}");
+        if (crossing == DiademArrival.Result.Settling)
+        {
+            Status = leaving ? L("Returning to the Firmament") : L("Entering the Diadem");
+            return;
+        }
+        if (crossing == DiademArrival.Result.Arrived)
+        {
+            Finish(leaving ? L("Returned to the Firmament") : L("In the Diadem"));
+            return;
+        }
+        if (crossing == DiademArrival.Result.Changed) { Fail(L("Your character can no longer continue this expedition.")); return; }
+        if (crossing == DiademArrival.Result.TimedOut)
         {
             if (step is Step.Exit or Step.Leaving)
                 DebugLog.Write("diadem", $"[leave] timed out ({step}, Leave clicked: {leaveClicked}, loading: {!DiademWindows.Ready}, last: {lastExitLog})");
             Fail(L($"Timed out while {Status.TrimEnd('.').ToLowerInvariant()}."));
             return;
         }
-        if (!DiademWindows.Ready) return;
-        if (step is Step.Exit or Step.Leaving)
+        if (observeOnly)
         {
-            if (!Inside)
-            {
-                if (step == Step.Exit) DebugLog.Write("diadem", $"[leave] the zone changed with no Yes clicked (Leave clicked: {leaveClicked})");
-                if (Services.ClientState.TerritoryType == Travel.Firmament) Finish(L("Returned to the Firmament"));
-                else Fail(L("The character left the Diadem for another area."));
-                return;
-            }
+            // The player can accept the offer while a scene holds our click back.
+            if (Entering && now >= next) TickOffer(now, observeOnly: true);
+            return;
+        }
+        if (leaving)
+        {
+            if (!Inside) { Fail(L("The character left the Diadem for another area.")); return; }
             if (step == Step.Exit && now >= next) TickExit(now);
             return;
         }
-        if (Inside) { Finish(L("In the Diadem")); return; }
         if (DiademWindows.InDuty && !(Entering && Services.ClientState.TerritoryType == Travel.Firmament))
         { Fail(L("A different duty started.")); return; }
         if (step == Step.Travel)
@@ -124,7 +148,7 @@ internal sealed unsafe class DiademAccess
         }
         if (now < next) return;
         if (step == Step.Talk) TickAurvael(now);
-        else if (Entering) TickOffer(now);
+        else if (Entering) TickOffer(now, observeOnly: false);
     }
 
     private void TickAurvael(DateTime now)
@@ -158,7 +182,7 @@ internal sealed unsafe class DiademAccess
 
     // Aurvael's registration as Ocean's (0.52.2): the first queue after the Yes is ours and the Diadem's own pop decides;
     // the queue's entries, class job and entry time only matter for withdrawal (see DiademRegistration).
-    private void TickOffer(DateTime now)
+    private void TickOffer(DateTime now, bool observeOnly)
     {
         if (registration == null) return;
         var time = GameState.ServerTime();
@@ -176,13 +200,19 @@ internal sealed unsafe class DiademAccess
         var outcome = registration.Problem(state, time, queue.EnteredQueueTimestamp, popped, queue.QueueReadyTimestamp);
         LogQueue(ref queue, outcome);
         if (outcome is { } reason) { Fail(reason); return; }
-        if (state != DutyQueueState.Ready || queue.PoppedQueueEntry.Id == 0) return;
+        if (step == Step.Offer && registration.Commenced) { AwaitDuty(now); return; } // the player was faster
+        if (observeOnly || state != DutyQueueState.Ready || queue.PoppedQueueEntry.Id == 0 || Scene.Busy) return;
         var confirm = (AddonContentsFinderConfirm*)Interact.Ready("ContentsFinderConfirm");
         if (confirm == null || !Interact.ButtonReady(confirm->CommenceButton) ||
             !registration.ClaimClick(queue.PoppedQueueEntry.Id, queue.QueueReadyTimestamp, time)) return;
-        MoveIntent.Expect(50, "entering the Diadem");
+        AwaitDuty(now);
         new AddonMaster.ContentsFinderConfirm((nint)confirm).Commence();
-        if (step != Step.Entering) deadline = now.AddSeconds(75);
+    }
+
+    private void AwaitDuty(DateTime now)
+    {
+        MoveIntent.Expect(50, "entering the Diadem");
+        if (step != Step.Entering) deadline = now + DiademOrder.LoadLimit;
         step = Step.Entering;
         Status = L("Entering the Diadem");
     }
@@ -234,7 +264,7 @@ internal sealed unsafe class DiademAccess
                 ExitLog($"answered Yes to '{question}'");
                 MoveIntent.Expect(50, "returning from the Diadem");
                 step = Step.Leaving;
-                deadline = now.AddSeconds(75);
+                deadline = now + DiademOrder.LoadLimit;
                 return;
             case DiademExit.Step.Open:
                 var module = AgentModule.Instance();
@@ -283,6 +313,7 @@ internal sealed unsafe class DiademAccess
     private void Reset()
     {
         Stop();
+        arrival = new();
         spoke = requested = leaveClicked = false;
         lastExitLog = "";
         lastQuestion = null;
@@ -307,7 +338,7 @@ internal sealed unsafe class DiademAccess
         if (step == Step.Talk) Interact.StopApproach();
         string? status = null;
         // A handed-off offer already told the player it's theirs (as Ocean's).
-        if (Entering && registration?.HandedOff != true)
+        if (Entering && !arrival.Seen && registration?.HandedOff != true)
         {
             var f = DiademWindows.Ready ? ContentsFinder.Instance() : null;
             if (f != null && !Scene.Busy && f->QueueInfo.QueueState is ContentsFinderQueueState.Queued or ContentsFinderQueueState.Pending
@@ -333,8 +364,9 @@ internal sealed unsafe class DiademAccess
 
 internal static unsafe class DiademWindows
 {
-    public static bool Ready => Services.Framework.IsInFrameworkUpdateThread && Services.ClientState.IsLoggedIn
-        && Services.PlayerState.IsLoaded && Services.Objects.LocalPlayer != null && !Services.Condition[ConditionFlag.LoggingOut]
+    public static bool CharacterLoaded => Services.Framework.IsInFrameworkUpdateThread && Services.ClientState.IsLoggedIn
+        && Services.PlayerState.IsLoaded && !Services.Condition[ConditionFlag.LoggingOut];
+    public static bool Ready => CharacterLoaded && Services.Objects.LocalPlayer != null
         && !Services.Condition[ConditionFlag.BetweenAreas] && !Services.Condition[ConditionFlag.BetweenAreas51];
     public static bool InDuty => Services.Condition[ConditionFlag.BoundByDuty] || Services.Condition[ConditionFlag.BoundByDuty56]
         || Services.Condition[ConditionFlag.BoundByDuty95];

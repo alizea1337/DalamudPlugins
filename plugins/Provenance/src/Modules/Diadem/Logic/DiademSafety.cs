@@ -23,3 +23,14 @@ internal static class DiademSafety
     public static bool MayStart(bool inside, bool alive, bool loggingOut, bool busy)
         => Classify(inside, alive, loggingOut, busy, default, waitingSince: null) != Verdict.Stop;
 }
+
+/// <summary>How long one unbroken scene has kept a hosted trip from its next tick. Nothing is gathered in that time: a
+/// swing waits for the scene to end as well.</summary>
+internal sealed class SceneWait
+{
+    private DateTime? since;
+
+    public void Over() => since = null;
+
+    public bool TooLong(DateTime now) => now - (since ??= now) >= DiademSafety.Bound;
+}

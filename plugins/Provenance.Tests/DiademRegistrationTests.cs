@@ -118,6 +118,20 @@ public class DiademRegistrationTests
         Assert.Null(reg.Problem(DutyQueueState.None, 170));
     }
 
+    // The run holds its own click back during a scene, so the player can be first.
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, Ended)]
+    public void None_after_the_player_accepted_our_offer_is_the_duty_loading(bool accepted, string? problem)
+    {
+        var reg = Registered();
+        Assert.Null(reg.Problem(DutyQueueState.Queued, 101, 101));
+        Assert.Null(reg.Problem(DutyQueueState.Ready, 131, 101, Duty, 131));
+        if (accepted) Assert.Null(reg.Problem(DutyQueueState.Accepted, 132));
+        Assert.Equal(accepted, reg.Commenced);
+        Assert.Equal(problem, reg.Problem(DutyQueueState.None, 133));
+    }
+
     [Fact]
     public void Withdrawal_needs_the_duty_in_the_queue_and_the_entry_time_written_for_the_yes()
     {

@@ -56,6 +56,8 @@ internal sealed unsafe class RetainerRun
     private TimeSpan busyWaited;
     private static readonly TimeSpan BusyFor = TimeSpan.FromSeconds(30);
     private int tries;
+    /// <summary>This visit clicked the bell or called a retainer, so the list that is up is its own to close, not one the player opened.</summary>
+    private bool bellTouched;
     private bool pauseRequested;
     private bool travelledByTeleport;
     private readonly Homecoming home;
@@ -74,6 +76,12 @@ internal sealed unsafe class RetainerRun
     public string Status { get; private set; } = "";
     public string? Failure { get; private set; }
     public bool NeedsReview { get; private set; }
+    /// <summary>The order's own stock sources can become unavailable on the journey to the bell.</summary>
+    public Func<bool>? StockReady { private get; init; }
+    /// <summary>What to tell the player when <see cref="StockReady"/> stays false.</summary>
+    public Func<string>? StockProblem { private get; init; }
+    /// <summary>Recheck the order after new stock appears. Null from the check means the bags are unreadable.</summary>
+    public Func<uint, bool?>? StillNeeded { private get; init; }
     public bool Finished => step is Step.Done or Step.Failed;
     /// <summary>A retainer of this visit couldn't be called: another one may hold what was asked of it.</summary>
     public bool Skipped { get; private set; }
@@ -81,7 +89,7 @@ internal sealed unsafe class RetainerRun
     /// <summary>The bell or a retainer's window is up: a stop lets the retainer at work finish first (<see cref="RequestPause"/>).</summary>
     public bool MustSettleFirst => !Finished && NeedsReviewOnStop;
     private bool NeedsReviewOnStop => Logic.Run.RetainerWithdrawal.NeedsReviewOnStop(step, tries > 0 && Failure == null,
-        step is Step.Talk or Step.PickRetainer && Interact.IsOpen("RetainerList"), held: IsPaused);
+        step is Step.Talk or Step.PickRetainer && Interact.IsOpen("RetainerList"), bellTouched, held: IsPaused);
 
     public void Begin(IEnumerable<(ulong Retainer, string Name, List<(uint Item, int Amount)> Items)> retainers)
     {
@@ -126,14 +134,26 @@ internal sealed unsafe class RetainerRun
 
     public void Cancel()
     {
-        NeedsReview |= NeedsReviewOnStop;
-        if (step == Step.Withdraw && current is { } open) Data.RetainerCache.Capture(core.Config, open.Retainer);
-        if (step == Step.Home) home.Cancel();
-        if (step == Step.Talk) Interact.StopApproach();
+        if (Finished || step == Step.Idle) return;
+        var atBell = NeedsReviewOnStop;
+        NeedsReview |= atBell;
+        var cancelled = step;
+        step = Step.Idle;
+        if (cancelled == Step.Withdraw && current is { } open) Data.RetainerCache.Capture(core.Config, open.Retainer);
+        if (cancelled == Step.Home) home.Cancel();
+        if (cancelled == Step.Talk) Interact.StopApproach();
         travel.Cancel();
-        Interact.Close("InventoryRetainerLarge");
-        Interact.Close("InventoryRetainer");
-        Interact.Close("RetainerList");
+        if (Scene.Busy || !atBell) return;
+        var inventory = VisibleInventoryName();
+        switch (RetainerWithdrawal.Cleanup(cancelled, inventory != null, inventory != null && WithRetainer(), bellTouched))
+        {
+            case RetainerCleanup.Inventory:
+                Interact.Close(inventory!);
+                break;
+            case RetainerCleanup.List:
+                Interact.Close("RetainerList");
+                break;
+        }
     }
 
     public void Tick()
@@ -198,6 +218,7 @@ internal sealed unsafe class RetainerRun
                     step = Step.FindBell;
                     return;
                 }
+                bellTouched = false;
                 Go(Step.Talk, 15);
                 return;
             case Step.Talk: Talk(); return;
@@ -206,7 +227,7 @@ internal sealed unsafe class RetainerRun
             case Step.Withdraw: Withdraw(); return;
             case Step.Dismiss: Dismiss(); return;
             case Step.CloseList:
-                Interact.Close("RetainerList");
+                if (bellTouched) Interact.Close("RetainerList");
                 if (Interact.IsOpen("RetainerList"))
                 {
                     if (DateTime.UtcNow >= deadline) Fail(L("Close the retainer list, then start again."));
@@ -346,13 +367,20 @@ internal sealed unsafe class RetainerRun
             else Fail(L("Couldn't use the summoning bell."));
             return;
         }
-        if (Interact.TryStart(bell).HasValue) tries++;
+        var taken = Interact.TryStart(bell);
+        if (taken.HasValue) tries++;
+        bellTouched |= taken == true;
         Wait(1.2);
     }
 
     private void PickRetainer()
     {
-        if (pauseRequested) { Go(Step.CloseList, 10); return; }
+        if (pauseRequested)
+        {
+            if (bellTouched) Go(Step.CloseList, 10);
+            else Hold();
+            return;
+        }
         if (current == null)
         {
             if (!work.TryDequeue(out var next)) { Go(Step.CloseList, 10); return; }
@@ -382,6 +410,7 @@ internal sealed unsafe class RetainerRun
             number = (int)i + 1;
             Status = L($"Calling retainer {number}");
             new AddonMaster.RetainerList((nint)list).Retainers[i].Select();
+            bellTouched = true;
             Go(Step.RetainerMenu, 10);
             Wait(1);
             return;
@@ -416,8 +445,8 @@ internal sealed unsafe class RetainerRun
     private void Withdraw()
     {
         var items = current!.Value.Items;
-        var inv = InventoryManager.Instance();
-        if (inv == null)
+        var inv = BagReader.Manager;
+        if (inv == null || !WithRetainer())
         {
             if (DateTime.UtcNow >= deadline) Fail(L("Could not read the retainer inventory."));
             return;
@@ -425,12 +454,11 @@ internal sealed unsafe class RetainerRun
         if (pendingMove is { } move)
         {
             var page = inv->GetInventoryContainer(move.Page);
-            var slot = page == null || !page->IsLoaded ? null : page->GetInventorySlot(move.Slot);
+            var slot = BagReader.Slot(page, move.Page, move.Slot);
             var dest = inv->GetInventoryContainer(move.Destination);
-            var arrival = dest == null || !dest->IsLoaded ? null : dest->GetInventorySlot(move.DestinationSlot);
-            var moved = slot == null || arrival == null ? 0 : Logic.Run.RetainerWithdrawal.Confirmed(move.Quantity,
-                slot->GetBaseItemId() == move.Item ? (int)slot->GetQuantity() : 0, move.BeforeDestination,
-                arrival->GetBaseItemId() == move.Item ? (int)arrival->GetQuantity() : 0);
+            var arrival = BagReader.Slot(dest, move.Destination, move.DestinationSlot);
+            var moved = slot == null || arrival == null || slot->ItemId != 0 && slot->ItemId != move.Item || arrival->ItemId != move.Item
+                ? 0 : Logic.Run.RetainerWithdrawal.Confirmed(move.Quantity, slot->Quantity, move.BeforeDestination, arrival->Quantity);
             if (moved == 0)
             {
                 if (DateTime.UtcNow >= deadline) Fail(L("Could not confirm the withdrawal from the retainer."));
@@ -440,31 +468,49 @@ internal sealed unsafe class RetainerRun
             log(L($"Took {moved}× {core.Plans.Catalog!.ItemName(move.Item)} from retainer {number}."), false);
             pendingMove = null;
         }
+        // A previous move must settle first. Never send another from a partial inventory.
+        if (Scene.Busy || !(StockReady?.Invoke() ?? Data.Stock.BagsReady(verifyCollectables: true))) { WaitForBags(); return; }
         foreach (var (item, amount) in items)
         {
             if (movedThisRetainer.GetValueOrDefault(item) >= amount) continue;
+            if (StillNeeded != null)
+            {
+                var needed = StillNeeded(item);
+                if (needed == null) { WaitForBags(); return; }
+                if (!needed.Value) continue;
+            }
             var crystal = Items.IsCrystal(item);
             var pages = crystal ? new[] { InventoryType.RetainerCrystals } : RetainerPages;
             foreach (var page in pages)
             {
                 var c = inv->GetInventoryContainer(page);
-                if (c == null || !c->IsLoaded)
+                if (!BagReader.Ready(c, page))
                 {
                     if (DateTime.UtcNow >= deadline) Fail(L("Could not read the retainer inventory."));
                     return;
                 }
                 for (var s = 0; s < c->Size; s++)
                 {
-                    var slot = c->GetInventorySlot(s);
-                    if (slot == null || slot->GetBaseItemId() != item || slot->GetQuantity() == 0) continue;
+                    var slot = BagReader.Slot(c, page, s);
+                    if (slot == null)
+                    {
+                        if (DateTime.UtcNow >= deadline) Fail(L("Could not read the retainer inventory."));
+                        return;
+                    }
+                    if (slot->ItemId != item || slot->Quantity == 0) continue;
                     var (dstType, dstSlot) = crystal ? (InventoryType.Crystals, (int)item - 2) : EmptyBagSlot();
                     if (dstSlot < 0) { Fail(L("Your bags are full; make room and start again.")); return; }
                     Status = L($"Taking {core.Plans.Catalog!.ItemName(item)} from retainer {number}");
-                    var qty = (int)slot->GetQuantity();
+                    var qty = slot->Quantity;
                     var dest = inv->GetInventoryContainer(dstType);
-                    var arrival = dest == null || !dest->IsLoaded ? null : dest->GetInventorySlot(dstSlot);
-                    if (arrival == null) { Fail(L("Could not read the destination bag slot.")); return; }
-                    var before = arrival->GetBaseItemId() == item ? (int)arrival->GetQuantity() : 0;
+                    var arrival = BagReader.Slot(dest, dstType, dstSlot);
+                    if (arrival == null || arrival->Container != dstType || arrival->Slot != dstSlot
+                        || arrival->ItemId != 0 && (!crystal || arrival->ItemId != item))
+                    {
+                        Fail(L("Could not read the destination bag slot."));
+                        return;
+                    }
+                    var before = arrival->Quantity;
                     inv->MoveItemSlot(page, (ushort)s, dstType, (ushort)dstSlot, true);
                     pendingMove = new(page, s, item, qty, dstType, dstSlot, before);
                     deadline = DateTime.UtcNow.AddSeconds(10);
@@ -481,15 +527,42 @@ internal sealed unsafe class RetainerRun
             return;
         }
         Go(Step.Dismiss, 15);
+
+        void WaitForBags()
+        {
+            if (DateTime.UtcNow >= deadline) Fail(StockProblem?.Invoke() ?? L("Wait for your bags to finish loading."));
+        }
     }
+
+    private bool WithRetainer()
+        => current is { } expected && BagReader.Manager != null && ActiveRetainer() is { } active && active != 0 && active == expected.Retainer;
+
+    /// <summary>The retainer called at the bell: 0 for none, null when that can't be read.</summary>
+    private static ulong? ActiveRetainer()
+    {
+        var manager = RetainerManager.Instance();
+        if (manager == null) return null;
+        var active = manager->GetActiveRetainer();
+        return active == null ? 0 : active->RetainerId;
+    }
+
+    private static string? VisibleInventoryName()
+        => Interact.IsOpen("InventoryRetainerLarge") ? "InventoryRetainerLarge"
+            : Interact.IsOpen("InventoryRetainer") ? "InventoryRetainer" : null;
 
     private void Dismiss()
     {
-        Interact.Close("InventoryRetainerLarge");
-        Interact.Close("InventoryRetainer");
-        if (Interact.Ready("RetainerList") != null) { current = null; Go(Step.PickRetainer, 10); return; }
+        var inventory = VisibleInventoryName();
+        if (inventory == null && Interact.Ready("RetainerList") != null) { current = null; Go(Step.PickRetainer, 10); return; }
         // Before the menu: an entry that does nothing would otherwise be chosen again without end.
         if (DateTime.UtcNow > deadline) { Fail(L("Couldn't dismiss the retainer.")); return; }
+        if (!WithRetainer())
+        {
+            if (RetainerWithdrawal.ClicksFarewell(inventory != null, ActiveRetainer())) Interact.SkipTalk();
+            Wait(0.3);
+            return;
+        }
+        if (inventory != null) { Interact.Close(inventory); Wait(0.3); return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var menu = Interact.Menu();
         if (menu != null && menu.Count > 0) { menu[^1].Select(); Wait(1); return; } // last entry: Quit
@@ -498,13 +571,14 @@ internal sealed unsafe class RetainerRun
 
     private static (InventoryType, int) EmptyBagSlot()
     {
-        var inv = InventoryManager.Instance();
+        var inv = BagReader.Manager;
+        if (inv == null) return (InventoryType.Inventory1, -1);
         foreach (var bag in Bags)
         {
             var c = inv->GetInventoryContainer(bag);
-            if (c == null || !c->IsLoaded) continue;
+            if (!BagReader.Ready(c, bag)) break;
             for (var s = 0; s < c->Size; s++)
-                if (c->GetInventorySlot(s) is var slot && slot != null && slot->GetBaseItemId() == 0) return (bag, s);
+                if (BagReader.Slot(c, bag, s) is var slot && slot != null && slot->ItemId == 0) return (bag, s);
         }
         return (InventoryType.Inventory1, -1);
     }

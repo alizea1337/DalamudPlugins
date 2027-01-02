@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Planning;
 
 namespace Provenance.Core.Data;
@@ -11,6 +12,14 @@ namespace Provenance.Core.Data;
 internal sealed record RunStock(IReadOnlyDictionary<uint, int> All, IReadOnlyDictionary<uint, int> Hq,
     IReadOnlyDictionary<uint, int> Retainers, bool Saddlebag)
 {
+    public bool? PremiumSaddlebag { get; init; }
+    public RunStock WithSaddlebag(SaddlebagAddition added) => this with
+    {
+        All = added.Include(All, high: false),
+        Hq = added.Include(Hq, high: true),
+        Saddlebag = true, PremiumSaddlebag = added.IncludesPremium,
+    };
+
     public Dictionary<uint, int> Exchanged { get; init; } = new();
     /// <summary>Each remembered retainer's items when this was taken.</summary>
     public IReadOnlyDictionary<ulong, IReadOnlyDictionary<uint, int>> ByRetainer { get; init; } =

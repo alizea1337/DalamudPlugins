@@ -52,8 +52,9 @@ other plugin's movement, then resume or start again.
 
 Provenance's navigation needs a map of each zone. It builds one in the background when you enter a zone it
 hasn't mapped yet, and keeps it on your PC for next time. *Map building speed* on the Navigation page sets how
-much of the PC that may take. The server info bar shows the map of the zone you're in ("Map: Ready", or
-"Map: 40%" while building); clicking it opens the Navigation page. *Show the path and map* there draws the
+much of the PC that may take. A bar at the top of the screen shows what Provenance is loading or building.
+It lets clicks through and can't be moved. It disappears as soon as you can walk and fly with the map. Click *Map: Ready* in the server info bar to open the
+Navigation page. *Show the path and map* there draws the
 trip's path and the mapped ground into the game world, for checking the map.
 
 ### Why does Provenance walk a different way after getting stuck?
@@ -102,6 +103,10 @@ the last list verified at the officer for this character and company. After a re
 With the EXP filter on, a job that reaches maximum level during preparation is skipped. Its items stay
 in your bags. You can keep HQ items when a normal stack will do. If only an HQ stack fits, it can still be used.
 
+Equipment bought for a request can land in your Armoury Chest. Provenance moves that one piece to your bags once
+the shop is closed. Anything that was in the chest before stays there, and so does a piece it can't be sure
+it has just bought. If a request then can't be handed in, the page names the piece so you can move it yourself.
+
 The expedition pauses before a reward would put you over the seal cap. With **Hand in what fits**, it
 first hands in other ready items whose rewards still fit. Spend some seals and press **Resume**.
 Provenance checks the officer's list and your seal balance again. When the daily
@@ -136,6 +141,16 @@ The Diadem gathers a selected material, including weather-dependent materials an
 full batches. Add an item from Enie to the shopping list to earn and spend Skybuilders’ Scrips for it.
 In *Kupo of Fortune*, choose an eligible delivery to earn a voucher or use vouchers you already hold.
 Pick the left stamp for second to fourth prize, the right side for a chance at first or fifth, or *Choose in game* to keep the voucher.
+
+For the final Skysteel stage, *Relics* lists the Diadem materials you still need, even if you gather them yourself.
+Only what is in your bags counts, so take materials out of your saddlebag and retainers first, and have raw items
+you gathered yourself inspected.
+To have Provenance fetch them, turn on *Let Provenance exchange relic tools* and *Make missing items for the stage*,
+then review the stage before starting. Provenance checks your bags after each trip. If a trip ends early,
+**Continue** sets off again for what is still missing. Crafters need two approved
+materials. For Miner or Botanist, accept the final quest on that class and equip the matching Skysung tool.
+Oddly Delicate Raw Jade and Oddly Delicate Birch Logs go straight to the exchange without inspection.
+During a relic trip, **Plan** also shows what was missing at departure when no order is open.
 
 ### Can I queue several orders?
 
@@ -253,11 +268,13 @@ Waits for timed nodes and fish windows are counted in.
 
 ### How do I try a recipe or gathering node without using supplies?
 
-Select an entry in the game's Crafting Log or Gathering Log and click **Simulate**. Look for the
-button or calculator icon on the title bar or beside the log. If there's too little space, move the
-log or use the command below. If the gathering row cannot be read, search for the item in the
-simulator. The window shows the stats it used. Choose 1 to 5,000 trials and select **Simulate**.
-No game actions, materials or GP are needed.
+In the Crafting Log, select a recipe and click **Simulate** below **Characteristics**. In the
+Gathering Log, select an item and click **Simulate** on the title bar. If space is tight, look for
+a calculator icon or a button beside the log. You can also move the log or use the command below.
+
+If the gathering row cannot be read, search for the item in the simulator. The window shows the
+stats it used. Choose 1 to 5,000 trials and select **Simulate**. No game actions, materials or GP
+are needed.
 
 With one log selected, `/prov simulate` opens the window and `/prov simulate 5000` runs 5,000 trials.
 If both logs are open, use the button on the one you want. **Cancel** or `/prov simulate cancel` keeps
@@ -612,6 +629,31 @@ item or bringing it out of storage does not earn that record. Logbook can use ma
 If two crafters have recipes for the same item, each recipe earns its own check mark. A shared Miner and
 Botanist discovery counts once.
 
+### Can I fill the Gathering Log with just one job?
+
+Choose **Miner** or **Botanist** on **Logbook** → **Gathering**. The count, missing entries and
+run follow your choice. For a shared entry, the run uses only the job you picked. **Both** is
+the default and lets the run choose either job. Stop the run before changing jobs.
+
+### Can Logbook gather several missing items at one point?
+
+Yes. Once the game marks an item as gathered, Logbook can use the remaining attempts for other
+ordinary items missing from your log at that same point. It checks your chosen job and free bag
+space before continuing. Hidden items and collectables need their own visit.
+
+### What if a timed gathering point is missing?
+
+Logbook can leave for other available work while the point is still closed, once for each opening, and
+come back later. Once the point is open, it looks at every known spot before it moves on. If an
+ordinary item is missing from a timed point's gathering window, Logbook gives it three seconds to
+load. It then goes to another source of the item if there is one, even if that source opens later.
+Otherwise it tries again after 30 seconds, once in each opening. After any other failed attempt it
+waits at least ten minutes. It works on other entries in the meantime.
+
+A used-up unspoiled or legendary point waits for its next opening. Using one up without getting the
+item counts as an attempt. After three failed attempts Logbook leaves the entry out until you resume
+and keeps the reason for you to check.
+
 ### How do I work on the Hunting Log?
 
 Choose a class or your Grand Company on the **Hunting Log** tab. It shows the current rank and the
@@ -706,8 +748,11 @@ materials used to make other ingredients. Materials that only a later level need
 again when their turn comes. So are the materials of a recipe Logbook had to leave out.
 It doesn't sell bait or gear it bought, items bought with scrips or items fetched from retainers.
 
-The Gathering Log and the Fish Guide go ten levels at a time too: first what they can get now from levels 1 to 10, then
-11 to 20 and so on. Within those levels, an item or fish whose time is over in ten minutes, or that it is time to set off for, goes before the others. They sell what they gathered or caught after every ten levels and with fewer than 10 bag slots free.
+The Gathering Log and the Fish Guide normally go ten levels at a time, starting with levels 1 to 10.
+The Gathering Log gives priority to reachable points that close within ten minutes, even at higher
+levels. It only sets off early for a closed point when nothing else is ready. The Fish Guide gives
+priority within each group of levels to fish whose window closes soon or that it is time to set off for.
+Both sell what they gathered or caught after every ten levels and with fewer than 10 bag slots free.
 They keep what your current order needs, but nothing for the Crafting Log, which gathers its materials itself. Items and
 fish waiting for their time or weather don't hold the next levels up. When Logbook goes back for one from levels it has
 already sold after, there is no trip to the shop just for that: it goes with the next sale, at the latest once there is

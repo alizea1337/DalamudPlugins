@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
@@ -50,15 +51,15 @@ internal sealed partial class RelicRun
         var problems = new List<string>();
         if (status.GilBait is { } bait && !core.Config.Fishing.BuyBait)
             problems.Add(L($"You need at least {bait.Short} more × {ItemName(bait.Item)}. Allow extra bait for missed catches."));
-        DiademRequest? trip = null;
+        var trips = new List<DiademRequest>();
         bool SuppliedSeparately(PlanLine line)
         {
             if (status.Work?.Buying(line.ItemId) == true) return true;
             if (Selected is not { } data || RelicSupply.Need(stage, line, data.Inspected) is not { } request)
                 return false;
+            trips.Add(request);
             if (RelicSupply.Preflight(core.DiademSupply, request, ItemName(request.ItemId)) is { } reason)
                 problems.Add(reason);
-            else trip ??= request;
             return true;
         }
         if (RelicProduction.Preview(core, plan, used, SuppliedSeparately, stage.Series == RelicSeries.Skysteel)
@@ -69,14 +70,15 @@ internal sealed partial class RelicRun
         problems.AddRange(preview.Problems);
         return status.WithProduction(preview.Plan, problems,
             core.Config.Relics.MaxGilPerRun, core.Config.Security.MaxGilPerRun, spent, current?.VendorQuotes, current?.ApprovedOrders)
-            with { Trip = trip };
+            with { ProductionTrips = trips };
     }
 
     private RelicSupply? supply;
+    public IReadOnlyList<DiademRequest> DiademPlan => supply?.Plan ?? [];
 
-    private void BeginTrip(DiademRequest request, RelicStock stock, Plan preview)
+    private void BeginTrip(DiademRequest request, RelicStock stock, Plan preview, IReadOnlyList<DiademRequest> materials)
     {
-        if (!CanProduce || run.Supplied.Contains(request.ItemId))
+        if (!CanProduce || !run.MayTrip(request))
         {
             Stop(L("Check the items from the Diadem in your bags before continuing."));
             return;
@@ -87,22 +89,37 @@ internal sealed partial class RelicRun
             Stop(L("The components couldn’t be reserved. Check your bags."));
             return;
         }
+        var trip = run.NextTrip(request);
         if (!run.BeginSupply(request)) { Stop(); return; }
         core.Config.Save();
-        supply = new RelicSupply(core.DiademSupply, this, request, Environment.TickCount64);
+        supply = new RelicSupply(core.DiademSupply, this, trip, Environment.TickCount64, materials);
         Enter(Phase.Diadem, supply.Status, RelicGuard.ProductionLimit);
+    }
+
+    private RelicSupply.Traveller TripCharacter(RelicSupply trip, long now, ulong who)
+    {
+        var player = Services.Objects.LocalPlayer;
+        return trip.CheckCharacter(now, Character, who, new(
+            LoggedIn: Services.ClientState.IsLoggedIn, LoggingOut: Services.Condition[ConditionFlag.LoggingOut],
+            Alive: player == null ? null : !player.IsDead, ChangingArea: QuestSteps.Loading,
+            Territory: Services.ClientState.TerritoryType, Job: GameState.CurrentJob, BagsReady: Stock.BagsReady()));
     }
 
     private void TickTrip(long now)
     {
         var trip = supply!;
+        var traveller = TripCharacter(trip, now, Who);
+        if (traveller == RelicSupply.Traveller.Changed) { Stop(now: true); return; }
+        if (traveller == RelicSupply.Traveller.Fallen)
+        { Stop(L("Your character can no longer continue this expedition."), problem: true, now: true); return; }
+        if (traveller == RelicSupply.Traveller.TimedOut)
+        { Stop(L("The area did not finish loading."), problem: true, now: true); return; }
         if (!CanProduce)
         {
             Stop(L("Making items for relic tools is switched off."));
             return;
         }
-        var loading = QuestSteps.Loading || Services.Objects.LocalPlayer == null || GameState.CurrentJob == 0;
-        trip.Tick(now, loading || Scene.Busy);
+        trip.Tick(now, traveller == RelicSupply.Traveller.Waiting || Scene.Busy);
         Status = trip.Status;
         if (trip.Order.Result == DiademResult.Working) return;
         supply = null;

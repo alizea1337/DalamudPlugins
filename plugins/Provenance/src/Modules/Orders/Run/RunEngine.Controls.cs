@@ -139,7 +139,11 @@ internal sealed partial class RunEngine
     }
 
     /// <summary>The run's current stage took its amounts from the plan as it is now.</summary>
-    private void TakeAmounts() => plannedWith.Take(plans.PlannedSettings);
+    private void TakeAmounts()
+    {
+        moreSaddlebagStock = false;
+        plannedWith.Take(plans.PlannedSettings);
+    }
 
     /// <summary>The planning settings differ from those the run's current amounts were taken with (the order's own runs only).</summary>
     private bool SettingsChangedSincePlanned => !hosted && plannedWith.OutOfDate(plans.CurrentSettings);
@@ -373,8 +377,8 @@ internal sealed partial class RunEngine
         doneMarked = true;
         // With finished items counted, what is held keeps them from being made twice, and used-up ones are to be made again.
         if (plans.CountFinishedTargets) return;
-        // After a change of character or a logout the bags are no longer the run's.
-        var gains = !Stock.BagsReady() || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != startedBy ? null : PreparedGains();
+        // After a change of character or a logout the bags are no longer the run's, but its last look at them is.
+        var gains = lastGains.AtEnd(GainsNow());
         var open = plans.Order.OpenAmounts();
         if (!plans.Order.MarkDone(complete, gains == null ? null : item => gains.Of(item, plans.Plan[item]?.HqTarget > 0),
                 item => plans.Plan[item]?.Needed ?? 0, openAtRunStart, plans.Rebuild, id => notGot.Contains(id) && StillShort(id))) return;
@@ -393,6 +397,7 @@ internal sealed partial class RunEngine
         qualityPlan = null;
         previousPools = null;
         plans.ScripStock.Clear();
+        if (!hosted) plans.TrackSaddlebag(null);
         if (!hosted && plans.StockAtRunStart != null)
         {
             plans.StockAtRunStart = null;

@@ -77,10 +77,12 @@ public static class Interleave
         if (open.Count == 0) return new GatherDecision(GatherMode.Gather, null);
         if (makeRoom)
         {
+            // A later line may already be open. Its zero wait also cancels an early trip in progress.
+            TimeSpan? earliest = null;
             foreach (var t in open)
-                if (t.Fits && t.Timed && (t.Wait ?? Eorzea.UntilOpen(t.Mask, now)) is { } wait && wait <= lead)
-                    return new GatherDecision(GatherMode.Gather, wait);
-            return new GatherDecision(GatherMode.CraftForSpace, null);
+                if (t.Fits && t.Timed && (t.Wait ?? Eorzea.UntilOpen(t.Mask, now)) is { } wait && wait <= lead
+                    && (earliest == null || wait < earliest)) earliest = wait;
+            return new GatherDecision(earliest == null ? GatherMode.CraftForSpace : GatherMode.Gather, earliest);
         }
 
         // Given up on for a while: the time until the next window is free for crafting and for the way there.

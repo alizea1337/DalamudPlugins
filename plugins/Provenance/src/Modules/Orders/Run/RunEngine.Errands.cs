@@ -4,6 +4,7 @@ using System.Linq;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Scrips;
 using Provenance.Core.Workers;
 using Provenance.Modules.Orders.Logic;
 using static Provenance.Core.Logic.Text.Loc;
@@ -13,9 +14,44 @@ namespace Provenance.Modules.Orders.Run;
 // The order run: the stops before gathering (retainers, vendors, monster drops) and what each has to do.
 internal sealed partial class RunEngine
 {
+    // These workers hold a list from the start of their visit. Recheck it against
+    // the rebuilt plan if another pair of saddlebag pages loaded on the journey.
+    private bool moreSaddlebagStock;
+
+    private string? PurchaseBlocker(uint item, int left, uint _)
+    {
+        if (!plans.CanDispatch()) return plans.DispatchProblem();
+        return moreSaddlebagStock ? StartRules.RecheckPurchase(ActivePlan[item], left) : null;
+    }
+
+    private bool? StillNeeded(uint item)
+    {
+        if (!moreSaddlebagStock) return true;
+        if (ActivePlan[item] is not { } line) return false;
+        if (Stock.OnHand(core.Config, plans.NeedsCollectable) is not { } stock) return null;
+        return StartRules.FromRetainers(line, stock.GetValueOrDefault(item), plans.InArmoury(item)) > 0;
+    }
+
     // Pair each dispatch with the bags on this tick. Never send the worker shopping on an unreadable inventory.
+    private bool StockReadyToDispatch()
+    {
+        if (plans.CanDispatch()) return true;
+        Stop(plans.DispatchProblem(), true, now: true);
+        return false;
+    }
+
+    /// <summary>Before the next stage starts, and so before anything of it is changed: a moment for the bags, then the stop with the reason.</summary>
+    private bool WaitsForBags(ScripBagStep step)
+    {
+        if (step is not (ScripBagStep.Wait or ScripBagStep.Stop)) return false;
+        Detail = L("Waiting for your bags to load");
+        if (step == ScripBagStep.Stop) Stop(plans.DispatchProblem(), true, now: true);
+        return true;
+    }
+
     private bool LogMaterialsReady(bool afterRetainers = true)
     {
+        if (!StockReadyToDispatch()) return false;
         if (bookStop || plans.LogStock == null) return true;
         if (!plans.RefreshLogMaterials(afterRetainers && !scripPhase))
         {
@@ -42,6 +78,7 @@ internal sealed partial class RunEngine
     /// <param name="again">Another round of the same visit: what a skipped retainer held alone is left out, the rest still goes on.</param>
     private void StartRetainers(bool again = false)
     {
+        if (!StockReadyToDispatch()) return;
         // A dropped round has already had its chance to pay. Do not advance the queue past an unpaid purchase.
         if (!again && !hosted && !scripPhase && StartRules.MissingPurchase(plans.Plan) is { } missing)
         {
@@ -52,6 +89,7 @@ internal sealed partial class RunEngine
         scripVisit = null;
         visitBags = null;
         var work = core.Config.Stock.Retainers ? RetainerWork() : new();
+        if (work == null) { Stop(L("Wait for your bags to finish loading."), true, now: true); return; }
         if (work.Count == 0) { StartLearning(); return; }
         if (scripPhase && plans.LogStock != null)
         {
@@ -82,8 +120,7 @@ internal sealed partial class RunEngine
             notGot.UnionWith(plans.Plan.Lines.Where(l => l.IsTarget && l.Remaining > 0 && l.Supply is Supply.Exchange or Supply.Learn or Supply.Manual
                 && (l.Supply == Supply.Learn || plans.CountFinishedTargets || !MakesMore(l.ItemId))).Select(l => l.ItemId));
         }
-        if (RetainerWork().Count > 0) StartRetainers(again: true);
-        else StartLearning();
+        StartRetainers(again: true);
     }
 
     /// <summary>The same for a Logbook batch, before its entries are settled: true when another retainer is asked.</summary>
@@ -95,7 +132,7 @@ internal sealed partial class RunEngine
         stock.ReceiveScripDelivery(bags, before, left);
         plans.Invalidate();
         plans.Tick();
-        if (RetainerWork().Count == 0) return false;
+        if (RetainerWork() is not { Count: > 0 }) return false;
         StartRetainers(again: true);
         return true;
     }
@@ -135,6 +172,7 @@ internal sealed partial class RunEngine
     {
         if (!LogMaterialsReady()) return;
         plans.RefreshForHunt();
+        if (!StockReadyToDispatch()) return;
         TakeAmounts();
         var orders = HuntOrders(out _);
         if (orders.Count == 0) { StartGatherOrCraft(); return; }
@@ -150,15 +188,16 @@ internal sealed partial class RunEngine
     /// What to take from which retainer: for every item the plan counts as owned, the part that isn't
     /// in the bags or saddlebag, taken from the retainers that hold it (as last seen).
     /// </summary>
-    private List<(ulong Retainer, string Name, List<(uint Item, int Amount)> Items)> RetainerWork()
+    private List<(ulong Retainer, string Name, List<(uint Item, int Amount)> Items)>? RetainerWork()
     {
         var result = new Dictionary<ulong, (string Name, List<(uint, int)> Items)>();
         if (!Services.PlayerState.IsLoaded || RetainerCache.Counted(core.Config, Services.PlayerState.ContentId) is not { } retainers) return new();
         var logStock = plans.LogStock;
         var onHand = logStock == null ? Stock.OnHand(core.Config, plans.NeedsCollectable) : null;
+        if (logStock == null && onHand == null) return null;
         foreach (var line in ActivePlan.Lines)
         {
-            var need = logStock?.ToWithdraw(line) ?? (Math.Min(line.Needed, line.FromStock) - onHand!.GetValueOrDefault(line.ItemId) - plans.InArmoury(line.ItemId));
+            var need = logStock?.ToWithdraw(line) ?? StartRules.FromRetainers(line, onHand!.GetValueOrDefault(line.ItemId), plans.InArmoury(line.ItemId));
             foreach (var (id, stock) in retainers.Where(r => !RetainerCache.WouldNotOpen(r.Key)).OrderByDescending(r => r.Value.Items.GetValueOrDefault(line.ItemId)))
             {
                 if (need <= 0) break;
