@@ -75,7 +75,7 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
         pending = null;
         if (order == null || item != order.Order.Item || count != order.Order.Count
             || !ObserveOrder(order, out var bought) || bought is not { } source) return false;
-        received.Enqueue(new CompanyGearMove(item, source, Environment.TickCount64));
+        received.Enqueue(new CompanyGearMove(item, source));
         return true;
     }
 

@@ -42,12 +42,13 @@ internal sealed record CompanyGearOrder(VendorPurchase Order, int Page, ulong Em
 internal enum GearMoveStep { Wait, Send, Done, Leave, Stop }
 
 /// <summary>One purchase, one move. Both ends can update on different frames. Time is in milliseconds.</summary>
-internal sealed class CompanyGearMove(uint item, ArmourySlot source, long receivedAt)
+internal sealed class CompanyGearMove(uint item, ArmourySlot source)
 {
     public uint Item { get; } = item;
     public ArmourySlot Source { get; } = source;
     public bool SentRequest { get; private set; }
-    private long deadline = receivedAt + 30_000;
+    /// <summary>Counted from the first try: until then the rest of the vendor's list is bought, with the piece watched all along.</summary>
+    private long deadline = long.MaxValue;
 
     public bool Expired(long now) => now >= deadline;
     public void Interrupt() => deadline = long.MinValue;
@@ -55,6 +56,7 @@ internal sealed class CompanyGearMove(uint item, ArmourySlot source, long receiv
 
     public GearMoveStep Next(long now, bool idle, bool safeSource, bool room)
     {
+        if (deadline == long.MaxValue) deadline = now + 30_000;
         if (Expired(now)) return AfterFailure;
         if (SentRequest) return GearMoveStep.Wait;
         if (!safeSource || !room) return AfterFailure;

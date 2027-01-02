@@ -86,7 +86,8 @@ public sealed class CompanyPurchaseTests
     [Fact]
     public void A_pending_transfer_cannot_outlive_a_loading_screen_or_busy_scene()
     {
-        var move = new CompanyGearMove(2468, Source, 1500);
+        var move = new CompanyGearMove(2468, Source);
+        Assert.Equal(GearMoveStep.Wait, move.Next(1500, idle: false, safeSource: true, room: true));
         Assert.False(move.Expired(31499));
         Assert.True(move.Expired(31500));
         move.Sent(1800);
@@ -112,7 +113,7 @@ public sealed class CompanyPurchaseTests
     {
         foreach (var destinationFirst in new[] { true, false })
         {
-            var move = new CompanyGearMove(2468, Source, 1000);
+            var move = new CompanyGearMove(2468, Source);
             Assert.Equal(GearMoveStep.Wait, move.Next(1250, idle: false, safeSource: true, room: true));
             Assert.Equal(GearMoveStep.Send, move.Next(1500, idle: true, safeSource: true, room: true));
             move.Sent(1500);
@@ -126,10 +127,10 @@ public sealed class CompanyPurchaseTests
     [Fact]
     public void No_dispatch_with_lost_ownership_no_room_or_an_expired_receipt_and_no_retry_on_timeout()
     {
-        var move = new CompanyGearMove(1958, Source, 1000);
+        var move = new CompanyGearMove(1958, Source);
         Assert.Equal(GearMoveStep.Leave, move.Next(1001, true, false, true));
         Assert.Equal(GearMoveStep.Leave, move.Next(1001, true, true, false));
-        Assert.Equal(GearMoveStep.Leave, move.Next(31000, true, true, true));
+        Assert.Equal(GearMoveStep.Leave, move.Next(31001, true, true, true));
         move.Sent(1800);
         Assert.Equal(GearMoveStep.Stop, move.Check(11800, false, true, 1));
         Assert.Equal(GearMoveStep.Stop, move.Check(11800, true, false, 1));
@@ -137,12 +138,25 @@ public sealed class CompanyPurchaseTests
     }
 
     [Fact]
+    public void The_rest_of_the_vendors_list_takes_no_time_from_the_move()
+    {
+        var move = new CompanyGearMove(2468, Source);
+        Assert.False(move.Expired(39_999));
+        // The vendor is left and the piece tried for the first time.
+        Assert.Equal(GearMoveStep.Wait, move.Next(40_000, idle: false, safeSource: true, room: true));
+        Assert.Equal(GearMoveStep.Send, move.Next(45_000, idle: true, safeSource: true, room: true));
+        Assert.Equal(GearMoveStep.Leave, move.Next(70_000, idle: true, safeSource: true, room: true));
+        move.Interrupt();
+        Assert.Equal(GearMoveStep.Leave, move.Next(70_001, idle: true, safeSource: true, room: true));
+    }
+
+    [Fact]
     public void A_piece_that_was_never_moved_is_left_and_a_move_that_was_sent_needs_a_look()
     {
-        var left = new CompanyGearMove(2468, Source, 1000);
+        var left = new CompanyGearMove(2468, Source);
         left.Interrupt();
         Assert.Equal(GearMoveStep.Leave, left.Next(1100, idle: true, safeSource: true, room: true));
-        var sent = new CompanyGearMove(2468, Source, 1000);
+        var sent = new CompanyGearMove(2468, Source);
         sent.Sent(1100);
         sent.Interrupt();
         Assert.Equal(GearMoveStep.Stop, sent.Check(1200, sourceEmpty: true, arrived: true, total: 1));

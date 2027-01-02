@@ -219,17 +219,19 @@ internal sealed partial class CompanyPreparation
             case Step.Shop:
                 shopper.Tick();
                 Status = shopper.Status;
-                if (shopper.IsPaused)
+                // Also when the rest of the list failed: the piece already bought is fetched all the same.
+                if (shopper.IsPaused || shopper.Finished)
                 {
                     if (equipment.NextItem is > 0 and var item)
                     {
+                        if (shopper.StillLeaving()) return;
                         var name = Catalog.ItemName(item);
                         Status = CompanyPurchases.HeldUpBy(name) ?? L($"Moving {name} into your bags");
                         var result = equipment.Tick();
                         if (result == GearMoveStep.Stop) { TransferFailed(); return; }
                         if (result != GearMoveStep.Done) return;
                     }
-                    shopper.Resume();
+                    if (shopper.IsPaused) shopper.Resume();
                 }
                 if (shopper.Finished) BoughtOrHunted(shopper.Failure);
                 break;
