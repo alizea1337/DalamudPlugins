@@ -16,7 +16,7 @@ internal sealed record RodVisit(LogEntry Lead, LogOpportunity Trip, RodMatch Mat
     // Break ties at the front of the current level group. A fish with a cheaper choice elsewhere
     // may still be caught here, but it cannot send the group on the more expensive trip.
     private static RodVisit? Pick(IReadOnlyList<(LogEntry Entry, double Cost, RodOptions Options)> ranked, int spare,
-        Func<LogEntry, LogOpportunity?> open)
+        Func<LogEntry, LogOpportunity?> open, bool refreshed)
     {
         var extra = Math.Clamp(spare, 0, MaxExtra);
         if (ranked.Count == 0) return null;
@@ -38,28 +38,32 @@ internal sealed record RodVisit(LogEntry Lead, LogOpportunity Trip, RodMatch Mat
         }
         // Compare current prices first. Even a full group can lose to a cheaper trip.
         // Count eligible matches before applying the slot limit.
-        RodVisit? best = null;
+        RodVisit? best = null, solo = null;
         foreach (var (lead, match) in leads)
         {
             if (open(lead) is not { } trip || trip.Rod is not { } options) continue;
             // Only the first eligible lead quotes a group, even if its price has risen.
             List<LogEntry>? members = null;
             if (options.CanLead(match)) groups.Remove(match, out members);
-            if (lead != first.Entry && trip.TravelCost > first.Cost) continue;
             // A cheaper solo trip still wins when its last companion was just recorded.
             if (best == null || trip.TravelCost < best.Trip.TravelCost)
-                best = new(lead, trip, options.Primary, []);
+                best = solo = new(lead, trip, options.Primary, []);
             if (trip.TravelCost > best.Trip.TravelCost || members == null
                 || Math.Min(extra, members.Count - 1) <= best.Companions.Length) continue;
             var others = members.Where(e => e.ItemId != lead.ItemId && open(e)?.Rod?.Offers(match) == true)
                 .Take(extra).ToArray();
             if (others.Length > best.Companions.Length) best = new(lead, trip, match, others);
         }
+        // Moving can make every quote dearer. Survey once before switching to a trip
+        // above the original price. If still moving, take the cheapest primary spot alone.
+        if (best != null && best.Lead != first.Entry && best.Trip.TravelCost > first.Cost)
+            return refreshed ? solo : null;
         return best;
     }
 
     public static RodVisit? ForGuide(IFishingLogWorker guide,
-        IReadOnlyList<(LogEntry Entry, double Cost, RodOptions Options)> ranked, DateTimeOffset now, DateTimeOffset? endsAt)
+        IReadOnlyList<(LogEntry Entry, double Cost, RodOptions Options)> ranked, DateTimeOffset now, DateTimeOffset? endsAt,
+        bool refreshed)
     {
         var seen = new Dictionary<LogEntry, LogOpportunity?>();
         LogOpportunity? Open(LogEntry entry)
@@ -69,6 +73,6 @@ internal sealed record RodVisit(LogEntry Lead, LogOpportunity Trip, RodMatch Mat
             var trip = guide.Inspect(entry, now);
             return seen[entry] = trip.DepartsAt > now || trip.ArrivesAt >= endsAt || Ordinary(trip) == null ? null : trip;
         }
-        return Pick(ranked, guide.CompanionSlots, Open);
+        return Pick(ranked, guide.CompanionSlots, Open, refreshed);
     }
 }

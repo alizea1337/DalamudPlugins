@@ -149,6 +149,58 @@ public partial class LogbookSessionTests
         Assert.Single(worker.Starts);
     }
 
+    [Theory]
+    [InlineData(12, 11, false, true)]
+    [InlineData(12, 11, true, true)]
+    [InlineData(12, 12, true, true)]
+    [InlineData(12, 12, false, false)]
+    [InlineData(11, 12, true, false)]
+    public void Higher_quotes_require_a_fresh_survey_only_before_changing_the_winner(
+        int firstPrice, int laterPrice, bool pair, bool change)
+    {
+        var worker = RodTrip();
+        var other = Hole with { Spot = 51 };
+        worker.Routes[Shad.Id] = new(10, Rod: new(other));
+        var run = InSections(worker, new SaleVisit(), pair ? new[] { Shad, Perch, Carp } : [Shad, Perch]);
+        SurveyRod(run, worker, pair ? Carp : Perch);
+        worker.Routes[Shad.Id] = new(firstPrice, Rod: new(other));
+        worker.Routes[Perch.Id] = worker.Routes[Carp.Id] = new(laterPrice, Rod: new(Hole));
+        run.Tick(Now, 134);
+        if (change) Assert.Empty(worker.Starts);
+        else Assert.Equal(Shad.Id, Assert.Single(worker.Starts).Id);
+        Go(run, Now);
+        Assert.Equal(change ? Perch : Shad, run.Current);
+        Assert.Single(worker.Starts);
+        if (change && pair) Assert.Equal([Carp], worker.Companions);
+        else Assert.Empty(worker.Companions);
+    }
+
+    [Theory]
+    [InlineData(12, 12, false)]
+    [InlineData(13, 12, true)]
+    public void Higher_quotes_require_only_one_new_survey_while_moving(
+        int firstPrice, int laterPrice, bool laterWins)
+    {
+        var worker = RodTrip();
+        var other = Hole with { Spot = 51 };
+        worker.Routes[Shad.Id] = new(10, Rod: new(other));
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp);
+        SurveyRod(run, worker, Carp);
+        worker.Routes[Shad.Id] = new(11, Rod: new(other));
+        worker.Routes[Perch.Id] = worker.Routes[Carp.Id] = new(11, Rod: new(Hole));
+        run.Tick(Now, 134);
+        Assert.Empty(worker.Starts);
+        worker.Inspections.Clear();
+        for (var i = 0; i < 8 && !worker.Inspections.ContainsKey(Carp.Id); i++) run.Tick(Now, 134);
+        Assert.Equal(1, worker.Inspections[Carp.Id]);
+        Assert.Empty(worker.Starts);
+        worker.Routes[Shad.Id] = new(firstPrice, Rod: new(other));
+        worker.Routes[Perch.Id] = worker.Routes[Carp.Id] = new(laterPrice, Rod: new(Hole));
+        run.Tick(Now, 134);
+        Assert.Equal(laterWins ? Perch.Id : Shad.Id, Assert.Single(worker.Starts).Id);
+        Assert.Empty(worker.Companions);
+    }
+
     [Fact]
     public void A_pair_that_becomes_a_solo_trip_uses_each_guide_observation_once_per_choice()
     {

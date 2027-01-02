@@ -93,6 +93,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private readonly SortedSet<int> gatheredSections = [];
     private readonly HashSet<int> creditedSections = [];
     private readonly Dictionary<LogEntry, RodOptions> fishingSpots = [];
+    private bool refreshedRodPrices;
     private readonly List<(LogEntry Entry, DateTimeOffset? By)> fishingTogether = [];
     private int nextAlternative;
     private DateTimeOffset checkAlternativesAt;
@@ -289,7 +290,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (securityStop != null) Stop(securityStop, true, false, now);
     }
 
-    private void NewSurvey()
+    private void NewSurvey(bool refreshRodPrices = false)
     {
         EndComparison();
         index = unread = 0;
@@ -301,6 +302,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         landEntries.Clear();
         landStops.Clear();
         fishingSpots.Clear();
+        refreshedRodPrices = refreshRodPrices;
         nextAlternative = 0;
         checkAlternativesAt = default;
         ready.Clear();
@@ -553,7 +555,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 && r.Priority.Turn == first.Turn && fishingSpots.ContainsKey(r.Element))
             .OrderBy(r => r.Priority).Select(r => (r.Element, r.Priority.Cost, fishingSpots[r.Element])).ToArray();
         if (ranked.Length < 2) return default;
-        var choice = RodVisit.ForGuide(guide, ranked, now, endsAt);
+        var choice = RodVisit.ForGuide(guide, ranked, now, endsAt, refreshedRodPrices);
         return (choice, choice == null);
     }
 
@@ -597,7 +599,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (ComparingStops(now, out var preferred)) return;
         var discovery = NextDiscovery(first);
         var (rod, resurvey) = NextRodVisit(first, now);
-        if (resurvey) { NewSurvey(); return; }
+        if (resurvey) { NewSurvey(refreshRodPrices: true); return; }
         preferred ??= discovery.Entry ?? rod?.Lead;
         if (preferred != null ? ready.Remove(preferred, out var entry, out var rank) : ready.TryDequeue(out entry, out rank))
         {
