@@ -38,7 +38,7 @@ internal sealed record RodVisit(LogEntry Lead, LogOpportunity Trip, RodMatch Mat
         }
         // Compare current prices first. Even a full group can lose to a cheaper trip.
         // Count eligible matches before applying the slot limit.
-        RodVisit? best = null, solo = null;
+        RodVisit? best = null;
         foreach (var (lead, match) in leads)
         {
             if (open(lead) is not { } trip || trip.Rod is not { } options) continue;
@@ -47,18 +47,24 @@ internal sealed record RodVisit(LogEntry Lead, LogOpportunity Trip, RodMatch Mat
             if (options.CanLead(match)) groups.Remove(match, out members);
             // A cheaper solo trip still wins when its last companion was just recorded.
             if (best == null || trip.TravelCost < best.Trip.TravelCost)
-                best = solo = new(lead, trip, options.Primary, []);
+                best = new(lead, trip, options.Primary, []);
             if (trip.TravelCost > best.Trip.TravelCost || members == null
                 || Math.Min(extra, members.Count - 1) <= best.Companions.Length) continue;
             var others = members.Where(e => e.ItemId != lead.ItemId && open(e)?.Rod?.Offers(match) == true)
                 .Take(extra).ToArray();
             if (others.Length > best.Companions.Length) best = new(lead, trip, match, others);
         }
-        // Moving can make every quote dearer. Survey once before switching to a trip
-        // above the original price. If still moving, take the cheapest primary spot alone.
-        if (best != null && best.Lead != first.Entry && best.Trip.TravelCost > first.Cost)
-            return refreshed ? solo : null;
-        return best;
+        if (best == null || best.Lead == first.Entry || best.Trip.TravelCost <= first.Cost) return best;
+        // Survey once before switching to a trip above the original price.
+        if (!refreshed) return null;
+
+        // While moving, a previously dearer spot may now be closest. Take one primary
+        // trip from this section, reusing the observations of the tied leads.
+        RodVisit? solo = null;
+        foreach (var (entry, _, _) in ranked)
+            if (open(entry) is { Rod: { } rod } trip && (solo == null || trip.TravelCost < solo.Trip.TravelCost))
+                solo = new(entry, trip, rod.Primary, []);
+        return solo;
     }
 
     public static RodVisit? ForGuide(IFishingLogWorker guide,

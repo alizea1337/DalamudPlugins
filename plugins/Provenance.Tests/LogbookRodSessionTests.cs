@@ -47,9 +47,18 @@ public partial class LogbookSessionTests
     // A cold survey can span frames. Make changes only after the last original route has been observed.
     private static void SurveyRod(LogSession run, RodWorker worker, LogEntry last)
     {
-        for (var i = 0; i < 8 && worker.LastInspected != last; i++) run.Tick(Now, 134);
+        worker.Inspections.Clear();
+        for (var i = 0; i < 8 && !worker.Inspections.ContainsKey(last.Id); i++) run.Tick(Now, 134);
+        Assert.Equal(1, worker.Inspections[last.Id]);
         Assert.Equal(last, worker.LastInspected);
         Assert.Empty(worker.Starts);
+    }
+
+    private static void SetRodPrices(RodWorker worker, int shad, int perch, int carp)
+    {
+        worker.Routes[Shad.Id] = worker.Routes[Shad.Id] with { TravelCost = shad };
+        worker.Routes[Perch.Id] = worker.Routes[Perch.Id] with { TravelCost = perch };
+        worker.Routes[Carp.Id] = worker.Routes[Carp.Id] with { TravelCost = carp };
     }
 
     private static RodWorker RodTrip() => new()
@@ -163,8 +172,7 @@ public partial class LogbookSessionTests
         worker.Routes[Shad.Id] = new(10, Rod: new(other));
         var run = InSections(worker, new SaleVisit(), pair ? new[] { Shad, Perch, Carp } : [Shad, Perch]);
         SurveyRod(run, worker, pair ? Carp : Perch);
-        worker.Routes[Shad.Id] = new(firstPrice, Rod: new(other));
-        worker.Routes[Perch.Id] = worker.Routes[Carp.Id] = new(laterPrice, Rod: new(Hole));
+        SetRodPrices(worker, firstPrice, laterPrice, laterPrice);
         run.Tick(Now, 134);
         if (change) Assert.Empty(worker.Starts);
         else Assert.Equal(Shad.Id, Assert.Single(worker.Starts).Id);
@@ -186,19 +194,52 @@ public partial class LogbookSessionTests
         worker.Routes[Shad.Id] = new(10, Rod: new(other));
         var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp);
         SurveyRod(run, worker, Carp);
-        worker.Routes[Shad.Id] = new(11, Rod: new(other));
-        worker.Routes[Perch.Id] = worker.Routes[Carp.Id] = new(11, Rod: new(Hole));
+        SetRodPrices(worker, 11, 11, 11);
         run.Tick(Now, 134);
         Assert.Empty(worker.Starts);
-        worker.Inspections.Clear();
-        for (var i = 0; i < 8 && !worker.Inspections.ContainsKey(Carp.Id); i++) run.Tick(Now, 134);
-        Assert.Equal(1, worker.Inspections[Carp.Id]);
-        Assert.Empty(worker.Starts);
-        worker.Routes[Shad.Id] = new(firstPrice, Rod: new(other));
-        worker.Routes[Perch.Id] = worker.Routes[Carp.Id] = new(laterPrice, Rod: new(Hole));
+        SurveyRod(run, worker, Carp);
+        SetRodPrices(worker, firstPrice, laterPrice, laterPrice);
         run.Tick(Now, 134);
         Assert.Equal(laterWins ? Perch.Id : Shad.Id, Assert.Single(worker.Starts).Id);
         Assert.Empty(worker.Companions);
+    }
+
+    [Theory]
+    [InlineData("cheaper", true)]
+    [InlineData("tied", false)]
+    [InlineData("recorded", false)]
+    [InlineData("blocked", false)]
+    [InlineData("later", false)]
+    [InlineData("too late", false)]
+    public void The_second_change_of_prices_reconsiders_the_whole_section_for_a_solo_trip(string change, bool shadWins)
+    {
+        var worker = RodTrip();
+        worker.Routes[Shad.Id] = new(10, Rod: new(Hole with { Spot = 51 }));
+        worker.Routes[Carp.Id] = new(10, Rod: new(Hole with { Spot = 28 }));
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp);
+        SurveyRod(run, worker, Carp);
+        SetRodPrices(worker, 12, 11, 11);
+        run.Tick(Now, 134);
+        Assert.Empty(worker.Starts);
+        SurveyRod(run, worker, Carp);
+        SetRodPrices(worker, change == "tied" ? 14 : 13, 15, 14);
+        if (change == "recorded") worker.Credit[Shad.Id] = true;
+        var trip = worker.Routes[Shad.Id];
+        worker.Routes[Shad.Id] = change switch
+        {
+            "blocked" => trip with { Blocked = "Missing tackle." },
+            "later" => trip with { RetryAt = Now.AddMinutes(1) },
+            "too late" => trip with { ArrivesAt = Now.AddMinutes(2) },
+            _ => trip,
+        };
+        worker.Checks.Clear();
+        worker.Inspections.Clear();
+        run.Tick(Now, 134, Now.AddMinutes(2));
+        Assert.Equal(shadWins ? Shad.Id : Carp.Id, Assert.Single(worker.Starts).Id);
+        Assert.Empty(worker.Companions);
+        Assert.Equal(3, worker.Checks.Count);
+        Assert.All(worker.Checks.Values, count => Assert.Equal(1, count));
+        Assert.All(worker.Inspections.Values, count => Assert.Equal(1, count));
     }
 
     [Fact]
