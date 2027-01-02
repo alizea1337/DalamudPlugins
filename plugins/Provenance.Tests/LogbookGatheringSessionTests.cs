@@ -127,6 +127,24 @@ public partial class LogbookSessionTests
         Assert.Equal(["Levels 1 to 10 are done for now.", "Levels 11 to 20 are done for now."], run.TakeNotes());
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void Shared_timed_points_compete_by_server_deadline_across_frames(int extraSeconds, bool shared)
+    {
+        var worker = new GatheringWorker { InSections = true };
+        var closes = Seven.AddMinutes(6);
+        var local = Seven.AddHours(1);
+        worker.Routes[Near.Id] = GatheringRoute.LocalTime(new(8, ClosesAt: closes, Land: new(210, true, true)), Seven, local);
+        worker.Routes[Quartz.Id] = worker.Routes[Mythril.Id] = GatheringRoute.LocalTime(
+            new(8, ClosesAt: closes.AddSeconds(extraSeconds), Land: new(211, true, true)), Seven, local.AddMilliseconds(100));
+        Assert.Equal(local.AddMinutes(6).AddSeconds(extraSeconds).AddMilliseconds(100), worker.Routes[Quartz.Id].ClosesAt);
+        var run = InSections(worker, new SaleVisit(), Near, Mythril, Quartz);
+        Go(run, local.AddMilliseconds(100));
+        Assert.Equal(shared ? Quartz : Near, run.Current);
+        Assert.Equal(shared ? 211u : 0u, worker.PreferredPoint);
+    }
+
     [Fact]
     public void Equal_trips_favour_the_exact_point_with_another_missing_item_but_never_over_a_short_opening()
     {

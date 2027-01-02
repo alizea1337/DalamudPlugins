@@ -384,7 +384,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             if (opportunity.OpensAt is { } opens && opens > now)
                 return (EarlyTrip, 0, opens, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
             if (opportunity.ClosesAt is { } closes && closes <= now + ClosingSoon)
-                return (OpenNode, 0, closes, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+                return (OpenNode, 0, opportunity.Land?.ScheduledClose ?? closes, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
             // All reachable discoveries compete on one route. Sections are still reported by actual level.
             if (opportunity.Land != null) return (0, 1, default, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
         }

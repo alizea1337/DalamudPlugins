@@ -3,11 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Logic.Timing;
 
 namespace Provenance.Modules.Logbook.Logic;
 
 /// <summary>Point is zero if this discovery cannot share a node. Site-wide cooldowns use the base ID instead.</summary>
-internal readonly record struct DiscoveryStop(uint Point, bool Local, bool SameJob)
+internal readonly record struct DiscoveryStop(uint Point, bool Local, bool SameJob, DateTimeOffset? ScheduledClose = null)
 {
     // Trip estimates, not gil, separate destinations outside the current zone.
     public long Priority => NodeChoice.Score(false, Local ? 0 : 1, null, SameJob);
@@ -40,6 +41,18 @@ internal readonly record struct GatheringWindow(GatheringSite Site, DateTimeOffs
 
 internal static class GatheringRoute
 {
+    // LogSession's limits, retries and departure countdowns all run on the local clock.
+    public static LogOpportunity LocalTime(LogOpportunity trip, DateTimeOffset at, DateTimeOffset now)
+        => trip with
+        {
+            OpensAt = ScheduleClock.Translate(trip.OpensAt, at, now),
+            DepartsAt = ScheduleClock.Translate(trip.DepartsAt, at, now),
+            ArrivesAt = ScheduleClock.Translate(trip.ArrivesAt, at, now),
+            ClosesAt = ScheduleClock.Translate(trip.ClosesAt, at, now),
+            // Same server deadline, different frames. Keep one stable key for comparing the stops.
+            Land = trip.Land is { } stop ? stop with { ScheduledClose = trip.ClosesAt } : null,
+        };
+
     /// <summary>
     /// Shortest trip among open nodes, otherwise the first opening and the shortest trip to it. With only timed nodes open,
     /// <see cref="GatheringWindow.ClosesAt"/> says when the last of them closes.
