@@ -124,7 +124,9 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         };
     }
 
-    public void Begin(LogEntry entry, int startingGil)
+    public void Begin(LogEntry entry, int startingGil) => BeginVisit(entry, startingGil, 0);
+
+    public void BeginVisit(LogEntry entry, int startingGil, uint preferredPoint)
     {
         pendingFailure = null;
         RetryDelay = null;
@@ -153,7 +155,8 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         nextCheck = default;
         var target = new GatherTarget(discovery.NodeItemId, site.Timed ? Supply.GatherTimed : Supply.Gather, 1, 1);
         gatherer.Begin([target], _ => Recorded(entry) == false ? 1 : 0, () => NoCollectables,
-            visit: new GatherVisit(site.BaseId, site.Territory, site.Position, discovery.NodeItemId != entry.ItemId, opportunity.OpensAt));
+            visit: new GatherVisit(site.BaseId, site.Territory, site.Position, discovery.NodeItemId != entry.ItemId, opportunity.OpensAt,
+                site.JobId, site.Point == preferredPoint ? preferredPoint : 0));
         Finished = false;
     }
 

@@ -475,19 +475,21 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         return false;
     }
 
-    private LogEntry? NextDiscovery(Rank first)
+    private (LogEntry? Entry, uint SharedPoint) NextDiscovery(Rank first)
     {
         if (landStops.Count < 2 || ready.Count < 2 || worker.SingleTarget || first.Section == EarlyTrip
-            || !landStops.ContainsKey(ready.Peek())) return null;
+            || !landStops.ContainsKey(ready.Peek())) return default;
         var choices = ready.UnorderedItems.Where(r => r.Priority.Section == first.Section && r.Priority.Window == first.Window
             && landStops.ContainsKey(r.Element));
         var shared = NodeChoice.SharedItems(choices.Where(r => landStops[r.Element].Point != 0)
             .Select(r => (landStops[r.Element].Point, r.Element.ItemId)));
-        return choices.MinBy(r =>
+        var best = choices.MinBy(r =>
         {
             var stop = landStops[r.Element];
             return (stop.Priority, r.Priority.Cost, -shared.GetValueOrDefault(stop.Point, 1), r.Priority);
         }).Element;
+        var point = landStops[best].Point;
+        return (best, shared.GetValueOrDefault(point) > 1 ? point : 0);
     }
 
     private void Choose(DateTimeOffset now, DateTimeOffset? runUntil)
@@ -500,7 +502,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (early && NextWindow < first.Window && now < nextDeparture) { NothingToStart(now, runUntil); return; }
         if (!early && SectionDone(now, runUntil)) return;
         if (ComparingStops(now, out var preferred)) return;
-        preferred ??= NextDiscovery(first);
+        var discovery = NextDiscovery(first);
+        preferred ??= discovery.Entry;
         if (preferred != null ? ready.Remove(preferred, out var entry, out var rank) : ready.TryDequeue(out entry, out rank))
         {
             consumed = true;
@@ -523,7 +526,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             // A timed detour doesn't finish the ordinary levels we passed over.
             if (rank.Section is not (OpenNode or EarlyTrip)) begun = Math.Max(begun, LogSection.Of(entry.Level));
             leftovers = worker.InSections;
-            worker.Begin(entry, startingGil);
+            if (worker is IGatheringLogWorker gathering && discovery.SharedPoint != 0 && opportunity.Land?.Point == discovery.SharedPoint)
+                gathering.BeginVisit(entry, startingGil, discovery.SharedPoint);
+            else worker.Begin(entry, startingGil);
             Status = worker.Status;
             return;
         }

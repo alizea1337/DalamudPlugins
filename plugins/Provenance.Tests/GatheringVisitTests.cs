@@ -16,6 +16,17 @@ public class GatheringVisitTests
     private static readonly LogEntry Entry = new(283, 5365, 17, 50, "Bamboo Stick");
 
     [Fact]
+    public void Only_the_planned_direct_point_can_request_a_shared_visit()
+    {
+        var here = Site with { Point = 31026 };
+        Assert.Equal(new DiscoveryStop(31026, true, true), here.Stop(Discovery, 139, 17));
+        Assert.Equal(new DiscoveryStop(31026, false, false), here.Stop(Discovery, 134, 16));
+        Assert.Equal(0u, here.Stop(Discovery with { Collectable = true }, 139, 17).Point);
+        Assert.Equal(0u, here.Stop(Discovery with { NodeItemId = 12 }, 139, 17).Point);
+        Assert.Equal(0u, here.Stop(Discovery with { QuestId = 5 }, 139, 17).Point);
+    }
+
+    [Fact]
     public void A_timed_item_can_load_late_but_an_unusable_window_does_not_repeat_forever()
     {
         var stall = new NodeStall();

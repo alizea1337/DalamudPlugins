@@ -17,6 +17,12 @@ public partial class LogbookSessionTests
         public TimeSpan? RetryDelay { get; set; }
         public bool WaitingAtEmptySite;
         public int Yielded;
+        public uint PreferredPoint;
+        public void BeginVisit(LogEntry entry, int startingGil, uint preferredPoint)
+        {
+            PreferredPoint = preferredPoint;
+            Begin(entry, startingGil);
+        }
         private static (uint, uint) Site(uint id) => id == Orange.Id || id == Bamboo.Id ? (139u, 232u) : (134u, id);
         public (uint Territory, uint Group)? WaitingAt => WaitingAtEmptySite ? Site(Starts[^1].Id) : null;
         LogOpportunity ILogWorker.Inspect(LogEntry entry, DateTimeOffset now)
@@ -83,9 +89,11 @@ public partial class LogbookSessionTests
         var run = InSections(worker, new SaleVisit(), Near, Mythril, Quartz, Timed);
         Go(run, Seven);
         Assert.Equal(Timed, run.Current);
+        Assert.Equal(0u, worker.PreferredPoint);
         Complete(worker);
         Go(run, Seven.AddMinutes(1));
         Assert.Equal(Quartz, run.Current);
+        Assert.Equal(211u, worker.PreferredPoint);
         Assert.Equal(1, run.Added);
         Assert.Equal([Timed], run.TakeRecorded());
     }
@@ -103,6 +111,7 @@ public partial class LogbookSessionTests
         worker.Credit[Mythril.Id] = recorded;
         Go(InSections(worker, new SaleVisit(), Near, Mythril, Quartz), Seven);
         Assert.Equal(Near.Id, Assert.Single(worker.Starts).Id);
+        Assert.Equal(0u, worker.PreferredPoint);
     }
 
     [Fact]

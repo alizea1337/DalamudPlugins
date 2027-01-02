@@ -33,7 +33,8 @@ namespace Provenance.Core.Workers.Gathering;
 internal sealed record GatherArea(uint Territory, Vector3 Centre, float Radius, uint PointBase, uint ClassJob, uint PointId = 0);
 
 /// <summary>A visit to a chosen node group, with the first known position to approach.</summary>
-internal sealed record GatherVisit(uint BaseId, uint Territory, Vector3 Position, bool MaximumCollectability, DateTimeOffset? OpensAt);
+internal sealed record GatherVisit(uint BaseId, uint Territory, Vector3 Position, bool MaximumCollectability, DateTimeOffset? OpensAt,
+    uint Job = 0, uint PreferredPoint = 0);
 
 /// <summary>
 /// Provenance's own gathering (replacing GatherBuddy Reborn's auto-gather): picks the next node for
@@ -649,7 +650,7 @@ internal sealed unsafe class Gatherer
             var homeOnly = false;
             foreach (var p in Catalog.GatherPoints(t.ItemId))
             {
-                if (visit is { } v && (p.BaseId != v.BaseId || p.TerritoryId != v.Territory)) continue;
+                if (visit is { } v && (p.BaseId != v.BaseId || p.TerritoryId != v.Territory || v.Job != 0 && p.ClassJobId != v.Job)) continue;
                 if (PlanService.JobLevel(p.ClassJobId) < p.Level) continue;
                 if (p.Tome != 0 && !ItemUnlocks.IsLearned(p.Tome)) continue;
                 var spots = BasePositions(t.ItemId, p);
@@ -693,7 +694,7 @@ internal sealed unsafe class Gatherer
                 : L($"Can't gather {string.Join(", ", stillNeeded.Select(t => Catalog.ItemName(t.ItemId)))}: no node you can reach (level, folklore tome, zone, no known position, or a node that couldn't be found, landed at or opened). Get them yourself."));
             return;
         }
-        if (NodeChoice.Pick(candidates) is not { } pick)
+        if (NodeChoice.Pick(candidates, visit?.PreferredPoint ?? 0) is not { } pick)
         {
             // Not with a timed node about to open: that one comes first.
             var soon = TimeSpan.FromMinutes(core.Config.Run.TimedLeadMinutes) + WindowHandBack.Margin;

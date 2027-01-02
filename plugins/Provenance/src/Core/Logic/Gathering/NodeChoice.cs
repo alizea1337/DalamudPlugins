@@ -28,11 +28,14 @@ public static class NodeChoice
 
     /// <summary>Break equal travel scores by the number of distinct outstanding materials at the exact point.</summary>
     internal static (GatherTarget Target, GatherPoint Point, Dictionary<uint, int> Shared)? Pick(
-        List<(GatherTarget Target, GatherPoint Point, long Score)> candidates)
+        List<(GatherTarget Target, GatherPoint Point, long Score)> candidates, uint preferredPoint = 0)
     {
         if (candidates.Count == 0) return null;
         var lowest = candidates.Min(c => c.Score);
         var shared = SharedItems(candidates.Select(c => (c.Point.PointId, c.Target.ItemId)));
+        // A pinned first discovery can have a second slot to try. Keep all other eligible siblings as fallbacks.
+        if (preferredPoint != 0 && candidates.Any(c => c.Point.PointId == preferredPoint && c.Score == lowest))
+            shared[preferredPoint] = Math.Max(2, shared[preferredPoint]);
         var point = candidates.Where(c => c.Score == lowest).GroupBy(c => c.Point.PointId)
             .MaxBy(group => shared[group.Key])!;
 
