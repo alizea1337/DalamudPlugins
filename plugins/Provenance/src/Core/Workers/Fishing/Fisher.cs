@@ -96,6 +96,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     private readonly FishingGearOwnership gear = new();
     private readonly bool allowBaitSubstitution;
     private bool allowUpkeep = true;
+    private RodCompanions? rodCompanions;
 
     private List<GatherTarget> targets = new();
     private Func<GatherTarget, int> left = _ => 0;
@@ -310,11 +311,12 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// <param name="restockable">Bait the run can buy more of at a scrip exchange (paying or earning the scrips).</param>
     public void Begin(IEnumerable<GatherTarget> targets, Func<GatherTarget, int> left, Func<IReadOnlySet<uint>> neededCollectables, Action<uint, int> consumed,
         Func<IReadOnlySet<uint>>? reduceNow = null, Func<uint, bool>? collect = null, Func<uint, bool>? restockable = null,
-        bool allowUpkeep = true, Func<uint, int>? minimumCollectability = null)
+        bool allowUpkeep = true, Func<uint, int>? minimumCollectability = null, RodCompanions? rodCompanions = null)
     {
         if (ManualGear) { Fail(L("Finish your current fishing session before resuming.")); return; }
         this.restockable = restockable ?? (_ => false);
         this.allowUpkeep = allowUpkeep;
+        this.rodCompanions = rodCompanions;
         this.targets = targets.Where(t => t.Supply == Supply.Fish).ToList();
         this.left = left;
         this.neededCollectables = neededCollectables;
@@ -328,7 +330,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         if (spear.Active) spear.Stop();
         if (OurAngler) angler.Stop(ProtectManualGear && gear.Owned != FishingGear.Rod);
         ResetRun();
-        if (this.targets.Count == 0) { step = Step.Idle; return; }
+        if (this.targets.Count == 0) { SetIdle(); return; }
         // Anything still out from before (the rod, a spearfishing window) is put away first.
         Settle(Step.Choose);
     }
@@ -400,6 +402,19 @@ internal sealed unsafe partial class Fisher : IDisposable
         {
             if (step == Step.Ending) EndWindDown();
             else Fail(L("Finish your current fishing session before resuming."));
+            return;
+        }
+
+        // A zone change can invalidate the final walk even after Travel reports arrival.
+        // A normal trip from another area still needs to reach its destination.
+        if (SingleCatch && rodCompanions != null && spot?.TerritoryId != Services.ClientState.TerritoryType
+            && (step is Step.Land or Step.Face or Step.CastCheck or Step.Jiggle
+                || step == Step.Travel && !travel.AllowInZoneTeleport))
+        {
+            travel.Cancel();
+            Navigator.Stop();
+            standKey = null;
+            Go(Step.Choose);
             return;
         }
 
@@ -576,6 +591,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         upkeep.Cancel();
         var wasWorking = step != Step.Idle;
         var manual = !now && ManualGear;
+        if (now || manual) rodCompanions = null;
         // Only what the fisher itself has out is put away (not a rod the player took out while the run was paused).
         var reelIn = !now && step is not (Step.Idle or Step.Paused);
         pausing = false;
@@ -600,6 +616,12 @@ internal sealed unsafe partial class Fisher : IDisposable
             return;
         }
         gear.Clear();
+        SetIdle();
+    }
+
+    private void SetIdle()
+    {
+        rodCompanions = null;
         step = Step.Idle;
     }
 
@@ -614,7 +636,7 @@ internal sealed unsafe partial class Fisher : IDisposable
             travel.Cancel();
             shopper.Cancel();
         }
-        step = Step.Idle;
+        SetIdle();
         try
         {
             if (spear.Active) spear.Stop();
@@ -754,7 +776,7 @@ internal sealed unsafe partial class Fisher : IDisposable
             return;
         }
         if (ProtectManualGear && gear.Owned != FishingGear.None) return;
-        step = Step.Idle;
+        SetIdle();
     }
 
     /// <summary>No more cleanup ticks are available. Drop only this worker's ending session.</summary>
@@ -763,7 +785,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         if (step != Step.Ending) return;
         if (OurAngler) angler.Stop(now: true);
         gear.Clear();
-        step = Step.Idle;
+        SetIdle();
     }
 
     /// <summary>The Quit action (puts the rod away), when the game allows it now.</summary>
@@ -837,12 +859,16 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// <summary>Items the run must keep: its targets and anything the order or the scrip earning uses.</summary>
     private bool Needed(uint itemId)
     {
-        if (targets.Any(t => t.ItemId == itemId) || neededCollectables().Contains(itemId)) return true;
+        if (rodCompanions?.Contains(itemId) == true || targets.Any(t => t.ItemId == itemId) || neededCollectables().Contains(itemId)) return true;
         return core.Plans.Plan.Lines.Any(l => l.ItemId == itemId) || core.Plans.ScripPlan.Lines.Any(l => l.ItemId == itemId);
     }
 
     private void OnCaught(FishCatch c)
     {
+        // A hook sent before a pause can still land while the owned rod is being put away.
+        // Keep the guide confirmation separate from the stopped order's catch counters.
+        if (c.Amount > 0 && step is Step.Fish or Step.Ending)
+            rodCompanions?.Landed(c.ItemId, OwnsCatch(FishingGear.Rod));
         if (!ProtectManualGear || angler.BelongsTo(gear) && gear.Owned == FishingGear.Rod) Landed(c.ItemId, c.Amount, c.Collectable);
     }
 

@@ -61,11 +61,14 @@ public partial class LogbookBatchSessionTests
         public string? RefreshStock() { Snapshots++; return StockError; }
         public LogBatchFacts ProbeTogether(IReadOnlyList<LogEntry> entries) => Combined ?? Needs([]);
         public readonly Dictionary<uint, int> ProbeCalls = [];
+        public LogBatchFacts? OnRecheck;
         public LogOpportunity Inspect(LogEntry entry, DateTimeOffset now)
             => new(TravelCost: Cost.GetValueOrDefault(entry.Id, entry.Id), Blocked: Blocked.GetValueOrDefault(entry.Id));
         public void Begin(LogEntry entry, int startingGil) => throw new InvalidOperationException("A batch worker begins with a list.");
-        public void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack)
+        public SpaceCraft? Space;
+        public void Begin(IReadOnlyList<LogEntry> entries, int startingGil, bool handBack, SpaceCraft? space = null)
         {
+            Space = space;
             Batches.Add((entries.Select(e => e.Id).ToArray(), handBack));
             Craft = new();
             guard = new();
@@ -82,6 +85,7 @@ public partial class LogbookBatchSessionTests
         {
             if (SlowProbe) System.Threading.Thread.Sleep(5); // force the two-millisecond probe budget to yield
             ProbeCalls[entry.Id] = ProbeCalls.GetValueOrDefault(entry.Id) + 1;
+            if (ProbeCalls[entry.Id] > 1 && OnRecheck != null) return OnRecheck;
             return Facts.GetValueOrDefault(entry.Id) ?? Needs([Ore]);
         }
         public IReadOnlyDictionary<uint, string> LeftOut => Left;

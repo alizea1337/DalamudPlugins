@@ -120,6 +120,42 @@ public class ArchitectureTests
     }
 
     [Fact]
+    public void Fishing_rechecks_grouped_departures_before_reusing_a_stand_or_travelling_to_a_new_one()
+    {
+        var folder = Path.Combine(SourceFolder(), "Core/Workers/Fishing");
+        var rod = CodeOnly(File.ReadAllText(Path.Combine(folder, "Fisher.Rod.cs")));
+        var start = Regex.Match(rod, @"private void StartStand\(.*?\n    \}", RegexOptions.Singleline);
+        Assert.True(start.Success);
+        var firstTrip = start.Value.IndexOf("TravelToStand(", StringComparison.Ordinal);
+        Assert.True(firstTrip > 0);
+        var departure = start.Value[..firstTrip];
+        Assert.Contains("Ranked(fresh: true, departing: true)", departure);
+        Assert.Contains("GameState.BagCount(bait)", departure);
+        Assert.Contains("Go(Step.Bait)", departure);
+        var choose = CodeOnly(File.ReadAllText(Path.Combine(folder, "Fisher.Choose.cs")));
+        Assert.Contains("Vector3.Distance(from, standPos)", choose);
+        Assert.Contains("rodCompanions.Prefer(", choose);
+    }
+
+    [Fact]
+    public void A_changed_zone_stops_the_grouped_approach_before_using_old_stand_coordinates()
+    {
+        var worker = CodeOnly(File.ReadAllText(Path.Combine(SourceFolder(), "Core/Workers/Fishing/Fisher.cs")));
+        var tick = Regex.Match(worker, @"public void Tick\(\).*?\n    \}", RegexOptions.Singleline);
+        Assert.True(tick.Success);
+        var dispatch = tick.Value.IndexOf("case Step.Travel:", StringComparison.Ordinal);
+        Assert.True(dispatch > 0);
+        var guard = Regex.Match(tick.Value[..dispatch], @"if \(SingleCatch && rodCompanions != null.*?\n        \}", RegexOptions.Singleline);
+        Assert.True(guard.Success);
+        Assert.Contains("TerritoryType", guard.Value);
+        foreach (var phase in new[] { "Travel", "Land", "Face", "CastCheck", "Jiggle" })
+            Assert.Contains("Step." + phase, guard.Value);
+        Assert.Contains("travel.Cancel()", guard.Value);
+        Assert.Contains("Navigator.Stop()", guard.Value);
+        Assert.Contains("Go(Step.Choose)", guard.Value);
+    }
+
+    [Fact]
     public void Modules_and_the_core_keep_to_themselves()
     {
         var src = SourceFolder();

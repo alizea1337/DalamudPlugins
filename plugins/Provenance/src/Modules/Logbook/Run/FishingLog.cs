@@ -17,7 +17,7 @@ using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Logbook.Run;
 
-internal sealed class FishingLog(CoreContext core) : ILogDiscipline
+internal sealed class FishingLog(CoreContext core) : ILogDiscipline, IFishingLogWorker
 {
     public static CatalogPart GameData { get; } = CatalogPart.Of(FishingLogData.Read);
     public IReadOnlyList<LogEntry> Entries(GameCatalog catalog) => LogFilter.Ashore(catalog.Part<FishingLogData>().Entries, core.Config.LogbookLeaveOutVoyages);
@@ -37,6 +37,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
     /// <summary><see cref="baitBuyer"/> while it buys.</summary>
     private BookBuyer? exchange;
     private LogEntry? target;
+    private RodCompanions? others;
     private bool stopping;
     /// <summary>A stop waits for a purchase under way to settle, until this time; null without one.</summary>
     private DateTime? settleBy;
@@ -88,22 +89,40 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
         var trip = Worker.InspectCatch(entry.ItemId, GameState.ScheduleNow, CanExchange);
         if (trip.Problem is { } why) return new(Blocked: why);
         if (trip.RetryIn is { } rest) return new(RetryAt: now + rest);
-        return new(trip.TravelCost, now + trip.OpensIn, DepartsAt: now + trip.DepartsIn, ArrivesAt: now + trip.ArrivesIn, ClosesAt: now + trip.ClosesIn);
+        return new(trip.TravelCost, now + trip.OpensIn, DepartsAt: now + trip.DepartsIn, ArrivesAt: now + trip.ArrivesIn,
+            ClosesAt: now + trip.ClosesIn, Rod: trip.Rod);
     }
 
-    public void Begin(LogEntry entry, int startingGil)
+    public bool Landed(LogEntry companion) => others?.Caught(companion.ItemId) == true;
+    public int CompanionSlots => Math.Max(0, Stock.FreeSlots() - core.Config.Security.MinFreeSlots - 1);
+
+    public void Begin(LogEntry entry, int startingGil) => BeginVisit(entry, startingGil, default, []);
+
+    public void BeginVisit(LogEntry entry, int startingGil, RodMatch rod, IReadOnlyList<LogEntry> companions)
     {
         if (target != null) return;
+        others = null;
         failure = null;
         NeedsReview = stopping = betweenWindows = TryLater = false;
         restock = new BaitRestock();
         if (Recorded(entry) != false) return;
         if (StartBlocker() is { } busy) { failure = busy; NeedsReview = true; return; }
-        if (Inspect(entry, DateTimeOffset.UtcNow).Blocked is { } blocked) { failure = blocked; return; }
+        var trip = Inspect(entry, DateTimeOffset.UtcNow);
+        if (trip.Blocked is { } blocked) { failure = blocked; return; }
+        if (companions.Count != 0 && trip.Rod?.CanLead(rod) == true)
+        {
+            // Leave room for the lead even if all the optional catches arrive first.
+            var extra = CompanionSlots;
+            if (extra > 0)
+                others = new RodCompanions(rod, companions.Take(extra).Select(e => e.ItemId))
+                {
+                    MayHook = id => CompanionSlots > 0 && companions.Any(e => e.ItemId == id && Recorded(e) == false),
+                };
+        }
         target = entry;
         Worker.Begin([new GatherTarget(entry.ItemId, Supply.Fish, 1, 1)],
             _ => Worker.Caught(entry.ItemId) == 0 && Recorded(entry) == false ? 1 : 0,
-            () => NoReductions, (_, _) => { }, restockable: CanExchange, allowUpkeep: false);
+            () => NoReductions, (_, _) => { }, restockable: CanExchange, allowUpkeep: false, rodCompanions: others);
     }
 
     public void Tick()
@@ -117,10 +136,12 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
                 NeedsReview = true;
                 failure = L("Finish your current fishing session before resuming.");
                 RequestStop();
+                return;
             }
             var recorded = Recorded(target);
             if (recorded == null) failure = L("The game has not supplied the fishing log.");
             if (recorded != false || fisher.Caught(target.ItemId) > 0) RequestStop();
+            if (settleBy != null) return; // A pending purchase already received its settlement tick.
         }
         if (exchange is { } buyer)
         {
@@ -229,6 +250,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline
         Cancel();
         fisher?.Dispose();
         fisher = null;
+        others = null;
         exchanges.Clear();
         baitBuyer.ForgetTurnedAway();
         spending.Reset(core.Config.Security.MaxGilPerRun);

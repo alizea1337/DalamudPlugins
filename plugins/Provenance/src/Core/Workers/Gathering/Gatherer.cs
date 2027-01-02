@@ -33,7 +33,8 @@ namespace Provenance.Core.Workers.Gathering;
 internal sealed record GatherArea(uint Territory, Vector3 Centre, float Radius, uint PointBase, uint ClassJob, uint PointId = 0);
 
 /// <summary>A visit to a chosen node group, with the first known position to approach.</summary>
-internal sealed record GatherVisit(uint BaseId, uint Territory, Vector3 Position, bool MaximumCollectability, DateTimeOffset? OpensAt);
+internal sealed record GatherVisit(uint BaseId, uint Territory, Vector3 Position, bool MaximumCollectability, DateTimeOffset? OpensAt,
+    uint Job = 0, uint PreferredPoint = 0);
 
 /// <summary>
 /// Provenance's own gathering (replacing GatherBuddy Reborn's auto-gather): picks the next node for
@@ -685,7 +686,7 @@ internal sealed unsafe class Gatherer
             var homeOnly = false;
             foreach (var p in Catalog.GatherPoints(t.ItemId))
             {
-                if (visit is { } v && (p.BaseId != v.BaseId || p.TerritoryId != v.Territory)) continue;
+                if (visit is { } v && (p.BaseId != v.BaseId || p.TerritoryId != v.Territory || v.Job != 0 && p.ClassJobId != v.Job)) continue;
                 if (PlanService.JobLevel(p.ClassJobId) < p.Level) continue;
                 if (p.Tome != 0 && !ItemUnlocks.IsLearned(p.Tome)) continue;
                 var spots = BasePositions(t.ItemId, p);
@@ -693,17 +694,27 @@ internal sealed unsafe class Gatherer
                 if (!OnGatheringWorld(p)) { homeOnly = true; continue; }
                 if (abandoned.Contains(p.BaseId) || drops.Blocks(t.ItemId, p.BaseId, p.TerritoryId == here && inView.ContainsKey(p.PointId))) { dropped = true; continue; }
                 any = true;
-                if (p.Timed && !WindowAvailable(p, now))
+                var near = p.TerritoryId == here && inView.TryGetValue(p.PointId, out var seen) && seen < InView ? seen : (float?)null;
+                if (p.Timed)
                 {
-                    closed.Add((t.ItemId, TimedWindows.Wait(p.TerritoryId, p.BaseId, p.Mask, now)));
-                    continue;
+                    // A Logbook visit has already passed the survey's arrival check. A new order trip
+                    // must be reachable even when it would be the only candidate.
+                    var booked = visit != null || near < NodeHere;
+                    var site = new TimedNodeSite(p.TerritoryId, p.BaseId, p.Mask,
+                        booked ? [] : spots.Select(s => s.At).ToArray(),
+                        booked ? [] : unlocked.Where(d => d.TerritoryId == p.TerritoryId && d.Estate == null)
+                            .Select(d => Teleporter.Position(d.AetheryteId)));
+                    var wait = TimedWindows.TripWait(site, now, here, me, onVisit: booked, opensAhead: visit?.OpensAt);
+                    if (wait != TimeSpan.Zero)
+                    {
+                        closed.Add((t.ItemId, wait));
+                        continue;
+                    }
                 }
                 if (givenUp.TryGetValue(p.BaseId, out var until) && DateTime.UtcNow < until) { Skip(t.ItemId, until); continue; }
                 // Timed nodes first (short windows), then this zone, then the cheapest teleport; the job already on breaks a tie.
                 var cost = p.TerritoryId == here ? 0 : unlocked.Where(d => d.TerritoryId == p.TerritoryId).Select(d => (int)d.GilCost).DefaultIfEmpty(5000).Min();
-                var near = p.TerritoryId == here && inView.TryGetValue(p.PointId, out var seen) && seen < InView ? seen : (float?)null;
-                var late = p.Timed && near == null && NodeChoice.ClosesFirst(Eorzea.UpFor(p.Mask, now), p.TerritoryId != here, TripYalms(p.TerritoryId, spots, unlocked));
-                var score = NodeChoice.Score(p.Timed, cost, near, p.ClassJobId == job, late);
+                var score = NodeChoice.Score(p.Timed, cost, near, p.ClassJobId == job);
                 candidates.Add((t, p, score));
             }
             homeWorldNeeded |= !any && homeOnly;
@@ -730,7 +741,7 @@ internal sealed unsafe class Gatherer
             return;
         }
         lastCandidates = candidates;
-        if (NodeChoice.Pick(candidates) is not { } pick)
+        if (NodeChoice.Pick(candidates, visit?.PreferredPoint ?? 0) is not { } pick)
         {
             // Not with a timed node about to open: that one comes first.
             var soon = TimeSpan.FromMinutes(core.Config.Run.TimedLeadMinutes) + WindowHandBack.Margin;
@@ -760,15 +771,6 @@ internal sealed unsafe class Gatherer
             && !(pick.Point.TerritoryId == here && nodePoints.Any(inView.ContainsKey));
         if (reviving) nodePoints = OtherPoints(pick.Point, nodePoints).Where(p => !revival.WasOpened(p)).ToHashSet();
         Go(Step.Gear);
-    }
-
-    /// <summary>The straight line, height left out, to the nearest of the spots: from here in this zone, else from the zone's nearest aetheryte; 0 when neither is known.</summary>
-    private static float TripYalms(uint zone, List<GatheringSpot> spots, List<Teleporter.Destination> unlocked)
-    {
-        var from = zone == Services.ClientState.TerritoryType
-            ? Services.Objects.LocalPlayer is { } me ? [me.Position] : Array.Empty<Vector3>()
-            : unlocked.Where(d => d.TerritoryId == zone && d.Estate == null).Select(d => Teleporter.Position(d.AetheryteId)).OfType<Vector3>().ToArray();
-        return from.Length == 0 ? 0 : spots.Min(s => from.Min(p => Across(p, s.At)));
     }
 
     /// <summary>The group's points in this zone that don't give the item.</summary>

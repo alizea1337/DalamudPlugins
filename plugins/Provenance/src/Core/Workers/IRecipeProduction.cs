@@ -21,9 +21,9 @@ internal interface IRecipeProduction
     /// when none can go. With <paramref name="handBackForWindows"/> the run ends without a problem once only closed timed
     /// nodes are left and the next one opens well beyond the lead (<see cref="WindowHandBack"/>).
     /// </summary>
-    void Begin(IReadOnlyList<RecipeInfo> recipes, bool handBackForWindows, bool strictPlace)
+    void Begin(IReadOnlyList<RecipeInfo> recipes, bool handBackForWindows, bool strictPlace, SpaceCraft? space = null)
     {
-        if (recipes.Count != 1 || handBackForWindows || strictPlace) throw new NotSupportedException("This production crafts one recipe at a time.");
+        if (recipes.Count != 1 || handBackForWindows || strictPlace || space != null) throw new NotSupportedException("This production crafts one recipe at a time.");
         Begin(recipes[0]);
     }
 

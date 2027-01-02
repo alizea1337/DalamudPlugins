@@ -161,6 +161,7 @@ public partial class LogbookSessionTests
         }
         LogOpportunity ILogWorker.Inspect(LogEntry entry, DateTimeOffset now) => Window(entry) is var w
             ? new(w.Site.TravelSeconds, w.OpensAt, DepartsAt: w.DepartsAt, ClosesAt: w.ClosesAt, Site: (w.Site.Territory, w.Site.BaseId)) : default;
+        public void BeginVisit(LogEntry entry, int startingGil, uint preferredPoint) => ((ILogWorker)this).Begin(entry, startingGil);
         void ILogWorker.Begin(LogEntry entry, int startingGil)
         {
             base.Begin(entry, startingGil);

@@ -46,6 +46,18 @@ internal sealed class TimedNodeWindows
     public DateTimeOffset? DeferredUntil(uint territory, uint group, uint mask)
         => resumeAt.TryGetValue((territory, group, mask), out var resume) ? resume : null;
 
+    /// <summary>For a new trip, allow for the fastest approach and opening time. Never retire
+    /// a live cooldown by asking about a future arrival. An approved early departure may set out before
+    /// opening. A visit already under way uses the current window without charging for the trip again.</summary>
+    public TimeSpan? TripWait(TimedNodeSite site, DateTimeOffset now, uint here, Vector3? position,
+        bool onVisit = false, DateTimeOffset? opensAhead = null)
+    {
+        var deferred = DeferredUntil(site.TerritoryId, site.BaseId, site.Mask);
+        if (opensAhead > now && !(deferred > opensAhead)) return TimeSpan.Zero;
+        if (onVisit) return Wait(site.TerritoryId, site.BaseId, site.Mask, now);
+        return NodeWindow.Reachable(site.Mask, now, site.FastestTrip(here, position), deferred)?.Wait;
+    }
+
     public TimeSpan? Wait(uint territory, uint group, uint mask, DateTimeOffset now)
     {
         var key = (territory, group, mask);

@@ -5,6 +5,10 @@ using Provenance.Core.Logic.SavedPlaces;
 
 namespace Provenance.Core.Logic.Fishing;
 
+/// <summary>One catch using the current gear and forecast, or the reason to wait or skip it.</summary>
+internal readonly record struct CatchTrip(double TravelCost = 0, TimeSpan DepartsIn = default, TimeSpan? OpensIn = null,
+    TimeSpan? ArrivesIn = null, TimeSpan? ClosesIn = null, string? Problem = null, TimeSpan? RetryIn = null, RodOptions? Rod = null);
+
 /// <summary>A fish at one of its spots, as the fisher weighs where to go next.</summary>
 /// <param name="ItemId">The fish.</param>
 /// <param name="SpotId">The fishing hole or spearfishing spot.</param>

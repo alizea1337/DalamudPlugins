@@ -243,6 +243,58 @@ public class PlannerTests
     }
 
     [Fact]
+    public void Independent_parts_of_one_order_line_share_gearsets_without_changing_quantities_or_hq()
+    {
+        var catalog = new FakeCatalog();
+        const uint partA = 700, trim = 701, partB = 702, armour = 710, next = 711;
+        catalog.AddRecipe(partA, Job.Blacksmith, 5, 1, (Ore, 1));
+        catalog.AddRecipe(trim, Job.Goldsmith, 5, 1, (Ore, 1));
+        catalog.AddRecipe(partB, Job.Blacksmith, 5, 1, (Ore, 2));
+        catalog.AddRecipe(armour, Job.Armorer, 5, 1, (partA, 1), (trim, 1), (partB, 2));
+        catalog.AddRecipe(next, Job.Blacksmith, 5, 1, (Ore, 1));
+        var order = OrderOf((armour, 2), (next, 1));
+        var plan = Planner.Build(order, catalog, Nothing, new());
+
+        Assert.Equal([partA, partB, trim, armour, next], plan.CraftSteps.Select(s => s.ItemId));
+        Assert.Equal(4, plan[partB]!.Crafts);
+        Assert.Equal(13, plan[Ore]!.Remaining);
+        Assert.Equal(2, plan[armour]!.RequiredHqCrafts);
+        Assert.All(plan.CraftSteps, s => Assert.True(s.Hq));
+    }
+
+    [Fact]
+    public void A_craft_never_jumps_a_prerequisite_or_an_ordered_part_to_stay_on_the_same_job()
+    {
+        var catalog = new FakeCatalog();
+        const uint first = 700, plate = 701, handle = 702, tool = 703;
+        catalog.AddRecipe(first, Job.Blacksmith, 5, 1, (Ore, 1));
+        catalog.AddRecipe(plate, Job.Armorer, 5, 1, (Ore, 2));
+        catalog.AddRecipe(handle, Job.Blacksmith, 5, 1, (plate, 1));
+        catalog.AddRecipe(tool, Job.Armorer, 5, 1, (first, 1), (handle, 1));
+        var plan = Planner.Build(OrderOf((tool, 1)), catalog, Nothing, new());
+        var ids = plan.CraftSteps.Select(s => s.ItemId).ToList();
+        Assert.True(ids.IndexOf(plate) < ids.IndexOf(handle));
+        Assert.Equal(tool, ids.Last());
+
+        var explicitPart = Planner.Build(OrderOf((plate, 1), (tool, 1)), catalog, Nothing, new());
+        Assert.Equal([plate, first, handle, tool], explicitPart.CraftSteps.Select(s => s.ItemId));
+    }
+
+    [Fact]
+    public void A_tie_in_gear_changes_including_the_finished_product_keeps_the_original_order()
+    {
+        var catalog = new FakeCatalog();
+        const uint previous = 699, partA = 700, trim = 701, partB = 702, armour = 710;
+        catalog.AddRecipe(previous, Job.Blacksmith, 5, 1, (Ore, 1));
+        catalog.AddRecipe(partA, Job.Blacksmith, 5, 1, (Ore, 1));
+        catalog.AddRecipe(trim, Job.Armorer, 5, 1, (Ore, 1));
+        catalog.AddRecipe(partB, Job.Blacksmith, 5, 1, (Ore, 1));
+        catalog.AddRecipe(armour, Job.Blacksmith, 5, 1, (partA, 1), (trim, 1), (partB, 1));
+        var plan = Planner.Build(OrderOf((previous, 1), (armour, 1)), catalog, Nothing, new());
+        Assert.Equal([previous, partA, trim, partB, armour], plan.CraftSteps.Select(s => s.ItemId));
+    }
+
+    [Fact]
     public void An_order_is_crafted_line_by_line_even_when_that_changes_job_more_often()
     {
         // Two armours that each need a smith's part. Log entries group the parts (ExactRecipePlanTests); an order keeps the player's order.

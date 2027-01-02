@@ -182,18 +182,20 @@ internal static class HuntingPlan
     /// in the zone the character is in (<paramref name="here"/>), else the first in the log's order. One whose zone
     /// <paramref name="canReach"/> rules out is taken only when there is no other, so the trip says what is in the way.
     /// </summary>
-    public static HuntingArea? Area(HuntingTarget target, int rank, int level, Func<uint, bool>? canReach = null, uint here = 0)
+    public static HuntingArea? Area(HuntingTarget target, int rank, int level, Func<uint, bool>? canReach = null, uint here = 0,
+        Vector2? from = null)
     {
-        HuntingArea? first = null, reachable = null;
+        HuntingArea? first = null, reachable = null, local = null;
         foreach (var area in target.Areas)
         {
             if (!area.CanHunt(rank, level)) continue;
             first ??= area;
             if (canReach?.Invoke(area.Territory) == false) continue;
-            if (area.Territory == here) return area;
+            if (area.Territory == here && (local == null || from is { } p &&
+                Vector2.DistanceSquared(p, area.Position) < Vector2.DistanceSquared(p, local.Position))) local = area;
             reachable ??= area;
         }
-        return reachable ?? first;
+        return local ?? reachable ?? first;
     }
 
     /// <summary>The open targets that can be hunted now, in the log's order; none without a combat job.</summary>

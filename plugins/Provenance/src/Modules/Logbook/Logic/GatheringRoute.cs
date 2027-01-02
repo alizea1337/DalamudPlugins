@@ -7,8 +7,20 @@ using Provenance.Core.Logic.Timing;
 
 namespace Provenance.Modules.Logbook.Logic;
 
-internal readonly record struct GatheringSite(uint BaseId, uint Territory, Vector3 Position, double TravelSeconds, bool Timed, uint Mask, uint JobId = 0)
+/// <summary>Point is zero if this discovery cannot share a node. Site-wide cooldowns use the base ID instead.</summary>
+internal readonly record struct DiscoveryStop(uint Point, bool Local, bool SameJob, DateTimeOffset? ScheduledClose = null,
+    DateTimeOffset? ScheduledOpen = null)
 {
+    // Trip estimates, not gil, separate destinations outside the current zone.
+    public long Priority => NodeChoice.Score(false, Local ? 0 : 1, null, SameJob);
+}
+
+internal readonly record struct GatheringSite(uint BaseId, uint Territory, Vector3 Position, double TravelSeconds, bool Timed, uint Mask,
+    uint JobId = 0, uint Point = 0)
+{
+    public DiscoveryStop Stop(GatheringDiscovery item, uint here, uint currentJob)
+        => new(item.Direct ? Point : 0, Territory == here, JobId == currentJob);
+
     // Break close calls in favour of a discovery with only one source, then the job already equipped.
     // These are ranking weights. Window, departure and run-limit checks use the actual trip estimate.
     public double RankCost(uint currentJob, bool otherSites)
@@ -41,6 +53,18 @@ internal readonly record struct GatheringWindow(GatheringSite Site, DateTimeOffs
 
 internal static class GatheringRoute
 {
+    // LogSession's limits, retries and departure countdowns all run on the local clock.
+    public static LogOpportunity LocalTime(LogOpportunity trip, DateTimeOffset at, DateTimeOffset now)
+        => trip with
+        {
+            OpensAt = ScheduleClock.Translate(trip.OpensAt, at, now),
+            DepartsAt = ScheduleClock.Translate(trip.DepartsAt, at, now),
+            ArrivesAt = ScheduleClock.Translate(trip.ArrivesAt, at, now),
+            ClosesAt = ScheduleClock.Translate(trip.ClosesAt, at, now),
+            // Samples from different frames still share the same server opening and closing times.
+            Land = trip.Land is { } stop ? stop with { ScheduledClose = trip.ClosesAt, ScheduledOpen = trip.OpensAt } : null,
+        };
+
     /// <summary>
     /// Shortest trip among open nodes, otherwise the first opening and the shortest trip to it. With only timed nodes open,
     /// <see cref="GatheringWindow.ClosesAt"/> says when the last of them closes.
@@ -56,39 +80,14 @@ internal static class GatheringRoute
         foreach (var site in sites)
         {
             var deferred = windows?.DeferredUntil(site.Territory, site.BaseId, site.Mask);
-            if (ReachableWindow(site, now, deferred) is not var (wait, until)) continue;
+            var window = site.Timed ? NodeWindow.Reachable(site.Mask, now, site.TravelSeconds, deferred)
+                : new NodeWindow(TimeSpan.Zero, DateTimeOffset.MaxValue);
+            if (window is not var (wait, until)) continue;
             if (wait == TimeSpan.Zero && until > closes) closes = until;
             if (wait > earliest || (wait == earliest && best is { } b && b.Site.TravelSeconds <= site.TravelSeconds)) continue;
             earliest = wait;
             best = new(site, wait == TimeSpan.Zero ? null : now + wait);
         }
         return earliest == TimeSpan.Zero && closes < DateTimeOffset.MaxValue ? best!.Value with { ClosesAt = closes } : best;
-    }
-
-    /// <summary>The wait for the first window that can be reached, and when it closes (<see cref="DateTimeOffset.MaxValue"/> for a node that is always open).</summary>
-    private static (TimeSpan Wait, DateTimeOffset Closes)? ReachableWindow(GatheringSite site, DateTimeOffset now, DateTimeOffset? deferred)
-    {
-        var mask = site.Mask & Eorzea.AllHours;
-        if (!site.Timed) return (TimeSpan.Zero, DateTimeOffset.MaxValue);
-        if (mask == Eorzea.AllHours) return (deferred > now ? deferred.Value - now : TimeSpan.Zero, DateTimeOffset.MaxValue);
-        if (mask == 0) return null;
-        // Travel can overlap a confirmation wait. Opening the node cannot.
-        var arrival = now.AddSeconds(site.TravelSeconds);
-        if (deferred > arrival) arrival = deferred.Value;
-        arrival = arrival.AddSeconds(NodeChoice.OpeningSeconds);
-        var hour = (long)Math.Floor(arrival.ToUnixTimeSeconds() / Eorzea.RealSecondsPerHour);
-        bool IsOpen(long etHour) => (mask & (1u << (int)((etHour % 24 + 24) % 24))) != 0;
-        // Find the opening of the interval containing arrival, or the next opening if arrival is during a gap.
-        if (IsOpen(hour))
-        {
-            while (IsOpen(hour - 1)) hour--;
-        }
-        else
-        {
-            while (!IsOpen(hour)) hour++;
-        }
-        var opens = DateTimeOffset.UnixEpoch.AddSeconds(hour * Eorzea.RealSecondsPerHour);
-        var ready = deferred > opens ? deferred.Value : opens;
-        return (ready > now ? ready - now : TimeSpan.Zero, opens + Eorzea.UpFor(mask, opens));
     }
 }

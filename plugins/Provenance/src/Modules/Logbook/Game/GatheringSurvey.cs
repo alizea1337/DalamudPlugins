@@ -91,13 +91,14 @@ internal sealed class GatheringSurvey
             if (point.Tome != 0 && !TomeRead(point.Tome)) { missingTome = point.Tome; continue; }
             if (!Gatherer.OnGatheringWorld(point)) { needsHomeWorld = true; continue; }
             anyUnlocked = true;
-            if (Site(point) is { } site) options.Add(site);
+            if (Site(point) is { } site) options.Add(point.Hidden ? site with { Point = 0 } : site);
         }
         if (GatheringRoute.Pick(options, now, failed.GetValueOrDefault(entry), windows) is { } pick)
         {
             var otherSites = options.Any(s => s.BaseId != pick.Site.BaseId || s.Territory != pick.Site.Territory);
             return (new LogOpportunity(pick.Site.RankCost(currentJob, otherSites), pick.OpensAt, DepartsAt: pick.DepartsAt,
-                ArrivesAt: now.AddSeconds(pick.Site.TravelSeconds), ClosesAt: pick.ClosesAt), pick.Site);
+                ArrivesAt: now.AddSeconds(pick.Site.TravelSeconds), ClosesAt: pick.ClosesAt,
+                Land: pick.Site.Stop(discovery, here, currentJob)), pick.Site);
         }
         if (level != int.MaxValue && job.Level < level) return Block(L($"Requires {ClassJobs.Abbreviation(jobId)} level {level}."));
         if (!anyUnlocked && needsHomeWorld) return Block(L("Return to your Home World to gather at timed nodes."));
@@ -131,7 +132,7 @@ internal sealed class GatheringSurvey
                 var walk = origin.Landings.Length == 0 ? 35f : origin.Landings.Min(p => Vector3.Distance(p, position));
                 var seconds = TripTime.Seconds(origin.Before with { WalkYalms = origin.Before.WalkYalms + walk });
                 if (best == null || seconds < best.Value.TravelSeconds)
-                    best = new GatheringSite(point.BaseId, point.TerritoryId, position, seconds, point.Timed, point.Mask, point.ClassJobId);
+                    best = new GatheringSite(point.BaseId, point.TerritoryId, position, seconds, point.Timed, point.Mask, point.ClassJobId, point.PointId);
             }
         }
         return sites[point.PointId] = best;

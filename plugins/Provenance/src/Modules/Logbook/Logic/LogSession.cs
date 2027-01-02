@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using Provenance.Core.Logic.Fishing;
+using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using static Provenance.Core.Logic.Text.Loc;
 using Rank = (int Section, int Turn, System.DateTimeOffset Window, double Cost, int Level, uint Job, uint Id);
@@ -24,8 +27,8 @@ internal interface ILogSaleVisit
 /// <summary>
 /// Finds reachable missing records, lends the character to one worker, then checks the game's record again. With a
 /// <see cref="ILogBatchWorker"/> (the crafting log) it plans several entries together (<see cref="LogBatch"/>), counts
-/// each as soon as the game records it, and leaves out only the entries that can't go. Every log but the hunting log goes
-/// ten levels at a time (<see cref="LogSection"/>) and sells what is left over after each.
+/// each as soon as the game records it, and leaves out only the entries that can't go. Crafting and fishing work in
+/// sections of ten levels. Gathering can cross sections on a single route. Hunting never sells drops.
 /// </summary>
 internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entries, int startingGil,
     bool rankAfterTravel = false, Func<string?>? beforeEntry = null, ILogSaleVisit? sales = null)
@@ -47,6 +50,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private static readonly TimeSpan RecordTime = TimeSpan.FromSeconds(8);
 
     private readonly PriorityQueue<LogEntry, Rank> ready = new();
+    private (VisitTour Tour, LogEntry[] Entries)? comparing;
     private readonly Dictionary<LogEntry, string> failed = [];
     private Phase phase;
     private uint surveyTerritory;
@@ -57,6 +61,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private LogEntry? windowEntry, pausedHunt;
     /// <summary><see cref="windowEntry"/> waits for another try (a used-up node, a spot that was no use), not for a window.</summary>
     private bool windowIsRest;
+    private DateTimeOffset? scheduledOpening;
     private bool resurveyAfterHunt;
     private bool confirmedKill;
 
@@ -83,6 +88,12 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     // or two groups without a node could send the character back and forth and never count a try.
     private readonly Dictionary<(uint Territory, uint Group), DateTimeOffset> yieldedSites = [];
     private readonly List<(LogEntry Entry, DateTimeOffset? Opens)> landEntries = [];
+    private readonly Dictionary<LogEntry, (DiscoveryStop Stop, DateTimeOffset? LocalOpen)> landStops = [];
+    private readonly SortedSet<int> gatheredSections = [];
+    private readonly HashSet<int> creditedSections = [];
+    private readonly Dictionary<LogEntry, RodOptions> fishingSpots = [];
+    private bool refreshedRodPrices;
+    private readonly List<(LogEntry Entry, DateTimeOffset? By)> fishingTogether = [];
     private int nextAlternative;
     private DateTimeOffset checkAlternativesAt;
     /// <summary>As long as the gatherer leaves a node and the fisher a spot alone that was no use.</summary>
@@ -111,6 +122,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     /// <summary>A batch or an entry began since the last finished sale after a section; one of those is under way, or was interrupted.</summary>
     private bool leftovers, sectionSale;
     private bool selling;
+    private bool sellAfterProbes, skipSpaceOnce;
+    private SpaceCraft? spaceCraft;
     /// <summary>Entries this survey left out of every batch because they need a node others are parked for: they join that group later.</summary>
     private readonly List<(LogEntry Entry, Rank Rank)> heldBack = [];
     /// <summary>Nothing else can go: every section's <see cref="heldBack"/> entries are looked at once more, for the rest of what they need.</summary>
@@ -235,6 +248,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void CheckInventory(DateTimeOffset now, string? securityStop, bool sellOutputs, int freeSlots)
     {
+        sellAfterProbes = false;
         selling = sellOutputs && sales != null;
         if (phase == Phase.Selling)
         {
@@ -261,6 +275,13 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             // Only a little more room: that can wait until a group's node, about to open, was seen to.
             if (securityStop != null || now >= checkSalesAt && !DueWithin(DueAllowance, now) && !StillDueNext)
             {
+                if (securityStop == null && batcher != null && phase == Phase.Choose && retryAlone.Count == 0
+                    && (picked.Count != 0 || ready.Count != 0))
+                {
+                    // Finish the usual bounded probes first. A ready recipe may save this sale.
+                    sellAfterProbes = true;
+                    return;
+                }
                 checkSalesAt = now.AddSeconds(1);
                 if (TrySell()) return;
             }
@@ -268,14 +289,19 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (securityStop != null) Stop(securityStop, true, false, now);
     }
 
-    private void NewSurvey()
+    private void NewSurvey(bool refreshRodPrices = false)
     {
+        EndComparison();
         index = unread = 0;
         firstBlock = otherExpedition = null;
         consumed = false;
         NextWindow = null;
+        scheduledOpening = null;
         windowEntry = null;
         landEntries.Clear();
+        landStops.Clear();
+        fishingSpots.Clear();
+        refreshedRodPrices = refreshRodPrices;
         nextAlternative = 0;
         checkAlternativesAt = default;
         ready.Clear();
@@ -290,6 +316,15 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void Survey(DateTimeOffset now, DateTimeOffset? runUntil)
     {
+        if (fishingTogether.Count != 0)
+        {
+            CheckCatches(now, finished: true);
+            if (fishingTogether.Count != 0)
+            {
+                Status = L($"Checking the log for {fishingTogether[0].Entry.Name}");
+                return;
+            }
+        }
         if (WaitsForUnshown(now)) return;
         // Several thousand records, some with weather forecasts. Yield to the game between small batches.
         var start = Stopwatch.GetTimestamp();
@@ -337,7 +372,10 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
         if (worker is IGatheringLogWorker)
             landEntries.Add((entry, opportunity.OpensAt > now ? opportunity.OpensAt : null));
-        if (!WaitForWindow(entry, opportunity, now, runUntil)) ready.Enqueue(entry, RankOf(entry, opportunity, now));
+        if (WaitForWindow(entry, opportunity, now, runUntil)) return;
+        if (opportunity.Land is { } stop) landStops[entry] = (stop, opportunity.OpensAt);
+        if (RodVisit.Ordinary(opportunity) is { } rod) fishingSpots[entry] = rod;
+        ready.Enqueue(entry, RankOf(entry, opportunity, now));
     }
 
     // Take a short opening before the ordinary sections. Only set off early for a closed site with nothing else ready.
@@ -348,9 +386,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (worker is IGatheringLogWorker)
         {
             if (opportunity.OpensAt is { } opens && opens > now)
-                return (EarlyTrip, 0, opens, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+                return (EarlyTrip, 0, opportunity.Land?.ScheduledOpen ?? opens, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
             if (opportunity.ClosesAt is { } closes && closes <= now + ClosingSoon)
-                return (OpenNode, 0, closes, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+                return (OpenNode, 0, opportunity.Land?.ScheduledClose ?? closes, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+            // All reachable discoveries compete on one route. Sections are still reported by actual level.
+            if (opportunity.Land != null) return (0, 1, default, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
         }
         return (worker.InSections ? LogSection.Of(entry.Level) : 0, CantWait(opportunity, now) ? 0 : 1, default,
             stillDue.Contains(entry) ? -1 : opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
@@ -399,21 +439,28 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         // A fish can require travel, bait or predators before it bites. The run must last until the bite itself.
         var depart = opens >= runUntil ? opens : opportunity.DepartsAt ?? opens;
         if (depart <= now) return false;
-        TrackWindow(entry, depart, opens);
+        TrackWindow(entry, depart, opens, scheduled: opportunity.Land?.ScheduledOpen);
         return true;
     }
 
+    // Retry timers have only a local clock. Compare server times only if both trips have one.
+    private int CompareOpening(DateTimeOffset opens, DateTimeOffset? scheduled)
+        => scheduled is { } start && scheduledOpening is { } other
+            ? start.CompareTo(other) : opens.CompareTo(NextWindow.GetValueOrDefault());
+
     /// <summary>For land gathering the first opening wins, even if a later site has a longer trip.
     /// For the other logs preserve the first departure, including time for preparation.</summary>
-    private void TrackWindow(LogEntry entry, DateTimeOffset depart, DateTimeOffset opens, bool rest = false)
+    private void TrackWindow(LogEntry entry, DateTimeOffset depart, DateTimeOffset opens, bool rest = false, DateTimeOffset? scheduled = null)
     {
         if (rest && worker is IGatheringLogWorker) landEntries.Add((entry, opens));
+        var order = CompareOpening(opens, scheduled);
         if (NextWindow == null || (worker is IGatheringLogWorker
-            ? opens < NextWindow || opens == NextWindow && depart < nextDeparture
+            ? order < 0 || order == 0 && depart < nextDeparture
             : depart < nextDeparture || depart == nextDeparture && opens < NextWindow))
         {
             nextDeparture = depart;
             NextWindow = opens;
+            scheduledOpening = scheduled;
             windowEntry = entry;
             windowIsRest = rest;
         }
@@ -435,6 +482,106 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void RememberBlock(LogEntry entry, string reason) => firstBlock ??= $"{entry.Name} — {reason}";
 
+    private void EndComparison()
+    {
+        comparing?.Tour.Dispose();
+        comparing = null;
+    }
+
+    // Take one leg only. After the fight the character may be elsewhere and the rank may have changed.
+    private bool ComparingStops(DateTimeOffset now, out LogEntry? preferred)
+    {
+        preferred = null;
+        if (worker is not ITourLogWorker tour || worker.SingleTarget || ready.Count < 2) return false;
+        if (tour.Position is not { } position) { EndComparison(); return false; }
+        if (comparing == null)
+        {
+            var stops = ready.UnorderedItems.OrderBy(r => r.Priority).Take(NodeTour.ExactLimit).Select(r => r.Element).ToArray();
+            if (tour.Compare(stops, position, now.UtcDateTime) is not { } routes) return false;
+            comparing = (routes, stops);
+        }
+        var (plan, candidates) = comparing.Value;
+        if (plan.StartsAt(surveyTerritory, position))
+        {
+            if (!plan.TryFinish(now.UtcDateTime, out var result)) return true;
+            // A known dead end must not win solely because it's local. Retry it later, even if every approach looks blocked.
+            var first = result.Order.FirstOrDefault(i => !result.Blocked.Contains(i), result.Order[0]);
+            preferred = candidates[first];
+        }
+        EndComparison();
+        return false;
+    }
+
+    private (LogEntry? Entry, uint SharedPoint) NextDiscovery(Rank first)
+    {
+        if (landStops.Count < 2 || ready.Count < 2 || worker.SingleTarget || first.Section == EarlyTrip
+            || !landStops.ContainsKey(ready.Peek())) return default;
+        var choices = ready.UnorderedItems.Where(r => r.Priority.Section == first.Section && r.Priority.Window == first.Window
+            && landStops.ContainsKey(r.Element));
+        var shared = NodeChoice.SharedItems(choices.Where(r => landStops[r.Element].Stop.Point != 0)
+            .Select(r => (landStops[r.Element].Stop.Point, r.Element.ItemId)));
+        var best = choices.MinBy(r =>
+        {
+            var stop = landStops[r.Element].Stop;
+            return (stop.Priority, r.Priority.Cost, -shared.GetValueOrDefault(stop.Point, 1), r.Priority);
+        }).Element;
+        var point = landStops[best].Stop.Point;
+        return (best, shared.GetValueOrDefault(point) > 1 ? point : 0);
+    }
+
+    // Only the chosen point needs a fresh check. A long survey can outlive a guide update or a retry.
+    private bool StillShared(uint point, Rank rank, LogOpportunity lead, DateTimeOffset now)
+    {
+        if (lead.Land?.Point != point) return false;
+        foreach (var (entry, prior) in ready.UnorderedItems)
+        {
+            if (prior.Section != rank.Section || prior.Window != rank.Window
+                || landStops.GetValueOrDefault(entry).Stop.Point != point) continue;
+            if (worker.Recorded(entry) != false) return false;
+            var trip = worker.Inspect(entry, now);
+            if (trip.Blocked != null || trip.Land?.Point != point || trip.RetryAt > now || trip.ArrivesAt >= endsAt) return false;
+            var current = RankOf(entry, trip, now);
+            if (current.Section != rank.Section || current.Window != rank.Window) return false;
+        }
+        return true;
+    }
+
+    private (RodVisit? Visit, bool Resurvey) NextRodVisit(Rank first, DateTimeOffset now)
+    {
+        if (fishingSpots.Count < 2 || ready.Count < 2 || first.Turn == 0 || worker.SingleTarget
+            || worker is not IFishingLogWorker guide || !fishingSpots.ContainsKey(ready.Peek())) return default;
+        var ranked = ready.UnorderedItems.Where(r => r.Priority.Section == first.Section
+                && r.Priority.Turn == first.Turn && fishingSpots.ContainsKey(r.Element))
+            .OrderBy(r => r.Priority).Select(r => (r.Element, r.Priority.Cost, fishingSpots[r.Element])).ToArray();
+        if (ranked.Length < 2) return default;
+        var choice = RodVisit.ForGuide(guide, ranked, now, endsAt, refreshedRodPrices);
+        return (choice, choice == null);
+    }
+
+    // Keep fishing for the lead. A companion is never retried while waiting for its guide bit, even on a pause.
+    private void CheckCatches(DateTimeOffset now, bool finished)
+    {
+        if (worker is not IFishingLogWorker guide) return;
+        for (var i = fishingTogether.Count - 1; i >= 0; i--)
+        {
+            var (entry, by) = fishingTogether[i];
+            if (by == null && !guide.Landed(entry))
+            {
+                if (finished) fishingTogether.RemoveAt(i);
+                continue;
+            }
+            if (by == null)
+            {
+                ready.Remove(entry, out _, out _);
+                fishingTogether[i] = (entry, by = now + RecordTime);
+            }
+            if (guide.Recorded(entry) == true) Credit(entry);
+            else if (now < by) continue;
+            else failed[entry] = L("The game did not confirm this log entry. Check it before retrying.");
+            fishingTogether.RemoveAt(i);
+        }
+    }
+
     private void Choose(DateTimeOffset now, DateTimeOffset? runUntil)
     {
         if (batcher != null) { ChooseBatch(batcher, now, runUntil); return; }
@@ -442,15 +589,29 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if ((NextWindow != null && (!windowIsRest || worker is IGatheringLogWorker) && now >= nextDeparture)
             || landEntries.Any(t => t.Opens <= now)) { NewSurvey(); return; }
         var early = ready.TryPeek(out _, out var first) && first.Section == EarlyTrip;
-        if (early && NextWindow < first.Window && now < nextDeparture) { NothingToStart(now, runUntil); return; }
+        if (early && NextWindow != null && now < nextDeparture)
+        {
+            var (stop, localOpen) = landStops.GetValueOrDefault(ready.Peek());
+            if (CompareOpening(localOpen ?? first.Window, stop.ScheduledOpen) > 0) { NothingToStart(now, runUntil); return; }
+        }
         if (!early && SectionDone(now, runUntil)) return;
-        if (ready.TryDequeue(out var entry, out var rank))
+        if (ComparingStops(now, out var preferred)) return;
+        var discovery = NextDiscovery(first);
+        var (rod, resurvey) = NextRodVisit(first, now);
+        if (resurvey) { NewSurvey(refreshRodPrices: true); return; }
+        preferred ??= discovery.Entry ?? rod?.Lead;
+        if (preferred != null ? ready.Remove(preferred, out var entry, out var rank) : ready.TryDequeue(out entry, out rank))
         {
             consumed = true;
-            if (worker.Recorded(entry) != false) return;
-            var opportunity = worker.Inspect(entry, now);
-            if (opportunity.Blocked != null || WaitForWindow(entry, opportunity, now, runUntil)) return;
-            if (worker is IGatheringLogWorker && RankOf(entry, opportunity, now).Section != rank.Section)
+            var trip = rod?.Trip;
+            if (trip == null && worker.Recorded(entry) == false) trip = worker.Inspect(entry, now);
+            if (trip is not { Blocked: null } opportunity || WaitForWindow(entry, opportunity, now, runUntil))
+            {
+                if (discovery.SharedPoint != 0) NewSurvey();
+                return;
+            }
+            if (worker is IGatheringLogWorker && (RankOf(entry, opportunity, now).Section != rank.Section
+                || discovery.SharedPoint != 0 && !StillShared(discovery.SharedPoint, rank, opportunity, now)))
             {
                 NewSurvey();
                 return;
@@ -461,14 +622,26 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             workerStopping = stoppingForBags = false;
             confirmedKill = false;
             deadline = now.Add(ActionTime);
-            // A timed detour doesn't finish the ordinary levels we passed over.
-            if (rank.Section is not (OpenNode or EarlyTrip)) begun = Math.Max(begun, LogSection.Of(entry.Level));
+            StartSection(entry, rank);
             leftovers = worker.InSections;
-            worker.Begin(entry, startingGil);
+            if (worker is IGatheringLogWorker gathering && discovery.SharedPoint != 0 && opportunity.Land?.Point == discovery.SharedPoint)
+                gathering.BeginVisit(entry, startingGil, discovery.SharedPoint);
+            else if (worker is IFishingLogWorker guide && rod is { Companions.Length: > 0 } && rod.Lead == entry)
+            {
+                foreach (var other in rod.Companions) fishingTogether.Add((other, null));
+                guide.BeginVisit(entry, startingGil, rod.Match, rod.Companions);
+            }
+            else worker.Begin(entry, startingGil);
             Status = worker.Status;
             return;
         }
         NothingToStart(now, runUntil);
+    }
+
+    private void StartSection(LogEntry entry, Rank rank)
+    {
+        // A timed detour doesn't finish the ordinary levels we passed over.
+        if (rank.Section is not (OpenNode or EarlyTrip)) begun = Math.Max(begun, LogSection.Of(entry.Level));
     }
 
     private void NothingToStart(DateTimeOffset now, DateTimeOffset? runUntil)
@@ -571,7 +744,28 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         var limits = batcher.Limits();
         // Room stays for what the group that goes back makes.
         var restLimits = limits with { Reserve = limits.Reserve + Math.Min(parked.Values.Count(InTime), LogBatch.MaxEntries) };
-        var choice = LogBatch.Choose(probed, limits, due, dueItems, parkedItems, batcher.Zones, restFor, restLimits);
+        var room = !skipSpaceOnce && limits.Tight && !DueWithin(DueAllowance, now) && !StillDueNext
+            ? probed.Where(c => c.Facts.MakesRoom(limits)).MaxBy(c => c.Facts.SpaceGain) : null;
+        skipSpaceOnce = false;
+        if (room != null)
+        {
+            // Probes can span several frames. Confirm from one fresh balance before committing to this one recipe.
+            if (batcher.RefreshStock() is { } problem) { Hold(problem); return; }
+            if (worker.Recorded(room.Entry) != false || worker.Inspect(room.Entry, now).Blocked != null
+                || !batcher.Probe(room.Entry).MakesRoom(batcher.Limits()))
+            {
+                skipSpaceOnce = true;
+                NewSurvey();
+                return;
+            }
+        }
+        else if (sellAfterProbes)
+        {
+            checkSalesAt = now.AddSeconds(1);
+            if (TrySell()) return;
+        }
+        var choice = room != null ? new LogBatchChoice([room.Entry], [])
+            : LogBatch.Choose(probed, limits, due, dueItems, parkedItems, batcher.Zones, restFor, restLimits);
         if (choice.RestOnly) limits = restLimits;
         // The batch crafts in its order: by job, then from low to high level (the ranking only chose which entries go).
         var entries = choice.Entries.Take(batchLimit).OrderBy(e => e.JobId).ThenBy(e => e.Level).ThenBy(e => e.Id).ToList();
@@ -643,7 +837,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         // Handing back only pays when there is other work to turn to meanwhile. A group going back for its node may hand back too: for a
         // second timed node, or a window it missed. On its way to the first it never does, as it sets off within the run's margin.
         // Entries that only got the rest join the group they were held back for. One held back until its used-up node is up again is other work too.
-        StartBatch(batcher, startWith, ranks, now, handBack: ready.Count > 0 || retryAlone.Count > 0 || heldBack.Count > 0 || choice.RestOnly);
+        StartBatch(batcher, startWith, ranks, now, handBack: ready.Count > 0 || retryAlone.Count > 0 || heldBack.Count > 0 || choice.RestOnly,
+            makeRoom: room != null);
 
         // On the way to a node, what goes along was chosen as it needs nothing from elsewhere. What the bags hold may cover each entry but not
         // all of them.
@@ -665,7 +860,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private bool TrySell()
     {
         // The section about to begin counts too, unless the one before it has yet to be sold.
-        var next = !leftovers && ready.TryPeek(out _, out var rank) ? rank.Section : -1;
+        // The probe may already have taken the entire next section out of the queue.
+        var next = leftovers ? -1 : picked.Count > 0 ? picked[0].Rank.Section
+            : ready.TryPeek(out _, out var rank) ? rank.Section : -1;
         if (sales?.TryBegin(StillNeeded(next)) != true) return false;
         sectionSale = false;
         phase = Phase.Selling;
@@ -691,14 +888,22 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         // bags or for the last window this run can still reach. A sale that was interrupted is made up for all the same.
         if (batcher == null && !sectionSale && begun == reported
             && (ready.Count > 0 || NextWindow is { } next && !(next >= runUntil))) return false;
-        if (begun > reported)
+        if (worker is IGatheringLogWorker)
         {
-            var (from, to) = LogSection.Levels(reported = begun);
-            notes.Add(L($"Levels {from} to {to} are done for now."));
+            foreach (var section in gatheredSections) ReportSection(section);
+            gatheredSections.Clear();
         }
+        else if (begun > reported) ReportSection(begun);
+        reported = begun;
         leftovers = sectionSale = selling && sales!.TryBegin(StillNeeded(), everything: true);
         if (leftovers) phase = Phase.Selling;
         return leftovers;
+    }
+
+    private void ReportSection(int section)
+    {
+        var (from, to) = LogSection.Levels(section);
+        notes.Add(L($"Levels {from} to {to} are done for now."));
     }
 
     /// <summary>
@@ -735,7 +940,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     }
 
     private void StartBatch(ILogBatchWorker batcher, IReadOnlyList<LogBatchCandidate> candidates, IReadOnlyDictionary<LogEntry, Rank> ranks,
-        DateTimeOffset now, bool handBack)
+        DateTimeOffset now, bool handBack, bool makeRoom = false)
     {
         var entries = candidates.Select(c => c.Entry).ToList();
         batchFacts.Clear();
@@ -751,7 +956,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         recordsBy = null;
         deadline = now.Add(ActionTime);
         if (entries.Count > 1) notes.Add(L($"Planning {entries.Count} entries together: {Names(entries)}."));
-        batcher.Begin(entries, startingGil, handBack);
+        spaceCraft = makeRoom ? new SpaceCraft(entries[0].Id) : null;
+        batcher.Begin(entries, startingGil, handBack, spaceCraft);
         progress = batcher.Progress;
         heldBefore.Clear();
         foreach (var item in candidates.SelectMany(c => c.Facts.Obtain)) heldBefore[item] = batcher.Held(item);
@@ -793,7 +999,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         var leftOut = batcher.LeftOut;
         var open = batch.Where(e => !recordedInBatch.Contains(e) && !leftOut.ContainsKey(e.Id)).ToList();
         Current = batch.FirstOrDefault(e => e.Id == crafting && crafting != 0) ?? open.FirstOrDefault() ?? Current;
-        if (!workerStopping && open.Count == 0 && !worker.Finished) RequestWorkerStop(now);
+        if (!workerStopping && (open.Count == 0 || spaceCraft?.Withdrawn == true) && !worker.Finished) RequestWorkerStop(now);
         // A parked group's node is about to open: finish the current action and go back for it.
         if (!workerStopping && !worker.Finished && DueWithin(TimeSpan.Zero, now))
         {
@@ -801,6 +1007,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             RequestWorkerStop(now);
         }
         worker.Tick();
+        // The last bag check is at the synthesis button. Leave the log before choosing another trip.
+        if (spaceCraft?.Withdrawn == true && !worker.Finished && !worker.NeedsReview && worker.Failure == null)
+            RequestWorkerStop(now);
         Status = requestedStop ?? requestedPause ?? worker.Status;
         if (worker.NeedsReview)
         {
@@ -882,7 +1091,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             return;
         }
         // Stopping to sell or for a parked group's window, a failure on the way out is the stop's, not an entry's.
-        if (stoppingForBags || stoppingForWindow)
+        var lostSpace = spaceCraft?.Withdrawn == true && failure == null;
+        if (lostSpace) skipSpaceOnce = true;
+        if (stoppingForBags || stoppingForWindow || lostSpace)
         {
             Current = null;
             checkSalesAt = default;
@@ -972,8 +1183,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         foreach (var entry in unshown.Where(e => worker.Recorded(e) == true).ToList())
         {
             unshown.Remove(entry);
-            Added++;
-            recorded.Add(entry);
+            Credit(entry);
         }
         if (now >= recordsBy) unshown.Clear();
         if (unshown.Count == 0) return false;
@@ -999,6 +1209,12 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void Credit(LogEntry entry)
     {
+        if (worker is IGatheringLogWorker)
+        {
+            var section = LogSection.Of(entry.Level);
+            // Report confirmed levels once. A timed detour does not move the ordinary route's sale boundary.
+            if (creditedSections.Add(section)) gatheredSections.Add(section);
+        }
         Added++;
         recorded.Add(entry);
         later.Remove(entry);
@@ -1029,6 +1245,25 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
     }
 
+    private IEnumerable<LogEntry> AvailableDiscoveries(DateTimeOffset now)
+    {
+        foreach (var (candidate, rank) in ready.UnorderedItems)
+            if (rank.Section != EarlyTrip || (landStops.GetValueOrDefault(candidate).LocalOpen ?? rank.Window) <= now)
+                yield return candidate;
+
+        // A missing slot may finish its retry delay while we gather another item at this node.
+        // It skipped inspection during the survey. Check it now, then the worker checks the live slot.
+        if (later.Count == 0) yield break;
+        foreach (var (candidate, opens) in landEntries)
+        {
+            if (candidate == Current || opens is not { } at || at > now
+                || !later.TryGetValue(candidate, out var retry) || retry.At != at || worker.Recorded(candidate) != false) continue;
+            var trip = worker.Inspect(candidate, now);
+            if (trip.Blocked == null && !(trip.OpensAt > now || trip.RetryAt > now || trip.ClosesAt <= now))
+                yield return candidate;
+        }
+    }
+
     private void Work(DateTimeOffset now, bool saleDue)
     {
         if (batcher != null) { WorkBatch(batcher, now, saleDue); return; }
@@ -1037,12 +1272,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         // A stun or an interruption during defence can hide the log after it has already credited the kill.
         if (!confirmedKill && (!workerStopping || worker.TrackKillCredit) && worker.Recorded(entry) == true)
         {
-            if (worker is IGatheringLogWorker gathering && !saleDue && ready.Count != 0 && CanContinueVisit()
-                && gathering.ContinueAtNode(ready.UnorderedItems
-                    .Where(r => r.Priority.Section != EarlyTrip || r.Priority.Window <= now).Select(r => r.Element)) is { } next)
+            if (worker is IGatheringLogWorker gathering && !saleDue && (ready.Count != 0 || later.Count != 0) && CanContinueVisit()
+                && gathering.ContinueAtNode(AvailableDiscoveries(now)) is { } next)
             {
                 Credit(entry);
-                ready.Remove(next, out _, out _);
+                if (ready.Remove(next, out _, out var rank)) StartSection(next, rank);
                 Current = next;
                 Status = worker.Status;
                 return;
@@ -1052,6 +1286,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
         worker.Tick();
         Status = requestedStop ?? requestedPause ?? worker.Status;
+        if (fishingTogether.Count > 0) CheckCatches(now, worker.Finished || worker.Failure != null || worker.NeedsReview);
         if (worker is IGatheringLogWorker land && CanContinueVisit()) CheckOtherWindows(land, entry, now);
         var review = worker.NeedsReview;
         if (!review && !worker.Finished && worker.Failure == null)
@@ -1131,7 +1366,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     {
         Current = null;
         checkSalesAt = default;
-        if (rankAfterTravel) NewSurvey();
+        if (rankAfterTravel || fishingTogether.Count != 0) NewSurvey();
         else { phase = Phase.Choose; Status = L("Checking the next entry"); }
     }
 
@@ -1206,6 +1441,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void Hold(string reason)
     {
+        EndComparison();
         phase = Phase.Paused;
         Current = null;
         requestedPause = requestedStop = null;
@@ -1214,6 +1450,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void End(string reason, bool problem)
     {
+        EndComparison();
         phase = Phase.Ended;
         Current = null;
         requestedPause = requestedStop = null;

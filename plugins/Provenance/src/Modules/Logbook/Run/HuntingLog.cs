@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Combat;
 using Provenance.Core.Logic.Diagnostics;
+using Provenance.Core.Logic.Planning;
 using Provenance.Core.Workers;
 using Provenance.Core.Workers.Combat;
 using Provenance.Modules.Logbook.Data;
@@ -19,7 +21,7 @@ namespace Provenance.Modules.Logbook.Run;
 internal sealed record HuntingView(HuntingBook Book, int? Rank, IReadOnlyList<HuntingMark> Open, uint Job, int Level);
 
 /// <summary>One explicit destination or target per trip. Survey and execution both read the selected log slot.</summary>
-internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckPart
+internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ITourLogWorker, ISelfCheckPart
 {
     private readonly Lazy<HuntingCatalog> catalog = new(() => new());
     private IReadOnlyList<HuntingBook> books = [];
@@ -172,12 +174,38 @@ internal sealed class HuntingLog(CoreContext core) : ILogDiscipline, ISelfCheckP
         if (!Choose(entry)) return new(Blocked: L("Check the Hunting Log before setting out."));
         var here = Services.ClientState.TerritoryType;
         // The run has moved on since the list was made: hunt the target where the character is now, when it lives there too.
-        if (whole && picked?.Rank is { } rank && HuntingPlan.Area(target!, rank, picked.Level, CanReach, here) is { } nearer)
+        var from = Services.Objects.LocalPlayer is { } player ? new Vector2(player.Position.X, player.Position.Z) : (Vector2?)null;
+        if (whole && picked?.Rank is { } rank && HuntingPlan.Area(target!, rank, picked.Level, CanReach, here, from) is { } nearer)
         {
             area = nearer;
             wholeTargets[entry.Id] = (target!, nearer);
         }
         return new(whole && area != null ? HuntingPlan.TripCost(area, here) : 0, Blocked: Blocker(out _));
+    }
+
+    // Never hold up self-defence for a tour comparison or change a player's explicit choice.
+    public Vector3? Position => whole && !Services.Condition[ConditionFlag.InCombat] && !Scene.Busy
+        ? Services.Objects.LocalPlayer?.Position : null;
+
+    public VisitTour? Compare(IReadOnlyList<LogEntry> entries, Vector3 start, DateTime now)
+    {
+        var here = Services.ClientState.TerritoryType;
+        var stops = new List<TourStop>(entries.Count);
+        foreach (var entry in entries)
+        {
+            if (!wholeTargets.TryGetValue(entry.Id, out var mark)) return null;
+            var pin = mark.Area;
+            var at = new Vector3(pin.Position.X, pin.Height ?? start.Y, pin.Position.Y);
+            var known = pin.Height != null;
+            if (!known && pin.Territory == here
+                && Navigator.CoveredFloor(at, false, Travel.MayFlyIn(here), default) is { } floor)
+            {
+                at = floor;
+                known = true;
+            }
+            stops.Add(new(pin.Territory, at, HuntingPlan.PinRadius, known));
+        }
+        return TourPlanner.Compare(stops, here, start, now);
     }
 
     private readonly Dictionary<uint, bool> reach = [];

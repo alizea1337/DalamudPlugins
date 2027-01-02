@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Provenance.Tests;
 
-/// <summary>The Gathering Log and the Fish Guide go ten levels at a time too, one entry after the other.</summary>
+/// <summary>Single entries without a shared gathering route still go ten levels at a time.</summary>
 public partial class LogbookSessionTests
 {
     private static readonly LogEntry Quartz = new(4, 203, 16, 12, "Quartz");
