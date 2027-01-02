@@ -70,10 +70,11 @@ public sealed class TeleportAsk
     /// </param>
     /// <param name="mayMount">The goal's zone allows riding (a town doesn't): the straight lines are walked where it doesn't.</param>
     /// <param name="gilInBags">The gil in the bags: an aetheryte it pays for goes before one it doesn't (null: not known).</param>
+    /// <param name="gilLeft">What the run may still spend: only a way in from outside the zone is held to it, as the trip can do without.</param>
     public static TeleportAsk ToAnotherZone(IReadOnlyList<TeleportOption> options, Vector3 goal, TripTimeModel times, bool mayFly,
         Func<IReadOnlyList<Vector3>, CancellationToken, Task<IReadOnlyList<float?>?>?>? estimate, Task<Func<TeleportOption, TravelTime?>?>? table, double now,
-        bool mayMount = true, long? gilInBags = null)
-        => new(options, goal, null, times, mayFly, null, estimate, table, now, mayMount, gilInBags);
+        bool mayMount = true, long? gilInBags = null, long? gilLeft = null)
+        => new(options, goal, null, times, mayFly, gilLeft, estimate, table, now, mayMount, gilInBags);
 
     /// <summary>
     /// For a goal in the zone the character is in (standing at <paramref name="here"/>): whether to teleport to one of its aetherytes, held
@@ -130,8 +131,8 @@ public sealed class TeleportAsk
         };
         var fromTable = table is { IsCompletedSuccessfully: true, Result: { } shipped } ? TravelTimes.TableAmong(options, shipped) : null;
         var known = TravelTimes.InOrder(fromMap, fromTable, TravelTimes.StraightTo(goal, times, mayFly, mayMount));
-        // A way in from outside the zone is only an extra: where the map answered, none it found no way on from is held against the rest.
-        Func<TeleportOption, TravelTime?> timeFrom = o => o.Then != null && map != null ? fromMap!(o) : known(o);
+        // A way in from outside the zone is only an extra: taken where the map itself knows the way on from it, never by a straight line.
+        Func<TeleportOption, TravelTime?> timeFrom = o => o.Then != null ? fromMap?.Invoke(o) : known(o);
         TravelTime? without = null;
         if (here is { } me)
         {
