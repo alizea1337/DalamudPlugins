@@ -2030,7 +2030,7 @@ public class NavWalkShortcutTests
     [Theory]
     [InlineData(true, 12f)]
     [InlineData(false, 60f)]
-    public void TheJoinStillRoundsAfterAnEarlierArcOrBowAddsPoints(bool exact, float approach)
+    public void TheJoinStillRoundsAfterAnEarlierArcAddsPoints(bool exact, float approach)
     {
         var join = new Vector3(0, 0, 15);
         Vector3[] around = [new(-approach, 0, -14), new(0, 0, -14), Vector3.Zero, new(5, 0, 5), new(5, 0, 10), join, join + Heading(35) * 12];
@@ -2041,8 +2041,6 @@ public class NavWalkShortcutTests
         };
         var request = OnFoot(around[0], around[^1]) with { MayMount = true, Mounted = true };
         var way = Walk(Plan(maps, request, new TripVariation(1, exact)));
-        // The middle of the long approach bows well before the first corner arc.
-        if (!exact) Assert.Contains(way, p => p.X < -20 && MathF.Abs(p.Z + 14) > 0.5f);
         Assert.True(way.Count(p => p.Z < 0) > 2);
         Assert.DoesNotContain(around[1], way);
         Assert.DoesNotContain(around[3], way);

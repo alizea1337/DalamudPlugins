@@ -47,6 +47,11 @@ public class NavExitGuardTests
         /// <summary>Nearer than this (by z) the map knows no free air beside the ways found.</summary>
         public float FreeFrom = float.NegativeInfinity;
         public bool AirTurnClear(Vector3 from, Vector3 to) => MathF.Min(from.Z, to.Z) >= FreeFrom;
+        /// <summary>A wall reaches up to here (by z), with open ground beyond it. Null: the ground map tells nothing of walls.</summary>
+        public float? WallTo;
+        public WallRoom? WallDistance(Vector3 point, float reach) => WallTo is { } wall ? new WallRoom(point, Math.Clamp(point.Z - wall, 0, reach)) : null;
+        public SideRoom? FreeWidth(Vector3 from, Vector3 to, float reach) => WallTo != null ? new SideRoom(reach, reach) : null;
+        public bool GroundTurnClear(Vector3 from, Vector3 to) => WallTo != null;
     }
 
     private static TripRequest Asked(bool mayFly = true) => new(Start, Goal, 1f, MayFly: mayFly, MayMount: true, Mounted: true, Flying: false, Diving: false) { ExactLanding = true };
@@ -160,21 +165,37 @@ public class NavExitGuardTests
         Assert.Null(Over(new(42, 2, 0)).Entered([Leg(LegKind.Link, from, to)]));
     }
 
+    private static TripPlan Shaped(Field maps, bool mayFly, params ZoneExit[] exits)
+        => TripPlanner.Plan(maps, Asked(mayFly), CancellationToken.None, variation: new TripVariation(1), exits: exits).GetAwaiter().GetResult();
+
     [Fact]
-    public void AWayOnlyItsShapingTakesIntoAnExitStaysAsItWasFound()
+    public void AWalkOnlyItsShapingTakesIntoAnExitStaysAsItWasFound()
     {
-        // The long stretch between the last two corners is bowed some yalms aside.
-        Vector3 corner = new(-50, 10, 60), next = new(150, 10, 60);
-        var maps = new Field { Over = [new(-20, 10, 20), corner, next], FreeFrom = 30 };
-        TripPlan Shaped(params ZoneExit[] exits)
-            => TripPlanner.Plan(maps, Asked(), CancellationToken.None, variation: new TripVariation(1), exits: exits).GetAwaiter().GetResult();
-        var bow = Shaped().Legs[0].Points.MaxBy(p => p.X is > 0 and < 100 && p.Y > 9 ? MathF.Abs(p.Z - 60) : 0);
-        Assert.InRange(MathF.Abs(bow.Z - 60), 2, 8);
-        var kept = Shaped(Exit(bow, size: new Vector3(0.2f)));
+        // The corner hugs a wall and is moved off it. The exit begins (half a yalm before its box) halfway to where it is moved.
+        Vector3 corner = new(50, 0, 40);
+        var maps = new Field { Walked = [Start, corner, Goal], WallTo = corner.Z };
+        var moved = Shaped(maps, mayFly: false).Legs[0].Points.Max(p => p.Z);
+        Assert.InRange(moved, corner.Z + 0.2f, corner.Z + 2);
+        var kept = Shaped(maps, false, Exit(new(50, 0, (corner.Z + moved) / 2 + 0.5f + 5)));
+        Assert.Null(kept.Failure);
+        Assert.Empty(kept.ExitsMet);
+        Assert.Equal([Start, corner, Goal], kept.Legs[0].Points);
+    }
+
+    [Fact]
+    public void AFlightOnlyItsShapingTakesIntoAnExitStaysAsItWasFound()
+    {
+        // A right angle, flown as a wide arc well inside the corner. The exit stands in the middle of the arc.
+        Vector3 corner = new(0, 10, 60);
+        var maps = new Field { Over = [new(0, 10, 20), corner, new(150, 10, 60)], FreeFrom = 30 };
+        var shaped = Shaped(maps, mayFly: true).Legs[0];
+        Assert.Equal(LegKind.Fly, shaped.Kind);
+        var arc = shaped.Points.MinBy(p => MathF.Abs(p.X - (corner.Z - p.Z)) + MathF.Abs(p.Y - corner.Y));
+        Assert.InRange(Vector3.Distance(arc, corner), 3, 12);
+        var kept = Shaped(maps, true, Exit(arc, size: new Vector3(0.2f)));
         Assert.Null(kept.Failure);
         Assert.Equal(LegKind.Fly, kept.Legs[0].Kind);
         Assert.Contains(corner, kept.Legs[0].Points);
-        Assert.Equal(next, kept.Legs[0].Points[kept.Legs[0].Points.ToList().IndexOf(corner) + 1]);
     }
 
     [Theory]

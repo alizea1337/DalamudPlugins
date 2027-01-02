@@ -7,7 +7,7 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <summary>
 /// How much of a second way runs along the first (the admissibility test of alternative routes, kept simple): the share of the
 /// second's length lying within <see cref="Within"/> of the first's line (<see cref="AirWithin"/> for flights). A second way is
-/// really different, and kept, only when it shares at most <see cref="MostShared"/>; a bow, a wall offset or a way a yalm beside the
+/// really different, and kept, only when it shares at most <see cref="MostShared"/>; a wall offset or a way a yalm beside the
 /// first is the same way.
 /// </summary>
 public static class RouteOverlap
@@ -15,7 +15,7 @@ public static class RouteOverlap
     /// <summary>A piece of a second way on the ground this near the first's line (in three dimensions) runs along it.</summary>
     public const float Within = 3f;
     /// <summary>
-    /// A piece of a second flight this near the first flight's line runs along it: a flight's bows reach 8 yalms out, so a flight
+    /// A piece of a second flight this near the first flight's line runs along it: a flight
     /// only that far off, or one whose take-off merely turns aside, is the same flight (starting value).
     /// </summary>
     public const float AirWithin = 10f;

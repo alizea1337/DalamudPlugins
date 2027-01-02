@@ -110,7 +110,7 @@ public static class RiddenTurn
 
     /// <summary>
     /// The way runs on "straight" beside a corner over points that bend it by no more than this from the stretch at the corner (an
-    /// arc's first chords, a bow): a curve may start or end beyond them (it then meets the way's straight line, a hair off the bend).
+    /// arc's first chords): a curve may start or end beyond them (it then meets the way's straight line, a hair off the bend).
     /// </summary>
     private const float GentleBend = 12f * Deg;
 

@@ -26,7 +26,6 @@ public sealed class TripCommand : ICommand
         + "--keep ground|flight|links|secondground|secondflight (the kind a re-plan keeps), --through x/y/z (the point the second\n"
         + "way it keeps passes through), --best (a re-plan after getting stuck: the best way),\n"
         + "--no-shortcuts (keep the original ground route after a mount got stuck at a shortcut),\n"
-        + "--bow-side left|right (the side the trip's first bows took; its re-plans keep it),\n"
         + "--exact-landing (a saved landing:\n"
         + "the first landing that works), --land-on-goal (a vista on a plank: a flight lands on the goal itself), --refused-landing x/y/z (a landing the game wouldn't set the mount down on: no landing near it),\n"
         + "--refused-before x/y/z (one refused on an earlier trip to the same place: no landing near it either),\n"
@@ -93,7 +92,6 @@ public sealed class TripCommand : ICommand
             + $"links: {(links.Count == 0 ? "none" : string.Join(", ", links.Select(l => l.Id)))}"
             + $", times: {(TripReplay.TimesText(asked.Times) is { Length: > 0 } measured ? measured : "the starting values")}"
             + (asked.Dropped.Count > 0 ? $", dropped as in game: {string.Join(", ", asked.Dropped.Select(RouteChoice.Name))}" : "")
-            + (asked.Variation.BowSide is { } side ? $", bows kept {(side > 0 ? "left" : "right")}" : "")
             + (asked.Variation.EndSpot is { } keptSpot ? $", end spot kept at {Text.Show(keptSpot)}" : ""));
         var maps = new LoadedTripMaps(ground, air, fixes) { Dropped = asked.Dropped };
         var exits = args.Contains("--no-exits") ? [] : ZoneMarkers.ZoneExits(bench.Game, zone.Territory);
@@ -161,8 +159,7 @@ public sealed class TripCommand : ICommand
         }
         if (plan.Note.Length > 0) Console.WriteLine($"  note: {plan.Note}");
         if (RouteChoice.Line(plan) is { Length: > 0 } candidates) Console.WriteLine($"  {candidates}");
-        Console.WriteLine($"  about {plan.Seconds.ToString("0.0", CultureInfo.InvariantCulture)} s{(plan.MountFirst ? ", mounting first" : "")}"
-            + (plan.BowSide != 0 ? $", bows {(plan.BowSide > 0 ? "left" : "right")}" : ""));
+        Console.WriteLine($"  about {plan.Seconds.ToString("0.0", CultureInfo.InvariantCulture)} s{(plan.MountFirst ? ", mounting first" : "")}");
         foreach (var leg in plan.Legs)
         {
             var action = leg.Crossing is { } crossing ? $"{crossing.Kind} {crossing.Id}" : leg.Kind.ToString();

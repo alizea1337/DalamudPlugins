@@ -41,7 +41,7 @@ public sealed class SpeedWatch
     public const double Piece = 0.5;
     /// <summary>A piece faster or slower than the stretch so far by more than this share is a change of speed.</summary>
     public const float Steady = 0.05f;
-    /// <summary>A piece heading more than this off the stretch's first piece (radians) is a turn; gentle bows stay inside it.</summary>
+    /// <summary>A piece heading more than this off the stretch's first piece (radians) is a turn; a wide arc stays inside it.</summary>
     public const float Straightest = 10f * MathF.PI / 180f;
     /// <summary>A piece whose way is longer than its straight line by more than this share turned within it.</summary>
     private const float Wander = 0.01f;

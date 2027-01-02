@@ -451,9 +451,9 @@ public class NavLandingSpotTests
     }
 
     [Fact]
-    public void AReplayLoggedWhenLandingsAndHeightsWereStillDrawnIsRead()
+    public void AReplayLoggedWhenLandingsHeightsAndBowsWereStillDrawnIsRead()
     {
-        var read = TripReplay.Read("132 0 0 -150 0 0 0 --range 1 --landing 1.5/0/-2.25 --raise 7.5 --raised-by 3 --exact-landing --seed 5".Split(' '));
+        var read = TripReplay.Read("132 0 0 -150 0 0 0 --range 1 --landing 1.5/0/-2.25 --raise 7.5 --raised-by 3 --bow-side left --exact-landing --seed 5".Split(' '));
         Assert.Equal(new TripVariation(5), read.Variation);
         Assert.True(read.Request.ExactLanding);
     }
@@ -468,7 +468,7 @@ public class NavLandingSpotTests
             var flight = Plan(maps, r, new TripVariation(seed)).Legs[0];
             var landing = flight.Points[^1] - new Vector3(0, TripPlanner.Hover, 0);
             // The corner over the landing is where the flight map's way ends, straight above the spot: the last stretch goes
-            // straight down onto it, and the stretch into that corner is the flight map's own (pinned, never bowed).
+            // straight down onto it, and the stretch into that corner is the flight map's own (pinned).
             Assert.Equal(landing with { Y = 1 }, flight.Points[^2]);
             Assert.Contains(flight.Points.Count - 2, flight.Pinned);
         }

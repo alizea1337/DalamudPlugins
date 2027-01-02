@@ -14,7 +14,7 @@ using Xunit;
 namespace Provenance.Tests;
 
 /// <summary>
-/// A flight keeps the height of the line the flight map found, whatever the trip's seed: nothing is added by chance. Its arcs and bows
+/// A flight keeps the height of the line the flight map found, whatever the trip's seed: nothing is added by chance. Its arcs
 /// stay in free air, and the mount flies them without stopping.
 /// </summary>
 public class NavFlightHeightTests
@@ -182,9 +182,9 @@ public class NavFlightHeightTests
     [Theory]
     [InlineData(30)]
     [InlineData(60)]
-    public void TheMountFliesABowedArcedFlightWithoutStoppingOrDoublingBack(int framesPerSecond)
+    public void TheMountFliesAnArcedFlightWithoutStoppingOrDoublingBack(int framesPerSecond)
     {
-        // Bends of 45 and 90 degrees between long stretches: arcs at the bends, bows on the stretches.
+        // Bends of 45 and 90 degrees between long stretches: arcs at the bends.
         Vector3[] zigzag = [new(0, 30, 0), new(0, 30, 20), new(0, 30, 140), new(90, 30, 230), new(90, 30, 400), new(-60, 30, 400), new(-60, 30, 560)];
         var maps = Flying(zigzag);
         var r = InTheAir(zigzag[0], zigzag[^1]);
@@ -192,7 +192,7 @@ public class NavFlightHeightTests
         {
             var plan = Plan(maps, r, new TripVariation(seed));
             var way = Flight(plan);
-            Assert.True(way.Count > zigzag.Length + 10, "no arcs or bows were made");
+            Assert.True(way.Count > zigzag.Length + 3, "no arcs were made");
             var trip = new Trip(r, seed, openAhead: null);
             var rider = new Rider(r.From, Heading.Of(way[2] - way[0]));
             trip.Planned(plan, 0);

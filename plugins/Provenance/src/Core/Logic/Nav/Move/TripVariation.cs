@@ -14,8 +14,7 @@ public enum TripStream : uint
     Draw = 1,
     /// <summary>How far each ground corner keeps off the wall.</summary>
     WallOffsets = 2,
-    /// <summary>The gentle bows in long straight stretches.</summary>
-    Bows = 3,
+    // 3 drew the bows in long straight stretches until 0.62.
     // 4 chose how high a long flight cruised until 0.62.
     // 5 chose among landing spots until 0.62.
     /// <summary>Where inside the allowed range the character stops.</summary>
@@ -57,12 +56,6 @@ public readonly record struct TripVariation(int Seed, bool Exact = false)
 
     /// <summary>A shortcut was blocked. Leave shortcuts out of later plans and prompt retries to this goal.</summary>
     internal bool SkipShortcuts { get; init; }
-
-    /// <summary>
-    /// The side the trip's bows are on, from its first plan that made one (+1 left of the way, -1 right; null before): every
-    /// re-plan bows to that side too, so the line doesn't switch sides on the way (<see cref="Bows"/>).
-    /// </summary>
-    public int? BowSide { get; init; }
 
     /// <summary>
     /// The varied spot the trip's way ends at, from the last plan that took one (null: none): a re-plan walks to it again while it

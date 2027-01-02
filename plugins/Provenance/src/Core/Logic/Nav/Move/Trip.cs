@@ -480,15 +480,15 @@ public sealed partial class Trip
     public TripRequest Request => request;
 
     /// <summary>
-    /// The seed and exact mode every plan of this trip is made with (a re-plan or a new goal keeps them), the side its bows
-    /// went to (kept for the whole trip), and the kind of way chosen, which a re-plan for a map change or a new goal keeps
+    /// The seed and exact mode every plan of this trip is made with (a re-plan or a new goal keeps them)
+    /// and the kind of way chosen, which a re-plan for a map change or a new goal keeps
     /// where it can. A re-plan after getting stuck chooses afresh and takes the best (<see cref="TripVariation.TakeBest"/>):
     /// being stuck is evidence against the way taken.
     /// </summary>
     public TripVariation Variation => variation with
     {
         Keep = stuckReplan ? null : PassedThrough() ? Plain(Chosen) : Chosen, Through = stuckReplan || PassedThrough() ? null : through,
-        TakeBest = stuckReplan, SkipShortcuts = HasOwnSnag || ZoneSnagAt.HasValue, BowSide = bowSide,
+        TakeBest = stuckReplan, SkipShortcuts = HasOwnSnag || ZoneSnagAt.HasValue,
         EndSpot = endSpot, BlockedEnd = blockedEnd, BlockedLanding = blockedLanding,
         RefusedLanding = refusedLanding, RefusedBefore = refusedBefore, RefusedKnown = refusedKnown,
     };
@@ -549,8 +549,6 @@ public sealed partial class Trip
     private Vector3? landing;
     /// <summary>The request the way to <see cref="endSpot"/> was planned for: a new goal meanwhile stops the way as before.</summary>
     private TripRequest? endSpotFor;
-    /// <summary>The side the trip's first bowed plan bowed to (null before): the line doesn't switch sides on a re-plan.</summary>
-    private int? bowSide;
     private readonly TripVariation variation;
     /// <summary>The re-plan under way follows getting stuck, with or without a step aside.</summary>
     private bool stuckReplan;
@@ -807,7 +805,6 @@ public sealed partial class Trip
             throughPassed = false;
         }
         else if (Chosen is { } kept && RouteChoice.IsSecond(kept) && plan.Kind == Plain(kept)) throughPassed = true;
-        if (plan.BowSide != 0) bowSide ??= plan.BowSide;
         // Every plan says where it ends: a re-plan keeps the spot while it still fits, a new goal may need another or none.
         // (A spot outside the range now asked, the request having changed while the plan was made, isn't one.)
         endSpot = plan.EndSpot is { } spot && Across(spot, request.To) < request.SpotRange ? spot : null;

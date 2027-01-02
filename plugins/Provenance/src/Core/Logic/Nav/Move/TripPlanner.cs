@@ -307,8 +307,8 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     internal float Turn { get; init; }
 
     /// <summary>
-    /// Points (by index) kept through shaping and whose stretches cannot bow. A walk keeps a crossing's ends and the
-    /// corner leading up to it and the last stretch to an exact end. A shortcut's temporary pins last only through bows.
+    /// Points (by index) kept through shaping. A walk keeps a crossing's ends and the
+    /// corner leading up to it and the last stretch to an exact end. A shortcut's temporary pins last only until its joins are rounded.
     /// A flight keeps its first two corners, the corner over its landing and its water crossings. The pass updates the
     /// indices as it adds points.
     /// </summary>
@@ -454,12 +454,6 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     /// <summary>The time model and the request it was estimated with, to estimate it again when its legs change.</summary>
     internal TripTimeModel? Times { get; init; }
     internal TripRequest? EstimatedFor { get; init; }
-
-    /// <summary>
-    /// The side its bows went to (+1 left of the way, -1 right; 0: none was made): a trip keeps the side its first plan with
-    /// a bow chose (<see cref="TripVariation.BowSide"/>).
-    /// </summary>
-    public int BowSide { get; init; }
 
     /// <summary>
     /// The varied spot its last stretch ends at, inside the range of the goal (null: the end is as asked): a trip keeps it for its
@@ -1211,7 +1205,7 @@ public static class TripPlanner
     internal const float SecondFrom = 40f;
     /// <summary>
     /// A via point on the ground, or a flight's waypoint, lies this share of the first way's length to one side of its middle (within
-    /// the bounds below, in yalms): far enough to clear the first way's corridor (<see cref="RouteOverlap.Within"/>, its bows and wall
+    /// the bounds below, in yalms): far enough to clear the first way's corridor (<see cref="RouteOverlap.Within"/>, its wall
     /// offsets). Starting values.
     /// </summary>
     internal const float AsideShare = 0.15f, GroundAsideLeast = 8f, GroundAsideMost = 40f, AirAsideLeast = 12f, AirAsideMost = 60f;
