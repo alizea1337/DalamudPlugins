@@ -223,7 +223,8 @@ internal sealed partial class CompanyPreparation
                 {
                     if (equipment.NextItem is > 0 and var item)
                     {
-                        Status = L($"Moving {Catalog.ItemName(item)} into your bags");
+                        var name = Catalog.ItemName(item);
+                        Status = CompanyPurchases.HeldUpBy(name) ?? L($"Moving {name} into your bags");
                         var result = equipment.Tick();
                         if (result == GearMoveStep.Stop) { TransferFailed(); return; }
                         if (result != GearMoveStep.Done) return;

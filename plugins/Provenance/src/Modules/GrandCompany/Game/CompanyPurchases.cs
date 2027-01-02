@@ -21,6 +21,7 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
 
     public bool AwaitingDebit(uint item) => pending is { AwaitingDebit: true } && pending.Order.Item == item;
     public uint NextItem => received.TryPeek(out var move) ? move.Item : 0;
+    public static string? HeldUpBy(string piece) => CompanyGearMove.HeldUpBy(window => Interact.IsOpen(window), piece);
     public bool Verifying => received.TryPeek(out var move) && move.SentRequest;
 
     public void Interrupt()
@@ -159,8 +160,7 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
         }
 
         var idle = !GameState.Occupied && GameState.ItemUseBlocker() == ItemBusy.None && !Core.Game.Quests.QuestSteps.InCombat
-            && !CounterVisit.AnyOpen(CounterVisit.Vendor) && !Interact.IsOpen("SelectYesno") && !Interact.IsOpen("ArmouryBoard")
-            && !Interact.IsOpen("InventoryBuddy") && !Interact.IsOpen("InventoryContext") && !Interact.IsOpen("InputNumeric");
+            && !CounterVisit.AnyOpen(CounterVisit.Vendor) && !Interact.IsOpen("SelectYesno") && HeldUpBy("") == null;
         var step = move.Next(now, idle, Pristine(source, move.Item) && Total(move.Item) == 1, Stock.FreeSlots() > core.Config.Security.MinFreeSlots);
         if (step != GearMoveStep.Send) return step;
         if (EmptySlot(manager) is not { } free || Scene.Busy) return move.AfterFailure;

@@ -97,6 +97,16 @@ public sealed class CompanyPurchaseTests
         Assert.Equal(GearMoveStep.Stop, move.Check(2100, true, true, 1));
     }
 
+    [Theory]
+    [InlineData("ArmouryBoard", "Close your Armoury Chest so Bronze Alembic can be moved into your bags")]
+    [InlineData("InventoryBuddy", "Close your chocobo saddlebag so Bronze Alembic can be moved into your bags")]
+    [InlineData("ContextMenu", "Close the item menu so Bronze Alembic can be moved into your bags")]
+    [InlineData("InventoryContext", "Close the item menu so Bronze Alembic can be moved into your bags")]
+    [InlineData("InputNumeric", "Close the number window so Bronze Alembic can be moved into your bags")]
+    [InlineData("Inventory", null)]
+    public void The_window_that_holds_the_move_up_is_named(string open, string? status)
+        => Assert.Equal(status, CompanyGearMove.HeldUpBy(window => window == open, "Bronze Alembic"));
+
     [Fact]
     public void Dispatch_once_then_wait_for_both_sides_of_the_move_in_either_order()
     {

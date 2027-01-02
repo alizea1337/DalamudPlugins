@@ -1,5 +1,7 @@
+using System;
 using System.Numerics;
 using Provenance.Core.Logic.Run;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.GrandCompany.Logic;
 
@@ -58,6 +60,13 @@ internal sealed class CompanyGearMove(uint item, ArmourySlot source, long receiv
         if (!safeSource || !room) return AfterFailure;
         return idle ? GearMoveStep.Send : GearMoveStep.Wait;
     }
+
+    /// <summary>The player's own window a move waits for, as the status says it. Null: none is open.</summary>
+    public static string? HeldUpBy(Func<string, bool> open, string piece)
+        => open("ArmouryBoard") ? L($"Close your Armoury Chest so {piece} can be moved into your bags")
+            : open("InventoryBuddy") ? L($"Close your chocobo saddlebag so {piece} can be moved into your bags")
+            : open("ContextMenu") || open("InventoryContext") ? L($"Close the item menu so {piece} can be moved into your bags")
+            : open("InputNumeric") ? L($"Close the number window so {piece} can be moved into your bags") : null;
 
     public void Sent(long now)
     {
