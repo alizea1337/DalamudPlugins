@@ -2464,12 +2464,16 @@ internal sealed unsafe partial class Travel
         if (!over && !hopOptional && GoTheUsualWay(why)) return;
         var here = Services.ClientState.TerritoryType;
         var atCrystal = crystalTrip == null || here == crystalTrip.territory;
-        var route = over || hopOptional || border.NoBorders ? null
-            : Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y), useAethernet: false,
-                starts: [new BorderStart(here, Services.Objects.LocalPlayer?.Position, 0f)], shut: border.Shut).Border;
-        // The teleport to the crystal was refused: from the zone next door the line leads straight in; further off the way there would be
-        // a walk through whole zones.
-        if (!atCrystal && route is { Lines.Count: > 1 }) route = null;
+        BorderRoute? OnFoot(List<ZoneBorder> shut)
+        {
+            var found = Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y), useAethernet: false,
+                starts: [new BorderStart(here, Services.Objects.LocalPlayer?.Position, 0f)], shut: shut).Border;
+            // The teleport to the crystal was refused: from the zone next door the line leads straight in; further off the way there would
+            // be a walk through whole zones.
+            return !atCrystal && found is { Lines.Count: > 1 } ? null : found;
+        }
+        // A line that was shut on an earlier trip is tried again only where nothing else leads there, as at the trip's start.
+        var route = over || hopOptional || border.NoBorders ? null : OnFoot(ShutBefore) ?? OnFoot(border.Shut);
         if (over || !hopOptional && route == null)
         {
             Fail(why);
