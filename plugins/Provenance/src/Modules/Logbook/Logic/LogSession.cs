@@ -1031,6 +1031,24 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
     }
 
+    private IEnumerable<LogEntry> AvailableDiscoveries(DateTimeOffset now)
+    {
+        foreach (var (candidate, rank) in ready.UnorderedItems)
+            if (rank.Section != EarlyTrip || rank.Window <= now) yield return candidate;
+
+        // A missing slot may finish its retry delay while we gather another item at this node.
+        // It skipped inspection during the survey. Check it now, then the worker checks the live slot.
+        if (later.Count == 0) yield break;
+        foreach (var (candidate, opens) in landEntries)
+        {
+            if (candidate == Current || opens is not { } at || at > now
+                || !later.TryGetValue(candidate, out var retry) || retry.At != at || worker.Recorded(candidate) != false) continue;
+            var trip = worker.Inspect(candidate, now);
+            if (trip.Blocked == null && !(trip.OpensAt > now || trip.RetryAt > now || trip.ClosesAt <= now))
+                yield return candidate;
+        }
+    }
+
     private void Work(DateTimeOffset now, bool saleDue)
     {
         if (batcher != null) { WorkBatch(batcher, now, saleDue); return; }
@@ -1039,9 +1057,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         // A stun or an interruption during defence can hide the log after it has already credited the kill.
         if (!confirmedKill && (!workerStopping || worker.TrackKillCredit) && worker.Recorded(entry) == true)
         {
-            if (worker is IGatheringLogWorker gathering && !saleDue && ready.Count != 0 && CanContinueVisit()
-                && gathering.ContinueAtNode(ready.UnorderedItems
-                    .Where(r => r.Priority.Section != EarlyTrip || r.Priority.Window <= now).Select(r => r.Element)) is { } next)
+            if (worker is IGatheringLogWorker gathering && !saleDue && (ready.Count != 0 || later.Count != 0) && CanContinueVisit()
+                && gathering.ContinueAtNode(AvailableDiscoveries(now)) is { } next)
             {
                 Credit(entry);
                 ready.Remove(next, out _, out _);

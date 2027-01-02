@@ -192,6 +192,31 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
+    public void A_retry_becoming_due_during_the_visit_can_use_a_spare_swing_after_credit()
+    {
+        var worker = new GatheringWorker { InSections = true, RetryDelay = TimeSpan.FromSeconds(30) };
+        worker.Routes[Orange.Id] = worker.Routes[Bamboo.Id] = new(8, ClosesAt: Seven.AddMinutes(6));
+        var run = InSections(worker, new SaleVisit { Available = false }, Orange, Bamboo);
+        Go(run, Seven);
+        NoUseNow(worker);
+        Go(run, Seven.AddSeconds(5));
+        Assert.Equal(Bamboo, run.Current);
+        worker.Offered.Add(Orange.ItemId);
+        worker.Credit[Bamboo.Id] = true;
+        Go(run, Seven.AddSeconds(36));
+        Assert.False(worker.Stopping);
+        Assert.Equal(Orange, run.Current);
+        Assert.Equal([Bamboo], run.TakeRecorded());
+        worker.Credit[Orange.Id] = true;
+        Go(run, Seven.AddSeconds(38));
+        Complete(worker);
+        Go(run, Seven.AddSeconds(40));
+        Assert.Equal([Orange], run.TakeRecorded());
+        Assert.Equal(2, worker.Starts.Count);
+        Assert.Equal(2, run.Added);
+    }
+
+    [Fact]
     public void An_unavailable_timed_site_yields_to_available_work_then_retries_on_its_own_clock()
     {
         var worker = new GatheringWorker { InSections = true, RetryDelay = TimeSpan.Zero };
