@@ -37,4 +37,10 @@ public readonly record struct LandingArea(Vector3 Centre, Vector3 Half, float Ya
     public float VerticalMargin(Vector3 world) => Half.Y - MathF.Abs(world.Y - Centre.Y);
 
     public bool Contains(Vector3 world) => HorizontalMargin(world) >= 0 && VerticalMargin(world) >= 0;
+
+    /// <summary>The feet may read this far over or under the area and still be down in it, in yalms.</summary>
+    private const float FeetSlack = 0.3f;
+
+    /// <summary>Whether a character standing there has come down in the area: what the trip and whoever asked for it both go by.</summary>
+    public bool Holds(Vector3 feet) => HorizontalMargin(feet) >= 0 && VerticalMargin(feet) >= -FeetSlack;
 }
