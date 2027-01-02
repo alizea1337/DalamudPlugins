@@ -726,7 +726,7 @@ internal sealed unsafe partial class Travel
         if (useAethernet && territory == Firmament) { StartFirmament(); return; }
         // The one reach rule (Teleporter.WayInto): a teleport, else the aethernet, else walked in across zone lines from where the trip can get to.
         var goal = new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y);
-        List<ZoneBorder> shut = [.. shutLines.Where(s => s.Character == Nav.NavigationExperience.Character).Select(s => s.Line)];
+        var shut = ShutBefore;
         var (way, borderRoute) = Teleporter.WayInto(territory, goal, useAethernet, fromHere: true, borders: !border.NoBorders, shut: shut);
         // Nothing but a line that was shut before: tried again, as the story may have opened it since.
         if (way == ReachWay.None && shut.Count > 0) (way, borderRoute) = Teleporter.WayInto(territory, goal, useAethernet, fromHere: true, borders: !border.NoBorders);
@@ -791,6 +791,8 @@ internal sealed unsafe partial class Travel
 
     /// <summary>Zone lines that didn't take the character across (by character): later trips go round them from the start where they can.</summary>
     private static readonly HashSet<(ulong Character, ZoneBorder Line)> shutLines = [];
+    /// <summary>This character's <see cref="shutLines"/>, those of the trip under way among them.</summary>
+    private static List<ZoneBorder> ShutBefore => [.. shutLines.Where(s => s.Character == Nav.NavigationExperience.Character).Select(s => s.Line)];
 
     /// <summary>Stops a trip took as the quicker way into their zone and didn't get through (by character): left out from then on, as each try costs a teleport.</summary>
     private static readonly HashSet<(ulong Character, uint Shard)> shutStops = [];
@@ -837,7 +839,10 @@ internal sealed unsafe partial class Travel
     private bool GoRoundShutLine()
     {
         if (border.Shut.Count > 1 || border.PaidInZone) return false;
-        var (way, route) = Teleporter.WayInto(territory, new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y), border.MayHop, fromHere: true, shut: border.Shut);
+        var goal = new Vector3(approx.X, approxHeight.Value ?? 0, approx.Y);
+        var (way, route) = Teleporter.WayInto(territory, goal, border.MayHop, fromHere: true, shut: ShutBefore);
+        // Nothing but a line that was shut on an earlier trip: tried again, as the trip's start does.
+        if (way == ReachWay.None) (way, route) = Teleporter.WayInto(territory, goal, border.MayHop, fromHere: true, shut: border.Shut);
         Note($"{what}: the area didn't change at the zone line into zone {border.Shut[0].To}; without it: {way}");
         switch (way)
         {
