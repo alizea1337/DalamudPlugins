@@ -48,6 +48,62 @@ public partial class LogbookSessionTests
     private static readonly LogEntry Bamboo = new(283, 5365, 17, 50, "Bamboo Stick");
     private static readonly DateTimeOffset Seven = DateTimeOffset.UnixEpoch.AddSeconds(7 * Eorzea.RealSecondsPerHour);
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void A_confirmed_discovery_always_reports_its_own_section_once(bool timed, bool pause)
+    {
+        var worker = new GatheringWorker { InSections = true };
+        worker.Routes[Orange.Id] = new(8, ClosesAt: timed ? Seven.AddMinutes(6) : null, Land: new(31026, true, true));
+        var seller = new SaleVisit();
+        var run = InSections(worker, seller, Orange);
+        Go(run, Seven);
+        Assert.Equal(Orange, run.Current);
+        worker.Finished = true;
+        if (pause)
+        {
+            Go(run, Seven.AddSeconds(2));
+            run.Pause(Seven.AddSeconds(3));
+            Assert.True(run.Paused);
+            Assert.Empty(run.TakeNotes());
+            Assert.Equal(0, seller.Visits);
+            run.Resume(Seven.AddSeconds(4));
+        }
+        worker.Credit[Orange.Id] = true;
+        Go(run, Seven.AddSeconds(5));
+        Assert.Single(worker.Starts);
+        Assert.Equal(1, run.Added);
+        Assert.Equal([Orange], run.TakeRecorded());
+        Assert.Equal(["Levels 41 to 50 are done for now."], run.TakeNotes());
+        Assert.Equal(1, seller.Visits);
+        EndVisit(seller);
+        Go(run, Seven.AddSeconds(6));
+        Assert.Empty(run.TakeNotes());
+        Assert.False(run.Active);
+    }
+
+    [Fact]
+    public void A_short_detour_does_not_trigger_a_sale_before_the_ordinary_route()
+    {
+        var worker = new GatheringWorker { InSections = true };
+        worker.Routes[Orange.Id] = new(8, ClosesAt: Seven.AddMinutes(5), Land: new(31026, true, true));
+        worker.Routes[Near.Id] = new(8, Land: new(10, true, true));
+        var seller = new SaleVisit();
+        var run = InSections(worker, seller, Orange, Near);
+        Go(run, Seven);
+        Assert.Equal(Orange, run.Current);
+        Complete(worker);
+        Go(run, Seven.AddSeconds(6));
+        Assert.Equal(Near, run.Current);
+        Assert.Empty(run.TakeNotes());
+        Assert.Equal(0, seller.Visits);
+        Complete(worker);
+        Go(run, Seven.AddSeconds(12));
+        Assert.Equal(["Levels 1 to 10 are done for now.", "Levels 41 to 50 are done for now."], run.TakeNotes());
+        Assert.Equal(1, seller.Visits);
+    }
+
     [Fact]
     public void Gathering_finishes_local_discoveries_across_levels_without_selling_or_reporting_early()
     {

@@ -1139,8 +1139,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         foreach (var entry in unshown.Where(e => worker.Recorded(e) == true).ToList())
         {
             unshown.Remove(entry);
-            Added++;
-            recorded.Add(entry);
+            Credit(entry);
         }
         if (now >= recordsBy) unshown.Clear();
         if (unshown.Count == 0) return false;
@@ -1169,8 +1168,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (worker is IGatheringLogWorker)
         {
             var section = LogSection.Of(entry.Level);
-            // A lower level may first succeed on a retry after the higher ones were reported.
-            if (section <= begun && creditedSections.Add(section)) gatheredSections.Add(section);
+            // Report confirmed levels once. A timed detour does not move the ordinary route's sale boundary.
+            if (creditedSections.Add(section)) gatheredSections.Add(section);
         }
         Added++;
         recorded.Add(entry);

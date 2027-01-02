@@ -107,7 +107,7 @@ internal interface IGatheringLogWorker : ILogWorker
     /// <summary>Zero when the site already has a retry time, a short delay for one missing slot, otherwise the usual rest.</summary>
     TimeSpan? RetryDelay { get; }
     /// <summary>A sibling point may also offer a second discovery. Only the live node can confirm its slot.</summary>
-    void BeginVisit(LogEntry entry, int startingGil, uint preferredPoint) => Begin(entry, startingGil);
+    void BeginVisit(LogEntry entry, int startingGil, uint preferredPoint);
     /// <summary>After a confirmed discovery, take another eligible entry at this same open window, if possible.</summary>
     LogEntry? ContinueAtNode(IEnumerable<LogEntry> candidates);
     /// <summary>Only set while idle at an empty timed spawn, with no interaction under way.</summary>
