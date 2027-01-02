@@ -1745,6 +1745,13 @@ internal sealed unsafe partial class Travel
         // (getting off here, coming down on a floor nearby) would put the character on it, only on the ground beside it.
         if ((landOnGoal || landIn != null) && walkingTo != null && !Navigator.Busy && Services.Condition[ConditionFlag.InFlight])
         {
+            // The player took over on the way: their stop, not a landing that failed (the caller would try another way there).
+            if (Navigator.Failure is { ByPlayer: true } mine)
+            {
+                StoppedByPlayer = true;
+                Fail(L($"Stopped by you: {mine.Text}"));
+                return;
+            }
             FailToReach(Navigator.Failure?.Text ?? L($"Couldn't land on the spot for {what}."));
             return;
         }
