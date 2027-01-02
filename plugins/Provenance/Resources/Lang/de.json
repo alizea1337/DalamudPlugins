@@ -5133,7 +5133,7 @@
  "The climb to {0} lost a moment (the game was busy or loading), so it stopped.": "Der Aufstieg zu {0} hat einen Moment verpasst (das Spiel war beschäftigt oder hat geladen), darum wurde er beendet.",
  "Provenance couldn't move the character, so the climb to {0} stopped.": "Provenance konnte deinen Charakter nicht bewegen, darum wurde der Aufstieg zu {0} beendet.",
  "Turn on using the emote at the vista first.": "Schalte zuerst „Emote am Aussichtspunkt ausführen“ ein.",
- "No vista is ready now or opens within the trip limit.": "Kein Aussichtspunkt ist jetzt bereit oder öffnet innerhalb des Zeitlimits.",
+ "No vista the tour can visit is ready now or opens within the trip limit.": "Kein Aussichtspunkt, den der Rundgang besuchen kann, ist jetzt bereit oder öffnet innerhalb des Zeitlimits.",
  "Tour: on the way to {0}": "Rundgang: auf dem Weg zu {0}",
  "Tour: choosing the next vista": "Rundgang: nächster Aussichtspunkt wird gewählt",
  "The sightseeing tour is over: {0} recorded, {1} skipped.": "Der Rundgang ist vorbei: {0} eingetragen, {1} übersprungen.",

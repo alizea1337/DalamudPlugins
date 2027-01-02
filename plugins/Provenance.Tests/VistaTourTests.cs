@@ -66,6 +66,17 @@ public class VistaTourTests
     }
 
     [Fact]
+    public void With_only_a_ready_puzzle_left_it_is_named_and_not_said_that_no_vista_is_ready()
+    {
+        const string nothing = "No vista the tour can visit is ready now or opens within the trip limit.";
+        var entries = new[] { Entry(1, VistaState.Ready), Entry(2, VistaState.Recorded) };
+
+        Assert.Null(Pick(entries, leftToPlayer: id => id == 1));
+        Assert.Equal(nothing + " This vista sits at the top of a jump puzzle, so it's left to you: Vista 1.", VistaTour.Nothing(entries, id => id == 1));
+        Assert.Equal(nothing, VistaTour.Nothing(entries, _ => false));
+    }
+
+    [Fact]
     public void Ties_go_by_area_then_log_order()
     {
         var entries = new[] { Entry(9, VistaState.Ready, territory: 300), Entry(4, VistaState.Ready, territory: 300), Entry(7, VistaState.Ready, territory: 200) };

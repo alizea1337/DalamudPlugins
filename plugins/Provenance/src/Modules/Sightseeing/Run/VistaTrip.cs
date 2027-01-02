@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core;
@@ -210,7 +211,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         if (NextOfTour() is not { } entry)
         {
             tour = null;
-            return WithPuzzles(L("No vista is ready now or opens within the trip limit."));
+            return NothingForTour(journal.Fresh());
         }
         log.Clear();
         Begin(entry);
@@ -228,15 +229,11 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
 
     private bool LeftToPlayer(uint id) => JumpRoutes.NeedsPuzzle(id) && (!Climbs || JumpRoutes.For(id) == null);
 
-    /// <summary>What a tour has to say at its end, with the jump puzzles it left out by name.</summary>
-    private string WithPuzzles(string text)
-    {
-        if (journal.Fresh() is not { } book || VistaTour.LeftOut(book.Entries, LeftToPlayer) is not { Count: > 0 } puzzles) return text;
-        var names = string.Join(", ", puzzles);
-        return text + " " + (puzzles.Count == 1
-            ? L($"This vista sits at the top of a jump puzzle, so it's left to you: {names}.")
-            : L($"These vistas sit at the top of jump puzzles, so they're left to you: {names}."));
-    }
+    /// <summary>How many vistas a tour started now would go to, from the given read of the log.</summary>
+    public int ForTour(VistaSnapshot book) => Ordered(book, new HashSet<uint>()).Count();
+
+    /// <summary>Why a tour has nothing to set out for (<see cref="VistaTour.Nothing"/>).</summary>
+    public string NothingForTour(VistaSnapshot? book) => VistaTour.Nothing(book?.Entries ?? [], LeftToPlayer);
 
     /// <summary>The vista under way, or null.</summary>
     public Vista? Target => target;
@@ -246,7 +243,10 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
 
     /// <summary>The vistas a tour would go to next, after the one under way, from the given read of the log.</summary>
     public IEnumerable<VistaEntry> TourAhead(VistaSnapshot book)
-        => tour == null ? [] : VistaTour.Order(book.Entries, book.Now, core.Config.Security.MaxRunMinutes, Services.ClientState.TerritoryType, tour, LeftToPlayer);
+        => tour == null ? [] : Ordered(book, tour);
+
+    private IEnumerable<VistaEntry> Ordered(VistaSnapshot book, IReadOnlySet<uint> tried)
+        => VistaTour.Order(book.Entries, book.Now, core.Config.Security.MaxRunMinutes, Services.ClientState.TerritoryType, tried, LeftToPlayer);
 
     // A class still to put back (the worn one differs from the last unlock quest's start, or it's being put back) blocks every
     // start here (an unlock quest, a vista, a tour): the restore finishes first.
@@ -804,7 +804,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             return;
         }
         var summary = L($"The sightseeing tour is over: {tourRecorded} recorded, {tourSkipped} skipped.");
-        Stop(blocked == null ? WithPuzzles(summary) : summary + " " + blocked, blocked != null);
+        Stop(blocked == null ? VistaTour.WithPuzzles(summary, journal.Fresh()?.Entries ?? [], LeftToPlayer) : summary + " " + blocked, blocked != null);
         if (blocked == null) Echo.Print(Status);
     }
 

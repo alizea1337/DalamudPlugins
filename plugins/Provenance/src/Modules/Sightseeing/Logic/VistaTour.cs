@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Modules.Sightseeing.Logic;
 
@@ -32,4 +33,21 @@ internal static class VistaTour
     public static IReadOnlyList<string> LeftOut(IReadOnlyList<VistaEntry> entries, Func<uint, bool> leftToPlayer)
         => entries.Where(e => e.State is VistaState.Ready or VistaState.Later or VistaState.NoForecast && leftToPlayer(e.Spot.Id))
             .Select(e => e.Spot.Name).ToList();
+
+    /// <summary>What a tour says at its end, with the jump puzzles it left out by name.</summary>
+    public static string WithPuzzles(string text, IReadOnlyList<VistaEntry> entries, Func<uint, bool> leftToPlayer)
+    {
+        if (LeftOut(entries, leftToPlayer) is not { Count: > 0 } puzzles) return text;
+        var names = string.Join(", ", puzzles);
+        return text + " " + (puzzles.Count == 1
+            ? L($"This vista sits at the top of a jump puzzle, so it's left to you: {names}.")
+            : L($"These vistas sit at the top of jump puzzles, so they're left to you: {names}."));
+    }
+
+    /// <summary>
+    /// What is said when a tour has nothing to set out for. A puzzle left to the player can be ready all the same, so it never says that
+    /// no vista is.
+    /// </summary>
+    public static string Nothing(IReadOnlyList<VistaEntry> entries, Func<uint, bool> leftToPlayer)
+        => WithPuzzles(L("No vista the tour can visit is ready now or opens within the trip limit."), entries, leftToPlayer);
 }
