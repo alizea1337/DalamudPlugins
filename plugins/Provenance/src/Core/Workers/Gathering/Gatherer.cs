@@ -77,6 +77,10 @@ internal sealed unsafe class Gatherer
     private GatheringOffer? offered;
     private (GatheringOffer Offer, uint Item)? extra;
     public bool VisitEnded { get; private set; }
+    /// <summary>The last swing of a node that opens once was made since <see cref="Begin"/>, and the node has closed.</summary>
+    public bool UsedUp { get; private set; }
+    /// <summary>The visit failed because the item's slot never showed in the open window.</summary>
+    public bool SlotMissing { get; private set; }
     /// <summary>Targets gathered at an area of their own (quest-only nodes), by item.</summary>
     private Dictionary<uint, GatherArea> areas = new();
     /// <summary>The area of the node chosen, when it's one of those (null for nodes the node data knows).</summary>
@@ -197,7 +201,8 @@ internal sealed unsafe class Gatherer
     /// <summary>A pinned visit is at rest with no node in sight or interaction under way.</summary>
     public bool WaitingAtEmptySite => visit != null && area == null && step == Step.Travel && travel.Current == Travel.State.Arrived
         && node is { Timed: true } timed && ObjectsReady(timed.TerritoryId) && !NodeUnderWay && !NodeWindowOpen
-        && (visit.OpensAt > GameState.ScheduleNow || timedLanding?.CanYield(DateTime.UtcNow) == true)
+        && TimedLanding.MayLeave(AirCheck.WindowAge(timed.Mask, GameState.ScheduleNow), timedLanding?.LandedFor(DateTime.UtcNow),
+            otherSpotsLeft: spotSearch.Remaining(SearchSpots(current!.Value.ItemId, timed), null).Any(s => s.Key != spot.Key), timed.OncePerWindow)
         && LiveNode(includeSkipped: true) == null;
     public bool Running => step is not (Step.Idle or Step.Paused);
     public bool OnNode => Services.Condition[ConditionFlag.Gathering];
@@ -215,7 +220,7 @@ internal sealed unsafe class Gatherer
     {
         if (!lastClick.Watching || ClickedItem == 0) return;
         lastClick = lastClick.Observe(Services.Condition[ConditionFlag.ExecutingGatheringAction],
-            OnNode ? GatheringWindow.Open()?.Integrity : null);
+            OnNode ? GatheringWindow.Open()?.Integrity : null, DateTime.UtcNow);
     }
 
     // The notebook can credit a completed swing after its output claim has ended.
@@ -312,7 +317,7 @@ internal sealed unsafe class Gatherer
         this.visit = visit;
         offered = null;
         extra = null;
-        VisitEnded = false;
+        VisitEnded = UsedUp = SlotMissing = false;
         lastClick = default;
         targets = gatherTargets.Where(t => t.Supply != Supply.Fish).ToList();
         if (Services.Objects.LocalPlayer is { } player) TimedWindows.SetCharacter(Services.PlayerState.ContentId, player.CurrentWorld.RowId);
@@ -362,7 +367,10 @@ internal sealed unsafe class Gatherer
     private void NodeClosed()
     {
         if (lastRareSwing && rareOpenedAt is { } opened && node is { OncePerWindow: true } rare)
+        {
             TimedWindows.Harvested(rare.TerritoryId, rare.BaseId, rare.Mask, opened);
+            UsedUp = true;
+        }
         ResetRareSwing();
         wasOnNode = false;
         interaction = new();
@@ -1036,7 +1044,8 @@ internal sealed unsafe class Gatherer
         if (visit?.OpensAt is { } opens && opens > schedule)
         {
             var local = ScheduleClock.Translate(opens, schedule, DateTimeOffset.UtcNow);
-            Status = L($"Waiting for {Catalog.ItemName(current!.Value.ItemId)}. The node opens at {local?.LocalDateTime:g} local time.");
+            Status = TimedNodeWindows.IsRecheck(node.Mask, opens, schedule) ? L("Waiting to check the node again")
+                : L($"Waiting for {Catalog.ItemName(current!.Value.ItemId)}. The node opens at {local?.LocalDateTime:g} local time.");
             Wait(0.5);
             return;
         }
@@ -1696,6 +1705,7 @@ internal sealed unsafe class Gatherer
                     return;
                 case SlotAvailability.Missing:
                     // This item was missing. Another item at the same point may still be available.
+                    SlotMissing = true;
                     FailedItems = TryAgain = [CurrentItem];
                     LeaveAndFail(L($"{Catalog.ItemName(CurrentItem)} didn't appear at this gathering point."));
                     return;

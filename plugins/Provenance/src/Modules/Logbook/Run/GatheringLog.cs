@@ -36,6 +36,8 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
     private string? pendingFailure;
     /// <summary>The node groups that failed this run, by entry: another try goes to another place when there is one.</summary>
     private readonly Dictionary<uint, HashSet<uint>> failedGroups = [];
+    /// <summary>When each entry last failed in this run, on the schedule's clock.</summary>
+    private readonly Dictionary<uint, DateTimeOffset> lastFailed = [];
 
     public static CatalogPart GameData => CatalogPart.Of(GatheringBookReader.Read);
 
@@ -46,6 +48,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
     public string? Failure => Finished || NeedsReview ? pendingFailure : null;
     public bool NeedsReview { get; private set; }
     public bool InSections => true;
+    public string? DoneText => LogJobs.DoneText(core.Config.LogbookGatheringJobs);
     public string? TakeRepairProblem() => gatherer.TakeRepairProblem();
     public bool WindowClosed { get; private set; }
     public bool TryLater { get; private set; }
@@ -93,6 +96,21 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
 
     public (uint Territory, uint Group)? WaitingAt => !stopping && site.Timed && LogbookCharacter.Ready
         && !Scene.Busy && gatherer.WaitingAtEmptySite ? (site.Territory, site.BaseId) : null;
+
+    public TimeSpan OpeningLeft
+    {
+        get
+        {
+            var now = GameState.ScheduleNow;
+            return TimedNodeWindows.Closes(site.Mask, now) - now;
+        }
+    }
+
+    public bool Rechecking(LogEntry entry)
+    {
+        var at = GameState.ScheduleNow;
+        return survey?.Inspect(entry, at) is { Site: { } point, Opportunity.OpensAt: { } opens } && TimedNodeWindows.IsRecheck(point.Mask, opens, at);
+    }
 
     public void DeferVisit()
     {
@@ -207,7 +225,10 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         {
             pendingFailure = why;
             var retryable = gatherer.TryAgain.Count > 0;
-            var retry = site.AfterFailure(retryable, gatherer.TimedWindows, GameState.ScheduleNow);
+            var failedAt = GameState.ScheduleNow;
+            var retry = site.AfterFailure(retryable, gatherer.SlotMissing, lastFailed.TryGetValue(current.Id, out var last) ? last : null,
+                gatherer.TimedWindows, failedAt);
+            lastFailed[current.Id] = failedAt;
             RetryDelay = retry.Delay;
             if (retry.AvoidGroup) Failed(current.Id, site.BaseId);
             // Another place to gather it that hasn't been tried is worth another go, whatever was wrong with this one.
@@ -216,9 +237,17 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
             RequestStop();
         }
         else if (gatherer.VisitEnded) { WindowClosed = true; RequestStop(); }
-        else if (gatherer.Waiting && site.Timed &&
-            gatherer.TimedWindows.Wait(site.Territory, site.BaseId, site.Mask, GameState.ScheduleNow) != TimeSpan.Zero)
-        { WindowClosed = true; RequestStop(); }
+        else if (gatherer.Waiting && site.Timed
+            && site.AfterVisit(gatherer.UsedUp, gatherer.TimedWindows, GameState.ScheduleNow) is { Over: true } end)
+        {
+            WindowClosed = true;
+            if (end.Tried)
+            {
+                pendingFailure = L("The gathering point was used up without a new log entry.");
+                TryLater = true; // after the usual rest: another source can be open now, but GP is short and others want a turn
+            }
+            RequestStop();
+        }
     }
 
     private void Failed(uint entry, uint group)
@@ -262,5 +291,6 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         Cancel();
         survey = null;
         failedGroups.Clear();
+        lastFailed.Clear();
     }
 }

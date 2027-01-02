@@ -79,10 +79,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private readonly LogNodeRest nodeRest = new();
     /// <summary>Entries of a log without batches to try again later (<see cref="ILogWorker.TryLater"/>): when, and how often they were tried.</summary>
     private readonly Dictionary<LogEntry, (DateTimeOffset At, int Times)> later = [];
-    // After a detour, let this group check its other spawn spots on the next visit.
-    // A discovery somewhere else must not send it away again at the same first empty spot.
-    private readonly HashSet<(uint Territory, uint Group)> yieldedSites = [];
-    private DateTimeOffset? finishSearchFrom;
+    // A group is left for other work once in each opening. Until that opening is over, every further visit finishes its search,
+    // or two groups without a node could send the character back and forth and never count a try.
+    private readonly Dictionary<(uint Territory, uint Group), DateTimeOffset> yieldedSites = [];
     private readonly List<(LogEntry Entry, DateTimeOffset? Opens)> landEntries = [];
     private int nextAlternative;
     private DateTimeOffset checkAlternativesAt;
@@ -462,8 +461,6 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             workerStopping = stoppingForBags = false;
             confirmedKill = false;
             deadline = now.Add(ActionTime);
-            // Until the opening, even a return trip may give way to a point that just became available.
-            finishSearchFrom = opportunity.Site is { } site && yieldedSites.Remove(site) ? opportunity.OpensAt ?? now : null;
             // A timed detour doesn't finish the ordinary levels we passed over.
             if (rank.Section is not (OpenNode or EarlyTrip)) begun = Math.Max(begun, LogSection.Of(entry.Level));
             leftovers = worker.InSections;
@@ -481,15 +478,16 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (NextWindow is { } next && windowEntry is { } timed)
         {
             var when = next.LocalDateTime.ToString("g", Provenance.Core.Logic.Text.Loc.Culture);
+            var rests = windowIsRest || worker is IGatheringLogWorker land && land.Rechecking(timed);
             if (next >= runUntil)
             {
-                Hold(windowIsRest ? L($"The next try for {timed.Name} would come after your run time limit.")
+                Hold(rests ? L($"The next try for {timed.Name} would come after your run time limit.")
                     : L($"The next window for {timed.Name} opens at {when} local time, beyond your run time limit."));
                 return;
             }
             phase = Phase.Wait;
             checkWindowsAt = now.AddSeconds(30);
-            Status = windowIsRest ? L($"Couldn't get {timed.Name} for now. Trying again at {when} local time.")
+            Status = rests ? L($"Couldn't get {timed.Name} for now. Trying again at {when} local time.")
                 : L($"Waiting for {timed.Name}. The next window opens at {when} local time.");
             return;
         }
@@ -1008,9 +1006,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void CheckOtherWindows(IGatheringLogWorker land, LogEntry current, DateTimeOffset now)
     {
-        if (landEntries.Count < 2 || now < checkAlternativesAt || now >= finishSearchFrom) return;
+        if (landEntries.Count < 2 || now < checkAlternativesAt) return;
         checkAlternativesAt = now.AddSeconds(1);
-        if (land.WaitingAt is not { } here || yieldedSites.Contains(here)) return;
+        if (land.WaitingAt is not { } here || now < yieldedSites.GetValueOrDefault(here)) return;
         // The survey predates travel. Recheck a slice, including ordinary entries and retries now due.
         // Another item at the same empty spawn is not another destination.
         var start = Stopwatch.GetTimestamp();
@@ -1025,7 +1023,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             var trip = land.Inspect(entry, now);
             if (trip.Site == null || trip.Site == here || trip.Blocked != null || trip.OpensAt > now
                 || trip.RetryAt > now || trip.ArrivesAt >= endsAt || trip.ClosesAt <= now) continue;
-            yieldedSites.Add(here);
+            yieldedSites[here] = now + land.OpeningLeft;
             land.DeferVisit();
             return;
         }

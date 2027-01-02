@@ -14,13 +14,24 @@ internal readonly record struct GatheringSite(uint BaseId, uint Territory, Vecto
     public double RankCost(uint currentJob, bool otherSites)
         => TravelSeconds + (otherSites ? 10 : 0) + (JobId == currentJob ? 0 : 5);
 
-    // A site-wide delay already protects its whole group. Only a missing slot needs an item delay.
-    public (TimeSpan? Delay, bool AvoidGroup) AfterFailure(bool retryable, TimedNodeWindows windows, DateTimeOffset now)
+    // A slot that hadn't loaded deserves a second look soon. Everything else, and any further failure in the same opening, takes the
+    // usual rest (no delay given here) and a long opening's whole remainder, so that the three tries reach later openings.
+    // A site-wide rest already keeps everyone away from the group: it isn't held against this entry as well.
+    public (TimeSpan? Delay, bool AvoidGroup) AfterFailure(bool retryable, bool missingSlot, DateTimeOffset? lastFailed, TimedNodeWindows windows, DateTimeOffset now)
     {
         if (!Timed || !retryable) return (null, true);
-        return windows.DeferredUntil(Territory, BaseId, Mask) > now
-            ? (TimeSpan.Zero, false) : (TimedNodeWindows.RecheckAfter, true);
+        var avoid = !(windows.DeferredUntil(Territory, BaseId, Mask) > now);
+        var open = AirCheck.WindowAge(Mask, now); // null without a window: the whole run is one opening
+        var again = lastFailed is { } last && !(last < now - open);
+        if (!again) return (missingSlot ? TimedNodeWindows.RecheckAfter : null, avoid);
+        TimeSpan? left = open == null ? null : TimedNodeWindows.Closes(Mask, now) - now;
+        return (left > LogSession.TryLaterAfter ? left : null, avoid);
     }
+
+    // Using the node up without the entry counts as a try, or an unlucky entry would come round at every opening for ever.
+    // A window that closed first costs nothing. The last swing can outlast the window.
+    public (bool Over, bool Tried) AfterVisit(bool usedUp, TimedNodeWindows windows, DateTimeOffset now)
+        => (usedUp || windows.Wait(Territory, BaseId, Mask, now) != TimeSpan.Zero, usedUp);
 }
 
 internal readonly record struct GatheringWindow(GatheringSite Site, DateTimeOffset? OpensAt, DateTimeOffset? ClosesAt = null)

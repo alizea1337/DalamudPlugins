@@ -12,21 +12,31 @@ internal sealed record GatherSlot(int Index, uint ItemId, int Yield, int BoonCha
 
 internal readonly record struct GatheringClick(uint Item, DateTime Until, int? Integrity = null)
 {
+    // The bags can show the yield a moment after the window shows the end of the swing. Shorter than a swing by hand takes to yield.
+    private static readonly TimeSpan Settling = TimeSpan.FromMilliseconds(900);
     private bool Executing { get; init; }
-    private bool Resolved { get; init; }
-    public bool Watching => Integrity.HasValue && !Resolved;
+    private DateTime? Resolved { get; init; }
+    private bool Over { get; init; }
+    public bool Watching => Integrity.HasValue && !Over;
 
     // A miss consumes an attempt too. Never renew the claim when a later swing starts
     // or if a previously unreadable window reappears with the same number of attempts.
-    public GatheringClick Observe(bool executing, int? remaining) => !Watching ? this : this with
+    public GatheringClick Observe(bool executing, int? remaining, DateTime now)
     {
-        Executing = executing,
-        Resolved = remaining != Integrity || (Executing && !executing),
-    };
+        if (!Watching) return this;
+        var anotherSwing = (Resolved != null && executing && !Executing) || (remaining is { } left && left != Integrity && left != Integrity - 1);
+        return this with
+        {
+            Executing = executing,
+            Resolved = Resolved ?? (remaining != Integrity || (Executing && !executing) ? now : null),
+            Over = anotherSwing || now - Resolved >= Settling,
+        };
+    }
 
     // The old swing still gates the next click, but selecting a different item ends its claim on drops.
     public uint OwnedItem(DateTime now, bool ownsNode, uint? followUp)
-        => ownsNode && !Resolved && (Integrity is null or > 0) && now <= Until && (followUp == null || followUp == Item) ? Item : 0;
+        => ownsNode && !Over && !(now - Resolved >= Settling) && (Integrity is null or > 0) && now <= Until
+            && (followUp == null || followUp == Item) ? Item : 0;
 }
 
 /// <summary>Other discoveries seen at the last swing. Keep item IDs only, never a window or slot index.</summary>

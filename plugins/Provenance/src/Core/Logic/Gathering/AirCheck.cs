@@ -13,9 +13,18 @@ internal sealed class TimedLanding(Vector3 spot, DateTime started)
     private DateTime last;
     private uint load;
 
-    // Let the log check alternatives during the dwell. Once it ends the search may have
-    // moved on to the next spot, resetting the landing before the log's next poll.
-    public bool CanYield(DateTime now) => now - started >= AirCheck.Settle;
+    public TimeSpan LandedFor(DateTime now) => now - started;
+
+    /// <summary>
+    /// Whether other work may take over while no node is in sight. Before the opening that misses nothing. After it the node can still be
+    /// due to show, or stand at a spot of this round not looked at yet. A group that opens once (unspoiled, legendary) isn't left then:
+    /// its visit ends by itself two seconds later, at the last spot, and leaving sooner would lose that result and cost another trip.
+    /// </summary>
+    /// <param name="windowAge">As for <see cref="AirCheck.Observe"/>: zero while closed, null without a window.</param>
+    /// <param name="landedFor">Null while the visit still waits to look.</param>
+    public static bool MayLeave(TimeSpan? windowAge, TimeSpan? landedFor, bool otherSpotsLeft, bool opensOnce)
+        => windowAge == TimeSpan.Zero
+            || !opensOnce && !otherSpotsLeft && landedFor >= AirCheck.Settle && !(windowAge < AirCheck.SpawnGrace);
 
     public SpotArrival Observe(DateTime now, uint sequence, Vector3 position, bool ready, bool visible, TimeSpan? windowAge)
     {

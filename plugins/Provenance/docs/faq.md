@@ -629,10 +629,16 @@ space before continuing. Hidden items and collectables need their own visit.
 
 ### What if a timed gathering point is missing?
 
-Logbook can leave an empty spot for another available point and come back later. If an ordinary
-item is missing from a timed point's gathering window, Logbook gives it three seconds to load. It can try that
-entry again after 30 seconds and work on others in the meantime. A used-up point waits for its next
-opening. If three attempts fail, Logbook keeps the reason for you to check.
+Logbook can leave for other available work while the point is still closed, once for each opening, and
+come back later. Once the point is open, it looks at every known spot before it moves on. If an
+ordinary item is missing from a timed point's gathering window, Logbook gives it three seconds to
+load. It then goes to another source of the item if there is one, even if that source opens later.
+Otherwise it tries again after 30 seconds, once in each opening. After any other failed attempt it
+waits at least ten minutes. It works on other entries in the meantime.
+
+A used-up unspoiled or legendary point waits for its next opening. Using one up without getting the
+item counts as an attempt. After three failed attempts Logbook leaves the entry out until you resume
+and keeps the reason for you to check.
 
 ### How do I work on the Hunting Log?
 

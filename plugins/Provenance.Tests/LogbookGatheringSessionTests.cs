@@ -28,6 +28,9 @@ public partial class LogbookSessionTests
             Yielded++;
             WindowClosed = Finished = true;
         }
+        public TimeSpan OpeningLeft { get; set; } = TimeSpan.FromMinutes(6);
+        public bool Resting;
+        public bool Rechecking(LogEntry entry) => Resting;
         public readonly HashSet<uint> Offered = [];
         public int Checks;
         public LogEntry? ContinueAtNode(IEnumerable<LogEntry> candidates)
@@ -134,20 +137,27 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
-    public void A_pending_site_retry_and_a_missing_item_have_separate_cooldowns()
+    public void Only_the_first_missing_slot_of_an_opening_gets_a_second_look_in_it()
     {
         var windows = new TimedNodeWindows();
         var site = new GatheringSite(232, 139, default, 8, true, 0x380, 17);
-        var item = site.AfterFailure(true, windows, Seven);
-        Assert.Equal(TimeSpan.FromSeconds(30), item.Delay);
-        Assert.True(item.AvoidGroup);
+        var at = Seven.AddSeconds(60);
+        Assert.Equal((TimedNodeWindows.RecheckAfter, true), site.AfterFailure(true, missingSlot: true, null, windows, at));
+        Assert.Equal((TimedNodeWindows.RecheckAfter, true), site.AfterFailure(true, missingSlot: true, at - Day, windows, at));
+        Assert.Equal((null, true), site.AfterFailure(true, missingSlot: true, Seven.AddSeconds(5), windows, at));
+        Assert.Equal((null, true), site.AfterFailure(true, missingSlot: false, null, windows, at));
 
-        windows.RetryUnconfirmed(139, 232, site.Mask, Seven);
-        var group = site.AfterFailure(true, windows, Seven.AddSeconds(1));
-        Assert.Equal(TimeSpan.Zero, group.Delay);
-        Assert.False(group.AvoidGroup);
-        Assert.Equal(item, site.AfterFailure(true, windows, Seven.AddSeconds(30)));
-        Assert.Equal(item, (site with { Territory = 140 }).AfterFailure(true, windows, Seven));
+        // Four hours are longer than the usual rest. The next try still belongs to the next opening.
+        var fourHours = site with { Mask = 0x780 };
+        Assert.Equal((TimeSpan.FromSeconds(640), true), fourHours.AfterFailure(true, missingSlot: true, Seven.AddSeconds(5), windows, at));
+        Assert.Equal((null, true), fourHours.AfterFailure(true, missingSlot: false, null, windows, at));
+        // Without a window there is nothing to wait for.
+        Assert.Equal((null, true), (site with { Mask = Eorzea.AllHours }).AfterFailure(true, missingSlot: true, Seven.AddSeconds(5), windows, at));
+
+        // A resting group is out for everyone already, so it isn't held against this entry.
+        windows.RetryUnconfirmed(139, 232, site.Mask, at);
+        Assert.Equal((null, false), site.AfterFailure(true, missingSlot: false, null, windows, at));
+        Assert.Equal((null, true), (site with { Territory = 140 }).AfterFailure(true, missingSlot: false, null, windows, at));
     }
 
     [Theory]
@@ -159,7 +169,7 @@ public partial class LogbookSessionTests
         var windows = new TimedNodeWindows();
         var site = new GatheringSite(232, 139, default, 8, timed, 0x380, 17);
         windows.RetryUnconfirmed(139, 232, site.Mask, Seven);
-        var failure = site.AfterFailure(retryable, windows, Seven);
+        var failure = site.AfterFailure(retryable, missingSlot: true, null, windows, Seven);
         Assert.Null(failure.Delay);
         Assert.True(failure.AvoidGroup);
     }
@@ -168,7 +178,7 @@ public partial class LogbookSessionTests
     public void A_missing_slot_rests_only_its_own_item_then_retries_during_the_same_window()
     {
         var site = new GatheringSite(232, 139, default, 8, true, 0x380, 17);
-        var worker = new GatheringWorker { InSections = true, RetryDelay = site.AfterFailure(true, new(), Seven).Delay };
+        var worker = new GatheringWorker { InSections = true, RetryDelay = site.AfterFailure(true, missingSlot: true, null, new(), Seven).Delay };
         worker.Routes[Orange.Id] = worker.Routes[Bamboo.Id] = new(8, ClosesAt: Seven.AddMinutes(6));
         var run = InSections(worker, new SaleVisit { Available = false }, Orange, Bamboo);
         Go(run, Seven);
@@ -192,29 +202,30 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
-    public void An_unavailable_timed_site_yields_to_available_work_then_retries_on_its_own_clock()
+    public void An_unavailable_timed_site_yields_to_available_work_then_retries_at_its_later_openings()
     {
-        var worker = new GatheringWorker { InSections = true, RetryDelay = TimeSpan.Zero };
+        var worker = new GatheringWorker { InSections = true };
         worker.Routes[Orange.Id] = new(8, ClosesAt: Seven.AddMinutes(6));
         worker.Routes[Near.Id] = new(5);
         var run = InSections(worker, new SaleVisit { Available = false }, Orange, Near);
         Go(run, Seven);
         NoUseNow(worker);
-        worker.Routes[Orange.Id] = new(8, Seven.AddSeconds(35), DepartsAt: Seven.AddSeconds(27));
         Go(run, Seven.AddSeconds(5));
         Assert.Equal(Near.Id, worker.Starts[^1].Id);
         Complete(worker);
         Go(run, Seven.AddSeconds(15));
-        Assert.Equal(Seven.AddSeconds(35), run.NextWindow);
-        Go(run, Seven.AddSeconds(27));
-        Assert.Equal([Orange.Id, Near.Id, Orange.Id], worker.Starts.Select(s => s.Id));
+        Assert.Equal(Seven.AddSeconds(5) + LogSession.TryLaterAfter, run.NextWindow);
 
-        for (var attempt = 2; attempt <= LogSession.TryLaterTimes; ++attempt)
+        for (var opening = 1; opening < LogSession.TryLaterTimes; opening++)
         {
+            var opens = Seven + Day * opening;
+            worker.Routes[Orange.Id] = new(8, opens, DepartsAt: opens.AddSeconds(-8));
+            Go(run, opens.AddMinutes(-30));
+            Assert.Equal(opens, run.NextWindow);
+            Go(run, opens.AddSeconds(-8));
+            Assert.Equal(Orange, run.Current);
             NoUseNow(worker);
-            worker.Routes[Orange.Id] = new(8, Seven.AddSeconds(35 * attempt), DepartsAt: Seven.AddSeconds(35 * attempt - 8));
-            Go(run, Seven.AddSeconds(35 * (attempt - 1)));
-            Go(run, Seven.AddSeconds(35 * attempt - 8));
+            Go(run, opens.AddSeconds(35));
         }
         Assert.Equal(LogSession.TryLaterTimes, worker.Starts.Count(s => s.Id == Orange.Id));
         Assert.True(run.Paused);
@@ -289,7 +300,7 @@ public partial class LogbookSessionTests
             var now = arrival.AddMilliseconds(frame * 250);
             // After spawn grace an empty spot moves the gatherer on, clearing this landing before the next poll.
             if (landing.Observe(now.UtcDateTime, 1, default, true, false, now - Seven) == SpotArrival.Empty) break;
-            worker.WaitingAtEmptySite = landing.CanYield(now.UtcDateTime);
+            worker.WaitingAtEmptySite = TimedLanding.MayLeave(now - Seven, landing.LandedFor(now.UtcDateTime), otherSpotsLeft: false, opensOnce: false);
             if (now - arrival < AirCheck.Settle) Assert.False(worker.WaitingAtEmptySite);
             run.Tick(now, 134);
         }
@@ -318,58 +329,50 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
-    public void Returning_after_a_longer_detour_can_reach_the_second_spawn_of_the_same_group()
+    public void A_first_empty_spot_leads_to_the_second_spawn_before_any_other_work()
     {
         var worker = new GatheringWorker { InSections = true };
-        var open = new LogOpportunity(25, ClosesAt: Seven.AddMinutes(6));
-        worker.Routes[Orange.Id] = open;
+        worker.Routes[Orange.Id] = new(25, ClosesAt: Seven.AddMinutes(6));
         worker.Routes[Near.Id] = new(8);
-        worker.Routes[Far.Id] = new(12);
-        var run = InSections(worker, new SaleVisit { Available = false }, Orange, Near, Far);
+        var run = InSections(worker, new SaleVisit { Available = false }, Orange, Near);
         Go(run, Seven);
-        Assert.Equal(Orange, run.Current);
-        worker.WaitingAtEmptySite = true;
-        worker.Routes[Orange.Id] = new(1, Seven.AddSeconds(75), DepartsAt: Seven.AddSeconds(74));
-        Go(run, Seven.AddSeconds(45));
-        Assert.Equal(Near, run.Current);
-        worker.Routes[Orange.Id] = open;
-        worker.WindowClosed = false;
-        Complete(worker);
-        Go(run, Seven.AddSeconds(80));
         Assert.Equal(Orange, run.Current);
 
         var windows = new TimedNodeWindows();
         var site = new GatherPoint(31026, 232, 139, 17, 50, true, 0x380, 0, 50, false, true);
         var first = new GatheringSpot(site.PointId, Vector3.Zero);
         var second = new GatheringSpot(site.PointId, new Vector3(110, 0, 0));
-        var at = Seven.AddSeconds(105);
+        var at = Seven.AddSeconds(25);
         var landing = new TimedLanding(first.At, at.UtcDateTime);
-        for (var n = 0; n <= 20; n++)
+        var now = at;
+        for (; landing.Observe(now.UtcDateTime, 1, first.At, true, false, now - Seven) != SpotArrival.Empty; now = now.AddMilliseconds(250))
         {
-            var now = at.AddMilliseconds(n * 250);
-            if (landing.Observe(now.UtcDateTime, 1, first.At, true, false, now - Seven) == SpotArrival.Empty)
+            Assert.True(now < at.AddSeconds(20));
+            foreach (var opensOnce in new[] { false, true })
             {
-                Assert.Equal(SpotArrival.Empty, windows.Arrival(site, first, now, true, null, null));
-                break;
+                worker.WaitingAtEmptySite = TimedLanding.MayLeave(now - Seven, landing.LandedFor(now.UtcDateTime),
+                    windows.Remaining(site, [first, second], first.At, now).Any(s => s != first), opensOnce);
+                run.Tick(now, 134);
             }
-            worker.WaitingAtEmptySite = landing.CanYield(now.UtcDateTime);
-            run.Tick(now, 134);
-            Assert.Equal(1, worker.Yielded);
         }
-        Assert.Equal(second, Assert.Single(windows.Remaining(site, [first, second], first.At, at.AddSeconds(5))));
+        Assert.Equal(SpotArrival.Empty, windows.Arrival(site, first, now, true, null, null));
+        Assert.Equal(second, Assert.Single(windows.Remaining(site, [first, second], first.At, now)));
+        Assert.Equal(0, worker.Yielded);
         Assert.Equal(Orange, run.Current);
     }
 
     [Fact]
-    public void Even_a_return_visit_can_yield_while_its_window_has_not_opened()
+    public void An_empty_site_is_left_for_other_work_only_once_in_each_opening()
     {
         var worker = new GatheringWorker { InSections = true };
-        worker.Routes[Orange.Id] = new(25, ClosesAt: Seven.AddMinutes(6));
+        void EndVisit() => (worker.WaitingAtEmptySite, worker.WindowClosed, worker.Finished) = (false, true, true);
+        worker.Routes[Orange.Id] = new(25, ClosesAt: Seven.AddSeconds(525));
         worker.Routes[Near.Id] = new(8);
         worker.Routes[Timed.Id] = new(5, Seven.AddSeconds(65), DepartsAt: Seven.AddSeconds(60));
         var run = InSections(worker, new SaleVisit { Available = false }, Orange, Near, Timed);
         Go(run, Seven);
         worker.WaitingAtEmptySite = true;
+        worker.OpeningLeft = TimeSpan.FromSeconds(495);
         worker.Routes[Orange.Id] = new(20, Seven.AddSeconds(60), DepartsAt: Seven.AddSeconds(40));
         Go(run, Seven.AddSeconds(30));
         Assert.Equal(Near, run.Current);
@@ -377,10 +380,33 @@ public partial class LogbookSessionTests
         Complete(worker);
         Go(run, Seven.AddSeconds(47));
         Assert.Equal(Orange, run.Current);
+
+        // Back while the site still rests: this opening has had its detour, so the search is finished first.
         worker.WaitingAtEmptySite = true;
-        worker.Routes[Timed.Id] = new(3, ClosesAt: Seven.AddSeconds(90));
+        worker.Routes[Timed.Id] = new(3, ClosesAt: Seven.AddSeconds(500));
         worker.Routes[Orange.Id] = new(1, Seven.AddSeconds(85), DepartsAt: Seven.AddSeconds(84));
         Go(run, Seven.AddSeconds(55));
+        Assert.Equal(1, worker.Yielded);
+        Assert.Equal(Orange, run.Current);
+
+        // That search ends the visit by itself, and the other work goes then.
+        EndVisit();
+        worker.Routes[Orange.Id] = new(1, Seven.AddSeconds(100), DepartsAt: Seven.AddSeconds(99));
+        Go(run, Seven.AddSeconds(70));
+        Assert.Equal(Timed, run.Current);
+        EndVisit();
+        worker.Routes[Orange.Id] = new(1, ClosesAt: Seven.AddSeconds(499));
+        Go(run, Seven.AddSeconds(100));
+        Assert.Equal(Orange, run.Current);
+        worker.WaitingAtEmptySite = true;
+        Go(run, Seven.AddSeconds(110));
+        Assert.Equal(1, worker.Yielded);
+        Assert.Equal(Orange, run.Current);
+
+        // The next opening has a detour of its own.
+        worker.Routes[Timed.Id] = new(3);
+        worker.Routes[Orange.Id] = new(1, Seven.AddSeconds(555), DepartsAt: Seven.AddSeconds(554));
+        Go(run, Seven.AddSeconds(525));
         Assert.Equal(2, worker.Yielded);
         Assert.Equal(Timed, run.Current);
     }

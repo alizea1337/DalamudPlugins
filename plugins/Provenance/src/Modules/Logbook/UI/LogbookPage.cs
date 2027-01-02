@@ -85,7 +85,8 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
                     }
                 : kind == LogKind.Crafting && picked.Count > 0 && progress.CanStart ? L("The picked jobs have nothing missing. Pick other jobs, or clear the choice for all of them.")
                 : progress.MissingElsewhere > 0 ? L("The remaining catches need an Ocean Fishing voyage.")
-                : progress.Unread > 0 || progress.Total == 0 ? L("The game has supplied no missing entries to work on.") : L("This log is complete.");
+                : progress.Unread > 0 || progress.Total == 0 ? L("The game has supplied no missing entries to work on.")
+                : (kind == LogKind.Gathering ? LogJobs.DoneText(Config.LogbookGatheringJobs) : null) ?? L("This log is complete.");
             yield return new(L("Start missing entries"), Ui.Kind.Primary, FontAwesomeIcon.Play, () => OnFramework(() =>
             {
                 startProblem = Run.Start(kind);
@@ -412,7 +413,7 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
                 L("Choose a sailing for missing fish and give them priority at each stop.")))
                 OnFramework(() => startProblem = module.StartVoyage());
         }
-        if (done) Ui.Wrapped(L("Every entry in this log is complete."), Palette.TextMuted);
+        if (done) Ui.Wrapped((Selected == LogKind.Gathering ? LogJobs.DoneText(Config.LogbookGatheringJobs) : null) ?? L("Every entry in this log is complete."), Palette.TextMuted);
         if (Selected == LogKind.Crafting) DrawJobs();
         Ui.EndCard();
     }
