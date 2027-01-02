@@ -100,6 +100,14 @@ internal sealed class PlanService : IDisposable
     }
 
     public bool CanDispatch() => StockReady && Stock.ReadyForDispatch(LogStock == null && config().Stock.Saddlebag, requiredPages);
+
+    /// <summary>What the player can do about it when <see cref="CanDispatch"/> says no.</summary>
+    public string DispatchProblem()
+        => !GameState.AreaLoads.Loading
+            && Stock.MissesSaddlebag(LogStock == null && config().Stock.Saddlebag, requiredPages ?? stockSource?.requiredPages)
+            ? L("Open your chocobo saddlebag once to refresh its contents.")
+            : L("Wait for your bags to finish loading.");
+
     // PerCraft also runs from Draw. Only the framework update checks the bags for its estimate.
     private volatile bool hasDelineations;
     private DateTime nextStockCheck = DateTime.MinValue;

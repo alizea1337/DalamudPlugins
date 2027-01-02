@@ -20,7 +20,7 @@ internal sealed partial class RunEngine
 
     private string? PurchaseBlocker(uint item, int left, uint _)
     {
-        if (!plans.CanDispatch()) return L("Wait for your bags to finish loading.");
+        if (!plans.CanDispatch()) return plans.DispatchProblem();
         return moreSaddlebagStock ? StartRules.RecheckPurchase(ActivePlan[item], left) : null;
     }
 
@@ -36,7 +36,7 @@ internal sealed partial class RunEngine
     private bool StockReadyToDispatch()
     {
         if (plans.CanDispatch()) return true;
-        Stop(L("Wait for your bags to finish loading."), true, now: true);
+        Stop(plans.DispatchProblem(), true, now: true);
         return false;
     }
 
@@ -45,7 +45,7 @@ internal sealed partial class RunEngine
     {
         if (step is not (ScripBagStep.Wait or ScripBagStep.Stop)) return false;
         Detail = L("Waiting for your bags to load");
-        if (step == ScripBagStep.Stop) Stop(L("Wait for your bags to finish loading."), true, now: true);
+        if (step == ScripBagStep.Stop) Stop(plans.DispatchProblem(), true, now: true);
         return true;
     }
 

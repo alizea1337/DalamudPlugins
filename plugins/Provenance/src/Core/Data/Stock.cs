@@ -154,6 +154,13 @@ internal static unsafe class Stock
         return true;
     }
 
+    /// <summary>Of everything <see cref="ReadyForDispatch"/> needs, the saddlebag is what is missing.</summary>
+    public static bool MissesSaddlebag(bool countSaddlebag, int? requiredPages)
+    {
+        var manager = BagReader.Manager;
+        return manager != null && BagPage.MissesSaddlebag(BagsReady(verifyCollectables: true), countSaddlebag, requiredPages, SaddlebagPages(manager));
+    }
+
     /// <summary>Zero before loading, null while the pages disagree. An unreadable baseline cannot measure gains.</summary>
     public static int? PagesForRun(bool? included, bool? premium)
     {

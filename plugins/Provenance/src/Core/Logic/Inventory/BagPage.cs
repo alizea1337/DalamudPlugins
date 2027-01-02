@@ -39,6 +39,15 @@ internal readonly record struct BagPage(bool Loaded, bool Storage, int Size)
         true => premium == true ? 4 : 2,
     };
 
+    /// <summary>
+    /// The saddlebag is what holds the stock up: the bags are readable, but its pages went away or stay half loaded. Waiting may never
+    /// bring them back; opening the saddlebag does.
+    /// </summary>
+    /// <param name="counted">The plan counts the saddlebag.</param>
+    /// <param name="required">What a run under way has to see (<see cref="RequiredPages"/>).</param>
+    public static bool MissesSaddlebag(bool bagsReady, bool counted, int? required, int? loaded)
+        => bagsReady && (loaded == null ? counted || required.HasValue : loaded < required);
+
     /// <summary>The prefix already counted by this order. Earlier saves only recorded whether the bag was counted.</summary>
     public static int? ForRun(int? loaded, bool? included, bool? premium)
     {

@@ -114,6 +114,28 @@ public sealed class BagPageTests
         Assert.Null(BagPage.SaddlebagPages(default, default, Ready, Ready));
     }
 
+    /// <summary>Waiting helps with bags that are loading, not with a saddlebag the player has to open.</summary>
+    [Theory]
+    // An order that counted the saddlebag, and its pages went away, all of them or the premium pair.
+    [InlineData(true, false, 2, 0, true)]
+    [InlineData(true, true, 2, 0, true)]
+    [InlineData(true, true, 4, 2, true)]
+    // Half loaded: it matters to an order that compares its pages, and to a plan that counts the saddlebag.
+    [InlineData(true, true, null, null, true)]
+    [InlineData(true, false, 2, null, true)]
+    [InlineData(true, false, 0, null, true)]
+    [InlineData(true, false, null, null, false)]
+    // The bags themselves are still loading: that comes first.
+    [InlineData(false, true, 2, 0, false)]
+    [InlineData(false, true, null, null, false)]
+    // All there, more than the order counted so far, or never opened and never counted.
+    [InlineData(true, true, 2, 2, false)]
+    [InlineData(true, true, 0, 2, false)]
+    [InlineData(true, true, null, 0, false)]
+    [InlineData(true, true, 0, 0, false)]
+    public void The_saddlebag_is_named_only_when_it_is_what_is_missing(bool bagsReady, bool counted, int? required, int? loaded, bool missing)
+        => Assert.Equal(missing, BagPage.MissesSaddlebag(bagsReady, counted, required, loaded));
+
     /// <summary>The game may flag both premium pages as loaded for a player who doesn't have them: no slots on either.</summary>
     [Fact]
     public void A_premium_pair_without_slots_counts_as_not_there()

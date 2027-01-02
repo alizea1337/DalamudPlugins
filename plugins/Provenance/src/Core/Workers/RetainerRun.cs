@@ -78,6 +78,8 @@ internal sealed unsafe class RetainerRun
     public bool NeedsReview { get; private set; }
     /// <summary>The order's own stock sources can become unavailable on the journey to the bell.</summary>
     public Func<bool>? StockReady { private get; init; }
+    /// <summary>What to tell the player when <see cref="StockReady"/> stays false.</summary>
+    public Func<string>? StockProblem { private get; init; }
     /// <summary>Recheck the order after new stock appears. Null from the check means the bags are unreadable.</summary>
     public Func<uint, bool?>? StillNeeded { private get; init; }
     public bool Finished => step is Step.Done or Step.Failed;
@@ -527,7 +529,7 @@ internal sealed unsafe class RetainerRun
 
         void WaitForBags()
         {
-            if (DateTime.UtcNow >= deadline) Fail(L("Wait for your bags to finish loading."));
+            if (DateTime.UtcNow >= deadline) Fail(StockProblem?.Invoke() ?? L("Wait for your bags to finish loading."));
         }
     }
 
