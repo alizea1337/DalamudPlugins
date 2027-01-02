@@ -274,7 +274,6 @@ public sealed class NavMaps : INavMaps, IDisposable
         return TurnReady(visit) ? placed : null;
     }
 
-
     /// <summary>The ground map's <see cref="GroundMap.RandomPointWithin"/> for a trip's plan; null while the map can't be asked.</summary>
     internal Vector3? RandomPointWithin(TripSnapshot trip, Vector3 centre, float radius, float rise, ulong seed)
         => trip.Visit is { } visit && TurnReady(visit) && visit.Ground.RandomPointWithin(centre, radius, rise, seed) is { } point && TurnReady(visit) ? point : null;

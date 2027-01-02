@@ -109,8 +109,8 @@ internal static class Navigator
     /// is as asked.
     /// </param>
     /// <param name="exactLanding">
-    /// A flight comes down on the first landing that works (a landing the player saved): otherwise it is varied a little
-    /// (<see cref="TripRequest.ExactLanding"/>).
+    /// A flight comes down on the first landing that works (a landing the player saved): otherwise one better left gives way to another
+    /// near it (<see cref="TripRequest.ExactLanding"/>).
     /// </param>
     /// <param name="rideFollows">The caller mounts up straight after this walk: Sprint isn't pressed on it (<see cref="TripRequest.RideFollows"/>).</param>
     /// <param name="rise">How far above or below the destination the trip counts as there (<see cref="TripRequest.Rise"/>); 0: the usual.</param>

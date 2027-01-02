@@ -71,8 +71,8 @@ When the next point is directly overhead, it climbs straight up first. Corners a
 so is a new route in another direction.
 
 At a sharp corner with something solid close by on the outside, the mount stops for a moment to turn, in case it
-swings wide there. It also stops where the way turns back within a few yalms, and to face a corner it was carried past. You can steer manually to take over during
-the turn.
+swings wide there. It also stops where the way turns back within a few yalms, and to face a corner it was
+carried past. You can steer manually to take over during the turn.
 
 ### Why did navigation stop at a ledge or gate?
 
@@ -87,7 +87,7 @@ overhead, can still block the walk to the front door. Moving it updates the rout
 ### Why did a trip stop because the way leads out of the zone?
 
 A step into a zone line takes your character into the next zone, so a trip keeps its walks and flights out of
-those it isn't meant to cross, and takes another way where there is one. When every way it finds leads through
+those it isn't meant to cross, and takes another of the ways it has found. When every way it finds leads through
 such a line, it may teleport to an aetheryte and try once more from there, then stops with this reason.
 
 ### How do I run Grand Company Supply and Provisioning?

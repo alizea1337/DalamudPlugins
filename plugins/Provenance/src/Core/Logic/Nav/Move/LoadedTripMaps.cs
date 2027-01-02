@@ -91,7 +91,6 @@ public sealed class LoadedTripMaps(GroundMap ground, AirMap? air, ZoneFixes fixe
     public IReadOnlyList<Vector3> StandIns(Vector3 goal, float range, float rise, Vector3 from, Vector3 lean, int most)
         => ground.StandIns(goal, range, rise, from, lean, most);
 
-
     public IReadOnlyList<Vector3>? GroundCurve(IReadOnlyList<Vector3> points, float clearance)
     {
         if (ground.GroundCurve(points, clearance) is not { } placed) return null;

@@ -87,7 +87,8 @@ public interface ITripMaps
 
     /// <summary>
     /// Whether a flight found may take this straight line instead of its corners there: in free air as <see cref="AirTurnClear"/> says.
-    /// False where the map can't tell, which leaves the line as found (<see cref="AirLine.Straighten"/>).
+    /// False where the map can't tell, which leaves the line as found (<see cref="AirLine.Straighten"/>). Every
+    /// real map answers both alike; it is asked apart so that a made-up one can have free air and still fly the corners it was given.
     /// </summary>
     bool AirShortcutClear(Vector3 from, Vector3 to) => false;
 
