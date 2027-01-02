@@ -86,7 +86,10 @@ internal static class InventorySpace
     public static int Gain(RecipeInfo recipe, int free, int reserve, Func<uint, MaterialStack> stack)
     {
         var output = stack(recipe.ItemId);
-        if (!OutputFits(recipe, output, free, reserve) || Inputs(recipe) is not { } inputs) return 0;
+        // A single piece can make room too. Charge a whole bag slot even if it might go to the Armoury Chest.
+        var onePiece = output.Limit == 1 && recipe.Yield == 1 && free - reserve > 1;
+        if (!onePiece && !OutputFits(recipe, output, free, reserve)) return 0;
+        if (Inputs(recipe) is not { } inputs) return 0;
         var gain = FitsExisting(recipe, output) ? 0 : -1;
         foreach (var (id, amount) in inputs)
         {

@@ -29,6 +29,21 @@ public class InventorySpaceTests
     }
 
     [Fact]
+    public void One_nonstacking_result_spends_a_whole_slot_even_if_a_copy_is_already_in_the_bags()
+    {
+        var gear = Recipe with { Yield = 1 };
+        var bags = new Dictionary<uint, int> { [201] = 2, [202] = 2, [13] = 1, [gear.ItemId] = 1 };
+        int Limit(uint id) => id == gear.ItemId ? 1 : 999;
+        var stock = new RecipeStock(bags, true, null, bagHq: new Dictionary<uint, int>());
+        Assert.Equal(1, stock.SpaceGain(gear, 4, 2, Limit));
+        Assert.Equal(0, stock.SpaceGain(gear, 3, 2, Limit));
+        Assert.Equal(0, stock.SpaceGain(gear, 4, 2, id => id == gear.ItemId ? 0 : Limit(id)));
+        Assert.Equal(0, stock.SpaceGain(gear with { Yield = 2 }, 4, 2, Limit));
+        // A running order still only spends spare time on stackable parts.
+        Assert.Equal(0, InventorySpace.Batch(gear, 1, 4, 2, id => new(bags[id], 0, Limit(id))));
+    }
+
+    [Fact]
     public void Starting_items_reservations_retainers_and_stale_quality_counts_cannot_make_room()
     {
         var bags = new Dictionary<uint, int> { [201] = 2, [202] = 2, [13] = 1 };
