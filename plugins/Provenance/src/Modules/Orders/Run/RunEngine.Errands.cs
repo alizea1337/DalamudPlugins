@@ -4,6 +4,7 @@ using System.Linq;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Planning;
+using Provenance.Core.Logic.Scrips;
 using Provenance.Core.Workers;
 using Provenance.Modules.Orders.Logic;
 using static Provenance.Core.Logic.Text.Loc;
@@ -37,6 +38,15 @@ internal sealed partial class RunEngine
         if (plans.CanDispatch()) return true;
         Stop(L("Wait for your bags to finish loading."), true, now: true);
         return false;
+    }
+
+    /// <summary>Before the next stage starts, and so before anything of it is changed: a moment for the bags, then the stop with the reason.</summary>
+    private bool WaitsForBags(ScripBagStep step)
+    {
+        if (step is not (ScripBagStep.Wait or ScripBagStep.Stop)) return false;
+        Detail = L("Waiting for your bags to load");
+        if (step == ScripBagStep.Stop) Stop(L("Wait for your bags to finish loading."), true, now: true);
+        return true;
     }
 
     private bool LogMaterialsReady(bool afterRetainers = true)

@@ -91,6 +91,9 @@ internal sealed unsafe class Shopper
     private long? BudgetLeft => gilBudget();
     /// <summary>An activity may refuse the outstanding quantity at the shop's actual price before any partial purchase.</summary>
     public Func<uint, int, uint, string?>? PurchaseBlocker { get; set; }
+    /// <summary>Why what is held can't be counted right now (null: it can). Waited for a moment before every purchase.</summary>
+    public Func<string?>? StockProblem { get; set; }
+    private readonly Logic.Scrips.ScripBagWait stockWait = new();
     public Func<VendorPurchase, string?>? Ordered { get; set; }
     public string? RecoveryOwner { get; set; }
     public Action<bool>? Settled { get; set; }
@@ -192,6 +195,7 @@ internal sealed unsafe class Shopper
     {
         orderedHere = false;
         unreadySince = null;
+        stockWait.Reset();
         core.VendorLeaving.End();
         var offer = Stop.First().Offer;
         travel.GoTo(L($"{offer.NpcName} in {offer.PlaceName}"), offer.TerritoryId, offer.Position, 3.5f,
@@ -601,6 +605,13 @@ internal sealed unsafe class Shopper
         if (spending?.PendingItem > 0) { Wait(0.3); return; }
         // The last order is settled: nothing more is bought.
         if (pauseBeforeNext) { LeaveVendor(); return; }
+        // Before anything is counted: what is missing is worked out afresh once the bags can be read.
+        var unreadable = StockProblem?.Invoke();
+        switch (stockWait.Check(DateTime.UtcNow, unreadable == null))
+        {
+            case Logic.Scrips.ScripBagStep.Wait: Status = L("Waiting for your bags to load"); Wait(0.3); return;
+            case Logic.Scrips.ScripBagStep.Stop: Fail(unreadable!); return;
+        }
         var next = NextToBuy();
         // Before the menu behind a shop closed by hand: with the list bought, no entry of it is wanted any more.
         if (next == null) { leaving.Begin(DateTime.UtcNow, WindowLeaving.AfterTrade); step = Step.Closing; return; }

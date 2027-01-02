@@ -77,6 +77,8 @@ internal sealed partial class CompanyPreparation
         gatherer = new Gatherer(core, Log, automaticReduction: false);
         shopper = new Shopper(core, Log, GilLeft, spending, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         equipment = new CompanyPurchases(core);
+        shopper.StockProblem = () => Stock.CurrencyReady() && Stock.BagsReady(verifyCollectables: true) ? null
+            : L("Could not read the supplies for the next step.");
         shopper.PurchaseBlocker = (id, count, price) =>
             equipment.Before(id, count, price, reserved.GetValueOrDefault(id) == 1, boughtGear.Contains(id)) switch
             {

@@ -229,6 +229,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         Crafter.Crafted += OnCrafted;
         Shopper = new Shopper(core, Add, () => GilLeft, vendorSpending ?? limits.Vendors, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         if (!hosted) Shopper.PurchaseBlocker = PurchaseBlocker;
+        if (!hosted) Shopper.StockProblem = () => plans.CanDispatch() ? null : L("Wait for your bags to finish loading.");
         Retainers = new RetainerRun(core, Add) { StockReady = plans.CanDispatch, StillNeeded = hosted ? null : StillNeeded };
         Books = new BookBuyer(core, Add) { Received = RecordExchange, OtherExchange = plans.OtherExchange };
         TurnIn = new Appraiser(core, Add, plans.ProtectedFromAppraisal);
@@ -445,10 +446,10 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             .Select(line => new CraftJob(line.Recipe!, line.Crafts, line.Hq, line.IsTarget ? plans.QualityFor(line.Recipe!.RecipeId) : null));
         qualityChecks = Crafter.CheckList(scripPhase ? recipes.Concat(CraftJobs()) : recipes);
         if (pending != null) qualityChecks = pending.ForCurrentPlan(qualityChecks);
-        if (!qualityChecks.Empty)
+        if (!qualityChecks.Empty || !plans.CanDispatch())
         {
             Stage = RunStage.CheckRecipes;
-            Headline = L("Checking required quality…");
+            Headline = qualityChecks.Empty ? L("Waiting for your bags to load") : L("Checking required quality…");
         }
         else StartSourcing();
     }
@@ -501,6 +502,9 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         if (fishWindDownUntil != default) TickFishWindDown();
         if (continueQueueFor is { } character)
         {
+            // The next order is planned from the bags: give them the same moment as between two stages.
+            if (Phase == RunPhase.Finished && QueueInterruption(character) == null
+                && scripBagWait.Check(DateTime.UtcNow, plans.CanDispatch()) == ScripBagStep.Wait) return;
             continueQueueFor = null;
             if (Phase == RunPhase.Finished) AdvanceQueue(character);
             return;
@@ -569,7 +573,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         if (!Services.ClientState.IsLoggedIn) { Stop(L("You logged out."), true, now: true); return; }
         NoteSettingsChange();
         var player = Services.Objects.LocalPlayer;
-        if (player == null) return; // zoning
+        if (player == null) { scripBagWait.Reset(); return; } // zoning
         // A duty first: a knock-out in there is the player's own business, not the run's.
         if (HandleDuty()) return;
         // Nor is one while the run is paused. Resumed still down, it counts as a new one with its full time to get up.
@@ -601,6 +605,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
             var check = plans.CheckFloors(qualityChecks!);
             if (check.State == FloorState.Waiting) return;
             if (check.State != FloorState.Ready) { Stop(Crafter.QualityMessage(check, plans.Catalog), true, now: true); return; }
+            if (WaitsForBags(scripBagWait.Check(DateTime.UtcNow, plans.CanDispatch()))) return;
             if (check.Risk) Add(Crafter.QualityMessage(check, plans.Catalog), true);
             StartSourcing();
             return;
@@ -609,14 +614,11 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         if (Stage == RunStage.CheckBags && Phase != RunPhase.Running) return;
         var checkBags = Stage == RunStage.TurnIn || ScripShopping
             || scripPhase && Stage is RunStage.Retainers or RunStage.Vendors or RunStage.Hunt or RunStage.CheckBags;
-        var (bagStep, free) = scripBagWait.Read(DateTime.UtcNow, !checkBags || Stock.BagsReady(verifyCollectables: true),
-            Stock.FreeSlots, handingOver: checkBags && Phase == RunPhase.Running && AtScripHandover);
-        if (bagStep is ScripBagStep.Wait or ScripBagStep.Stop)
-        {
-            Detail = L("Waiting for your bags to load");
-            if (bagStep == ScripBagStep.Stop) Stop(L("Wait for your bags to finish loading."), true, now: true);
-            return;
-        }
+        // A batch's finished visit to its retainers waits for the bags itself (AfterVisit).
+        var ownWait = !checkBags && Stage == RunStage.Retainers && recipes != null && plans.LogStock != null;
+        var (bagStep, free) = scripBagWait.AtStage(DateTime.UtcNow, checkBags, Phase == RunPhase.Running && AtHandover && !ownWait,
+            () => Stock.BagsReady(verifyCollectables: true), plans.CanDispatch, Stock.FreeSlots);
+        if (WaitsForBags(bagStep)) return;
         var bagsFull = bagStep == ScripBagStep.Ready && FullBags.SlotStop(free, MinFreeSlots, turnInFirst && Stage == RunStage.TurnIn);
         if (Phase == RunPhase.Running && (bagsFull || scripYieldForRoom) && TryTurnInForCraftRoom()) return;
         // A paused run takes no slot: the player has until a moment after resuming to make room.
@@ -666,7 +668,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
     // A book stop after a turn-in runs against the order, with the earning flag cleared.
     private bool ScripShopping => Stage == RunStage.Learn && (scripPhase || bookStop || buyingBooks);
 
-    private bool AtScripHandover => Stage switch
+    private bool AtHandover => Stage switch
     {
         RunStage.CheckBags => true,
         RunStage.Retainers => Retainers.Finished && Retainers.Failure == null,
@@ -674,6 +676,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         RunStage.Hunt => Hunt.Finished && Hunt.Failure == null,
         RunStage.TurnIn => TurnIn.Finished && TurnIn.Failure == null,
         RunStage.Learn => !buyingBooks || Books.Finished && Books.Failure == null,
+        RunStage.Gather => Fish.RestockBait != 0 && !craftingBetween,
         _ => false,
     };
 
