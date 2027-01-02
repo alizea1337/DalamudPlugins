@@ -841,7 +841,7 @@ internal sealed unsafe partial class Travel
     /// <summary>
     /// The area didn't change at a zone line (closed to the character so far, or its box missed): left out, the way into the goal's zone is
     /// planned once more from where the character stands, by the same reach rule. False where nothing else leads there, at a second such line,
-    /// or once the trip has paid for two teleports.
+    /// or once the trip has paid for a teleport within a zone.
     /// </summary>
     private bool GoRoundShutLine()
     {
