@@ -68,6 +68,9 @@ public interface ITripMaps
     /// </summary>
     float? SolidUnder(Vector3 free) => null;
 
+    /// <summary>The two maps' heights for the top of one water differ by at most this much, in yalms.</summary>
+    protected const float WaterTop = 1f;
+
     /// <summary>Whether the ground at a point is marked "no landing" by the game's own material; false where that can't be told.</summary>
     bool NoLanding(Vector3 point) => false;
 

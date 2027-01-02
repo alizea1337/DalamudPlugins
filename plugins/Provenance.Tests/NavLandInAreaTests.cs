@@ -155,12 +155,14 @@ public class NavLandInAreaTests
     {
         var landing = Landed(Plan(new Field(), variation: new TripVariation(1) { RefusedKnown = [Point] }));
         Assert.True(Vector3.Distance(landing, Point) >= LandingChoice.AwayFromRefused, $"lands at {landing}");
-        // Refused all over the area: a landing there is no use, unlike one on the way to somewhere else.
+        // Refused all over the area on earlier days: asked once more rather than given up for two weeks. Not where the game has just refused it.
         var all = new List<Vector3>();
         for (var x = -10; x <= 10; x += 2)
             for (var z = -10; z <= 10; z += 2) all.Add(new Vector3(x, 10, z));
+        Assert.Equal(Point, Landed(Plan(new Field(), variation: new TripVariation(1) { RefusedKnown = all })));
+        var small = FromAfar() with { LandIn = Area with { Half = new Vector3(2, 2, 2) } };
         var maps = new Field();
-        Refused(Plan(maps, variation: new TripVariation(1) { RefusedKnown = all }), maps);
+        Refused(Plan(maps, small, new TripVariation(1) { RefusedKnown = all, RefusedBefore = Point }), maps);
     }
 
     [Fact]
@@ -317,6 +319,20 @@ public class NavLandInAreaTests
         Assert.Equal(new Vector3(6, 10, 0), Landed(Plan(maps)));
         // And is not waited for where no flight gets to it.
         maps.Reaches = p => p.X < 6;
-        Assert.InRange(Landed(Plan(maps)).X, -0.01f, 0.01f);
+        Assert.Equal(Point, Landed(Plan(maps)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AGoodFloorOnlyTheFlightMapHasComesBeforeMarkedOrOverhungGround(bool marked)
+    {
+        var known = (Vector3 p) => p.X >= 6;
+        var maps = new Field { Ground = p => known(p) ? 10f : null, Solid = _ => 10f, Marked = p => marked && known(p), Low = p => !marked && known(p) };
+        Assert.Equal(Point, Landed(Plan(maps, variation: new TripVariation(1))));
+        // With no good floor anywhere, the ground the map knows comes first again.
+        maps.Marked = _ => marked;
+        maps.Low = _ => !marked;
+        Assert.Equal(new Vector3(6, 10, 0), Landed(Plan(maps, variation: new TripVariation(1))));
     }
 }

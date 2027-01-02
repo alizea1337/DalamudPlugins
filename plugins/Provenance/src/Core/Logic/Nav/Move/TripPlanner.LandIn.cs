@@ -39,24 +39,35 @@ public static partial class TripPlanner
     private const int UnsureChecks = 2;
 
     /// <summary>
-    /// The flight to the best landing in the area: on ground the ground map knows first, then on a floor only the flight map has, each time good
-    /// ones first, then those better left, then tight ones (the rules of <see cref="FinishRoomy"/>), the nearest to the goal first. The flight
-    /// map's floor may really lie a little to the side, so there nobody standing at the goal moves the landing away from it: the goal is the one
-    /// place sure to have a floor. At most <see cref="LandingChecks"/> of them are flown to (<see cref="UnsureChecks"/> more for those). A
-    /// landing refused before stays barred, even where that leaves none: the caller has other ways to come to the spot.
+    /// The flight to the best landing in the area: good ones first, then those better left, then tight ones (the rules of
+    /// <see cref="FinishRoomy"/>), each time on ground the ground map knows before a floor only the flight map has, and the nearest to the goal
+    /// first. The flight map's floor may really lie a little to the side, so there nobody standing at the goal moves the landing away from it:
+    /// the goal is the one place sure to have a floor. At most <see cref="LandingChecks"/> of them are flown to (<see cref="UnsureChecks"/> more
+    /// for those). A landing the last trip was refused stays barred, even where that leaves none: the caller has other ways to come to the
+    /// spot. The ones saved on earlier days are a preference only, as in <see cref="Finish"/>.
     /// </summary>
     private static (TripPlan Plan, FlightMade? Made) FlownInto(ITripMaps maps, TripRequest r, LandingArea area, Vector3 start, AirMode mode, Vector3 ground,
+        CancellationToken cancel, Turns turns, TripVariation variation, TripTimeModel model)
+    {
+        var found = FlownIntoBest(maps, r, area, start, mode, ground, cancel, turns, variation, model);
+        if (found.Plan.Failure == null || variation.RefusedKnown is not { Count: > 0 }) return found;
+        var without = FlownIntoBest(maps, r, area, start, mode, ground, cancel, turns, variation with { RefusedKnown = null }, model);
+        return without.Plan.Failure == null ? without : found;
+    }
+
+    private static (TripPlan Plan, FlightMade? Made) FlownIntoBest(ITripMaps maps, TripRequest r, LandingArea area, Vector3 start, AirMode mode, Vector3 ground,
         CancellationToken cancel, Turns turns, TripVariation variation, TripTimeModel model)
     {
         var places = new AreaPlaces(maps, r, area, start, mode);
         var flown = new List<Vector3>();
         static LandingRule[] Rules(TripRequest? leave) => [new(tight: false, leave, clearBeside: true), new(tight: false, leave), new(tight: false), new(tight: true)];
         var (sure, unsure) = variation.Exact ? (Rules(null), Rules(null)) : (Rules(r), Rules(r with { Occupied = [] }));
-        foreach (var (rule, known) in sure.Select(s => (s, true)).Concat(unsure.Select(u => (u, false))))
+        (LandingRule, bool)[] order = [(sure[0], true), (sure[1], true), (unsure[0], false), (unsure[1], false), (sure[2], true), (unsure[2], false), (sure[3], true), (unsure[3], false)];
+        foreach (var (rule, known) in order)
             foreach (var (free, landing, mapped) in places.All())
             {
                 cancel.ThrowIfCancellationRequested();
-                if (flown.Count == (known ? LandingChecks : LandingChecks + UnsureChecks)) break;
+                if (flown.Count >= (known ? LandingChecks : LandingChecks + UnsureChecks)) break;
                 if (mapped != known || flown.Exists(f => SameLanding(f, landing)) || !rule.Allows(maps, free, landing, variation)) continue;
                 flown.Add(landing);
                 var (path, takeOff) = mode == AirMode.Fly ? TakeOffTowards(maps, r, start, free, model, variation, cancel) : (null, new Departure([r.From], null));

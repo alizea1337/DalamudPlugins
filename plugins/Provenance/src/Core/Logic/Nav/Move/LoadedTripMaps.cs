@@ -48,7 +48,8 @@ public sealed class LoadedTripMaps(GroundMap ground, AirMap? air, ZoneFixes fixe
     public Vector3? DiveSurface(Vector3 free) => air?.DiveSurface(free);
 
     public float? SolidUnder(Vector3 free)
-        => air?.SolidUnder(free) is { } floor && (ground.HeightAt(free.X, free.Z, floor, 2.5f) == null || ground.HeightAt(free.X, free.Z, floor, 2.5f, walkOnly: true) != null)
+        => air?.SolidUnder(free) is { } floor && (ground.HeightAt(free.X, free.Z, floor, ITripMaps.WaterTop) == null
+            || ground.HeightAt(free.X, free.Z, floor, ITripMaps.WaterTop, walkOnly: true) != null)
             ? floor : null;
 
     public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => air != null && air.Snap(point, mode, from, out var free) ? free : null;

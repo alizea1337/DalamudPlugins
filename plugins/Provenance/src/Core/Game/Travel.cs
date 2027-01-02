@@ -1763,7 +1763,7 @@ internal sealed unsafe partial class Travel
         }
         // Provenance's own trip to a varied spot inside the range walks on to it; then the game is asked whether it can interact.
         if ((seen.HasValue || marker.HasValue) && TravelLeg.Arrives(me, target, range, arrivalRise, Navigator.ToEndSpot) && !ownLanding
-            && TravelLeg.MayArrive(downFirst, Services.Condition[ConditionFlag.InFlight], walkingTo != null))
+            && TravelLeg.MayArrive(downFirst, Services.Condition[ConditionFlag.InFlight], hasAWay: walkingTo != null && Navigator.Failure == null))
         {
             if (ArriveHere(me, target, seen, flat, $"arrived, {flat:0.0} yalms from the target")) return;
             // Walking on: within the trip's reach, not yet the game's (an NPC behind a counter).
