@@ -259,13 +259,7 @@ public partial class LogbookSessionTests
         Assert.Equal(Timed, run.Current);
     }
 
-    [Theory]
-    [InlineData("recorded")]
-    [InlineData("blocked")]
-    [InlineData("different point")]
-    [InlineData("retry")]
-    [InlineData("window")]
-    public void A_discovery_that_is_no_longer_eligible_cannot_promote_a_shared_point(string change)
+    private static (LogSession Run, GatheringWorker Worker) SurveySharedStop()
     {
         var worker = new GatheringWorker { InSections = true };
         worker.Routes[Near.Id] = new(8, Land: new(121, true, true));
@@ -274,6 +268,18 @@ public partial class LogbookSessionTests
         for (var i = 0; i < 8 && worker.LastInspected != Mythril; i++) run.Tick(Seven, 134);
         Assert.Equal(Mythril, worker.LastInspected);
         Assert.Empty(worker.Starts);
+        return (run, worker);
+    }
+
+    [Theory]
+    [InlineData("recorded")]
+    [InlineData("blocked")]
+    [InlineData("different point")]
+    [InlineData("retry")]
+    [InlineData("window")]
+    public void A_discovery_that_is_no_longer_eligible_cannot_promote_a_shared_point(string change)
+    {
+        var (run, worker) = SurveySharedStop();
         var stale = worker.Routes[Mythril.Id];
         if (change == "recorded") worker.Credit[Mythril.Id] = true;
         worker.Routes[Mythril.Id] = change switch
@@ -286,6 +292,22 @@ public partial class LogbookSessionTests
         };
         Go(run, Seven);
         Assert.Equal(Near.Id, Assert.Single(worker.Starts).Id);
+        Assert.Equal(0u, worker.PreferredPoint);
+    }
+
+    [Theory]
+    [InlineData("recorded")]
+    [InlineData("blocked")]
+    [InlineData("later")]
+    public void Losing_the_lead_of_a_shared_stop_refreshes_the_other_trips(string change)
+    {
+        var (run, worker) = SurveySharedStop();
+        worker.Routes[Mythril.Id] = new(7, Land: new(210, true, true));
+        if (change == "recorded") worker.Credit[Quartz.Id] = true;
+        if (change == "blocked") worker.Routes[Quartz.Id] = new(Blocked: "Locked.");
+        if (change == "later") worker.Routes[Quartz.Id] = new(RetryAt: Seven.AddMinutes(1));
+        Go(run, Seven);
+        Assert.Equal(Mythril.Id, Assert.Single(worker.Starts).Id);
         Assert.Equal(0u, worker.PreferredPoint);
     }
 

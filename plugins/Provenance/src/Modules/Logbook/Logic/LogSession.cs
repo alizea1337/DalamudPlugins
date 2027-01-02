@@ -545,14 +545,16 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         return true;
     }
 
-    private (RodVisit? Visit, LogOpportunity? Trip) NextRodVisit(Rank first, DateTimeOffset now)
+    private (RodVisit? Visit, bool Resurvey) NextRodVisit(Rank first, DateTimeOffset now)
     {
         if (fishingSpots.Count < 2 || ready.Count < 2 || first.Turn == 0 || worker.SingleTarget
             || worker is not IFishingLogWorker guide || !fishingSpots.ContainsKey(ready.Peek())) return default;
         var ranked = ready.UnorderedItems.Where(r => r.Priority.Section == first.Section
                 && r.Priority.Turn == first.Turn && fishingSpots.ContainsKey(r.Element))
             .OrderBy(r => r.Priority).Select(r => (r.Element, r.Priority.Cost, fishingSpots[r.Element])).ToArray();
-        return RodVisit.ForGuide(guide, ranked, now, endsAt);
+        if (ranked.Length < 2) return default;
+        var choice = RodVisit.ForGuide(guide, ranked, now, endsAt);
+        return (choice, choice == null);
     }
 
     // Keep fishing for the lead. A companion is never retried while waiting for its guide bit, even on a pause.
@@ -594,14 +596,19 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (!early && SectionDone(now, runUntil)) return;
         if (ComparingStops(now, out var preferred)) return;
         var discovery = NextDiscovery(first);
-        var (rod, trip) = NextRodVisit(first, now);
+        var (rod, resurvey) = NextRodVisit(first, now);
+        if (resurvey) { NewSurvey(); return; }
         preferred ??= discovery.Entry ?? rod?.Lead;
         if (preferred != null ? ready.Remove(preferred, out var entry, out var rank) : ready.TryDequeue(out entry, out rank))
         {
             consumed = true;
-            if (worker.Recorded(entry) != false) return;
-            var opportunity = trip ?? worker.Inspect(entry, now);
-            if (opportunity.Blocked != null || WaitForWindow(entry, opportunity, now, runUntil)) return;
+            var trip = rod?.Trip;
+            if (trip == null && worker.Recorded(entry) == false) trip = worker.Inspect(entry, now);
+            if (trip is not { Blocked: null } opportunity || WaitForWindow(entry, opportunity, now, runUntil))
+            {
+                if (discovery.SharedPoint != 0) NewSurvey();
+                return;
+            }
             if (worker is IGatheringLogWorker && (RankOf(entry, opportunity, now).Section != rank.Section
                 || discovery.SharedPoint != 0 && !StillShared(discovery.SharedPoint, rank, opportunity, now)))
             {
@@ -620,7 +627,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             leftovers = worker.InSections;
             if (worker is IGatheringLogWorker gathering && discovery.SharedPoint != 0 && opportunity.Land?.Point == discovery.SharedPoint)
                 gathering.BeginVisit(entry, startingGil, discovery.SharedPoint);
-            else if (worker is IFishingLogWorker guide && rod?.Lead == entry)
+            else if (worker is IFishingLogWorker guide && rod is { Companions.Length: > 0 } && rod.Lead == entry)
             {
                 foreach (var other in rod.Companions) fishingTogether.Add((other, null));
                 guide.BeginVisit(entry, startingGil, rod.Match, rod.Companions);

@@ -13,14 +13,24 @@ public partial class LogbookSessionTests
     private static readonly LogEntry Shad = new(510, 1550, 18, 12, "Shad");
     private static readonly LogEntry Perch = new(511, 1551, 18, 14, "Perch");
     private static readonly LogEntry Carp = new(512, 1552, 18, 17, "Carp");
+    private static readonly LogEntry Trout = new(513, 1553, 18, 18, "Trout");
+    private static readonly LogEntry Eel = new(514, 1554, 18, 19, "Eel");
+    private static readonly LogEntry Cod = new(515, 1555, 18, 20, "Cod");
 
     private sealed class RodWorker : Worker, IFishingLogWorker
     {
         public readonly HashSet<uint> Catches = [];
         public int CompanionSlots { get; set; } = 7;
         public LogEntry? LastInspected { get; private set; }
+        public readonly Dictionary<uint, int> Checks = [], Inspections = [];
+        bool? ILogWorker.Recorded(LogEntry entry)
+        {
+            Checks[entry.Id] = Checks.GetValueOrDefault(entry.Id) + 1;
+            return Recorded(entry);
+        }
         LogOpportunity ILogWorker.Inspect(LogEntry entry, DateTimeOffset now)
         {
+            Inspections[entry.Id] = Inspections.GetValueOrDefault(entry.Id) + 1;
             LastInspected = entry;
             return Inspect(entry, now);
         }
@@ -93,11 +103,9 @@ public partial class LogbookSessionTests
     {
         var worker = RodTrip();
         worker.CompanionSlots = 1;
-        var trout = new LogEntry(513, 1553, 18, 18, "Trout");
-        var eel = new LogEntry(514, 1554, 18, 19, "Eel");
         var other = Hole with { Spot = 51 };
-        worker.Routes[Carp.Id] = worker.Routes[trout.Id] = worker.Routes[eel.Id] = new(10, Rod: new(other));
-        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp, trout, eel);
+        worker.Routes[Carp.Id] = worker.Routes[Trout.Id] = worker.Routes[Eel.Id] = new(10, Rod: new(other));
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp, Trout, Eel);
         Go(run, Now);
         Assert.Equal(Shad, run.Current);
         Assert.Equal([Perch], worker.Companions);
@@ -125,22 +133,56 @@ public partial class LogbookSessionTests
     {
         var worker = RodTrip();
         worker.CompanionSlots = spare;
-        var trout = new LogEntry(513, 1553, 18, 18, "Trout");
-        var eel = new LogEntry(514, 1554, 18, 19, "Eel");
-        var cod = new LogEntry(515, 1555, 18, 20, "Cod");
         var other = Hole with { Spot = 51 };
         worker.Routes[Shad.Id] = new(10, Rod: new(Hole with { Spot = 65 }));
         worker.Routes[Perch.Id] = worker.Routes[Carp.Id] = new(10, Rod: new(cheaperPair ? Hole : other));
-        worker.Routes[trout.Id] = worker.Routes[eel.Id] = worker.Routes[cod.Id] = new(10, Rod: new(cheaperPair ? other : Hole));
-        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp, trout, eel, cod);
-        SurveyRod(run, worker, cod);
+        worker.Routes[Trout.Id] = worker.Routes[Eel.Id] = worker.Routes[Cod.Id] = new(10, Rod: new(cheaperPair ? other : Hole));
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp, Trout, Eel, Cod);
+        SurveyRod(run, worker, Cod);
         if (cheaperPair)
             worker.Routes[Perch.Id] = worker.Routes[Carp.Id] = new(9, Rod: new(Hole));
         else
-            worker.Routes[trout.Id] = worker.Routes[eel.Id] = worker.Routes[cod.Id] = new(9, Rod: new(Hole));
+            worker.Routes[Trout.Id] = worker.Routes[Eel.Id] = worker.Routes[Cod.Id] = new(9, Rod: new(Hole));
         Go(run, Now);
-        Assert.Equal(cheaperPair ? Perch : trout, run.Current);
-        Assert.Equal(cheaperPair ? Carp : eel, Assert.Single(worker.Companions));
+        Assert.Equal(cheaperPair ? Perch : Trout, run.Current);
+        Assert.Equal(cheaperPair ? Carp : Eel, Assert.Single(worker.Companions));
+        Assert.Single(worker.Starts);
+    }
+
+    [Fact]
+    public void A_pair_that_becomes_a_solo_trip_uses_each_guide_observation_once_per_choice()
+    {
+        var worker = RodTrip();
+        var run = InSections(worker, new SaleVisit(), Shad, Perch);
+        SurveyRod(run, worker, Perch);
+        worker.Checks.Clear();
+        worker.Inspections.Clear();
+        worker.Credit[Perch.Id] = true;
+        run.Tick(Now, 134);
+        Assert.Equal(Shad, run.Current);
+        Assert.Empty(worker.Companions);
+        Assert.Equal(1, worker.Checks[Shad.Id]);
+        Assert.Equal(1, worker.Inspections[Shad.Id]);
+        Assert.Equal(1, worker.Checks[Perch.Id]);
+        Assert.DoesNotContain(Perch.Id, worker.Inspections.Keys);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_cheaper_singleton_keeps_priority_over_a_later_pair_even_after_losing_a_companion(bool losesCompanion)
+    {
+        var worker = RodTrip();
+        worker.Routes[Shad.Id] = new(10, Rod: new(Hole with { Spot = 51 }));
+        worker.Routes[Carp.Id] = new(10, Rod: new(losesCompanion ? Hole : Hole with { Spot = 28 }));
+        worker.Routes[Trout.Id] = worker.Routes[Eel.Id] = new(10, Rod: new(Hole with { Spot = 65 }));
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp, Trout, Eel);
+        SurveyRod(run, worker, Eel);
+        worker.Routes[Perch.Id] = new(9, Rod: new(Hole));
+        if (losesCompanion) worker.Credit[Carp.Id] = true;
+        Go(run, Now);
+        Assert.Equal(Perch, run.Current);
+        Assert.Empty(worker.Companions);
         Assert.Single(worker.Starts);
     }
 
@@ -149,15 +191,12 @@ public partial class LogbookSessionTests
     {
         var worker = RodTrip();
         worker.CompanionSlots = 2;
-        var trout = new LogEntry(513, 1553, 18, 18, "Trout");
-        var eel = new LogEntry(514, 1554, 18, 19, "Eel");
-        var cod = new LogEntry(515, 1555, 18, 20, "Cod");
         var other = Hole with { Spot = 51 };
-        worker.Routes[trout.Id] = worker.Routes[eel.Id] = worker.Routes[cod.Id] = new(10, Rod: new(other));
-        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp, trout, eel, cod);
-        SurveyRod(run, worker, cod);
+        worker.Routes[Trout.Id] = worker.Routes[Eel.Id] = worker.Routes[Cod.Id] = new(10, Rod: new(other));
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp, Trout, Eel, Cod);
+        SurveyRod(run, worker, Cod);
         worker.Credit[Carp.Id] = true;
-        worker.Routes[trout.Id] = worker.Routes[eel.Id] = worker.Routes[cod.Id] = new(11, Rod: new(other));
+        worker.Routes[Trout.Id] = worker.Routes[Eel.Id] = worker.Routes[Cod.Id] = new(11, Rod: new(other));
         Go(run, Now);
         Assert.Equal(Shad, run.Current);
         Assert.Equal([Perch], worker.Companions);
@@ -169,13 +208,11 @@ public partial class LogbookSessionTests
     {
         var worker = RodTrip();
         worker.CompanionSlots = 2;
-        var trout = new LogEntry(513, 1553, 18, 18, "Trout");
-        var eel = new LogEntry(514, 1554, 18, 19, "Eel");
         var other = Hole with { Spot = 51 };
-        worker.Routes[Carp.Id] = worker.Routes[trout.Id] = worker.Routes[eel.Id] = new(10, Rod: new(other));
-        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp, trout, eel);
-        SurveyRod(run, worker, eel);
-        worker.Credit[eel.Id] = true;
+        worker.Routes[Carp.Id] = worker.Routes[Trout.Id] = worker.Routes[Eel.Id] = new(10, Rod: new(other));
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp, Trout, Eel);
+        SurveyRod(run, worker, Eel);
+        worker.Credit[Eel.Id] = true;
         Go(run, Now);
         Assert.Equal(Shad, run.Current);
         Assert.Equal([Perch], worker.Companions);
