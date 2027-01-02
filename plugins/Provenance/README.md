@@ -5,7 +5,7 @@ crystals, shows where each one comes from, and then gets it all and crafts it fo
 books, vendors, monster drops, gathering, fishing and crafting in one run.
 
 Open it with `/provenance` (or `/prov`). The pages are in a sidebar: Browse and Plan on top, then
-Run under Status, Cosmic Exploration, Tribes, Custom Deliveries, Grand Company, Logbook, The Diadem, Ocean Fishing and Sightseeing Log under Expeditions, Character and Places under Tools, and the settings, one page each for General, Interface, Crafting,
+Run under Status, Cosmic Exploration, Tribes, Custom Deliveries, Grand Company, Logbook, The Diadem, Ocean Fishing, Levequests and Relics under Expeditions, Character and Places under Tools, and the settings, one page each for General, Interface, Crafting,
 Gathering, Fishing, Monster drops, After the order, Navigation and Security. The *Places* page lists where a run
 crafts and where it goes when it ends: inn rooms, houses and apartments from your teleport list, and spots
 saved where you stand (with a name and how close the run has to get). Each place has two ticks, *Craft here*
@@ -166,6 +166,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   the Fish Guide and the Hunting Log. On the first three tabs choose *Start missing entries*.
   Provenance uses your character's in-game records. It makes each missing recipe on its own class,
   gathers nearby discoveries, and uses the target fish's bait, time and weather.
+  On the Gathering Log tab, choose **Miner**, **Botanist** or **Both**.
   The Gathering Log can pick nearby entries across levels and use remaining attempts at the same
   point for several ordinary discoveries. It gives priority to reachable points that close within
   ten minutes and can come back to a missing point while working on other entries.
@@ -252,8 +253,8 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   until the daily reset. The expedition checks the officer again, hands in eligible stacks from your bags,
   then prepares missing items. It pauses before a reward would exceed the seal cap.
   With *Hand in what fits*, it first hands in other ready items whose rewards still fit.
-- **Sightseeing Log** (*Expeditions*) shows missing and recorded vistas and forecasts time and weather.
-  Travel takes you to the vista. With *Use the emote at the vista* on, Provenance steps or lands inside
+- **Sightseeing Log** (the last tab of *Logbook*) shows missing and recorded vistas and forecasts time and weather.
+  Travel takes you to the vista, and dives to the ones in open water where you can fly. With *Use the emote at the vista* on, Provenance steps or lands inside
   its area and uses the emote when the time and weather fit; jump puzzles stay with you.
 - **Custom Deliveries** (*Expeditions*): the week's custom deliveries for crafted and gathered requests,
   planned, made and handed in. The page shows the deliveries left of the 12 a week and when they reset, the

@@ -121,15 +121,16 @@ allowance resets, start a new expedition to pick up the new requests.
 Open **Logbook** and choose **Sightseeing**. Search for a number, name, expansion or area, or choose
 **Ready now** to see which vistas are open. You can also travel to a vista that opens within the trip
 time limit, up to ten minutes. If the window closes on the way, the trip continues to the spot.
-With **Use the emote at the vista** on, Provenance steps into the spot, waits for the right conditions
-and uses the emote shown. **Visit every vista** visits the ready ones one after another. Jump puzzles
-stay with you: climb up yourself, then use the emote. A locked vista shows under its unlock quest, with
+With **Use the emote at the vista** on, Provenance steps or lands inside the spot, waits for the right
+conditions and uses the emote shown. Where you can fly, your mount dives to vistas in open water.
+**Visit every vista** visits the ready ones one after another. Jump puzzles stay with you: a tour names
+them at its end. Climb up yourself, then use the emote. A locked vista shows under its unlock quest, with
 **Do the quest**. Only the game can record the vista. Entries 21 to 80 open after you record the first
 20 and speak to Millith Ironheart in Old Gridania.
 
-### Are the Doman Enclave or leves planned?
+### Is the Doman Enclave planned?
 
-They aren't planned for now. They may come later if players ask for them.
+Not for now. It may come later if players ask for it. Levequests have their own page under **Expeditions**.
 
 ### What about Ocean Fishing and the Diadem?
 
@@ -252,6 +253,9 @@ Materials count from your inventory, crystals and saddlebag, and from your retai
 (Provenance remembers what each one holds whenever you open it at a summoning bell); the Armoury Chest never
 counts for materials. Ordered items themselves are made on top of what you own: 1,000 owned and 2,000 ordered
 means 2,000 more. *Count ordered items I already have* (Settings, General) changes that.
+
+The game loads the saddlebag only once you open it. When a run asks you to open your chocobo saddlebag, open it
+once and start again.
 
 A retainer that can't be called at the bell, for example after its subscription ended, stops counting once the
 run is over. The Retainers setting names it. Open it at a summoning bell to count its items again.
@@ -1240,5 +1244,6 @@ to stand, rotations, timings) stays on your PC.
 
 After a knock-out the run accepts a raise or returns to the home point and carries on, up to the *Knock-outs*
 limit (3 to start); a duty pauses the run until it ends; and the run stops at 2 free inventory slots (*Free
-slots*). Every stop shows a notification and a chat line. These limits are under Settings, Security, with gil
+slots*). When you teleport away yourself or are summoned to another zone while a run is on a trip, the run stops
+and says so: it doesn't pay for a teleport back. Every stop shows a notification and a chat line. These limits are under Settings, Security, with gil
 and time limits for a run.
