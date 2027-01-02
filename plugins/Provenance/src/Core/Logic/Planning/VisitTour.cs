@@ -7,29 +7,35 @@ using System.Threading.Tasks;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Nav.Move;
 
-namespace Provenance.Modules.Deliveries.Logic;
+namespace Provenance.Core.Logic.Planning;
 
-internal readonly record struct DeliveryStop(uint Zone, Vector3 At, float Range = 3.5f);
-internal sealed record DeliveryEntry(IReadOnlyList<TeleportOption> Crystals, float CastSeconds);
-internal sealed record DeliveryRoute(int[] Order, int[] Blocked);
+internal readonly record struct TourStop(uint Zone, Vector3 At, float Range = 3.5f);
+internal sealed record TourArrival(IReadOnlyList<TeleportOption> Crystals, float CastSeconds);
+internal sealed record TourResult(int[] Order, int[] Blocked);
 
-/// <summary>One bounded comparison before the first hand-in. The caller supplies the original
-/// visit order. Every client remains in the tour, including clients with no mapped approach.</summary>
-internal sealed class DeliveryTour : IDisposable
+/// <summary>Compare routes within a bounded time. Keep every destination, including stops without a mapped approach.</summary>
+internal sealed class VisitTour : IDisposable
 {
-    private sealed record Group(bool Local, int[] Indices, DeliveryEntry Entry,
+    private sealed record Group(bool Local, int[] Indices, TourArrival Entry,
         Task<IReadOnlyList<float?>?>?[] Columns);
 
-    private static readonly DeliveryRoute Pending = new([], []);
+    private static readonly TourResult Pending = new([], []);
     private readonly List<Group> groups = [];
     private readonly CancellationTokenSource stop = new();
     private readonly DateTime deadline;
     private readonly bool keepPriority;
+    private readonly uint territory;
+    private readonly Vector3 start;
 
-    public DeliveryTour(IReadOnlyList<DeliveryStop> stops, uint here, Vector3 player, DateTime now,
-        Func<uint, DeliveryEntry> entry,
-        Func<DeliveryStop, IReadOnlyList<Vector3>, CancellationToken, Task<IReadOnlyList<float?>?>?> estimate, bool keepPriority = false)
+    public bool StartsAt(uint zone, Vector3 position)
+        => territory == zone && Vector3.DistanceSquared(position, start) <= 4f;
+
+    public VisitTour(IReadOnlyList<TourStop> stops, uint here, Vector3 player, DateTime now,
+        Func<uint, TourArrival> entry,
+        Func<TourStop, IReadOnlyList<Vector3>, CancellationToken, Task<IReadOnlyList<float?>?>?> estimate, bool keepPriority = false)
     {
+        territory = here;
+        start = player;
         this.keepPriority = keepPriority;
         var budget = TimeSpan.FromSeconds(2);
         deadline = now + budget;
@@ -55,7 +61,7 @@ internal sealed class DeliveryTour : IDisposable
         }
     }
 
-    public bool TryFinish(DateTime now, out DeliveryRoute result)
+    public bool TryFinish(DateTime now, out TourResult result)
     {
         result = Pending;
         if (now < deadline && !stop.IsCancellationRequested && groups.Any(g => g.Columns.Any(t => t is { IsCompleted: false })))
@@ -82,7 +88,7 @@ internal sealed class DeliveryTour : IDisposable
             if (group.Columns[j] is not { IsCompletedSuccessfully: true, Result: { } values }
                 || values.Count != starts + n - 1 || values.Any(t => t is not >= 0))
             {
-                possible[j] = true; // An unanswered route cannot rule out this client.
+                possible[j] = true; // An unanswered route cannot rule out this stop.
                 complete = false;
                 continue;
             }
@@ -92,7 +98,7 @@ internal sealed class DeliveryTour : IDisposable
             for (var i = 0; i < n; i++)
                 if (i != j) seconds[i + 1, j] = values[k++]!.Value;
         }
-        // Two clients behind the same closed gate may reach each other but have no way in.
+        // Two stops behind the same closed gate may reach each other but have no way in.
         // Flood from the player and unlocked arrivals, allowing unknown legs as possibilities.
         var queue = new Queue<int>(Enumerable.Range(0, n).Where(j => possible[j]));
         while (queue.TryDequeue(out var from))
@@ -111,7 +117,7 @@ internal sealed class DeliveryTour : IDisposable
         return (group.Local, total, order.Select(i => group.Indices[i]).ToArray());
     }
 
-    private static float Arrival(DeliveryEntry entry, IReadOnlyList<float?> costs)
+    private static float Arrival(TourArrival entry, IReadOnlyList<float?> costs)
     {
         var times = new Dictionary<TeleportOption, float>();
         for (var i = 0; i < entry.Crystals.Count; i++) times[entry.Crystals[i]] = costs[i]!.Value;

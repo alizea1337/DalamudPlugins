@@ -79,9 +79,7 @@ internal sealed unsafe class DeliveryRun : IActivity
     // The tour.
     private List<(PlannedDelivery Delivery, int Count)> tour = new();
     private int tourIndex;
-    private DeliveryTour? routes;
-    private uint tourZone;
-    private Vector3 tourStart;
+    private VisitTour? routes;
     private Visit visit;
     /// <summary>The clicks and the time it takes to get the client's delivery window open, for one hand-in.</summary>
     private readonly VendorTalkBudget talk = new();
@@ -670,23 +668,16 @@ internal sealed unsafe class DeliveryRun : IActivity
         if (tour.Count == 0) { EndRound(); return; }
         if (Services.Objects.LocalPlayer is { } player)
         {
-            tourZone = here;
-            tourStart = player.Position;
-            var unlocked = Teleporter.Unlocked();
             var saved = Travel.Landings?.Invoke();
             var stops = tour.Select(v =>
             {
                 var client = v.Delivery.Client;
                 var marker = new Vector2(client.Position.X, client.Position.Z);
                 var landing = saved == null ? null : SavedLandings.For(saved, client.Territory, marker);
-                return landing == null ? new DeliveryStop(client.Territory, client.Position)
-                    : new DeliveryStop(client.Territory, landing.Spot, 1.5f);
+                return landing == null ? new TourStop(client.Territory, client.Position)
+                    : new TourStop(client.Territory, landing.Spot, 1.5f);
             }).ToArray();
-            routes = new DeliveryTour(stops, here, tourStart, DateTime.UtcNow,
-                zone => new DeliveryEntry(Travel.Options(unlocked.Where(d => d.TerritoryId == zone && d.Estate == null
-                    && zone != Travel.Firmament)), Navigator.TimesIn(zone).TeleportSeconds),
-                (stop, from, cancel) => Navigator.TravelTimes(stop.Zone, stop.At, stop.Range, from, Travel.MayFlyIn(stop.Zone), cancel, rules: default),
-                keepPriority: goal == DeliveryGoal.Achievements);
+            routes = TourPlanner.Compare(stops, here, player.Position, keepPriority: goal == DeliveryGoal.Achievements);
             Status = L("Checking routes to delivery clients");
             Go(Step.CompareRoutes);
             return;
@@ -696,10 +687,10 @@ internal sealed unsafe class DeliveryRun : IActivity
 
     private void CompareRoutes()
     {
-        if (Services.ClientState.TerritoryType == tourZone && Services.Objects.LocalPlayer is { } player
-            && Vector3.DistanceSquared(player.Position, tourStart) <= 4f)
+        if (Services.Objects.LocalPlayer is { } player && routes != null
+            && routes.StartsAt(Services.ClientState.TerritoryType, player.Position))
         {
-            if (!routes!.TryFinish(DateTime.UtcNow, out var result)) return;
+            if (!routes.TryFinish(DateTime.UtcNow, out var result)) return;
             foreach (var i in result.Blocked)
                 Log(L($"Provenance's map shows no route to {tour[i].Delivery.Client.Name}. I'll check again in the area."), true);
             tour = result.Order.Select(i => tour[i]).ToList();
