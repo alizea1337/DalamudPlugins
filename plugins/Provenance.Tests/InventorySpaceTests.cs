@@ -44,6 +44,19 @@ public class InventorySpaceTests
     }
 
     [Fact]
+    public void Each_unstackable_ingredient_spent_from_the_bags_frees_its_own_slot()
+    {
+        var bags = new Dictionary<uint, int> { [201] = 4, [202] = 8, [13] = 1 };
+        var stock = new RecipeStock(bags, true, null, bagHq: new Dictionary<uint, int> { [201] = 2 });
+        Assert.Equal(1, stock.SpaceGain(Recipe, 5, 2, id => id == 201 ? 1 : 999));
+        var stack = new MaterialStack(4, 2, 1, ReservedNq: 1, ReservedHq: 1);
+        Assert.Equal(2, stack.GuaranteedRelease(2));
+        Assert.Equal(0, stack.GuaranteedRelease(3));
+        Assert.Equal(0, (stack with { GatheringMore = true }).GuaranteedRelease(2));
+        Assert.Equal(0, (stack with { Limit = 0 }).GuaranteedRelease(2));
+    }
+
+    [Fact]
     public void Starting_items_reservations_retainers_and_stale_quality_counts_cannot_make_room()
     {
         var bags = new Dictionary<uint, int> { [201] = 2, [202] = 2, [13] = 1 };

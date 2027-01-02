@@ -37,7 +37,8 @@ internal readonly record struct MaterialStack(int Total, int Hq, int Limit, int 
     /// <summary>Before a quality split is known, an intermediate choice can leave both stacks partly full.</summary>
     public int GuaranteedRelease(int used)
     {
-        if (Limit <= 0 || used <= 0 || used > Available) return 0;
+        if (Limit <= 0 || used <= 0 || used > Available || GatheringMore) return 0;
+        if (Limit == 1) return used; // Every piece occupies a slot of its own, regardless of quality.
         var leastNq = Math.Max(0, used - UsableHq);
         var mostNq = Math.Min(used, UsableNq);
         return mostNq - leastNq > 1 ? 0 : Released(used);
