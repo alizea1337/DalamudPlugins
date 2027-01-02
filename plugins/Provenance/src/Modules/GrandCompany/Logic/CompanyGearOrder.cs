@@ -38,6 +38,19 @@ internal sealed record CompanyGearOrder(VendorPurchase Order, int Page, ulong Em
             && source is { Slot: >= 0 and < 64 } at && at.Page == Page && (EmptySlots & (1UL << at.Slot)) != 0;
 }
 
+internal enum GearPurchase { Buy, InChest, Unreadable }
+
+/// <summary>The copies of a requested piece in the Armoury Chest.</summary>
+/// <param name="Kept">Those that are never handed in (a gearset, materia, dye, glamour). Null: the gearsets or the chest can't be read.</param>
+internal readonly record struct ArmouryCopies(int Held, int? Kept)
+{
+    /// <summary>One could be handed in, or was bought before a restart: a reason not to buy another.</summary>
+    public bool Blocks => Held > (Kept ?? 0);
+
+    public GearPurchase Check(bool readable, bool boughtBefore)
+        => boughtBefore || Blocks ? GearPurchase.InChest : readable ? GearPurchase.Buy : GearPurchase.Unreadable;
+}
+
 /// <summary>Leave: nothing was moved, so the piece stays where it is. Stop: a move was asked for and is in doubt.</summary>
 internal enum GearMoveStep { Wait, Send, Done, Leave, Stop }
 

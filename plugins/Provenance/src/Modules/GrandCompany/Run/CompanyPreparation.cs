@@ -77,9 +77,13 @@ internal sealed partial class CompanyPreparation
         gatherer = new Gatherer(core, Log, automaticReduction: false);
         shopper = new Shopper(core, Log, GilLeft, spending, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         equipment = new CompanyPurchases(core);
-        shopper.PurchaseBlocker = (id, count, price) => boughtGear.Contains(id) ? ArmouryMessage([id])
-            : equipment.Before(id, count, price, reserved.GetValueOrDefault(id) == 1)
-            ? null : L("Could not read the supplies for the next step.");
+        shopper.PurchaseBlocker = (id, count, price) =>
+            equipment.Before(id, count, price, reserved.GetValueOrDefault(id) == 1, boughtGear.Contains(id)) switch
+            {
+                GearPurchase.InChest => ArmouryMessage([id]),
+                GearPurchase.Unreadable => L("Could not read the supplies for the next step."),
+                _ => null,
+            };
         shopper.Received = (id, count) =>
         {
             if (reserved.GetValueOrDefault(id) == 1 && CompanyOfficer.IsEquipment(id)) boughtGear.Add(id);

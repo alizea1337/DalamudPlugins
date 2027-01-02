@@ -71,6 +71,27 @@ public sealed class CompanyPurchaseTests
         Assert.False((Expected with { Order = Order with { Count = 2 } }).Received(2468, 2, 2, 520, Source));
     }
 
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(1, 1, false)] // the player's own, in a gearset
+    [InlineData(1, 0, true)] // bought before a restart, or never used: it could be handed in
+    [InlineData(2, 1, true)]
+    [InlineData(1, null, true)] // the gearsets can't be read
+    [InlineData(0, null, false)]
+    public void Only_a_piece_that_could_be_handed_in_keeps_the_run_from_buying_one(int held, int? kept, bool blocks)
+        => Assert.Equal(blocks, new ArmouryCopies(held, kept).Blocks);
+
+    [Theory]
+    [InlineData(0, 0, true, false, (int)GearPurchase.Buy)]
+    [InlineData(1, 1, true, false, (int)GearPurchase.Buy)]
+    [InlineData(1, 0, true, false, (int)GearPurchase.InChest)]
+    [InlineData(1, 0, false, false, (int)GearPurchase.InChest)]
+    [InlineData(0, 0, true, true, (int)GearPurchase.InChest)] // bought on this expedition, wherever it is now
+    [InlineData(0, 0, false, false, (int)GearPurchase.Unreadable)]
+    [InlineData(1, 1, false, false, (int)GearPurchase.Unreadable)]
+    public void A_refused_order_gives_the_reason_that_fits(int held, int kept, bool readable, bool boughtBefore, int expected)
+        => Assert.Equal((GearPurchase)expected, new ArmouryCopies(held, kept).Check(readable, boughtBefore));
+
     [Fact]
     public void The_slot_proof_rejects_busy_or_rearranged_sections_and_invalid_pages()
     {

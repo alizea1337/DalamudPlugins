@@ -50,22 +50,36 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
         }
     }
 
+    public static ArmouryCopies InChest(uint item)
+    {
+        var held = GameState.ArmouryCount(item);
+        var manager = BagReader.Manager;
+        var sets = RaptureGearsetModule.Instance();
+        if (held == 0 || manager == null || Stock.ArmourySlots(item) is not { } chest || sets == null || sets->CharacterContentId == 0
+            || sets->CharacterContentId != Services.PlayerState.ContentId) return new(held, null);
+        var part = manager->GetInventoryContainer(chest.Part);
+        var kept = 0;
+        for (var i = 0; i < part->Size; i++)
+            if (BagReader.ArmourySlot(part, chest.Part, i) is var slot && slot != null && slot->ItemId == item && !Gearsets.CanHandIn(slot, sets)) kept++;
+        return new(held, kept);
+    }
+
     /// <summary>A duplicate can appear between planning and opening the shop. Check again directly before the order.</summary>
-    public bool Before(uint item, int count, uint price, bool requested)
+    /// <param name="boughtBefore">The shop confirmed this piece earlier on the expedition.</param>
+    public GearPurchase Before(uint item, int count, uint price, bool requested, bool boughtBefore)
     {
         pending = null;
-        if (!requested || !CompanyOfficer.IsEquipment(item)) return true;
-        foreach (var move in received)
-            if (move.Item == item) return false;
-        if (Stock.ArmourySlots(item) is not { } chest || !Stock.CurrencyReady() || !Stock.BagsReady(verifyCollectables: true)
-            || GameState.ArmouryCount(item) > 0) return false;
+        if (!requested || !CompanyOfficer.IsEquipment(item)) return GearPurchase.Buy;
+        var section = Stock.ArmourySlots(item);
+        var check = InChest(item).Check(section != null && Stock.CurrencyReady() && Stock.BagsReady(verifyCollectables: true), boughtBefore);
+        if (check != GearPurchase.Buy || section is not { } chest) return check;
         // A normal purchase can still go directly into the bags. Only moving it out of the
         // chest needs a complete, stable view of the same storage throughout the purchase.
         if (received.Count == 0) storagePages = Stock.PagesForRun(null, null) ?? 0;
         if (count == 1 && price > 0 && chest.Empty != 0 && GameState.StackSize(item) == 1
             && core.Reservations.Current.HeldAnyQuality(item) == 0 && Total(item) == 0)
             pending = new(new VendorPurchase(item, 1, price, 0, 0, 0, GameState.BagCount(1)), (int)chest.Part, chest.Empty, Environment.TickCount64);
-        return true;
+        return GearPurchase.Buy;
     }
 
     /// <summary>Called only by this shopper after it has seen a receipt. A gain alone cannot authorise a move.</summary>
