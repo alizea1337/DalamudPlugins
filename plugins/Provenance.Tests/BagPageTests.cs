@@ -57,6 +57,8 @@ public sealed class BagPageTests
         Assert.False(BagPage.KnownStorage(2, 0));
         Assert.False(BagPage.KnownStorage(0, 2));
         Assert.False(BagPage.KnownStorage(null, 0));
+        // Unreadable when the purchase began: nothing later agrees with it, a saddlebag that turns out unopened included.
+        foreach (var loaded in new int?[] { null, 0, 2, 4 }) Assert.False(BagPage.KnownStorage(loaded, -1));
     }
 
     [Theory]

@@ -75,7 +75,8 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
         if (check != GearPurchase.Buy || section is not { } chest) return check;
         // A normal purchase can still go directly into the bags. Only moving it out of the
         // chest needs a complete, stable view of the same storage throughout the purchase.
-        if (received.Count == 0) storagePages = Stock.PagesForRun(null, null) ?? 0;
+        // An unreadable saddlebag is no count at all (-1): 0 would say that it was never opened.
+        if (received.Count == 0) storagePages = Stock.PagesForRun(null, null) ?? -1;
         if (count == 1 && price > 0 && chest.Empty != 0 && GameState.StackSize(item) == 1
             && core.Reservations.Current.HeldAnyQuality(item) == 0 && Total(item) == 0)
             pending = new(new VendorPurchase(item, 1, price, 0, 0, 0, GameState.BagCount(1)), (int)chest.Part, chest.Empty, Environment.TickCount64);
