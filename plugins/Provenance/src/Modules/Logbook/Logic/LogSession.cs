@@ -525,14 +525,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             || worker is not IFishingLogWorker guide || !fishingSpots.ContainsKey(ready.Peek())) return default;
         var ranked = ready.UnorderedItems.Where(r => r.Priority.Section == first.Section
                 && r.Priority.Turn == first.Turn && fishingSpots.ContainsKey(r.Element))
-            .OrderBy(r => r.Priority).Select(r => (r.Element, r.Priority.Cost, fishingSpots[r.Element]));
-        if (RodVisit.Pick(ranked, first.Cost, guide.CompanionSlots) is not { } visit) return default;
-        // A tie can disappear while surveying. Keep the queue intact until the group and its price are confirmed.
-        var lead = guide.Inspect(visit.Lead, now);
-        if (visit.Lead != ready.Peek() && (lead.TravelCost > first.Cost || lead.TravelCost > guide.Inspect(ready.Peek(), now).TravelCost))
-            return default;
-        var others = visit.Confirm(guide, lead, now, endsAt);
-        return others.Length > 0 ? (visit with { Companions = others }, lead) : default;
+            .OrderBy(r => r.Priority).Select(r => (r.Element, r.Priority.Cost, fishingSpots[r.Element])).ToArray();
+        return RodVisit.ForGuide(guide, ranked, now, endsAt);
     }
 
     // Keep fishing for the lead. A companion is never retried while waiting for its guide bit, even on a pause.

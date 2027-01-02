@@ -18,6 +18,12 @@ public partial class LogbookSessionTests
     {
         public readonly HashSet<uint> Catches = [];
         public int CompanionSlots { get; set; } = 7;
+        public LogEntry? LastInspected { get; private set; }
+        LogOpportunity ILogWorker.Inspect(LogEntry entry, DateTimeOffset now)
+        {
+            LastInspected = entry;
+            return Inspect(entry, now);
+        }
         public LogEntry[] Companions = [];
         public bool Landed(LogEntry companion) => Catches.Contains(companion.ItemId);
         public void BeginVisit(LogEntry lead, int startingGil, RodMatch rod, IReadOnlyList<LogEntry> companions)
@@ -26,6 +32,14 @@ public partial class LogbookSessionTests
             Companions = companions.ToArray();
             Begin(lead, startingGil);
         }
+    }
+
+    // A cold survey can span frames. Make changes only after the last original route has been observed.
+    private static void SurveyRod(LogSession run, RodWorker worker, LogEntry last)
+    {
+        for (var i = 0; i < 8 && worker.LastInspected != last; i++) run.Tick(Now, 134);
+        Assert.Equal(last, worker.LastInspected);
+        Assert.Empty(worker.Starts);
     }
 
     private static RodWorker RodTrip() => new()
@@ -62,8 +76,7 @@ public partial class LogbookSessionTests
         worker.Routes[Shad.Id] = new(10, Rod: new(Hole with { Spot = 51 }));
         if (change == "only the lead fits") worker.CompanionSlots = 0;
         var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp);
-        run.Tick(Now, 134);
-        Assert.Empty(worker.Starts);
+        SurveyRod(run, worker, Carp);
         if (change == "lost the last slot") worker.CompanionSlots = 0;
         if (change == "dearer") worker.Routes[Perch.Id] = new(50, Rod: new(Hole));
         if (change == "cheaper singleton") worker.Routes[Shad.Id] = new(9, Rod: new(Hole with { Spot = 51 }));
@@ -106,6 +119,59 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
+    public void An_expired_price_does_not_discard_the_earlier_group_that_can_still_fish_together()
+    {
+        var worker = RodTrip();
+        worker.CompanionSlots = 2;
+        var trout = new LogEntry(513, 1553, 18, 18, "Trout");
+        var eel = new LogEntry(514, 1554, 18, 19, "Eel");
+        var cod = new LogEntry(515, 1555, 18, 20, "Cod");
+        var other = Hole with { Spot = 51 };
+        worker.Routes[trout.Id] = worker.Routes[eel.Id] = worker.Routes[cod.Id] = new(10, Rod: new(other));
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp, trout, eel, cod);
+        SurveyRod(run, worker, cod);
+        worker.Credit[Carp.Id] = true;
+        worker.Routes[trout.Id] = worker.Routes[eel.Id] = worker.Routes[cod.Id] = new(11, Rod: new(other));
+        Go(run, Now);
+        Assert.Equal(Shad, run.Current);
+        Assert.Equal([Perch], worker.Companions);
+        Assert.Single(worker.Starts);
+    }
+
+    [Fact]
+    public void A_late_guide_bit_removes_the_advantage_of_a_larger_group()
+    {
+        var worker = RodTrip();
+        worker.CompanionSlots = 2;
+        var trout = new LogEntry(513, 1553, 18, 18, "Trout");
+        var eel = new LogEntry(514, 1554, 18, 19, "Eel");
+        var other = Hole with { Spot = 51 };
+        worker.Routes[Carp.Id] = worker.Routes[trout.Id] = worker.Routes[eel.Id] = new(10, Rod: new(other));
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp, trout, eel);
+        SurveyRod(run, worker, eel);
+        worker.Credit[eel.Id] = true;
+        Go(run, Now);
+        Assert.Equal(Shad, run.Current);
+        Assert.Equal([Perch], worker.Companions);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_single_slot_can_take_the_next_eligible_fish_after_a_late_change(bool credited)
+    {
+        var worker = RodTrip();
+        worker.CompanionSlots = 1;
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp);
+        SurveyRod(run, worker, Carp);
+        if (credited) worker.Credit[Perch.Id] = true;
+        else worker.Routes[Perch.Id] = new(10, Rod: new(Hole with { Bait = 777 }));
+        Go(run, Now);
+        Assert.Equal(Shad, run.Current);
+        Assert.Equal([Carp], worker.Companions);
+    }
+
+    [Fact]
     public void A_shared_alternative_can_join_two_fish_with_different_first_choices()
     {
         var worker = RodTrip();
@@ -126,7 +192,7 @@ public partial class LogbookSessionTests
             worker.Routes[Shad.Id] = new(10, Rod: new(Hole with { Spot = 14 }, (Hole, withdraw)));
             worker.Routes[Perch.Id] = new(10, Rod: new(Hole with { Spot = 29 }, (Hole, false)));
             var run = InSections(worker, new SaleVisit(), Shad, Perch);
-            run.Tick(Now, 134);
+            SurveyRod(run, worker, Perch);
             if (withdraw) worker.Routes[Shad.Id] = new(10, Rod: new(Hole with { Spot = 14 }));
             Go(run, Now);
             Assert.Equal(Shad, run.Current);
