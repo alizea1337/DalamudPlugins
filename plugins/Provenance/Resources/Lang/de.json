@@ -3078,6 +3078,7 @@
  "The game wouldn't let the mount land at {0}; landing elsewhere.": "Das Spiel hat das Reittier bei {0} nicht landen lassen; es landet woanders.",
  "The game's Yes/No window isn't as Provenance expects (the game may have been updated), so it wasn't clicked.": "Das Ja/Nein-Fenster des Spiels sieht nicht so aus, wie Provenance es erwartet (das Spiel wurde vielleicht aktualisiert), daher wurde nicht geklickt.",
  "The game's event data is unavailable.": "Die Ereignisdaten des Spiels sind nicht verfügbar.",
+ "The gathering point was used up without a new log entry.": "Der Sammelpunkt ist abgeerntet, ohne dass ein neuer Logbuch-Eintrag dazugekommen ist.",
  "The gathering target is unavailable.": "Das Sammelziel ist nicht verfügbar.",
  "The ground Provenance can walk on round your character, as faint shapes. Off: only the path is drawn.": "Der Boden um deinen Charakter, auf dem Provenance laufen kann, als blasse Flächen. Aus: Nur der Weg wird gezeichnet.",
  "The ground at the flag is still being mapped.": "Der Boden an der Flagge wird noch kartiert.",

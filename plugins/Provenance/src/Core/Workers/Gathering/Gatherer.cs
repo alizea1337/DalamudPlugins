@@ -77,6 +77,8 @@ internal sealed unsafe class Gatherer
     private GatheringOffer? offered;
     private (GatheringOffer Offer, uint Item)? extra;
     public bool VisitEnded { get; private set; }
+    /// <summary>The last swing of a node that opens once was made since <see cref="Begin"/>, and the node has closed.</summary>
+    public bool UsedUp { get; private set; }
     /// <summary>Targets gathered at an area of their own (quest-only nodes), by item.</summary>
     private Dictionary<uint, GatherArea> areas = new();
     /// <summary>The area of the node chosen, when it's one of those (null for nodes the node data knows).</summary>
@@ -312,7 +314,7 @@ internal sealed unsafe class Gatherer
         this.visit = visit;
         offered = null;
         extra = null;
-        VisitEnded = false;
+        VisitEnded = UsedUp = false;
         lastClick = default;
         targets = gatherTargets.Where(t => t.Supply != Supply.Fish).ToList();
         if (Services.Objects.LocalPlayer is { } player) TimedWindows.SetCharacter(Services.PlayerState.ContentId, player.CurrentWorld.RowId);
@@ -362,7 +364,10 @@ internal sealed unsafe class Gatherer
     private void NodeClosed()
     {
         if (lastRareSwing && rareOpenedAt is { } opened && node is { OncePerWindow: true } rare)
+        {
             TimedWindows.Harvested(rare.TerritoryId, rare.BaseId, rare.Mask, opened);
+            UsedUp = true;
+        }
         ResetRareSwing();
         wasOnNode = false;
         interaction = new();

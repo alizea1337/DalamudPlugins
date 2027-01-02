@@ -216,9 +216,17 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
             RequestStop();
         }
         else if (gatherer.VisitEnded) { WindowClosed = true; RequestStop(); }
-        else if (gatherer.Waiting && site.Timed &&
-            gatherer.TimedWindows.Wait(site.Territory, site.BaseId, site.Mask, GameState.ScheduleNow) != TimeSpan.Zero)
-        { WindowClosed = true; RequestStop(); }
+        else if (gatherer.Waiting && site.Timed
+            && site.AfterVisit(gatherer.UsedUp, gatherer.TimedWindows, GameState.ScheduleNow) is { Over: true } end)
+        {
+            WindowClosed = true;
+            if (end.Tried)
+            {
+                pendingFailure = L("The gathering point was used up without a new log entry.");
+                TryLater = true; // after the usual rest: another source can be open now, but GP is short and others want a turn
+            }
+            RequestStop();
+        }
     }
 
     private void Failed(uint entry, uint group)

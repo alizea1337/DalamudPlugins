@@ -21,6 +21,11 @@ internal readonly record struct GatheringSite(uint BaseId, uint Territory, Vecto
         return windows.DeferredUntil(Territory, BaseId, Mask) > now
             ? (TimeSpan.Zero, false) : (TimedNodeWindows.RecheckAfter, true);
     }
+
+    // Using the node up without the entry counts as a try, or an unlucky entry would come round at every opening for ever.
+    // A window that closed first costs nothing. The last swing can outlast the window.
+    public (bool Over, bool Tried) AfterVisit(bool usedUp, TimedNodeWindows windows, DateTimeOffset now)
+        => (usedUp || windows.Wait(Territory, BaseId, Mask, now) != TimeSpan.Zero, usedUp);
 }
 
 internal readonly record struct GatheringWindow(GatheringSite Site, DateTimeOffset? OpensAt, DateTimeOffset? ClosesAt = null)
