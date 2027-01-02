@@ -39,6 +39,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     private uint recipe, selectedItem;
     private DiademTarget? target;
     private DiademTool? tool;
+    private readonly SceneWait sceneWait = new();
     private SkysteelRoute? relic;
     private int quantity, goalCount, beforeInspection, rawAtStart, inspectLimit;
     private bool gathered, inspect, stay, stoppingFortune;
@@ -115,10 +116,17 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         // A scene can span the last seconds of a zone change. Keep observing without driving the queue or Leave menu.
         if (DiademWindows.Ready && Services.PlayerState.ContentId == character && GameState.CurrentJob != 0 && Scene.Busy && Stock.BagsReady())
         {
-            if (GatheringOrLeavingNode && DiademAccess.Inside) gatherer.ObserveNode();
+            if (GatheringOrLeavingNode && DiademAccess.Inside)
+            {
+                gatherer.ObserveNode();
+                if (sceneWait.TooLong(now))
+                { Stop(L("The current action did not finish. Check your character before restarting."), true, true); return; }
+            }
             if (CheckTool(now, scene: true) && Crossing) UpdateAccess(now, observeOnly: true);
+            return;
         }
-        else PauseForLoad(now);
+        sceneWait.Over();
+        PauseForLoad(now);
     }
 
     private void PauseForLoad(DateTime now)
@@ -224,6 +232,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     public void Tick()
     {
         if (!Active) return;
+        sceneWait.Over();
         if (owner != null && (owner != core.Activities.Current || !owner.Working))
         { Stop(L("The expedition is no longer running."), true, true); return; }
         var now = DateTime.UtcNow;
