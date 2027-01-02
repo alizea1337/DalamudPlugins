@@ -113,4 +113,26 @@ public sealed class BagPageTests
         Assert.Null(BagPage.SaddlebagPages(Ready, Ready, default, Ready));
         Assert.Null(BagPage.SaddlebagPages(default, default, Ready, Ready));
     }
+
+    /// <summary>The game may flag both premium pages as loaded for a player who doesn't have them: no slots on either.</summary>
+    [Fact]
+    public void A_premium_pair_without_slots_counts_as_not_there()
+    {
+        foreach (var storage in new[] { true, false })
+        {
+            var none = new BagPage(true, storage, 0);
+            Assert.Equal(2, BagPage.SaddlebagPages(Ready, Ready, none, none));
+            Assert.Equal(0, BagPage.SaddlebagPages(default, default, none, none));
+            // Everything else about the pairs still holds: no half pair, and the normal pages can't be left out.
+            Assert.Null(BagPage.SaddlebagPages(Ready, Ready, Ready, none));
+            Assert.Null(BagPage.SaddlebagPages(Ready, Ready, none, Ready));
+            Assert.Null(BagPage.SaddlebagPages(Ready, Ready, none, default));
+            Assert.Null(BagPage.SaddlebagPages(Ready, default, none, none));
+            Assert.Null(BagPage.SaddlebagPages(Ready, Loading, none, none));
+            Assert.Null(BagPage.SaddlebagPages(none, none, default, default));
+            Assert.Null(BagPage.SaddlebagPages(none, none, none, none));
+        }
+        // An order that counted the premium pages waits for them: a pair without slots is no proof that they are empty.
+        Assert.Null(BagPage.ForRun(2, true, true));
+    }
 }

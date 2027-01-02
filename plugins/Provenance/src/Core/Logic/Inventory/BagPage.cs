@@ -22,9 +22,12 @@ internal readonly record struct BagPage(bool Loaded, bool Storage, int Size)
     /// The two extra pages are optional, but never count half a pair.</summary>
     public static int? SaddlebagPages(BagPage first, BagPage second, BagPage premiumFirst, BagPage premiumSecond)
     {
-        if (!first.Loaded && !second.Loaded && !premiumFirst.Loaded && !premiumSecond.Loaded) return 0;
+        // Both flagged as loaded without a single slot: the player has no premium saddlebag, or it isn't there yet.
+        var noPremium = !premiumFirst.Loaded && !premiumSecond.Loaded
+            || premiumFirst is { Loaded: true, Size: 0 } && premiumSecond is { Loaded: true, Size: 0 };
+        if (!first.Loaded && !second.Loaded && noPremium) return 0;
         if (!first.Ready || !second.Ready) return null;
-        if (!premiumFirst.Loaded && !premiumSecond.Loaded) return 2;
+        if (noPremium) return 2;
         return premiumFirst.Ready && premiumSecond.Ready ? 4 : null;
     }
 
