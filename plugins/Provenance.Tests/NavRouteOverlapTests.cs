@@ -32,7 +32,7 @@ public class NavRouteOverlapTests
         Assert.Equal(0f, RouteOverlap.Shared(First, [new Vector3(5, 0, 0), new Vector3(5, 0, 100)]), 3);
         // Straight above on another floor is not the same way.
         Assert.Equal(0f, RouteOverlap.Shared(First, [new Vector3(0, 6, 0), new Vector3(0, 6, 100)]), 3);
-        // In the air a flight's bows reach 8 yalms: a flight 6 yalms off is the same flight, one 12 off another.
+        // In the air a flight 6 yalms off is the same flight, one 12 off another.
         Assert.False(RouteOverlap.Different(First, [Vector3.Zero, new Vector3(6, 0, 50), new Vector3(0, 0, 100)], RouteOverlap.AirWithin));
         Assert.Equal(0f, RouteOverlap.Shared(First, [new Vector3(12, 0, 0), new Vector3(12, 0, 100)], RouteOverlap.AirWithin), 3);
     }
@@ -54,9 +54,9 @@ public class NavRouteOverlapTests
         var right = new[] { Vector3.Zero, new Vector3(20, 0, 50), new Vector3(0, 0, 100) };
         Assert.True(RouteOverlap.Shared(left, right) < 0.15f);
         Assert.True(RouteOverlap.Different(left, right));
-        // A bow of 2 yalms on the first: the same way.
-        var bowed = new[] { Vector3.Zero, new Vector3(2, 0, 50), new Vector3(0, 0, 100) };
-        Assert.False(RouteOverlap.Different(First, bowed));
+        // A way that swings 2 yalms out from the first: the same way.
+        var swung = new[] { Vector3.Zero, new Vector3(2, 0, 50), new Vector3(0, 0, 100) };
+        Assert.False(RouteOverlap.Different(First, swung));
         // 70 % of it alongside: too like the first.
         var mostly = new[] { Vector3.Zero, new Vector3(0, 0, 70), new Vector3(30, 0, 70) };
         Assert.InRange(RouteOverlap.Shared(First, mostly), 0.7f, 0.75f);

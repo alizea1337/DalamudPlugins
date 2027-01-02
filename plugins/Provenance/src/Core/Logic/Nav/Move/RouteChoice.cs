@@ -171,13 +171,16 @@ public readonly record struct RouteRisk(float Jumps = 0, float Drops = 0, float 
 /// <param name="Dropped">Its search was dropped because the plan's time ran out; it has no time.</param>
 public sealed record RouteCandidate(RouteKind Kind, float Seconds, RouteRisk Risk, bool Fallback = false, bool Dropped = false)
 {
+    /// <summary>How it looks finished (null: never finished, since something about it had already settled the choice). Its seconds are then the finished way's.</summary>
+    public WayShape? Shape { get; init; }
+
     /// <summary>Its time plus its risk: the lower the better.</summary>
     public float Score => Dropped ? float.PositiveInfinity : Seconds + Risk.Seconds;
 }
 
 /// <summary>
-/// Chooses among a trip's candidate ways by score: the best, or a weighted draw among those nearly as good, so the same
-/// trip doesn't always take the same way while a clearly slower one is never taken.
+/// Chooses among a trip's candidate ways. On the ground a first plan finishes them and takes the calmest of those about as quick as the
+/// quickest (<see cref="ChooseFinished"/>). Where a flight is among them, and on every re-plan, it goes by score (<see cref="Choose"/>).
 /// </summary>
 public static class RouteChoice
 {
@@ -232,6 +235,46 @@ public static class RouteChoice
         return best;
     }
 
+    /// <summary>A finished way may be this much slower than the quickest: the share or the seconds, whichever is less.</summary>
+    public const float CalmShare = 0.10f, CalmSeconds = 3f;
+    /// <summary>The way that is no second way may pass the share (never the seconds) where that saves a stop or this much weighted turning, in degrees.</summary>
+    public const float CalmTurning = 20f;
+    /// <summary>Ways as calm as the calmest are drawn from: no stop and no corner more, and at most this much more weighted turning, in degrees.</summary>
+    public const float AlikeTurning = 10f;
+
+    /// <summary>The highest score a finished way may have beside a quickest of <paramref name="quickest"/>.</summary>
+    public static float CalmLimit(float quickest) => quickest + MathF.Min(CalmShare * MathF.Max(0, quickest), CalmSeconds);
+
+    /// <summary>
+    /// The way taken (its index) among those with a <see cref="RouteCandidate.Shape"/>: of the ones within <see cref="CalmLimit"/> of the quickest the one
+    /// with the fewest stops, then the least weighted turning, then the best score. A way that is no second way may be slower than that, up
+    /// to <see cref="CalmSeconds"/>, where it saves a stop or <see cref="CalmTurning"/>. A way over more ground that failed before, or that isn't
+    /// built yet, than the quickest's is left out. Among those just as calm one is drawn, each as likely
+    /// (<see cref="TripStream.Draw"/>; exact mode takes the calmest).
+    /// </summary>
+    public static int ChooseFinished(IReadOnlyList<RouteCandidate> candidates, TripVariation variation)
+    {
+        var open = Enumerable.Range(0, candidates.Count).Where(i => Drawable(candidates[i]) && candidates[i].Shape != null).ToList();
+        if (open.Count == 0) throw new ArgumentException("No way is finished.", nameof(candidates));
+        // Never calmer at the price of ground that failed before or isn't built yet.
+        float Doubt(int i) => candidates[i].Risk.Stuck + candidates[i].Risk.Unbuilt;
+        var doubt = Doubt(open.MinBy(i => candidates[i].Score));
+        open.RemoveAll(i => Doubt(i) > doubt);
+        WayShape Shape(int i) => candidates[i].Shape!.Value;
+        int Calmest(IEnumerable<int> among) => among.OrderBy(i => Shape(i).Stops).ThenBy(i => Shape(i).Weighted).ThenBy(i => candidates[i].Score).First();
+        var quickest = open.Min(i => candidates[i].Score);
+        var near = open.Where(i => candidates[i].Score <= CalmLimit(quickest)).ToList();
+        var best = Calmest(near);
+        var slower = open.Where(i => !near.Contains(i) && !IsSecond(candidates[i].Kind) && candidates[i].Score <= quickest + CalmSeconds).ToList();
+        if (slower.Count > 0 && Calmest(slower) is var main && (Shape(main).Stops < Shape(best).Stops
+                || Shape(main).Stops == Shape(best).Stops && Shape(main).Weighted <= Shape(best).Weighted - CalmTurning))
+            return main;
+        if (variation.Exact) return best;
+        var alike = near.Where(i => Shape(i).Stops == Shape(best).Stops && Shape(i).Corners <= Shape(best).Corners
+            && Shape(i).Weighted <= Shape(best).Weighted + AlikeTurning).ToList();
+        return alike[variation.Stream(TripStream.Draw).Next(alike.Count)];
+    }
+
     private static bool Drawable(RouteCandidate c) => !c.Fallback && !c.Dropped && float.IsFinite(c.Score);
 
     /// <summary>
@@ -244,7 +287,7 @@ public static class RouteChoice
         if (plan.Candidates.Count == 0) return "";
         var parts = plan.Candidates.Select((c, i) => c.Dropped
             ? $"{Name(c.Kind)}: dropped, the plan's time ran out"
-            : string.Create(CultureInfo.InvariantCulture, $"{Name(c.Kind)} {c.Seconds:0.0} s, risk {c.Risk}, score {c.Score:0.0}")
+            : string.Create(CultureInfo.InvariantCulture, $"{Name(c.Kind)} {c.Seconds:0.0} s, risk {c.Risk}, score {c.Score:0.0}{(c.Shape is { } s ? $", {s}" : "")}")
               + (c.Fallback ? " (fallback only)" : "") + (i == plan.Chosen ? " <- taken" : ""));
         var shaped = plan.Chosen >= 0 && plan.Chosen < plan.Candidates.Count && MathF.Abs(plan.Seconds - plan.Candidates[plan.Chosen].Seconds) >= 0.05f
             ? string.Create(CultureInfo.InvariantCulture, $"; taken as shaped: {plan.Seconds:0.0} s") : "";

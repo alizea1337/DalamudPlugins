@@ -7,7 +7,7 @@ namespace Provenance.Core.Logic.Nav.Air;
 /// <summary>
 /// Where a search may use the small columns: everywhere, nowhere (the default), or only near its two ends, so that a long way stays as quick
 /// to find as on the map alone and keeps the map's wider distance from walls wherever it is flown at full speed. What the trip then asks of
-/// its own (a bow, a cut corner, a raised height: <see cref="AirMap.Clear"/>, <see cref="AirMap.FreeAbove"/>) is answered with them everywhere,
+/// its own (a cut corner, a raised height: <see cref="AirMap.Clear"/>, <see cref="AirMap.FreeAbove"/>) is answered with them everywhere,
 /// so it may bring a way as near as half a body to something also far from its ends.
 /// </summary>
 internal readonly record struct FineUse(bool Everywhere, bool AtEnds, Vector2 From, Vector2 To)

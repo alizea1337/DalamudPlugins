@@ -2030,7 +2030,7 @@ public class NavWalkShortcutTests
     [Theory]
     [InlineData(true, 12f)]
     [InlineData(false, 60f)]
-    public void TheJoinStillRoundsAfterAnEarlierArcOrBowAddsPoints(bool exact, float approach)
+    public void TheJoinStillRoundsAfterAnEarlierArcAddsPoints(bool exact, float approach)
     {
         var join = new Vector3(0, 0, 15);
         Vector3[] around = [new(-approach, 0, -14), new(0, 0, -14), Vector3.Zero, new(5, 0, 5), new(5, 0, 10), join, join + Heading(35) * 12];
@@ -2041,8 +2041,6 @@ public class NavWalkShortcutTests
         };
         var request = OnFoot(around[0], around[^1]) with { MayMount = true, Mounted = true };
         var way = Walk(Plan(maps, request, new TripVariation(1, exact)));
-        // The middle of the long approach bows well before the first corner arc.
-        if (!exact) Assert.Contains(way, p => p.X < -20 && MathF.Abs(p.Z + 14) > 0.5f);
         Assert.True(way.Count(p => p.Z < 0) > 2);
         Assert.DoesNotContain(around[1], way);
         Assert.DoesNotContain(around[3], way);
@@ -2170,21 +2168,21 @@ public class NavWalkShortcutTests
     }
 
     [Theory]
-    [InlineData(1, 0.80f, 0.20f, 0.6f)] // The wider retry fits both sides.
-    [InlineData(1, 0.80f, 0.35f, 0f)]   // Even the wider retry clips a side. Keep the original line.
-    [InlineData(4, 0.44f, 0.00f, 0.4f)] // Only the ordinary, smaller offset fits. Keep it.
-    public void ATightExitMustFitTheContinuationAndBothSidesOfTheShortcut(int seed, float limit, float blocked, float least)
+    [InlineData(1.3f, 0.80f, 0.20f, 0.6f)] // The wider retry fits both sides.
+    [InlineData(1.3f, 0.80f, 0.35f, 0f)]   // Even the wider retry clips a side. Keep the original line.
+    [InlineData(1.26f, 0.44f, 0.00f, 0.4f)] // Only the ordinary, smaller offset fits. Keep it.
+    public void ATightExitMustFitTheContinuationAndBothSidesOfTheShortcut(float kept, float limit, float blocked, float least)
     {
-        // Old Gridania. The first draw puts the exit too far out for the next stretch.
+        // Old Gridania. The whole distance puts the exit too far out for the next stretch.
         // Half of it fits along the centre, but a side can now clip the wall at the join.
-        var (leg, maps, trip) = TightExit(seed, limit, blocked);
+        var (leg, maps) = TightExit(limit, blocked);
         var exit = leg.Points[2];
         Assert.Equal(4, leg.Points.Count);
-        var ordinary = new WallOffsets(maps, trip).Move(leg.Points, TripLeg.NoPins);
+        var ordinary = new WallOffsets(maps, kept).Move(leg.Points, TripLeg.NoPins);
         Assert.InRange(Vector3.Distance(ordinary[2], exit), 0.4f, 0.5f);
         Assert.Equal(blocked == 0, WalkShortcuts.JoinsFit(maps, leg, ordinary, default));
 
-        var moved = WalkShortcuts.Offset(maps, leg, new WallOffsets(maps, trip), default);
+        var moved = WalkShortcuts.Offset(maps, leg, new WallOffsets(maps, kept), default);
         if (least == 0) Assert.Equal(leg.Points, moved);
         else Assert.InRange(Vector3.Distance(moved[2], exit), least, limit);
         if (blocked == 0) Assert.Equal(ordinary, moved);
@@ -2196,14 +2194,14 @@ public class NavWalkShortcutTests
     public void APartialRetryCannotLoseTheOffsetsFurtherAlongTheWalk()
     {
         // Enough checks for the first pass and the fallback, but not another whole pass.
-        var (leg, maps, trip) = TightExit(1, 0.8f, 0.2f, following: 22);
-        var fallback = new WallOffsets(maps, trip).Move(leg.Points, leg.Pinned);
+        var (leg, maps) = TightExit(0.8f, 0.2f, following: 22);
+        var fallback = new WallOffsets(maps).Move(leg.Points, leg.Pinned);
         Assert.NotEqual(leg.Points[^2], fallback[^2]);
-        var moved = WalkShortcuts.Offset(maps, leg, new WallOffsets(maps, trip), default);
+        var moved = WalkShortcuts.Offset(maps, leg, new WallOffsets(maps), default);
         Assert.Equal(fallback[^2], moved[^2]);
     }
 
-    private static (TripLeg, CornerWalls, TripVariation) TightExit(int seed, float limit, float blocked, int following = 0)
+    private static (TripLeg, CornerWalls) TightExit(float limit, float blocked, int following = 0)
     {
         Vector3[] around = [new(-4, 0, -16), Vector3.Zero, new(5, 0, 5), new(5, 0, 10), new(0, 0, 15), new(-3, 0, 24),
             .. Enumerable.Range(1, following).Select(i => new Vector3(-3 - (i + 1) / 2 * 10, 0, 24 + i / 2 * 10))];
@@ -2215,9 +2213,8 @@ public class NavWalkShortcutTests
             Clear = (a, b) => (!(around.Contains(a) && around.Contains(b)) || a == around[1] && b == exit)
                 && (b == exit || Vector3.Distance(b, exit) >= blocked),
         };
-        var trip = new TripVariation(seed);
-        var leg = Assert.Single(WalkShortcuts.Apply(maps, PlainWalk(around), RouteKind.Ground, false, trip, default).Legs);
-        return (leg, maps, trip);
+        var leg = Assert.Single(WalkShortcuts.Apply(maps, PlainWalk(around), RouteKind.Ground, false, new TripVariation(1), default).Legs);
+        return (leg, maps);
     }
 
     [Fact]
@@ -2233,7 +2230,7 @@ public class NavWalkShortcutTests
         var trip = new TripVariation(1);
         var leg = Assert.Single(WalkShortcuts.Apply(maps, PlainWalk(around), RouteKind.Ground, false, trip, default).Legs);
         Assert.Equal(5, leg.Points.Count);
-        var first = new WallOffsets(maps, trip).Move(leg.Points, TripLeg.NoPins);
+        var first = new WallOffsets(maps).Move(leg.Points, TripLeg.NoPins);
         Assert.NotEqual(leg.Points[2], first[2]);
         var blocked = false;
         var clear = maps.Clear;
@@ -2243,7 +2240,7 @@ public class NavWalkShortcutTests
             blocked = true;
             return false;
         };
-        var moved = WalkShortcuts.Offset(maps, leg, new WallOffsets(maps, trip), default);
+        var moved = WalkShortcuts.Offset(maps, leg, new WallOffsets(maps), default);
         Assert.True(blocked);
         Assert.NotEqual(leg.Points[1], moved[1]);
         Assert.Equal(leg.Points[2], moved[2]);
@@ -2408,10 +2405,10 @@ public class NavWalkShortcutTests
         var variation = new TripVariation(1);
         var leg = Assert.Single(WalkShortcuts.Apply(maps, plan, RouteKind.Ground, false, variation, default).Legs);
         Assert.Equal(4, leg.Points.Count);
-        var open = WalkShortcuts.Offset(maps, leg, new WallOffsets(maps, variation), default);
+        var open = WalkShortcuts.Offset(maps, leg, new WallOffsets(maps), default);
         Assert.NotEqual(next, open[2]);
         maps.Walls = [join, next, (join + open[2]) / 2];
-        var blocked = WalkShortcuts.Offset(maps, leg, new WallOffsets(maps, variation), default);
+        var blocked = WalkShortcuts.Offset(maps, leg, new WallOffsets(maps), default);
         Assert.Equal(next, blocked[2]);
     }
 

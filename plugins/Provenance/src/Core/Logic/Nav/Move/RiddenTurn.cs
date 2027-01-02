@@ -110,7 +110,7 @@ public static class RiddenTurn
 
     /// <summary>
     /// The way runs on "straight" beside a corner over points that bend it by no more than this from the stretch at the corner (an
-    /// arc's first chords, a bow): a curve may start or end beyond them (it then meets the way's straight line, a hair off the bend).
+    /// arc's first chords): a curve may start or end beyond them (it then meets the way's straight line, a hair off the bend).
     /// </summary>
     private const float GentleBend = 12f * Deg;
 
@@ -562,7 +562,7 @@ public readonly record struct TurnCorner(int First, int Last, Vector3 Before, Ve
 /// <summary>
 /// One eased curve being ridden (<see cref="RiddenTurn.Ride"/>): each frame the curve's own heading half a frame's step further
 /// along than the nearest point (so the turn rate eases in and out as the profile does, whatever the frames and the speed do),
-/// with a gentle pull back onto it where the character has drifted beside it (a long frame, the wander); it is left along the
+/// with a gentle pull back onto it where the character has drifted beside it (a long frame); it is left along the
 /// way out.
 /// </summary>
 public sealed class RiddenCurve

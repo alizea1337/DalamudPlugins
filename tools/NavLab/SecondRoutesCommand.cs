@@ -161,7 +161,7 @@ public sealed class SecondRoutesCommand : ICommand
         trip.Strays = Strays(firstLine, secondLine);
         trip.Slower = firstWay.Seconds > 0 ? secondWay.Seconds / firstWay.Seconds - 1 : 0;
         trip.Inside = plan.Candidates.Any(c => c.Kind == secondKind);
-        // A second way that never gets further from the first than its own corridor and a bow: the same way, only wider.
+        // A second way that never gets further from the first than its own corridor and what shaping moves it: the same way, only wider.
         trip.Copy = trip.Strays < within + (fly ? 8f : 3f);
         foreach (var leg in firstWay.Legs)
             if (leg.Kind == LegKind.Walk && OffGround(ground, leg.Points) > 0) trip.FirstFault = true;

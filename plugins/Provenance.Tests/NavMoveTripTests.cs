@@ -488,7 +488,7 @@ public class NavMoveTripTests
     [Fact]
     public void InExactModeEverySeedStopsPausesAndSteersTheSame()
     {
-        // A sharp corner (a pause), a long stretch (the wander) and a range to stop in: none of it varies in exact mode.
+        // A sharp corner (a pause), a long stretch and a range to stop in: none of it varies in exact mode.
         string? first = null;
         for (var seed = 0; seed < 6; seed++)
         {
@@ -3178,16 +3178,16 @@ public class NavMoveTripTests
     [Fact]
     public void AMountPushedAlongAtMostOfItsPaceIsStoppedJustPastANarrowStripsBorder()
     {
-        // 0.45 yalms of the map's ground either side of the way: room for a step aside, but on the way back the slide is over the border before
-        // three strides of it tell. It ends short of the real edge, 0.4 yalms further on.
-        const float half = 0.45f;
+        // 0.42 yalms of the map's ground either side of the way: room for a step aside, but on the way back the slide of a quick mount is over
+        // the border before three strides of it tell. It ends short of the real edge, 0.4 yalms further on.
+        const float half = 0.42f;
         var furthest = 0f;
         for (var seed = 0; seed < 20; seed++)
         {
             var goal = new Vector3(0, 0, 60);
             var sim = new Sim
             {
-                Mounted = true, Speed = 12f, SpeedUpSeconds = 0.18,
+                Mounted = true, Speed = 11f + seed * 0.1f, SpeedUpSeconds = 0.18,
                 Obstacle = (at, step) => at.Z >= 10 && step.Z > 0 ? Heading.Direction(Heading.Of(step) + MathF.PI / 4) * (step.Length() * 0.7f) : step,
             };
             var trip = new Trip(Request(goal, mounted: true), seed, (_, _) => true, groundTo: (_, to) => MathF.Abs(to.X) <= half);

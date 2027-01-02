@@ -7,27 +7,36 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <summary>
 /// Keeps a walk's corners off the walls, the first step of the humanising pass. The ground search pulls a walk tight, so each
 /// corner hugs the edge of walkable ground on the inside of its turn, 0.4 yalms from the real wall. Each corner moves out
-/// along its bisector, away from the wall it wraps, until it is a random <see cref="Least"/> to <see cref="Most"/> yalms off
+/// along its bisector, away from the wall it wraps, until it is <see cref="Kept"/> yalms off
 /// the real wall: never past the middle of the room on that side, so a passage too narrow for <see cref="Least"/> keeps its
 /// corners. The moved corner must be on the ground that far from every wall, and both pieces of the walk to and from it must
 /// be walkable (<see cref="ITripMaps.GroundPathClear"/>). A move that doesn't fit is halved up to <see cref="Halvings"/>
 /// times while it still keeps <see cref="Least"/>. A wider retry at shortcut joins halves only the spare distance above that minimum.
 /// </summary>
 /// <remarks>
-/// Every corner draws its distance from the trip's <see cref="TripStream.WallOffsets"/> stream at its own place
-/// (<see cref="TripVariation.At"/>), moved or not, so the same seed always gives the same offsets, one corner's fate never
-/// shifts another's, and a re-plan from further along the way gives the corners still ahead the offsets they had. Corners
-/// close together that turn the same way (round one curved obstacle) keep the first one's distance, so the line round it isn't
-/// jagged and still leaves room for arcs (<see cref="Together"/>). Exact mode makes none (the planner doesn't run this step
+/// One distance for every corner and every trip: the line round a curved obstacle isn't jagged, and a re-plan from further along the way leaves
+/// the corners still ahead where they were. Until 0.62 each corner drew its own between 0.8 and 2 yalms, which turned more
+/// without looking more natural. Exact mode makes none (the planner doesn't run this step
 /// then). The real wall lies the map's own margin (<see cref="ITripMaps.WallMargin"/>) beyond the edge its answers measure to.
 /// On the planning thread. A corner costs one look at its wall, two sideways rays and, per try, one look at the new spot's wall
 /// and two rays for the pieces: 6 map questions when the first try fits, at most 15; at most <see cref="MostCorners"/> corners
 /// of a plan are tried. Undoing a move can cost one more ray to the next moved point. Each such pair is separated at most once.
 /// </remarks>
-internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
+/// <param name="maps">The map the walk was found on.</param>
+/// <param name="kept">How far off the real wall a corner is moved: <see cref="Kept"/> for every walk, another value only in tests of the geometry.</param>
+internal sealed class WallOffsets(ITripMaps maps, float kept = WallOffsets.Kept)
 {
-    /// <summary>A moved corner keeps between these many yalms off the real wall (the owner's 0.8 to 2; people keep 0.4 to 1).</summary>
-    public const float Least = 0.8f, Most = 2.0f;
+    /// <summary>
+    /// A corner is moved until it is this many yalms off the real wall, and stays where it is when that many already lie between. Of 0.8 to 2.0 the
+    /// value at which walks turned least without coming nearer to walls.
+    /// </summary>
+    public const float Kept = 1.2f;
+
+    /// <summary>Where the full distance doesn't fit, a moved corner keeps at least this many yalms off the real wall, and so does every arc.</summary>
+    public const float Least = 0.8f;
+
+    /// <summary>The nearest wall is looked for this far from a corner.</summary>
+    private const float Sight = 2.0f;
 
     /// <summary>
     /// The least a moved corner (and its arc) keeps off the edge of <paramref name="maps"/>' ground: <see cref="Least"/> off the
@@ -48,7 +57,7 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
     /// </summary>
     private const float Straight = 0.07f;
 
-    /// <summary>The room on the open side is looked for this far: enough to fit <see cref="Most"/> with as much again beyond.</summary>
+    /// <summary>The room on the open side is looked for this far: enough to fit <see cref="Kept"/> with more than as much again beyond.</summary>
     private const float Reach = 4f;
 
     /// <summary>A probe across a corner is this long (one ray each way from its middle).</summary>
@@ -60,11 +69,8 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
     /// </summary>
     private const float ProbeInset = 0.05f;
 
-    /// <summary>Rounding allowed on the far end of the range.</summary>
-    private const float Slack = 0.05f;
-
-    /// <summary>Corners at most this far apart that turn the same way share one distance off the wall (one curved obstacle).</summary>
-    public const float Together = 4f;
+    /// <summary>A stretch at most this long beside a turn past a right angle is a short one.</summary>
+    private const float Short = 4f;
 
     /// <summary>
     /// Use the mounted steering's sharp-turn threshold as a shape limit for all ground walks.
@@ -84,17 +90,11 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
     public IReadOnlyList<Vector3> Move(IReadOnlyList<Vector3> points, IReadOnlySet<int> pinned, IReadOnlySet<int>? shortcutJoins = null)
     {
         List<Vector3>? moved = null;
-        var shared = 0f;
         for (var i = 1; i < points.Count - 1; i++)
         {
-            // Drawn for every inner corner at its place, moved or not; a corner close behind one turning the same way keeps that one's.
-            var keep = variation.At(TripStream.WallOffsets, points[i]).Between(Least, Most);
-            if (i > 1 && Vector3.Distance(points[i - 1], points[i]) <= Together && Side(points, i - 1) != 0 && Side(points, i - 1) == Side(points, i))
-                keep = shared;
-            shared = keep;
             if (pinned.Contains(i)) continue;
             var previous = moved?[i - 1] ?? points[i - 1];
-            if (Offset(points[i - 1], points[i], points[i + 1], previous, keep, shortcutJoins?.Contains(i) == true) is not { } at) continue;
+            if (Offset(points[i - 1], points[i], points[i + 1], previous, shortcutJoins?.Contains(i) == true) is not { } at) continue;
             moved ??= new List<Vector3>(points);
             moved[i] = at;
         }
@@ -125,9 +125,9 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
         return moved;
     }
 
-    /// <summary>Where a corner goes to keep <paramref name="keep"/> yalms off the real wall, or null when it stays.</summary>
+    /// <summary>Where a corner goes to keep <see cref="Kept"/> yalms off the real wall, or null when it stays.</summary>
     /// <param name="previous">The corner before it as it now is (moved or not): the piece to the new spot starts there.</param>
-    private Vector3? Offset(Vector3 before, Vector3 corner, Vector3 after, Vector3 previous, float keep, bool shortcutJoin)
+    private Vector3? Offset(Vector3 before, Vector3 corner, Vector3 after, Vector3 previous, bool shortcutJoin)
     {
         var back = Level(before - corner);
         var on = Level(after - corner);
@@ -137,8 +137,8 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
         if (inside.Length() < Straight || tried >= MostCorners) return null;
         tried++;
         var open = -Vector3.Normalize(inside);
-        if (maps.WallDistance(corner, Most) is not { } here) return null;
-        var wanted = keep - margin;
+        if (maps.WallDistance(corner, Sight) is not { } here) return null;
+        var wanted = kept - margin;
         if (here.Distance >= wanted) return null;
         // One ray each way across the corner along its bisector, from just off the corner: the left one runs out to the open side.
         var middle = here.At + open * ProbeInset;
@@ -150,8 +150,8 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
         var minimum = shortcutJoin ? MathF.Max(0, LeastOffEdge(maps) - here.Distance) : 0;
         for (var k = 0; k <= Halvings && here.Distance + move + margin >= Least; k++)
         {
-            if (maps.WallDistance(here.At + open * move, Most) is { } there
-                && there.Distance + margin >= Least && there.Distance + margin <= Most + Slack
+            if (maps.WallDistance(here.At + open * move, Sight) is { } there
+                && there.Distance + margin >= Least
                 && maps.GroundPathClear([previous, there.At, after]))
                 return there.At;
             var smaller = (move + minimum) / 2;
@@ -182,7 +182,7 @@ internal sealed class WallOffsets(ITripMaps maps, TripVariation variation)
 
         // Never worsen a turn past a right angle on a short stretch.
         var shorterSquared = MathF.Min(oldA.LengthSquared(), oldB.LengthSquared());
-        if (dot < 0) return shorterSquared <= Together * Together && dot * oldSize < oldDot * size;
+        if (dot < 0) return shorterSquared <= Short * Short && dot * oldSize < oldDot * size;
 
         // A single step can swing sideways even at the start or within a bend. If the
         // original step was too short for an arc, keep at least half the original forward

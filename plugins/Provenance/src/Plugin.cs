@@ -651,8 +651,8 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     /// <summary>
-    /// /prov nav exact on|off: Provenance's own navigation plans trips without variation (the best route, no wander off
-    /// the shortest line), for chasing a bug. A switch for the session: not saved and on no page; the bug report says
+    /// /prov nav exact on|off: Provenance's own navigation plans trips without variation (the best route, the same
+    /// every time), for chasing a bug. A switch for the session: not saved and on no page; the bug report says
     /// whether it is on. The answer to a typed command, so it always shows in the chat.
     /// </summary>
     private void ExactCommand(string what)
@@ -666,7 +666,7 @@ public sealed class Plugin : IDalamudPlugin
                 return;
             case "off":
                 mover.Exact = false;
-                Services.Chat.Print("[Provenance] " + L("Exact mode off: trips from now on vary their routes again."));
+                Services.Chat.Print("[Provenance] " + L("Exact mode off: trips from now on vary where they end again."));
                 return;
             default:
                 Services.Chat.Print("[Provenance] " + (mover.Exact

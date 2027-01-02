@@ -91,8 +91,9 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         => (settings.TileOf(Vector3.Min(from, to) - new Vector3(around)), settings.TileOf(Vector3.Max(from, to) + new Vector3(around)));
 
     /// <summary>
-    /// The options <see cref="Read"/> knows (with or without a value); the lab tool adds its own. <c>--landing</c>, <c>--raise</c> and
-    /// <c>--raised-by</c> are in logs from when a flight's landing and height were drawn by chance: they are passed over.
+    /// The options <see cref="Read"/> knows (with or without a value); the lab tool adds its own. <c>--landing</c>, <c>--raise</c>,
+    /// <c>--raised-by</c> and <c>--bow-side</c> are in logs from when a flight's landing and height and the bows in long straight stretches were
+    /// drawn by chance: they are passed over.
     /// </summary>
     public static readonly IReadOnlySet<string> Options = new HashSet<string>
     {
@@ -134,11 +135,6 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         }
         if (variation.TakeBest) parts.Add("--best");
         if (variation.SkipShortcuts) parts.Add("--no-shortcuts");
-        if (variation.BowSide is { } side)
-        {
-            parts.Add("--bow-side");
-            parts.Add(side > 0 ? "left" : "right");
-        }
         if (variation.EndSpot is { } spot)
         {
             parts.Add("--end-spot");
@@ -344,13 +340,6 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         WaySearch? search = Value("--search") is { } searchText
             ? Enum.TryParse<WaySearch>(searchText, ignoreCase: true, out var w) && Enum.IsDefined(w) ? w : throw new FormatException($"--search: \"{searchText}\" is none of {string.Join(", ", Enum.GetNames<WaySearch>()).ToLowerInvariant()}.")
             : null;
-        int? bowSide = Value("--bow-side") switch
-        {
-            null => null,
-            "left" => 1,
-            "right" => -1,
-            var other => throw new FormatException($"--bow-side: \"{other}\" is neither left nor right."),
-        };
         Vector3? endSpot = Value("--end-spot") is { } spotText ? ReadSpot(spotText, "--end-spot") : null;
         Vector3? through = Value("--through") is { } throughText ? ReadSpot(throughText, "--through") : null;
         Vector3? blockedEnd = Value("--blocked-end") is { } blockedText ? ReadSpot(blockedText, "--blocked-end") : null;
@@ -360,7 +349,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         return new TripReplay(args[0], request, new TripVariation(seed, Has("--exact"))
             {
                 Keep = keep, Through = through, TakeBest = Has("--best"), SkipShortcuts = Has("--no-shortcuts"),
-                BowSide = bowSide, EndSpot = endSpot,
+                EndSpot = endSpot,
                 BlockedEnd = blockedEnd, BlockedLanding = blockedLanding, RefusedLanding = refusedLanding, RefusedBefore = refusedBefore,
                 RefusedKnown = Values("--refused-known").Select(text => ReadSpot(text, "--refused-known")).ToArray() is { Length: > 0 } known ? known : null,
             },

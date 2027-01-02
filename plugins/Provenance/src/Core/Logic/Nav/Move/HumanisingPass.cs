@@ -12,11 +12,9 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// every changed piece checked against the map (a step that doesn't fit leaves that piece as it was), the corners that must
 /// stay exact (<see cref="TripLeg.Pinned"/>) never moved. The steps, in this order, each working on what the one before made:
 /// <list type="number">
-/// <item>Corners off the walls (<see cref="WallOffsets"/>; walks only, variation): the corners move, nothing is added.</item>
+/// <item>Corners off the walls (<see cref="WallOffsets"/>; walks only, not in exact mode): the corners move, nothing is added.</item>
 /// <item>Corner arcs that fit the speed (<see cref="WaypointTurns"/>; behaviour, also in exact mode), on the corners as they
 /// now are, so an arc is built where the walk really turns; wherever a corner keeps 0.8 off the real wall (moved or as found) its arc does too.</item>
-/// <item>Bows on the long straight stretches left between the arcs (<see cref="Bows"/>; variation): a bow starts and ends where
-/// an arc ends and begins, along the same line, so it never cuts an arc and joins it without a kink.</item>
 /// <item>Shortcut joins get their own arcs with the sides checked. Their temporary pins come off before steering.</item>
 /// <item>The room to turn in at the sharp corners left on a ridden walk, and to swing out where there is too little inside
 /// (<see cref="RiddenTurn.Room"/>; behaviour, also in exact mode): nothing moves, the trip cuts those corners on its eased curve no
@@ -25,16 +23,14 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// <item>The corners of a flight the mount is turned at standing (<see cref="AirSwing"/>; behaviour, also in exact mode): nothing moves.</item>
 /// </list>
 /// The way's time is estimated again when anything changed (the candidates keep the seconds they were scored with). Nothing
-/// here is searched for: only the chosen way is shaped, so the candidates were scored on their plain corners. The side the
-/// bows went to is handed back on the plan (<see cref="TripPlan.BowSide"/>) for the trip to keep.
+/// here is searched for.
 /// </summary>
 internal static class HumanisingPass
 {
     /// <param name="cancel">The plan's own cancelling: looked at before each leg, so a cancelled plan stops asking the map.</param>
     public static TripPlan Run(ITripMaps maps, TripPlan plan, TripVariation variation, CancellationToken cancel = default)
     {
-        var offsets = variation.Exact ? null : new WallOffsets(maps, variation);
-        var bows = variation.Exact ? null : new Bows(maps, variation);
+        var offsets = variation.Exact ? null : new WallOffsets(maps);
         TripLeg[]? changed = null;
         var ridden = plan.EstimatedFor is { } asked ? TripTimeModel.MountedOn(plan, asked) : new bool[plan.Legs.Count];
         var corners = RiddenTurn.MostCorners;
@@ -51,7 +47,7 @@ internal static class HumanisingPass
             // 1. Corners off the walls (the same corners, moved).
             if (offsets != null && !flying) points = WalkShortcuts.Offset(maps, leg, offsets, cancel);
 
-            // The joins are pinned through bows, but rounding can replace both ends.
+            // Rounding can replace both ends of a join.
             // Keep the checked lines so a snag on a straight shortcut is recognised too.
             var lines = leg.ShortcutStarts is { } starts ? WalkShortcuts.FollowFloor(maps, points, starts, cancel) : null;
 
@@ -72,17 +68,7 @@ internal static class HumanisingPass
                 points = rounded;
             }
 
-            // 3. Bows on the long stretches between the arcs. A walk's first and last stretch stay straight where they meet a
-            // crossing or a link (their ends are exact); a flight's first corners, its landing and its water crossings are pinned.
-            if (bows != null)
-            {
-                var before = i > 0 ? plan.Legs[i - 1].Kind : LegKind.Walk;
-                var after = i + 1 < plan.Legs.Count ? plan.Legs[i + 1].Kind : LegKind.Walk;
-                (points, pinned) = bows.Bend(points, pinned, flying,
-                    firstFree: flying || before is LegKind.Walk or LegKind.Fly, lastFree: flying || after is LegKind.Walk or LegKind.Fly);
-            }
-
-            // 4. Only ordinary walks without fixed approaches can have shortcuts. Release their temporary
+            // 3. Only ordinary walks without fixed approaches can have shortcuts. Release their temporary
             // pins so two nearby turns at a wall are measured and ridden as one, even when no arc fits.
             var bends = TripLeg.NoPins;
             if (lines != null)
@@ -93,13 +79,13 @@ internal static class HumanisingPass
                 pinned = TripLeg.NoPins;
             }
 
-            // 5. Room to turn in (or swing out) at the sharp corners left, on a ridden walk.
+            // 4. Room to turn in (or swing out) at the sharp corners left, on a ridden walk.
             var (room, swing) = !flying && ridden[i] ? RiddenTurn.Room(maps, points, pinned, rideSpeed, ref corners, cancel) : (null, null);
 
-            // 6. A flight close under something keeps a little lower.
+            // 5. A flight close under something keeps a little lower.
             if (flying && leg.Mode == AirMode.Fly) points = AirLine.UnderCeilings(points, pinned, maps.FreeHeight, maps.AirTurnClear);
 
-            // 7. The corners of a flight without room to swing wide.
+            // 6. The corners of a flight without room to swing wide.
             var stands = flying && leg.Mode == AirMode.Fly ? AirSwing.Stands(points, maps.AirTurnClear) : TripLeg.NoPins;
 
             if (ReferenceEquals(points, leg.Points) && room == null && swing == null && leg.ShortcutStarts == null && stands.Count == 0) continue;
@@ -111,11 +97,11 @@ internal static class HumanisingPass
                 Drop = DropAt(leg, points, pinned), ShortcutStarts = null, ShortcutLines = lines, ShortcutBends = bends,
             };
         }
-        var side = bows?.Side ?? 0;
-        if (changed == null) return side == plan.BowSide ? plan : plan with { BowSide = side };
+        if (changed == null) return plan;
         // The legs' lengths changed: their times and the estimate with them. The candidate keeps the seconds it was scored with,
-        // so the log shows the choice as it was made (the shaped way's time is logged beside it).
-        return plan.Reestimated(changed, candidateFollows: false) with { BowSide = side };
+        // so the log shows a choice made by score as it was made (the shaped way's time is logged beside it); a choice among
+        // finished ways gives each candidate its finished seconds itself.
+        return plan.Reestimated(changed, candidateFollows: false);
     }
 
     /// <summary>The way as it was found, its bends flown and walked as corners; where a mount in the air is turned standing is still worked out.</summary>

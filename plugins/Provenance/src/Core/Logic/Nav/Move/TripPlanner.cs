@@ -307,8 +307,8 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
     internal float Turn { get; init; }
 
     /// <summary>
-    /// Points (by index) kept through shaping and whose stretches cannot bow. A walk keeps a crossing's ends and the
-    /// corner leading up to it and the last stretch to an exact end. A shortcut's temporary pins last only through bows.
+    /// Points (by index) kept through shaping. A walk keeps a crossing's ends and the
+    /// corner leading up to it and the last stretch to an exact end. A shortcut's temporary pins last only until its joins are rounded.
     /// A flight keeps its first two corners, the corner over its landing and its water crossings. The pass updates the
     /// indices as it adds points.
     /// </summary>
@@ -456,12 +456,6 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     internal TripRequest? EstimatedFor { get; init; }
 
     /// <summary>
-    /// The side its bows went to (+1 left of the way, -1 right; 0: none was made): a trip keeps the side its first plan with
-    /// a bow chose (<see cref="TripVariation.BowSide"/>).
-    /// </summary>
-    public int BowSide { get; init; }
-
-    /// <summary>
     /// The varied spot its last stretch ends at, inside the range of the goal (null: the end is as asked): a trip keeps it for its
     /// re-plans (<see cref="TripVariation.EndSpot"/>) and stops there, not at its usual distance from the goal.
     /// </summary>
@@ -476,8 +470,8 @@ public sealed record TripPlan(IReadOnlyList<TripLeg> Legs, bool MountFirst, stri
     /// <summary>
     /// The plan with <paramref name="legs"/> instead of its own, its time estimated again (when it was estimated before). With
     /// <paramref name="candidateFollows"/> the chosen candidate's seconds move by what the change adds (the start of a flight
-    /// moved after the choice); without, the candidate keeps the seconds it was scored with (the humanising pass's shaping,
-    /// which the log shows beside the choice).
+    /// moved after the choice); without, the candidate keeps the seconds it was scored with (the humanising pass's shaping;
+    /// a choice among finished ways takes over each way's finished seconds itself).
     /// </summary>
     internal TripPlan Reestimated(IReadOnlyList<TripLeg> legs, bool candidateFollows)
     {
@@ -745,17 +739,10 @@ public static class TripPlanner
             }
             if (standIn == null) return failure;
         }
-        // The end spot before the shaping: its walk is shaped like the rest (the spot itself, the leg's end, never moves).
-        var chosen = Choose(maps, r, ways, model, trip, cancel);
-        var placed = await EndSpot.Place(maps, r, chosen, trip, cancel).ConfigureAwait(false);
-        if (exits?.Entered(placed.Legs) != null) placed = chosen;
-        var shaped = HumanisingPass.Run(maps, placed, trip, cancel);
-        // Only its shaping took it into an exit: as it was found.
-        if (exits?.Entered(shaped.Legs) != null) shaped = HumanisingPass.Unshaped(maps, placed);
-        shaped = shaped with { StandIn = standIn };
-        if (r.InAir || shaped.Legs is not [{ Kind: LegKind.Fly } flight, ..] || FlightStarts.Of(maps, flight, model) is not { Count: > 0 } starts) return shaped;
+        var taken = await Taken(maps, r, ways, Priced(maps, r, ways, model, cancel), trip, cancel).ConfigureAwait(false) with { StandIn = standIn };
+        if (r.InAir || taken.Legs is not [{ Kind: LegKind.Fly } flight, ..] || FlightStarts.Of(maps, flight, model) is not { Count: > 0 } starts) return taken;
         if (exits != null) starts = [.. starts.Where(s => exits.Entered([s.Leg]) == null)];
-        return shaped with { Legs = [flight with { Starts = starts }, .. shaped.Legs.Skip(1)] };
+        return taken with { Legs = [flight with { Starts = starts }, .. taken.Legs.Skip(1)] };
     }
 
     /// <summary>
@@ -868,11 +855,13 @@ public static class TripPlanner
         }
     }
 
+    /// <summary>The ways the choice is made among, each with its time and risk, and everything that was looked at, for the log.</summary>
+    private sealed record PricedWays(IReadOnlyList<TripPlan> Plans, IReadOnlyList<RouteCandidate> Candidates, IReadOnlyList<(RouteKind, TripPlan)> Considered);
+
     /// <summary>
-    /// Each way's time and risk, then the choice; the plan taken carries every candidate for the log. A second way slower than the
-    /// leeway behind the best is passed over (it could never be drawn; the log says so).
+    /// Each way's time and risk. A second way slower than the leeway behind the best is passed over (it could never be taken; the log says so).
     /// </summary>
-    private static TripPlan Choose(ITripMaps maps, TripRequest r, Ways ways, TripTimeModel model, TripVariation variation, CancellationToken cancel)
+    private static PricedWays Priced(ITripMaps maps, TripRequest r, Ways ways, TripTimeModel model, CancellationToken cancel)
     {
         var plans = new List<TripPlan>();
         var candidates = new List<RouteCandidate>();
@@ -898,9 +887,50 @@ public static class TripPlanner
             candidates.RemoveAt(i);
             plans.RemoveAt(i);
         }
-        var chosen = RouteChoice.Choose(candidates, ways.KeepInstead is { } instead ? variation with { Keep = instead } : variation);
         foreach (var kind in ways.Dropped) candidates.Add(new RouteCandidate(kind, 0, default, Dropped: true));
-        return plans[chosen] with { Candidates = candidates, Chosen = chosen, Passed = ways.Passed.ToArray(), Considered = considered };
+        return new PricedWays(plans, candidates, considered);
+    }
+
+    /// <summary>Finishing a way changes its time by less than this, in seconds.</summary>
+    private const float FinishingGains = 1f;
+
+    /// <summary>
+    /// The way taken, finished: its end placed (<see cref="EndSpot"/>), then shaped (<see cref="HumanisingPass"/>). It carries every candidate for
+    /// the log. The first plan of a trip on the ground finishes every way that may still be taken and chooses among the finished ones,
+    /// the quickest first, so one too slow for the choice is not finished at all. A flight is chosen by score before it is finished, and so is a
+    /// re-plan's way: that one keeps its kind (<see cref="TripVariation.Keep"/>) or takes the best after getting stuck.
+    /// </summary>
+    private static async Task<TripPlan> Taken(ITripMaps maps, TripRequest r, Ways ways, PricedWays priced, TripVariation trip, CancellationToken cancel)
+    {
+        async Task<TripPlan> Finished(int i)
+        {
+            var way = priced.Plans[i] with { Candidates = priced.Candidates, Chosen = i, Passed = ways.Passed.ToArray(), Considered = priced.Considered };
+            // The end spot before the shaping: its walk is shaped like the rest (the spot itself, the leg's end, never moves).
+            var placed = await EndSpot.Place(maps, r, way, trip, cancel).ConfigureAwait(false);
+            if (ways.Exits?.Entered(placed.Legs) != null) placed = way;
+            var shaped = HumanisingPass.Run(maps, placed, trip, cancel);
+            // Only its shaping took it into an exit: as it was found.
+            return ways.Exits?.Entered(shaped.Legs) != null ? HumanisingPass.Unshaped(maps, placed) : shaped;
+        }
+
+        var candidates = priced.Candidates.ToArray();
+        var open = Enumerable.Range(0, priced.Plans.Count).Where(i => !candidates[i].Fallback).OrderBy(i => candidates[i].Score).ToList();
+        if (open.Count < 2 || trip.TakeBest || trip.Keep != null || ways.KeepInstead != null
+            || open.Exists(i => candidates[i].Kind is RouteKind.Flight or RouteKind.SecondFlight))
+            return await Finished(RouteChoice.Choose(candidates, ways.KeepInstead is { } instead ? trip with { Keep = instead } : trip)).ConfigureAwait(false);
+
+        var finished = new TripPlan?[candidates.Length];
+        var quickest = float.PositiveInfinity;
+        foreach (var i in open)
+        {
+            var most = RouteChoice.IsSecond(candidates[i].Kind) ? RouteChoice.CalmLimit(quickest) : quickest + RouteChoice.CalmSeconds;
+            if (candidates[i].Score > most + FinishingGains) continue;
+            var way = finished[i] = await Finished(i).ConfigureAwait(false);
+            candidates[i] = candidates[i] with { Seconds = way.Seconds, Shape = WayShape.Of(way, r, maps) };
+            quickest = MathF.Min(quickest, candidates[i].Score);
+        }
+        var taken = RouteChoice.ChooseFinished(candidates, trip);
+        return finished[taken]! with { Candidates = candidates, Chosen = taken };
     }
 
     /// <summary>An extra candidate is looked for only with at least this much of the plan's time left.</summary>
@@ -1113,7 +1143,7 @@ public static class TripPlanner
         // walk the long way. A link only nearly as quick is there for variety: an extra candidate, searched only while the
         // plan's time allows (in exact mode always, so the plan doesn't depend on the CPU's speed). Beside a walk that works the
         // search is asked without the walk, so its best way with links comes back even when the walk is a little quicker
-        // (it may be drawn).
+        // (it may still be the calmer way).
         var viaLinks = false;
         var required = !onFoot || crossesRepeatedSpot;
         // Keep a lift on the new boundary only if it was inside the original search.
@@ -1211,7 +1241,7 @@ public static class TripPlanner
     internal const float SecondFrom = 40f;
     /// <summary>
     /// A via point on the ground, or a flight's waypoint, lies this share of the first way's length to one side of its middle (within
-    /// the bounds below, in yalms): far enough to clear the first way's corridor (<see cref="RouteOverlap.Within"/>, its bows and wall
+    /// the bounds below, in yalms): far enough to clear the first way's corridor (<see cref="RouteOverlap.Within"/>, its wall
     /// offsets). Starting values.
     /// </summary>
     internal const float AsideShare = 0.15f, GroundAsideLeast = 8f, GroundAsideMost = 40f, AirAsideLeast = 12f, AirAsideMost = 60f;
@@ -1219,7 +1249,7 @@ public static class TripPlanner
     private const float ViaClearance = 1f;
 
     /// <summary>
-    /// Whether a second way of <paramref name="kind"/> is looked for: only where it may be drawn. Not in exact mode (the best is taken,
+    /// Whether a second way of <paramref name="kind"/> is looked for: only where it may be taken. Not in exact mode (the best is taken,
     /// and a second way is the longer: skipped to save the time), not on a re-plan after getting stuck (the best), not when the trip
     /// keeps another kind (<see cref="TripVariation.Keep"/>: a trip that took the second way keeps it, where it still exists).
     /// </summary>
@@ -1250,7 +1280,7 @@ public static class TripPlanner
     /// of the first's middle (two walks joined), the shorter of those that work. Each is pulled straight first where the map shows a corner
     /// needless (<see cref="RouteJoin"/>), so a detour round nothing is the first way again, and must take no needless swing either: its
     /// middle stretch must be about as short as the map's own walk between its ends (<see cref="SwingsWide"/>), so a way past the same
-    /// corner only wider is no second way. Whether it is quick enough to be drawn is the choice's (<see cref="Choose"/>). None where the map
+    /// corner only wider is no second way. Whether it is quick and calm enough to be taken is the choice's (<see cref="RouteChoice"/>). None where the map
     /// can't search round a line.
     /// </summary>
     /// <param name="through">A re-plan keeping the second way: its point, the way through it the only one looked at.</param>
@@ -1687,7 +1717,7 @@ public static class TripPlanner
 
     /// <summary>
     /// The choice's leeway for a walk of this routing cost, in the same yalms on foot: a way over links dearer than the walk
-    /// by more can never be drawn, so it isn't searched for.
+    /// by more can never be taken, so it isn't searched for.
     /// </summary>
     private static float LeewayYalms(float routingCost) => RouteChoice.Leeway(routingCost / NavFilter.RunSpeed) * NavFilter.RunSpeed;
 
