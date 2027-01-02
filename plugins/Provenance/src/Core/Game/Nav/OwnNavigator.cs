@@ -463,14 +463,6 @@ internal sealed unsafe class OwnNavigator : IDisposable
         return answer.IsReady ? answer.Value : null;
     }
 
-    /// <inheritdoc cref="Navigator.WalkEnd"/>
-    public (bool Ready, Vector3? End) WalkEnd(Vector3 to)
-    {
-        if (Services.Objects.LocalPlayer is not { } me
-            || maps.RouteCoverageFor(Services.ClientState.TerritoryType, me.Position, to) != RouteCoverage.Covered) return (false, null);
-        return (true, maps.WalkNow(maps.SnapshotTrip(), me.Position, to)?[^1]);
-    }
-
     public Task<List<Vector3>>? GroundPath(Vector3 from, Vector3 to)
         => maps.FindWalkingPath(from, to, TimeSpan.FromSeconds(8)).ContinueWith(t =>
             t.IsCompletedSuccessfully && t.Result is { IsReady: true, Value: { } path } ? path.Corners.ToList() : new List<Vector3>(),

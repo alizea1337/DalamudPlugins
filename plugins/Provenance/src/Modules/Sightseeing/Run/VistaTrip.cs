@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
+using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core;
 using Provenance.Core.Game;
@@ -44,6 +45,10 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     private VistaTries tries = new(dives: false, lands: false, walksIn: false);
     /// <summary>The try under way has a way there, so its failure is no refusal by the map any more.</summary>
     private bool setOff;
+    /// <summary>The walk to a vista close by, worked out beside the game before the first try is chosen; null when there is none to wait for.</summary>
+    private Task<List<Vector3>>? walkIn;
+    private DateTime walkInUntil;
+    private static readonly TimeSpan WalkInWait = TimeSpan.FromSeconds(3);
     /// <summary>Emote presses the visits before this try spent: the public allowance holds across all of them.</summary>
     private int pressedBefore;
     private LastSwim swim = new();
@@ -285,7 +290,10 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         var mayFly = Travel.MayFlyIn(spot.Territory);
         // No landing at a jump puzzle (climbed, or left to the player).
         var lands = mayFly && !VistaDive.UnderWater(spot.Id) && route == null && JumpRoutes.For(spot.Id) == null && !JumpRoutes.NeedsPuzzle(spot.Id);
-        tries = new(dives: mayFly && VistaDive.UnderWater(spot.Id), lands, walksIn: lands && WalksIn(spot));
+        tries = new(dives: mayFly && VistaDive.UnderWater(spot.Id), lands, walksIn: false);
+        walkIn = lands && setOutZone == spot.Territory && Vector3.Distance(setOutFrom, spot.Position) < Core.Logic.Nav.Move.TripPlanner.FlyFrom
+            ? Navigator.GroundPath(setOutFrom, spot.Volume.Stand(spot.Position)) : null;
+        walkInUntil = DateTime.UtcNow + WalkInWait;
         Failed = false;
         Status = tour != null ? L($"Tour: on the way to {spot.Name}") : L($"On the way to {spot.Name}");
         log.Add(Status);
@@ -357,7 +365,11 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
                 var e = climbing.Entrance;
                 trip.GoTo(spot.Name, spot.Territory, new Vector2(e.X, e.Z), 2, null, e.Y, useSavedLanding: false);
             }
-            else SetOut(spot);
+            else
+            {
+                if (AskingForTheWalkIn(spot)) return;
+                SetOut(spot);
+            }
         }
         trip.Tick();
         var there = Services.ClientState.TerritoryType == spot.Territory;
@@ -448,15 +460,22 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         && Services.Objects.LocalPlayer is { } me && VistaTries.StepsIn(spot.Volume, me.Position);
 
     /// <summary>
-    /// The character is near the vista, with a walk that ends inside it: it walks in rather than mounting for a hop. Near with the map still
-    /// being built the ordinary trip goes first too; it waits for the map and finds out.
+    /// The character is near the vista: with a walk that ends inside it, it walks in rather than mounting for a hop. True while that walk is
+    /// still looked for, for a few seconds at most.
     /// </summary>
-    private static bool WalksIn(Vista spot)
+    private bool AskingForTheWalkIn(Vista spot)
     {
-        if (Services.ClientState.TerritoryType != spot.Territory || Services.Objects.LocalPlayer is not { } me
-            || Vector3.Distance(me.Position, spot.Position) >= Core.Logic.Nav.Move.TripPlanner.FlyFrom) return false;
-        var (ready, end) = Navigator.WalkEnd(spot.Volume.Stand(spot.Position));
-        return !ready || end is { } at && spot.Volume.Contains(at);
+        if (walkIn is not { } walk) return false;
+        if (!walk.IsCompleted && DateTime.UtcNow < walkInUntil)
+        {
+            Status = L($"Working out the way to {spot.Name}");
+            return true;
+        }
+        walkIn = null;
+        var ends = walk.IsCompletedSuccessfully && walk.Result.Count > 0 && spot.Volume.Contains(walk.Result[^1]);
+        Note($"vista {spot.Id}: near it already, {(ends ? "and a walk ends inside: walking in" : "but no walk was found that ends inside")}");
+        if (ends) tries = new(dives: false, lands: true, walksIn: true);
+        return false;
     }
 
     /// <summary>
@@ -851,6 +870,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         if ((visit != null || swim.UnderWay) && Navigator.Busy) Navigator.Stop();
         swim = new();
         visit = null;
+        walkIn = null;
         target = null;
     }
 

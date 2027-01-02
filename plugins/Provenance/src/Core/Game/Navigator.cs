@@ -138,12 +138,6 @@ internal static class Navigator
     /// <summary>Closest point on the walkable map to a spot.</summary>
     public static Vector3? NearestPoint(Vector3 near, float halfXz, float halfY) => own?.NearestPoint(near, halfXz, halfY);
 
-    /// <summary>
-    /// Where a walk from the character to a spot close by ends, searched at once: null when none leads there. Not ready while the map
-    /// of the ground between can't be asked.
-    /// </summary>
-    public static (bool Ready, Vector3? End) WalkEnd(Vector3 to) => own?.WalkEnd(to) ?? (false, null);
-
     public static void Stop() => own?.Stop();
 
     /// <summary>
