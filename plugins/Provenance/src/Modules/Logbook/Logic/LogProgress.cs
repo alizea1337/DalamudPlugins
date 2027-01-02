@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 
@@ -54,7 +55,7 @@ internal sealed class LogScan(IReadOnlyList<LogEntry> entries)
 /// <param name="RetryAt">Every place that could do has to rest: when the first can be tried again.</param>
 internal readonly record struct LogOpportunity(double TravelCost = 0, DateTimeOffset? OpensAt = null,
     string? Blocked = null, DateTimeOffset? DepartsAt = null, DateTimeOffset? ArrivesAt = null, DateTimeOffset? ClosesAt = null,
-    DateTimeOffset? RetryAt = null, (uint Territory, uint Group)? Site = null, DiscoveryStop? Land = null);
+    DateTimeOffset? RetryAt = null, (uint Territory, uint Group)? Site = null, DiscoveryStop? Land = null, RodMatch? Rod = null);
 
 /// <summary>A worker can finish its physical action before the game publishes completion of the log entry.</summary>
 internal interface ILogWorker
@@ -91,6 +92,13 @@ internal interface ITourLogWorker : ILogWorker
 {
     Vector3? Position { get; }
     VisitTour? Compare(IReadOnlyList<LogEntry> entries, Vector3 start, DateTime now);
+}
+
+/// <summary>The lead owns the rod trip. Its companions can only add matching bites.</summary>
+internal interface IFishingLogWorker : ILogWorker
+{
+    void BeginVisit(LogEntry lead, int startingGil, RodMatch rod, IReadOnlyList<LogEntry> companions);
+    bool Landed(LogEntry companion);
 }
 
 /// <summary>Land gathering can use a short opening across level brackets and visit a closed node early when idle.</summary>

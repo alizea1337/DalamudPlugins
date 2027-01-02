@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using Provenance.Core.Logic.Fishing;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
@@ -89,6 +90,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private readonly List<(LogEntry Entry, DateTimeOffset? Opens)> landEntries = [];
     private readonly Dictionary<LogEntry, DiscoveryStop> landStops = [];
     private readonly SortedSet<int> gatheredSections = [];
+    private readonly Dictionary<LogEntry, RodMatch> fishingSpots = [];
+    private readonly List<(LogEntry Entry, DateTimeOffset? By)> fishingTogether = [];
     private int nextAlternative;
     private DateTimeOffset checkAlternativesAt;
     /// <summary>As long as the gatherer leaves a node and the fisher a spot alone that was no use.</summary>
@@ -293,6 +296,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         windowEntry = null;
         landEntries.Clear();
         landStops.Clear();
+        fishingSpots.Clear();
         nextAlternative = 0;
         checkAlternativesAt = default;
         ready.Clear();
@@ -307,6 +311,15 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void Survey(DateTimeOffset now, DateTimeOffset? runUntil)
     {
+        if (fishingTogether.Count != 0)
+        {
+            CheckCatches(now, finished: true);
+            if (fishingTogether.Count != 0)
+            {
+                Status = L($"Checking the log for {fishingTogether[0].Entry.Name}");
+                return;
+            }
+        }
         if (WaitsForUnshown(now)) return;
         // Several thousand records, some with weather forecasts. Yield to the game between small batches.
         var start = Stopwatch.GetTimestamp();
@@ -356,6 +369,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             landEntries.Add((entry, opportunity.OpensAt > now ? opportunity.OpensAt : null));
         if (WaitForWindow(entry, opportunity, now, runUntil)) return;
         if (opportunity.Land is { } stop) landStops[entry] = stop;
+        if (OrdinaryRod(opportunity) is { } rod) fishingSpots[entry] = rod;
         ready.Enqueue(entry, RankOf(entry, opportunity, now));
     }
 
@@ -501,6 +515,46 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         return (best, shared.GetValueOrDefault(point) > 1 ? point : 0);
     }
 
+    private static RodMatch? OrdinaryRod(LogOpportunity trip)
+        => trip is { OpensAt: null, ClosesAt: null, RetryAt: null, Blocked: null } ? trip.Rod : null;
+
+    private void BeginFishing(IFishingLogWorker guide, LogEntry lead, RodMatch rod, DateTimeOffset now)
+    {
+        // The lead keeps its place in the queue. No separate journey or bait purchase for the extra bites.
+        var others = ready.UnorderedItems.Where(r => r.Priority.Section == LogSection.Of(lead.Level)
+                && r.Element.ItemId != lead.ItemId && fishingSpots.TryGetValue(r.Element, out var other) && other == rod)
+            .OrderBy(r => r.Priority).Select(r => r.Element).DistinctBy(e => e.ItemId).Take(7)
+            .Where(e => guide.Recorded(e) == false && guide.Inspect(e, now) is var trip
+                && OrdinaryRod(trip) == rod && !(trip.DepartsAt > now || trip.ArrivesAt >= endsAt)).ToArray();
+        if (others.Length == 0) { guide.Begin(lead, startingGil); return; }
+        foreach (var other in others) fishingTogether.Add((other, null));
+        guide.BeginVisit(lead, startingGil, rod, others);
+    }
+
+    // Keep fishing for the lead. A companion is never retried while waiting for its guide bit, even on a pause.
+    private void CheckCatches(DateTimeOffset now, bool finished)
+    {
+        if (worker is not IFishingLogWorker guide) return;
+        for (var i = fishingTogether.Count - 1; i >= 0; i--)
+        {
+            var (entry, by) = fishingTogether[i];
+            if (by == null && !guide.Landed(entry))
+            {
+                if (finished) fishingTogether.RemoveAt(i);
+                continue;
+            }
+            if (by == null)
+            {
+                ready.Remove(entry, out _, out _);
+                fishingTogether[i] = (entry, by = now + RecordTime);
+            }
+            if (guide.Recorded(entry) == true) Credit(entry);
+            else if (now < by) continue;
+            else failed[entry] = L("The game did not confirm this log entry. Check it before retrying.");
+            fishingTogether.RemoveAt(i);
+        }
+    }
+
     private void Choose(DateTimeOffset now, DateTimeOffset? runUntil)
     {
         if (batcher != null) { ChooseBatch(batcher, now, runUntil); return; }
@@ -537,6 +591,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             leftovers = worker.InSections;
             if (worker is IGatheringLogWorker gathering && discovery.SharedPoint != 0 && opportunity.Land?.Point == discovery.SharedPoint)
                 gathering.BeginVisit(entry, startingGil, discovery.SharedPoint);
+            else if (worker is IFishingLogWorker guide && !worker.SingleTarget && OrdinaryRod(opportunity) is { } rod)
+                BeginFishing(guide, entry, rod, now);
             else worker.Begin(entry, startingGil);
             Status = worker.Status;
             return;
@@ -1180,6 +1236,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
         worker.Tick();
         Status = requestedStop ?? requestedPause ?? worker.Status;
+        if (fishingTogether.Count > 0) CheckCatches(now, worker.Finished || worker.Failure != null || worker.NeedsReview);
         if (worker is IGatheringLogWorker land && CanContinueVisit()) CheckOtherWindows(land, entry, now);
         var review = worker.NeedsReview;
         if (!review && !worker.Finished && worker.Failure == null)
@@ -1259,7 +1316,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     {
         Current = null;
         checkSalesAt = default;
-        if (rankAfterTravel) NewSurvey();
+        if (rankAfterTravel || fishingTogether.Count != 0) NewSurvey();
         else { phase = Phase.Choose; Status = L("Checking the next entry"); }
     }
 

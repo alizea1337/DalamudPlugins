@@ -318,21 +318,22 @@ internal sealed partial class Fisher
     /// The first trip for one catch, using the same spot, weather, preparation and bait checks as the worker. RetryIn: a spot left alone
     /// for a while can be tried again before anything else could be done for it.
     /// </summary>
-    public (double TravelCost, TimeSpan DepartsIn, TimeSpan? OpensIn, TimeSpan? ArrivesIn, TimeSpan? ClosesIn, string? Problem, TimeSpan? RetryIn) InspectCatch(
-        uint itemId, DateTimeOffset now, Func<uint, bool> canRestock)
+    public (double TravelCost, TimeSpan DepartsIn, TimeSpan? OpensIn, TimeSpan? ArrivesIn, TimeSpan? ClosesIn,
+        string? Problem, TimeSpan? RetryIn, RodMatch? Rod) InspectCatch(uint itemId, DateTimeOffset now, Func<uint, bool> canRestock)
     {
-        if (Problem(itemId, 1, canRestock, checkFunds: true) is { } why) return (0, default, null, null, null, why, null);
+        if (Problem(itemId, 1, canRestock, checkFunds: true) is { } why) return (0, default, null, null, null, why, null, null);
         var f = Data.Fish(itemId)!;
         var here = Services.ClientState.TerritoryType;
         var spots = Places(itemId).Spots.Select(p => Candidate(itemId, f, p, now, here)).ToList();
         var next = SpotChoice.NextTrip(spots, Lead(f), Following);
         var rests = spots.Where(s => s.Resting && s.Wait != null && !IsBroken(s.SpotId)).Select(s => resting[s.SpotId].Until - DateTime.UtcNow);
-        if (SpotChoice.RestEndsFirst(next?.In, rests) is { } again) return (0, default, null, null, null, null, again);
+        if (SpotChoice.RestEndsFirst(next?.In, rests) is { } again) return (0, default, null, null, null, null, again, null);
         return next is { } trip
             ? (trip.Spot.Here ? trip.Spot.TravelTime.GetValueOrDefault().TotalSeconds : 10_000d + trip.Spot.TeleportCost,
                 trip.In, trip.Spot.Timed ? trip.Spot.Wait : null, trip.In + trip.Spot.TravelTime,
-                trip.Spot is { Timed: true, Wait.Ticks: 0 } ? trip.Spot.Closes : null, null, null)
-            : (0, default, null, null, null, L("no fishing window at a reachable spot within the forecast"), null);
+                trip.Spot is { Timed: true, Wait.Ticks: 0 } ? trip.Spot.Closes : null, null, null,
+                trip.Spot.Timed ? null : RodMatch.For(f, trip.Spot.SpotId))
+            : (0, default, null, null, null, L("no fishing window at a reachable spot within the forecast"), null, null);
 
         SpotCandidate? Following(SpotCandidate closing) => Data.Spot(closing.SpotId) is { } spot
             ? Candidate(itemId, f, PlaceOf(f, spot, now + closing.Closes), now, here) : null;

@@ -1,0 +1,158 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Provenance.Core.Logic.Fishing;
+using Provenance.Modules.Logbook.Logic;
+using Xunit;
+
+namespace Provenance.Tests;
+
+public partial class LogbookSessionTests
+{
+    private static readonly RodMatch Hole = new(35, 2585, false);
+    private static readonly LogEntry Shad = new(510, 1550, 18, 12, "Shad");
+    private static readonly LogEntry Perch = new(511, 1551, 18, 14, "Perch");
+    private static readonly LogEntry Carp = new(512, 1552, 18, 17, "Carp");
+
+    private sealed class RodWorker : Worker, IFishingLogWorker
+    {
+        public readonly HashSet<uint> Catches = [];
+        public LogEntry[] Companions = [];
+        public bool Landed(LogEntry companion) => Catches.Contains(companion.ItemId);
+        public void BeginVisit(LogEntry lead, int startingGil, RodMatch rod, IReadOnlyList<LogEntry> companions)
+        {
+            Assert.Equal(Hole, rod);
+            Companions = companions.ToArray();
+            Begin(lead, startingGil);
+        }
+    }
+
+    private static RodWorker RodTrip() => new()
+    {
+        InSections = true,
+        Routes = { [Shad.Id] = new(10, Rod: Hole), [Perch.Id] = new(10, Rod: Hole), [Carp.Id] = new(10, Rod: Hole) },
+    };
+
+    [Fact]
+    public void Companions_caught_first_keep_the_lead_on_the_rod_and_credit_each_bit_once()
+    {
+        var worker = RodTrip();
+        var seller = new SaleVisit();
+        var run = InSections(worker, seller, Carp, Shad, Perch);
+        Go(run, Now);
+        Assert.Equal(Shad, run.Current);
+        Assert.Equal([Perch, Carp], worker.Companions);
+        worker.Catches.Add(Perch.ItemId);
+        Go(run, Now.AddSeconds(1));
+        Assert.Empty(run.TakeRecorded());
+        worker.Credit[Perch.Id] = true;
+        Go(run, Now.AddSeconds(3));
+        Assert.Equal([Perch], run.TakeRecorded());
+        Assert.False(worker.Stopping);
+        Assert.Equal(Shad, run.Current);
+        worker.Catches.Add(Carp.ItemId);
+        worker.Credit[Carp.Id] = worker.Credit[Shad.Id] = true;
+        worker.Finished = true;
+        Go(run, Now.AddSeconds(5));
+        Assert.Equal([Shad, Carp], run.TakeRecorded().OrderBy(e => e.Id));
+        Assert.Equal(3, run.Added);
+        Assert.Equal(1, seller.Visits);
+        Assert.Single(worker.Starts);
+        EndVisit(seller);
+        Go(run, Now.AddSeconds(8));
+        Assert.Empty(run.TakeRecorded());
+        Assert.False(run.Active);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_pending_companion_is_not_recast_when_the_lead_is_done(bool confirmed)
+    {
+        var worker = RodTrip();
+        var run = InSections(worker, new SaleVisit { Available = false }, Shad, Perch);
+        Go(run, Now);
+        worker.Catches.Add(Perch.ItemId);
+        Complete(worker);
+        Go(run, Now.AddSeconds(2));
+        Assert.Single(worker.Starts);
+        Assert.True(run.Active);
+        worker.Credit[Perch.Id] = confirmed;
+        Go(run, Now.AddSeconds(4));
+        if (!confirmed) Go(run, Now.AddSeconds(11));
+        Assert.Single(worker.Starts);
+        Assert.Equal(confirmed ? 2 : 1, run.Added);
+        Assert.Equal(!confirmed, run.Paused);
+        if (!confirmed) Assert.Contains(Perch.Name, run.Status);
+    }
+
+    [Theory]
+    [InlineData("bait")]
+    [InlineData("spot")]
+    [InlineData("snag")]
+    [InlineData("rest")]
+    [InlineData("late")]
+    [InlineData("section")]
+    [InlineData("blocked")]
+    [InlineData("unknown")]
+    [InlineData("recorded")]
+    [InlineData("manual")]
+    [InlineData("same item")]
+    public void Only_eligible_unrecorded_fish_join_the_rod(string kind)
+    {
+        var worker = RodTrip();
+        var other = kind switch
+        {
+            "section" => Perch with { Level = 21 },
+            "same item" => Perch with { ItemId = Shad.ItemId },
+            _ => Perch,
+        };
+        worker.Routes[Perch.Id] = kind switch
+        {
+            "bait" => new(10, Rod: Hole with { Bait = 42 }),
+            "spot" => new(10, Rod: Hole with { Spot = 36 }),
+            "snag" => new(10, Rod: Hole with { Snag = true }),
+            "rest" => new(10, RetryAt: Now.AddMinutes(1), Rod: Hole),
+            "late" => new(10, ArrivesAt: Now.AddMinutes(3), Rod: Hole),
+            "blocked" => new(Blocked: "Tome", Rod: Hole),
+            _ => new(10, Rod: Hole),
+        };
+        if (kind == "unknown") worker.Credit[Perch.Id] = null;
+        if (kind == "recorded") worker.Credit[Perch.Id] = true;
+        worker.SingleTarget = kind == "manual";
+        Go(InSections(worker, new SaleVisit(), Shad, other), Now, until: Now.AddMinutes(2));
+        Assert.Empty(worker.Companions);
+        Assert.Equal(Shad.Id, Assert.Single(worker.Starts).Id);
+    }
+
+    [Fact]
+    public void A_due_fishing_window_still_leads_an_ordinary_group()
+    {
+        var worker = RodTrip();
+        worker.Routes[Carp.Id] = new(29, Now.AddSeconds(20), DepartsAt: Now);
+        var run = InSections(worker, new SaleVisit(), Perch, Carp, Shad);
+        Go(run, Now);
+        Assert.Equal(Carp, run.Current);
+        Assert.Empty(worker.Companions);
+    }
+
+    [Fact]
+    public void A_pause_keeps_a_pending_bit_and_does_not_count_an_unobserved_catch()
+    {
+        var worker = RodTrip();
+        var run = InSections(worker, new SaleVisit { Available = false }, Shad, Perch, Carp);
+        Go(run, Now);
+        worker.Catches.Add(Carp.ItemId);
+        worker.Credit[Perch.Id] = true; // no landed event from our rod
+        run.Pause(Now.AddSeconds(1));
+        worker.Finished = true;
+        Go(run, Now.AddSeconds(2));
+        Assert.True(run.Paused);
+        Assert.Empty(run.TakeRecorded());
+        worker.Credit[Carp.Id] = true;
+        run.Resume(Now.AddSeconds(4));
+        Go(run, Now.AddSeconds(4));
+        Assert.Equal([Carp], run.TakeRecorded());
+        Assert.Equal(Shad, run.Current);
+    }
+}

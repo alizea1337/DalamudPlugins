@@ -96,6 +96,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     private readonly FishingGearOwnership gear = new();
     private readonly bool allowBaitSubstitution;
     private bool allowUpkeep = true;
+    private RodCompanions? rodCompanions;
 
     private List<GatherTarget> targets = new();
     private Func<GatherTarget, int> left = _ => 0;
@@ -308,11 +309,12 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// <param name="restockable">Bait the run can buy more of at a scrip exchange (paying or earning the scrips).</param>
     public void Begin(IEnumerable<GatherTarget> targets, Func<GatherTarget, int> left, Func<IReadOnlySet<uint>> neededCollectables, Action<uint, int> consumed,
         Func<IReadOnlySet<uint>>? reduceNow = null, Func<uint, bool>? collect = null, Func<uint, bool>? restockable = null,
-        bool allowUpkeep = true, Func<uint, int>? minimumCollectability = null)
+        bool allowUpkeep = true, Func<uint, int>? minimumCollectability = null, RodCompanions? rodCompanions = null)
     {
         if (ManualGear) { Fail(L("Finish your current fishing session before resuming.")); return; }
         this.restockable = restockable ?? (_ => false);
         this.allowUpkeep = allowUpkeep;
+        this.rodCompanions = rodCompanions;
         this.targets = targets.Where(t => t.Supply == Supply.Fish).ToList();
         this.left = left;
         this.neededCollectables = neededCollectables;
@@ -835,7 +837,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// <summary>Items the run must keep: its targets and anything the order or the scrip earning uses.</summary>
     private bool Needed(uint itemId)
     {
-        if (targets.Any(t => t.ItemId == itemId) || neededCollectables().Contains(itemId)) return true;
+        if (rodCompanions?.Contains(itemId) == true || targets.Any(t => t.ItemId == itemId) || neededCollectables().Contains(itemId)) return true;
         return core.Plans.Plan.Lines.Any(l => l.ItemId == itemId) || core.Plans.ScripPlan.Lines.Any(l => l.ItemId == itemId);
     }
 
@@ -854,6 +856,7 @@ internal sealed unsafe partial class Fisher : IDisposable
             + (collectable is { } k ? k ? ", a collectable by the catch window" : ", a normal fish by the catch window" : "")
             + $", Collector's Glove {(CollectOn ? "on" : "off")}{(collect(itemId) ? ", wanted as a collectable" : "")}");
         caught[itemId] = caught.GetValueOrDefault(itemId) + amount;
+        if (step == Step.Fish) rodCompanions?.Landed(itemId);
         // A catch shows the fish still bite here, and that the bait works.
         amissLeaves = 0;
         noBaitStreak = default;

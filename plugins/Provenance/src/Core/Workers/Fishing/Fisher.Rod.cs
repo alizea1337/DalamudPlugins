@@ -451,6 +451,7 @@ internal sealed unsafe partial class Fisher
         {
             // The fish living here let the angler tell a missing predator apart and hook a tug only the target has.
             SpotFish = Data.FishAt(s.Id),
+            Strategy = rodCompanions?.At(fish!, s.Id, bait),
             // A predator whose own bait isn't in the bags may be fished with Versatile Lure only when the setting allows it.
             FallbackBait = CanSubstituteBait ? FishAccess.VersatileLure : 0,
             Ownership = ProtectManualGear ? gear : null,
