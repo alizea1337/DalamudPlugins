@@ -103,8 +103,8 @@ internal sealed class RecipeStock
     }
 
     /// <summary>One direct result, with no intermediate crafts, purchases, other errands or withdrawals.</summary>
-    public RecipeInfo? DirectCraft(Plan plan)
-        => plan.CraftSteps is [{ Crafts: 1 } step] && plan.Missing.Count == 0
+    public RecipeInfo? DirectCraft(Plan plan, bool scrips = false)
+        => !scrips && plan.CraftSteps is [{ Crafts: 1 } step] && plan.Missing.Count == 0
             && !plan.Lines.Any(l => l.Remaining > 0 && l.Supply != Supply.Craft || ToWithdraw(l) > 0)
             ? step.Recipe : null;
 

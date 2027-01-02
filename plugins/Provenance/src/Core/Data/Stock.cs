@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using Provenance.Core.Game;
 using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Planning;
 
@@ -158,7 +159,7 @@ internal static unsafe class Stock
     public static int StackLimit(uint id)
         => Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(id) is { IsCollectable: false } row ? (int)row.StackSize : 0;
 
-    public static BagSpace Space(int free, int reserve) => new(free, reserve, StackLimit, Game.GameState.EquipmentOnlyInBags);
+    public static BagSpace Space(int free, int reserve) => new(free, reserve, StackLimit, GameState.EquipmentOnlyInBags);
 
     /// <summary>A Crafting Log batch can fetch from retainers, but has no saddlebag withdrawal step. Reserved items are left out.</summary>
     /// <param name="starting">The expedition's starting bags, for its batches; null: with inventory counting off, nothing in the bags counts.</param>

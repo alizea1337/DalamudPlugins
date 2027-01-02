@@ -143,13 +143,14 @@ internal sealed class CraftingLog(CoreContext core) : ILogDiscipline, ILogBatchW
         var newStacks = stock.NewStacks(plan, id => Stock.ArmouryRoom(id) is var (part, free) ? (part, toArmoury ? free : 0) : null);
         if (entries.Count == 1) zonesOf[entries[0].Id] = zones;
         // A chain of intermediate crafts can spend slots before it frees any. Only promise the single direct output.
-        var space = tightBags is { } bags && entries.Count == 1 && stock.DirectCraft(plan) is { } direct
+        var scrips = plan.Lines.Any(l => l.WillBuy);
+        var space = tightBags is { } bags && entries.Count == 1 && stock.DirectCraft(plan, scrips) is { } direct
             && direct.RecipeId == entries[0].Id ? stock.SpaceGain(direct, Stock.Space(bags.FreeSlots, bags.Reserve)) : 0;
         return new LogBatchFacts(null, obtain, timed, newStacks, plan.VendorGil)
         {
             SpaceGain = space,
             Nodes = nodes,
-            Scrips = plan.Lines.Any(l => l.WillBuy),
+            Scrips = scrips,
             FromRetainers = plan.Lines.Any(l => stock.ToWithdraw(l) > 0),
         };
     }

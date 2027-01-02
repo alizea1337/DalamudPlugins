@@ -20,7 +20,7 @@ internal sealed class RecipeProductionGuard
     public static RecipeDispatch AfterQuality(Func<RecipeInfo?, bool>? check, RecipeStock? stock, Plan plan, bool scrips)
     {
         if (check == null) return RecipeDispatch.Source;
-        return check(scrips ? null : stock?.DirectCraft(plan)) ? RecipeDispatch.Craft : RecipeDispatch.HandBack;
+        return check(stock?.DirectCraft(plan, scrips)) ? RecipeDispatch.Craft : RecipeDispatch.HandBack;
     }
 
     private static readonly TimeSpan StopLimit = TimeSpan.FromMinutes(2);

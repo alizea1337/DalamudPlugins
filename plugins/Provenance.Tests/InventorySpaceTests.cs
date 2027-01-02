@@ -52,6 +52,7 @@ public class InventorySpaceTests
 
     [Theory]
     [InlineData("direct", true)]
+    [InlineData("scrips", false)]
     [InlineData("double", false)]
     [InlineData("part", false)]
     [InlineData("buy", false)]
@@ -66,7 +67,7 @@ public class InventorySpaceTests
             new Dictionary<uint, int> { [201] = 4 });
         var plan = new Plan(new() { [target.ItemId] = target, [201] = ingredient },
             kind == "part" ? [ingredient, target] : [target], []);
-        Assert.Equal(expected ? Recipe : null, stock.DirectCraft(plan));
+        Assert.Equal(expected ? Recipe : null, stock.DirectCraft(plan, scrips: kind == "scrips"));
     }
 
     [Fact]

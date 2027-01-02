@@ -164,12 +164,12 @@ internal sealed partial class RunEngine
             if (Failure != null) return;
             if (space != null)
             {
-                var direct = recipes.Count == 1 && plans.ScripTasks.Count == 0 ? stock.DirectCraft(plans.Plan) : null;
+                var direct = recipes.Count == 1 ? stock.DirectCraft(plans.Plan, plans.ScripTasks.Count != 0) : null;
                 if (!space.Check(direct, stock, Stock.Space(Stock.FreeSlots(), core.Config.Security.MinFreeSlots))) return;
                 run.Crafter.CanStartForSpace = recipe =>
                 {
                     var fresh = Stock.ForRecipes(core.Config, StartingBags);
-                    var current = plans.ScripTasks.Count == 0 ? fresh?.DirectCraft(plans.Plan) : null;
+                    var current = fresh?.DirectCraft(plans.Plan, plans.ScripTasks.Count != 0);
                     return space.Check(current?.RecipeId == recipe?.RecipeId ? recipe : null, fresh,
                         Stock.Space(Stock.FreeSlots(), core.Config.Security.MinFreeSlots));
                 };
