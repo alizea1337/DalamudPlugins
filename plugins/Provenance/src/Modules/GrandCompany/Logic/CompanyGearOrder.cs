@@ -36,7 +36,8 @@ internal sealed record CompanyGearOrder(VendorPurchase Order, int Page, ulong Em
             && source is { Slot: >= 0 and < 64 } at && at.Page == Page && (EmptySlots & (1UL << at.Slot)) != 0;
 }
 
-internal enum GearMoveStep { Wait, Send, Done, Stop }
+/// <summary>Leave: nothing was moved, so the piece stays where it is. Stop: a move was asked for and is in doubt.</summary>
+internal enum GearMoveStep { Wait, Send, Done, Leave, Stop }
 
 /// <summary>One purchase, one move. Both ends can update on different frames. Time is in milliseconds.</summary>
 internal sealed class CompanyGearMove(uint item, ArmourySlot source, long receivedAt)
@@ -48,12 +49,13 @@ internal sealed class CompanyGearMove(uint item, ArmourySlot source, long receiv
 
     public bool Expired(long now) => now >= deadline;
     public void Interrupt() => deadline = long.MinValue;
+    public GearMoveStep AfterFailure => SentRequest ? GearMoveStep.Stop : GearMoveStep.Leave;
 
     public GearMoveStep Next(long now, bool idle, bool safeSource, bool room)
     {
-        if (Expired(now)) return GearMoveStep.Stop;
+        if (Expired(now)) return AfterFailure;
         if (SentRequest) return GearMoveStep.Wait;
-        if (!safeSource || !room) return GearMoveStep.Stop;
+        if (!safeSource || !room) return AfterFailure;
         return idle ? GearMoveStep.Send : GearMoveStep.Wait;
     }
 

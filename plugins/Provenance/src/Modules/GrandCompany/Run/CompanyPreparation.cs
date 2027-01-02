@@ -42,6 +42,8 @@ internal sealed partial class CompanyPreparation
     private readonly Dictionary<uint, GatherTarget> reductions = [];
     private readonly Dictionary<uint, string> blocked = [];
     private readonly HashSet<uint> inArmoury = [];
+    /// <summary>Requested pieces the shop has confirmed on this expedition. Wherever one went since (worn, a gearset), none is bought again.</summary>
+    private readonly HashSet<uint> boughtGear = [];
     private IReadOnlyDictionary<uint, string> skipped = new Dictionary<uint, string>();
     private readonly Dictionary<uint, int> targetCounts = [];
     private uint reading;
@@ -75,10 +77,12 @@ internal sealed partial class CompanyPreparation
         gatherer = new Gatherer(core, Log, automaticReduction: false);
         shopper = new Shopper(core, Log, GilLeft, spending, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         equipment = new CompanyPurchases(core);
-        shopper.PurchaseBlocker = (id, count, price) => equipment.Before(id, count, price, reserved.GetValueOrDefault(id) == 1)
+        shopper.PurchaseBlocker = (id, count, price) => boughtGear.Contains(id) ? ArmouryMessage([id])
+            : equipment.Before(id, count, price, reserved.GetValueOrDefault(id) == 1)
             ? null : L("Could not read the supplies for the next step.");
         shopper.Received = (id, count) =>
         {
+            if (reserved.GetValueOrDefault(id) == 1 && CompanyOfficer.IsEquipment(id)) boughtGear.Add(id);
             // Finish this vendor's list and close its windows before handling newly bought gear.
             if (equipment.Received(id, count)) shopper.RequestPause();
         };
@@ -101,6 +105,7 @@ internal sealed partial class CompanyPreparation
     public void StartExpedition()
     {
         spending.Reset(core.Config.Security.MaxGilPerRun);
+        boughtGear.Clear();
         shopper.ForgetTurnedAway();
         exchange.ForgetTurnedAway();
     }
@@ -168,7 +173,6 @@ internal sealed partial class CompanyPreparation
         {
             // A late item can still settle the vendor's accounts. It cannot grant permission to move equipment.
             equipment.Observe(spending.ReceiptExpired(now, shopper));
-            if (shopper.IsPaused && equipment.Expired) { TransferFailed(); return; }
             // The shopper normally settles on the item count alone. Give this same order
             // the rest of its receipt window for the matching gil debit, never a new timeout.
             if (!pauseRequested && equipment.AwaitingDebit(shopper.OrderedItem)) return;

@@ -117,12 +117,25 @@ public sealed class CompanyPurchaseTests
     public void No_dispatch_with_lost_ownership_no_room_or_an_expired_receipt_and_no_retry_on_timeout()
     {
         var move = new CompanyGearMove(1958, Source, 1000);
-        Assert.Equal(GearMoveStep.Stop, move.Next(1001, true, false, true));
-        Assert.Equal(GearMoveStep.Stop, move.Next(1001, true, true, false));
-        Assert.Equal(GearMoveStep.Stop, move.Next(31000, true, true, true));
+        Assert.Equal(GearMoveStep.Leave, move.Next(1001, true, false, true));
+        Assert.Equal(GearMoveStep.Leave, move.Next(1001, true, true, false));
+        Assert.Equal(GearMoveStep.Leave, move.Next(31000, true, true, true));
         move.Sent(1800);
         Assert.Equal(GearMoveStep.Stop, move.Check(11800, false, true, 1));
         Assert.Equal(GearMoveStep.Stop, move.Check(11800, true, false, 1));
         Assert.Equal(GearMoveStep.Stop, move.Next(11800, true, true, true));
+    }
+
+    [Fact]
+    public void A_piece_that_was_never_moved_is_left_and_a_move_that_was_sent_needs_a_look()
+    {
+        var left = new CompanyGearMove(2468, Source, 1000);
+        left.Interrupt();
+        Assert.Equal(GearMoveStep.Leave, left.Next(1100, idle: true, safeSource: true, room: true));
+        var sent = new CompanyGearMove(2468, Source, 1000);
+        sent.Sent(1100);
+        sent.Interrupt();
+        Assert.Equal(GearMoveStep.Stop, sent.Check(1200, sourceEmpty: true, arrived: true, total: 1));
+        Assert.Equal(GearMoveStep.Stop, sent.Next(1200, idle: true, safeSource: true, room: true));
     }
 }

@@ -22,12 +22,11 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
     public bool AwaitingDebit(uint item) => pending is { AwaitingDebit: true } && pending.Order.Item == item;
     public uint NextItem => received.TryPeek(out var move) ? move.Item : 0;
     public bool Verifying => received.TryPeek(out var move) && move.SentRequest;
-    public bool Expired => received.TryPeek(out var move) && move.Expired(Environment.TickCount64);
 
     public void Interrupt()
     {
         pending = null;
-        if (received.TryPeek(out var move)) move.Interrupt();
+        foreach (var move in received) move.Interrupt();
     }
 
     public void Clear()
@@ -38,17 +37,15 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
         destination = default;
     }
 
-    /// <summary>While the vendor is closing, losing sight of a piece invalidates the batch even if it reappears.</summary>
+    /// <summary>While the vendor is closing, a piece lost from sight is no longer moved, even if it reappears. The others still are.</summary>
     public void Observe(bool receiptExpired = false)
     {
         if (pending != null && (receiptExpired || !ObserveOrder(pending, out _))) pending = null;
         foreach (var move in received)
         {
             if (move.SentRequest) continue;
-            if (Pristine(Source(move.Source), move.Item) && core.Reservations.Current.HeldAnyQuality(move.Item) == 0
-                && Total(move.Item) == 1) continue;
-            Interrupt();
-            return;
+            if (!Pristine(Source(move.Source), move.Item) || core.Reservations.Current.HeldAnyQuality(move.Item) > 0
+                || Total(move.Item) != 1) move.Interrupt();
         }
     }
 
@@ -139,18 +136,26 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
     public GearMoveStep Tick()
     {
         if (!received.TryPeek(out var move)) return GearMoveStep.Done;
+        var step = Move(move);
+        if (step is not (GearMoveStep.Done or GearMoveStep.Leave)) return step;
+        if (step == GearMoveStep.Leave) DebugLog.Write("grandcompany", $"item {move.Item}: not moved, left where it is");
+        received.Dequeue();
+        return received.Count == 0 ? GearMoveStep.Done : GearMoveStep.Wait;
+    }
+
+    private GearMoveStep Move(CompanyGearMove move)
+    {
         var now = Environment.TickCount64;
         var manager = BagReader.Manager;
-        if (manager == null || core.Reservations.Current.HeldAnyQuality(move.Item) > 0) return GearMoveStep.Stop;
+        if (manager == null || core.Reservations.Current.HeldAnyQuality(move.Item) > 0) return move.AfterFailure;
         var source = Source(move.Source);
         if (move.SentRequest)
         {
             var target = BagReader.Slot(manager->GetInventoryContainer(destination.Bag), destination.Bag, destination.Slot);
             var result = move.Check(now, source != null && source->ItemId == 0 && source->Quantity == 0, Pristine(target, move.Item), Total(move.Item));
-            if (result != GearMoveStep.Done) return result;
-            DebugLog.Write("grandcompany", $"item {move.Item}: confirmed transfer into {destination.Bag}/{destination.Slot}");
-            received.Dequeue();
-            return received.Count == 0 ? GearMoveStep.Done : GearMoveStep.Wait;
+            if (result == GearMoveStep.Done)
+                DebugLog.Write("grandcompany", $"item {move.Item}: confirmed transfer into {destination.Bag}/{destination.Slot}");
+            return result;
         }
 
         var idle = !GameState.Occupied && GameState.ItemUseBlocker() == ItemBusy.None && !Core.Game.Quests.QuestSteps.InCombat
@@ -158,7 +163,7 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
             && !Interact.IsOpen("InventoryBuddy") && !Interact.IsOpen("InventoryContext") && !Interact.IsOpen("InputNumeric");
         var step = move.Next(now, idle, Pristine(source, move.Item) && Total(move.Item) == 1, Stock.FreeSlots() > core.Config.Security.MinFreeSlots);
         if (step != GearMoveStep.Send) return step;
-        if (EmptySlot(manager) is not { } free || Scene.Busy) return GearMoveStep.Stop;
+        if (EmptySlot(manager) is not { } free || Scene.Busy) return move.AfterFailure;
         destination = free;
         move.Sent(now);
         manager->MoveItemSlot((InventoryType)move.Source.Page, (ushort)move.Source.Slot, free.Bag, (ushort)free.Slot, true);
