@@ -309,7 +309,7 @@ internal sealed partial class CompanyPreparation
     // A restart loses the shop receipt. A matching piece is a reason to avoid buying it twice,
     // never permission to take equipment from the Armoury Chest.
     private bool InArmoury(uint id) => reserved.ContainsKey(id) && CompanyOfficer.IsEquipment(id)
-        ? GameState.ArmouryCount(id) > 0 : shopper.WentToArmoury(id);
+        ? boughtGear.Contains(id) || CompanyPurchases.InChest(id).Blocks : shopper.WentToArmoury(id);
 
     private void BlockArmoury(uint id)
     {

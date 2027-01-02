@@ -22,6 +22,11 @@ internal sealed class ScripBagWait
         return now - since.Value >= TimeSpan.FromSeconds(10) ? ScripBagStep.Stop : ScripBagStep.Wait;
     }
 
+    /// <summary>The run's look at every check: a stage that counts collectables needs the main bags, one that is over the whole stock.</summary>
+    public (ScripBagStep Step, int Free) AtStage(DateTime now, bool counting, bool handingOver, Func<bool> bagsReady, Func<bool> stockReady,
+        Func<int> freeSlots)
+        => Read(now, handingOver ? stockReady() : !counting || bagsReady(), freeSlots, handingOver);
+
     public (ScripBagStep Step, int Free) Read(DateTime now, bool ready, Func<int> freeSlots, bool handingOver = true)
     {
         // While a receipt is pending the worker keeps its own deadline. A pause or failure

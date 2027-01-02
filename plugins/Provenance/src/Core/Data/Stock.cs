@@ -154,6 +154,13 @@ internal static unsafe class Stock
         return true;
     }
 
+    /// <summary>Of everything <see cref="ReadyForDispatch"/> needs, the saddlebag is what is missing.</summary>
+    public static bool MissesSaddlebag(bool countSaddlebag, int? requiredPages)
+    {
+        var manager = BagReader.Manager;
+        return manager != null && BagPage.MissesSaddlebag(BagsReady(verifyCollectables: true), countSaddlebag, requiredPages, SaddlebagPages(manager));
+    }
+
     /// <summary>Zero before loading, null while the pages disagree. An unreadable baseline cannot measure gains.</summary>
     public static int? PagesForRun(bool? included, bool? premium)
     {
@@ -180,7 +187,7 @@ internal static unsafe class Stock
     public static int? StoredCopies(Configuration config, uint item, int expectedPages)
     {
         var manager = BagReader.Manager;
-        // An unopened bag is unknown. A whole pair can disappear at once during a reload.
+        // A whole pair can disappear at once during a reload, and the player can open the saddlebag meanwhile.
         if (manager == null || !BagPage.KnownStorage(SaddlebagPages(manager), expectedPages)) return null;
         var count = 0;
         for (var i = 0; i < expectedPages; i++)

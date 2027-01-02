@@ -71,6 +71,27 @@ public sealed class CompanyPurchaseTests
         Assert.False((Expected with { Order = Order with { Count = 2 } }).Received(2468, 2, 2, 520, Source));
     }
 
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(1, 1, false)] // the player's own, in a gearset
+    [InlineData(1, 0, true)] // bought before a restart, or never used: it could be handed in
+    [InlineData(2, 1, true)]
+    [InlineData(1, null, true)] // the gearsets can't be read
+    [InlineData(0, null, false)]
+    public void Only_a_piece_that_could_be_handed_in_keeps_the_run_from_buying_one(int held, int? kept, bool blocks)
+        => Assert.Equal(blocks, new ArmouryCopies(held, kept).Blocks);
+
+    [Theory]
+    [InlineData(0, 0, true, false, (int)GearPurchase.Buy)]
+    [InlineData(1, 1, true, false, (int)GearPurchase.Buy)]
+    [InlineData(1, 0, true, false, (int)GearPurchase.InChest)]
+    [InlineData(1, 0, false, false, (int)GearPurchase.InChest)]
+    [InlineData(0, 0, true, true, (int)GearPurchase.InChest)] // bought on this expedition, wherever it is now
+    [InlineData(0, 0, false, false, (int)GearPurchase.Unreadable)]
+    [InlineData(1, 1, false, false, (int)GearPurchase.Unreadable)]
+    public void A_refused_order_gives_the_reason_that_fits(int held, int kept, bool readable, bool boughtBefore, int expected)
+        => Assert.Equal((GearPurchase)expected, new ArmouryCopies(held, kept).Check(readable, boughtBefore));
+
     [Fact]
     public void The_slot_proof_rejects_busy_or_rearranged_sections_and_invalid_pages()
     {
@@ -86,7 +107,8 @@ public sealed class CompanyPurchaseTests
     [Fact]
     public void A_pending_transfer_cannot_outlive_a_loading_screen_or_busy_scene()
     {
-        var move = new CompanyGearMove(2468, Source, 1500);
+        var move = new CompanyGearMove(2468, Source);
+        Assert.Equal(GearMoveStep.Wait, move.Next(1500, idle: false, safeSource: true, room: true));
         Assert.False(move.Expired(31499));
         Assert.True(move.Expired(31500));
         move.Sent(1800);
@@ -97,12 +119,22 @@ public sealed class CompanyPurchaseTests
         Assert.Equal(GearMoveStep.Stop, move.Check(2100, true, true, 1));
     }
 
+    [Theory]
+    [InlineData("ArmouryBoard", "Close your Armoury Chest so Bronze Alembic can be moved into your bags")]
+    [InlineData("InventoryBuddy", "Close your chocobo saddlebag so Bronze Alembic can be moved into your bags")]
+    [InlineData("ContextMenu", "Close the item menu so Bronze Alembic can be moved into your bags")]
+    [InlineData("InventoryContext", "Close the item menu so Bronze Alembic can be moved into your bags")]
+    [InlineData("InputNumeric", "Close the number window so Bronze Alembic can be moved into your bags")]
+    [InlineData("Inventory", null)]
+    public void The_window_that_holds_the_move_up_is_named(string open, string? status)
+        => Assert.Equal(status, CompanyGearMove.HeldUpBy(window => window == open, "Bronze Alembic"));
+
     [Fact]
     public void Dispatch_once_then_wait_for_both_sides_of_the_move_in_either_order()
     {
         foreach (var destinationFirst in new[] { true, false })
         {
-            var move = new CompanyGearMove(2468, Source, 1000);
+            var move = new CompanyGearMove(2468, Source);
             Assert.Equal(GearMoveStep.Wait, move.Next(1250, idle: false, safeSource: true, room: true));
             Assert.Equal(GearMoveStep.Send, move.Next(1500, idle: true, safeSource: true, room: true));
             move.Sent(1500);
@@ -116,13 +148,39 @@ public sealed class CompanyPurchaseTests
     [Fact]
     public void No_dispatch_with_lost_ownership_no_room_or_an_expired_receipt_and_no_retry_on_timeout()
     {
-        var move = new CompanyGearMove(1958, Source, 1000);
-        Assert.Equal(GearMoveStep.Stop, move.Next(1001, true, false, true));
-        Assert.Equal(GearMoveStep.Stop, move.Next(1001, true, true, false));
-        Assert.Equal(GearMoveStep.Stop, move.Next(31000, true, true, true));
+        var move = new CompanyGearMove(1958, Source);
+        Assert.Equal(GearMoveStep.Leave, move.Next(1001, true, false, true));
+        Assert.Equal(GearMoveStep.Leave, move.Next(1001, true, true, false));
+        Assert.Equal(GearMoveStep.Leave, move.Next(31001, true, true, true));
         move.Sent(1800);
         Assert.Equal(GearMoveStep.Stop, move.Check(11800, false, true, 1));
         Assert.Equal(GearMoveStep.Stop, move.Check(11800, true, false, 1));
         Assert.Equal(GearMoveStep.Stop, move.Next(11800, true, true, true));
+    }
+
+    [Fact]
+    public void The_rest_of_the_vendors_list_takes_no_time_from_the_move()
+    {
+        var move = new CompanyGearMove(2468, Source);
+        Assert.False(move.Expired(39_999));
+        // The vendor is left and the piece tried for the first time.
+        Assert.Equal(GearMoveStep.Wait, move.Next(40_000, idle: false, safeSource: true, room: true));
+        Assert.Equal(GearMoveStep.Send, move.Next(45_000, idle: true, safeSource: true, room: true));
+        Assert.Equal(GearMoveStep.Leave, move.Next(70_000, idle: true, safeSource: true, room: true));
+        move.Interrupt();
+        Assert.Equal(GearMoveStep.Leave, move.Next(70_001, idle: true, safeSource: true, room: true));
+    }
+
+    [Fact]
+    public void A_piece_that_was_never_moved_is_left_and_a_move_that_was_sent_needs_a_look()
+    {
+        var left = new CompanyGearMove(2468, Source);
+        left.Interrupt();
+        Assert.Equal(GearMoveStep.Leave, left.Next(1100, idle: true, safeSource: true, room: true));
+        var sent = new CompanyGearMove(2468, Source);
+        sent.Sent(1100);
+        sent.Interrupt();
+        Assert.Equal(GearMoveStep.Stop, sent.Check(1200, sourceEmpty: true, arrived: true, total: 1));
+        Assert.Equal(GearMoveStep.Stop, sent.Next(1200, idle: true, safeSource: true, room: true));
     }
 }

@@ -40,6 +40,8 @@ internal sealed unsafe partial class CompanyOfficer
     private bool hq, answeredQuality, safeCopies;
     /// <summary>What the confirmation check last waited for (debug log only, written when it times out).</summary>
     private string verifyWait = "";
+    /// <summary>What filling the request last waited for (debug log only, written when it times out).</summary>
+    private string fillWait = "";
 
     public static int HandInQuantity(uint itemId) => Stock(itemId).LargestStack;
 
@@ -246,6 +248,7 @@ internal sealed unsafe partial class CompanyOfficer
     private void FillRequest(CompanyRequest expected)
     {
         var window = Interact.Ready("Request");
+        fillWait = window == null ? "the request isn't open" : "the request isn't complete";
         if (RequestMatches(window) is not { } matches) return;
         if (!matches)
         {
@@ -253,9 +256,11 @@ internal sealed unsafe partial class CompanyOfficer
             return;
         }
         var trade = AgentNpcTrade.Instance();
+        fillWait = "the hand-over isn't active";
         if (trade == null || !trade->IsAgentActive()) return;
         if (step == Step.Request)
         {
+            fillWait = "another item list is open";
             if (window->Id == 0 || Interact.IsOpen("ContextIconMenu") || Scene.Busy) return;
             handOver = new(window->Id);
             Callback.Fire(window, false, 2, 0, 0, 0);
@@ -267,13 +272,18 @@ internal sealed unsafe partial class CompanyOfficer
         if (step == Step.Options)
         {
             var menu = Interact.Ready("ContextIconMenu");
+            fillWait = menu == null ? "the item list isn't open"
+                : $"the item list isn't the request's or isn't filled yet: request in window {window->Id}, list from windows {menu->ParentId}, "
+                    + $"{menu->BlockedParentId} and {menu->HostId}, {trade->SelectedTurnInSlotItemOptions} entries for slot {trade->SelectedTurnInSlot}";
             if (menu == null || !handOver.MayUseMenu(menu->ParentId, menu->BlockedParentId, menu->HostId)
                 || handOver.Next(0, true, trade->SelectedTurnInSlot, trade->SelectedTurnInSlotItemOptions,
                     trade->SelectedTurnInSlotItemOptionValues.Length) != FillAction.Pick) return;
             ChooseStack(menu, trade, expected);
             return;
         }
+        fillWait = Interact.IsOpen("ContextIconMenu") ? "the item list is still open" : "the request doesn't take the item yet";
         if (Interact.IsOpen("ContextIconMenu") || !ItemRequest.CanHandOver) return;
+        fillWait = "the bags can't be read";
         var inventory = BagReader.Manager;
         if (inventory == null) return;
         var chosen = BagReader.MainSlot(bag, slot);
@@ -286,12 +296,14 @@ internal sealed unsafe partial class CompanyOfficer
         var staging = inventory->GetInventoryContainer(InventoryType.HandIn);
         var offered = staging != null && staging->Type == InventoryType.HandIn && staging->IsLoaded && staging->Items != null && staging->Size > 0
             ? staging->GetInventorySlot(0) : null;
+        fillWait = "the offered item can't be read";
         if (offered == null) return;
         if (!StagedOffer(offered, chosen).Matches(expected, hq))
         {
             Fail(L("Couldn't verify that the offered item is the unprotected stack chosen from your bags."));
             return;
         }
+        fillWait = "the hand-over button isn't ready";
         if (ItemRequest.HandOver()) Enter(Step.Reward, L($"Checking the reward for {itemName}"));
     }
 
@@ -300,6 +312,7 @@ internal sealed unsafe partial class CompanyOfficer
         // The plan chose a specific quality. Never substitute another one if the picker has changed.
         var pick = -1;
         safeCopies = true;
+        fillWait = "an entry of the item list can't be read";
         for (var i = 0; i < trade->SelectedTurnInSlotItemOptions; i++)
         {
             var option = trade->SelectedTurnInSlotItemOptionValues[i].Value;
@@ -318,8 +331,10 @@ internal sealed unsafe partial class CompanyOfficer
             slot = item->Slot;
         }
         if (pick < 0) { Fail(L($"There is no eligible stack of {expected.Quantity} {itemName} in your main bags.")); return; }
+        fillWait = "the bags can't be read";
         if (!LeavesReserved(expected)) return;
         before = GameState.BagCount(expected.ItemId, hq);
+        fillWait = "the request was opened again";
         if (Scene.Busy || !handOver.Owns(Interact.VisibleWindow("Request"))) return;
         Callback.Fire(menu, true, 0, pick, 1021003, 0, 0);
         handOver.Picked();

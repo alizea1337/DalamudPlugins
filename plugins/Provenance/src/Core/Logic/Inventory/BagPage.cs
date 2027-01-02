@@ -22,9 +22,12 @@ internal readonly record struct BagPage(bool Loaded, bool Storage, int Size)
     /// The two extra pages are optional, but never count half a pair.</summary>
     public static int? SaddlebagPages(BagPage first, BagPage second, BagPage premiumFirst, BagPage premiumSecond)
     {
-        if (!first.Loaded && !second.Loaded && !premiumFirst.Loaded && !premiumSecond.Loaded) return 0;
+        // Both flagged as loaded without a single slot: the player has no premium saddlebag, or it isn't there yet.
+        var noPremium = !premiumFirst.Loaded && !premiumSecond.Loaded
+            || premiumFirst is { Loaded: true, Size: 0 } && premiumSecond is { Loaded: true, Size: 0 };
+        if (!first.Loaded && !second.Loaded && noPremium) return 0;
         if (!first.Ready || !second.Ready) return null;
-        if (!premiumFirst.Loaded && !premiumSecond.Loaded) return 2;
+        if (noPremium) return 2;
         return premiumFirst.Ready && premiumSecond.Ready ? 4 : null;
     }
 
@@ -35,6 +38,15 @@ internal readonly record struct BagPage(bool Loaded, bool Storage, int Size)
         false => 0,
         true => premium == true ? 4 : 2,
     };
+
+    /// <summary>
+    /// The saddlebag is what holds the stock up: the bags are readable, but its pages went away or stay half loaded. Waiting may never
+    /// bring them back; opening the saddlebag does.
+    /// </summary>
+    /// <param name="counted">The plan counts the saddlebag.</param>
+    /// <param name="required">What a run under way has to see (<see cref="RequiredPages"/>).</param>
+    public static bool MissesSaddlebag(bool bagsReady, bool counted, int? required, int? loaded)
+        => bagsReady && (loaded == null ? counted || required.HasValue : loaded < required);
 
     /// <summary>The prefix already counted by this order. Earlier saves only recorded whether the bag was counted.</summary>
     public static int? ForRun(int? loaded, bool? included, bool? premium)
@@ -55,8 +67,11 @@ internal readonly record struct BagPage(bool Loaded, bool Storage, int Size)
         return counted == loaded ? (loaded, null) : (null, counted);
     }
 
-    // Unlike ordinary order planning, unique ownership requires seeing at least the normal pages.
-    public static bool KnownStorage(int? loaded, int expected) => expected is 2 or 4 && loaded == expected;
+    /// <summary>
+    /// The saddlebag is as it was when a purchase began. One not opened since the login counts as well: nothing can come out of it
+    /// without its pages loading, which changes the count.
+    /// </summary>
+    public static bool KnownStorage(int? loaded, int expected) => expected is 0 or 2 or 4 && loaded == expected;
 }
 
 /// <summary>What was already on the additional pages when the game first made them readable.

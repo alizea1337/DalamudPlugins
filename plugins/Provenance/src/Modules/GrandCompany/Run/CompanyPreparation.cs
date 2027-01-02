@@ -42,6 +42,8 @@ internal sealed partial class CompanyPreparation
     private readonly Dictionary<uint, GatherTarget> reductions = [];
     private readonly Dictionary<uint, string> blocked = [];
     private readonly HashSet<uint> inArmoury = [];
+    /// <summary>Requested pieces the shop has confirmed on this expedition. Wherever one went since (worn, a gearset), none is bought again.</summary>
+    private readonly HashSet<uint> boughtGear = [];
     private IReadOnlyDictionary<uint, string> skipped = new Dictionary<uint, string>();
     private readonly Dictionary<uint, int> targetCounts = [];
     private uint reading;
@@ -75,10 +77,18 @@ internal sealed partial class CompanyPreparation
         gatherer = new Gatherer(core, Log, automaticReduction: false);
         shopper = new Shopper(core, Log, GilLeft, spending, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         equipment = new CompanyPurchases(core);
-        shopper.PurchaseBlocker = (id, count, price) => equipment.Before(id, count, price, reserved.GetValueOrDefault(id) == 1)
-            ? null : L("Could not read the supplies for the next step.");
+        shopper.StockProblem = () => Stock.CurrencyReady() && Stock.BagsReady(verifyCollectables: true) ? null
+            : L("Could not read the supplies for the next step.");
+        shopper.PurchaseBlocker = (id, count, price) =>
+            equipment.Before(id, count, price, reserved.GetValueOrDefault(id) == 1, boughtGear.Contains(id)) switch
+            {
+                GearPurchase.InChest => ArmouryMessage([id]),
+                GearPurchase.Unreadable => L("Could not read the supplies for the next step."),
+                _ => null,
+            };
         shopper.Received = (id, count) =>
         {
+            if (reserved.GetValueOrDefault(id) == 1 && CompanyOfficer.IsEquipment(id)) boughtGear.Add(id);
             // Finish this vendor's list and close its windows before handling newly bought gear.
             if (equipment.Received(id, count)) shopper.RequestPause();
         };
@@ -101,6 +111,7 @@ internal sealed partial class CompanyPreparation
     public void StartExpedition()
     {
         spending.Reset(core.Config.Security.MaxGilPerRun);
+        boughtGear.Clear();
         shopper.ForgetTurnedAway();
         exchange.ForgetTurnedAway();
     }
@@ -168,7 +179,6 @@ internal sealed partial class CompanyPreparation
         {
             // A late item can still settle the vendor's accounts. It cannot grant permission to move equipment.
             equipment.Observe(spending.ReceiptExpired(now, shopper));
-            if (shopper.IsPaused && equipment.Expired) { TransferFailed(); return; }
             // The shopper normally settles on the item count alone. Give this same order
             // the rest of its receipt window for the matching gil debit, never a new timeout.
             if (!pauseRequested && equipment.AwaitingDebit(shopper.OrderedItem)) return;
@@ -215,16 +225,19 @@ internal sealed partial class CompanyPreparation
             case Step.Shop:
                 shopper.Tick();
                 Status = shopper.Status;
-                if (shopper.IsPaused)
+                // Also when the rest of the list failed: the piece already bought is fetched all the same.
+                if (shopper.IsPaused || shopper.Finished)
                 {
                     if (equipment.NextItem is > 0 and var item)
                     {
-                        Status = L($"Moving {Catalog.ItemName(item)} into your bags");
+                        if (shopper.StillLeaving()) return;
+                        var name = Catalog.ItemName(item);
+                        Status = CompanyPurchases.HeldUpBy(name) ?? L($"Moving {name} into your bags");
                         var result = equipment.Tick();
                         if (result == GearMoveStep.Stop) { TransferFailed(); return; }
                         if (result != GearMoveStep.Done) return;
                     }
-                    shopper.Resume();
+                    if (shopper.IsPaused) shopper.Resume();
                 }
                 if (shopper.Finished) BoughtOrHunted(shopper.Failure);
                 break;
@@ -433,10 +446,7 @@ internal sealed partial class CompanyPreparation
     private string ArmouryMessage(IEnumerable<uint> items)
     {
         var names = string.Join(", ", items.Distinct().Select(Catalog.ItemName));
-        var message = L($"Check your Armoury Chest for {names}. Move only the pieces you want to hand in to your bags, then start again.");
-        if (Stock.PagesForRun(null, null) is not (2 or 4))
-            message += " " + L("Before future purchases, open your chocobo saddlebag so Provenance can check for other copies.");
-        return message;
+        return L($"Check your Armoury Chest for {names}. Move only the pieces you want to hand in to your bags, then start again.");
     }
 
     private void Replan() => Set(Step.Plan, L("Checking the items in your bags"), TimeSpan.FromMinutes(1));

@@ -21,13 +21,13 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
 
     public bool AwaitingDebit(uint item) => pending is { AwaitingDebit: true } && pending.Order.Item == item;
     public uint NextItem => received.TryPeek(out var move) ? move.Item : 0;
+    public static string? HeldUpBy(string piece) => CompanyGearMove.HeldUpBy(window => Interact.IsOpen(window), piece);
     public bool Verifying => received.TryPeek(out var move) && move.SentRequest;
-    public bool Expired => received.TryPeek(out var move) && move.Expired(Environment.TickCount64);
 
     public void Interrupt()
     {
         pending = null;
-        if (received.TryPeek(out var move)) move.Interrupt();
+        foreach (var move in received) move.Interrupt();
     }
 
     public void Clear()
@@ -38,36 +38,48 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
         destination = default;
     }
 
-    /// <summary>While the vendor is closing, losing sight of a piece invalidates the batch even if it reappears.</summary>
+    /// <summary>While the vendor is closing, a piece lost from sight is no longer moved, even if it reappears. The others still are.</summary>
     public void Observe(bool receiptExpired = false)
     {
         if (pending != null && (receiptExpired || !ObserveOrder(pending, out _))) pending = null;
         foreach (var move in received)
         {
             if (move.SentRequest) continue;
-            if (Pristine(Source(move.Source), move.Item) && core.Reservations.Current.HeldAnyQuality(move.Item) == 0
-                && Total(move.Item) == 1) continue;
-            Interrupt();
-            return;
+            if (!Pristine(Source(move.Source), move.Item) || core.Reservations.Current.HeldAnyQuality(move.Item) > 0
+                || Total(move.Item) != 1) move.Interrupt();
         }
     }
 
+    public static ArmouryCopies InChest(uint item)
+    {
+        var held = GameState.ArmouryCount(item);
+        var manager = BagReader.Manager;
+        var sets = RaptureGearsetModule.Instance();
+        if (held == 0 || manager == null || Stock.ArmourySlots(item) is not { } chest || sets == null || sets->CharacterContentId == 0
+            || sets->CharacterContentId != Services.PlayerState.ContentId) return new(held, null);
+        var part = manager->GetInventoryContainer(chest.Part);
+        var kept = 0;
+        for (var i = 0; i < part->Size; i++)
+            if (BagReader.ArmourySlot(part, chest.Part, i) is var slot && slot != null && slot->ItemId == item && !Gearsets.CanHandIn(slot, sets)) kept++;
+        return new(held, kept);
+    }
+
     /// <summary>A duplicate can appear between planning and opening the shop. Check again directly before the order.</summary>
-    public bool Before(uint item, int count, uint price, bool requested)
+    /// <param name="boughtBefore">The shop confirmed this piece earlier on the expedition.</param>
+    public GearPurchase Before(uint item, int count, uint price, bool requested, bool boughtBefore)
     {
         pending = null;
-        if (!requested || !CompanyOfficer.IsEquipment(item)) return true;
-        foreach (var move in received)
-            if (move.Item == item) return false;
-        if (Stock.ArmourySlots(item) is not { } chest || !Stock.CurrencyReady() || !Stock.BagsReady(verifyCollectables: true)
-            || GameState.ArmouryCount(item) > 0) return false;
+        if (!requested || !CompanyOfficer.IsEquipment(item)) return GearPurchase.Buy;
+        var section = Stock.ArmourySlots(item);
+        var check = InChest(item).Check(section != null && Stock.CurrencyReady() && Stock.BagsReady(verifyCollectables: true), boughtBefore);
+        if (check != GearPurchase.Buy || section is not { } chest) return check;
         // A normal purchase can still go directly into the bags. Only moving it out of the
         // chest needs a complete, stable view of the same storage throughout the purchase.
         if (received.Count == 0) storagePages = Stock.PagesForRun(null, null) ?? 0;
         if (count == 1 && price > 0 && chest.Empty != 0 && GameState.StackSize(item) == 1
             && core.Reservations.Current.HeldAnyQuality(item) == 0 && Total(item) == 0)
             pending = new(new VendorPurchase(item, 1, price, 0, 0, 0, GameState.BagCount(1)), (int)chest.Part, chest.Empty, Environment.TickCount64);
-        return true;
+        return GearPurchase.Buy;
     }
 
     /// <summary>Called only by this shopper after it has seen a receipt. A gain alone cannot authorise a move.</summary>
@@ -77,7 +89,7 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
         pending = null;
         if (order == null || item != order.Order.Item || count != order.Order.Count
             || !ObserveOrder(order, out var bought) || bought is not { } source) return false;
-        received.Enqueue(new CompanyGearMove(item, source, Environment.TickCount64));
+        received.Enqueue(new CompanyGearMove(item, source));
         return true;
     }
 
@@ -139,26 +151,33 @@ internal sealed unsafe class CompanyPurchases(CoreContext core)
     public GearMoveStep Tick()
     {
         if (!received.TryPeek(out var move)) return GearMoveStep.Done;
+        var step = Move(move);
+        if (step is not (GearMoveStep.Done or GearMoveStep.Leave)) return step;
+        if (step == GearMoveStep.Leave) DebugLog.Write("grandcompany", $"item {move.Item}: not moved, left where it is");
+        received.Dequeue();
+        return received.Count == 0 ? GearMoveStep.Done : GearMoveStep.Wait;
+    }
+
+    private GearMoveStep Move(CompanyGearMove move)
+    {
         var now = Environment.TickCount64;
         var manager = BagReader.Manager;
-        if (manager == null || core.Reservations.Current.HeldAnyQuality(move.Item) > 0) return GearMoveStep.Stop;
+        if (manager == null || core.Reservations.Current.HeldAnyQuality(move.Item) > 0) return move.AfterFailure;
         var source = Source(move.Source);
         if (move.SentRequest)
         {
             var target = BagReader.Slot(manager->GetInventoryContainer(destination.Bag), destination.Bag, destination.Slot);
             var result = move.Check(now, source != null && source->ItemId == 0 && source->Quantity == 0, Pristine(target, move.Item), Total(move.Item));
-            if (result != GearMoveStep.Done) return result;
-            DebugLog.Write("grandcompany", $"item {move.Item}: confirmed transfer into {destination.Bag}/{destination.Slot}");
-            received.Dequeue();
-            return received.Count == 0 ? GearMoveStep.Done : GearMoveStep.Wait;
+            if (result == GearMoveStep.Done)
+                DebugLog.Write("grandcompany", $"item {move.Item}: confirmed transfer into {destination.Bag}/{destination.Slot}");
+            return result;
         }
 
         var idle = !GameState.Occupied && GameState.ItemUseBlocker() == ItemBusy.None && !Core.Game.Quests.QuestSteps.InCombat
-            && !CounterVisit.AnyOpen(CounterVisit.Vendor) && !Interact.IsOpen("SelectYesno") && !Interact.IsOpen("ArmouryBoard")
-            && !Interact.IsOpen("InventoryBuddy") && !Interact.IsOpen("InventoryContext") && !Interact.IsOpen("InputNumeric");
+            && !CounterVisit.AnyOpen(CounterVisit.Vendor) && !Interact.IsOpen("SelectYesno") && HeldUpBy("") == null;
         var step = move.Next(now, idle, Pristine(source, move.Item) && Total(move.Item) == 1, Stock.FreeSlots() > core.Config.Security.MinFreeSlots);
         if (step != GearMoveStep.Send) return step;
-        if (EmptySlot(manager) is not { } free || Scene.Busy) return GearMoveStep.Stop;
+        if (EmptySlot(manager) is not { } free || Scene.Busy) return move.AfterFailure;
         destination = free;
         move.Sent(now);
         manager->MoveItemSlot((InventoryType)move.Source.Page, (ushort)move.Source.Slot, free.Bag, (ushort)free.Slot, true);

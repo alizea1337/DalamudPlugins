@@ -56,6 +56,8 @@ internal sealed unsafe class RetainerRun
     private TimeSpan busyWaited;
     private static readonly TimeSpan BusyFor = TimeSpan.FromSeconds(30);
     private int tries;
+    /// <summary>This visit clicked the bell or called a retainer, so the list that is up is its own to close, not one the player opened.</summary>
+    private bool bellTouched;
     private bool pauseRequested;
     private bool travelledByTeleport;
     private readonly Homecoming home;
@@ -76,6 +78,8 @@ internal sealed unsafe class RetainerRun
     public bool NeedsReview { get; private set; }
     /// <summary>The order's own stock sources can become unavailable on the journey to the bell.</summary>
     public Func<bool>? StockReady { private get; init; }
+    /// <summary>What to tell the player when <see cref="StockReady"/> stays false.</summary>
+    public Func<string>? StockProblem { private get; init; }
     /// <summary>Recheck the order after new stock appears. Null from the check means the bags are unreadable.</summary>
     public Func<uint, bool?>? StillNeeded { private get; init; }
     public bool Finished => step is Step.Done or Step.Failed;
@@ -85,7 +89,7 @@ internal sealed unsafe class RetainerRun
     /// <summary>The bell or a retainer's window is up: a stop lets the retainer at work finish first (<see cref="RequestPause"/>).</summary>
     public bool MustSettleFirst => !Finished && NeedsReviewOnStop;
     private bool NeedsReviewOnStop => Logic.Run.RetainerWithdrawal.NeedsReviewOnStop(step, tries > 0 && Failure == null,
-        step is Step.Talk or Step.PickRetainer && Interact.IsOpen("RetainerList"), held: IsPaused);
+        step is Step.Talk or Step.PickRetainer && Interact.IsOpen("RetainerList"), bellTouched, held: IsPaused);
 
     public void Begin(IEnumerable<(ulong Retainer, string Name, List<(uint Item, int Amount)> Items)> retainers)
     {
@@ -141,7 +145,7 @@ internal sealed unsafe class RetainerRun
         travel.Cancel();
         if (Scene.Busy || !atBell) return;
         var inventory = VisibleInventoryName();
-        switch (RetainerWithdrawal.Cleanup(cancelled, inventory != null, inventory != null && WithRetainer()))
+        switch (RetainerWithdrawal.Cleanup(cancelled, inventory != null, inventory != null && WithRetainer(), bellTouched))
         {
             case RetainerCleanup.Inventory:
                 Interact.Close(inventory!);
@@ -213,6 +217,7 @@ internal sealed unsafe class RetainerRun
                     step = Step.FindBell;
                     return;
                 }
+                bellTouched = false;
                 Go(Step.Talk, 15);
                 return;
             case Step.Talk: Talk(); return;
@@ -221,7 +226,7 @@ internal sealed unsafe class RetainerRun
             case Step.Withdraw: Withdraw(); return;
             case Step.Dismiss: Dismiss(); return;
             case Step.CloseList:
-                Interact.Close("RetainerList");
+                if (bellTouched) Interact.Close("RetainerList");
                 if (Interact.IsOpen("RetainerList"))
                 {
                     if (DateTime.UtcNow >= deadline) Fail(L("Close the retainer list, then start again."));
@@ -361,13 +366,20 @@ internal sealed unsafe class RetainerRun
             else Fail(L("Couldn't use the summoning bell."));
             return;
         }
-        if (Interact.TryStart(bell).HasValue) tries++;
+        var taken = Interact.TryStart(bell);
+        if (taken.HasValue) tries++;
+        bellTouched |= taken == true;
         Wait(1.2);
     }
 
     private void PickRetainer()
     {
-        if (pauseRequested) { Go(Step.CloseList, 10); return; }
+        if (pauseRequested)
+        {
+            if (bellTouched) Go(Step.CloseList, 10);
+            else Hold();
+            return;
+        }
         if (current == null)
         {
             if (!work.TryDequeue(out var next)) { Go(Step.CloseList, 10); return; }
@@ -397,6 +409,7 @@ internal sealed unsafe class RetainerRun
             number = (int)i + 1;
             Status = L($"Calling retainer {number}");
             new AddonMaster.RetainerList((nint)list).Retainers[i].Select();
+            bellTouched = true;
             Go(Step.RetainerMenu, 10);
             Wait(1);
             return;
@@ -516,16 +529,20 @@ internal sealed unsafe class RetainerRun
 
         void WaitForBags()
         {
-            if (DateTime.UtcNow >= deadline) Fail(L("Wait for your bags to finish loading."));
+            if (DateTime.UtcNow >= deadline) Fail(StockProblem?.Invoke() ?? L("Wait for your bags to finish loading."));
         }
     }
 
     private bool WithRetainer()
+        => current is { } expected && BagReader.Manager != null && ActiveRetainer() is { } active && active != 0 && active == expected.Retainer;
+
+    /// <summary>The retainer called at the bell: 0 for none, null when that can't be read.</summary>
+    private static ulong? ActiveRetainer()
     {
-        if (current is not { } expected || BagReader.Manager == null) return false;
         var manager = RetainerManager.Instance();
-        var active = manager == null ? null : manager->GetActiveRetainer();
-        return active != null && active->RetainerId != 0 && active->RetainerId == expected.Retainer;
+        if (manager == null) return null;
+        var active = manager->GetActiveRetainer();
+        return active == null ? 0 : active->RetainerId;
     }
 
     private static string? VisibleInventoryName()
@@ -538,7 +555,12 @@ internal sealed unsafe class RetainerRun
         if (inventory == null && Interact.Ready("RetainerList") != null) { current = null; Go(Step.PickRetainer, 10); return; }
         // Before the menu: an entry that does nothing would otherwise be chosen again without end.
         if (DateTime.UtcNow > deadline) { Fail(L("Couldn't dismiss the retainer.")); return; }
-        if (!WithRetainer()) { Wait(0.3); return; }
+        if (!WithRetainer())
+        {
+            if (RetainerWithdrawal.ClicksFarewell(inventory != null, ActiveRetainer())) Interact.SkipTalk();
+            Wait(0.3);
+            return;
+        }
         if (inventory != null) { Interact.Close(inventory); Wait(0.3); return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var menu = Interact.Menu();
