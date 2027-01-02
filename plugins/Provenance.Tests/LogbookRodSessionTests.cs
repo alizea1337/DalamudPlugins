@@ -118,6 +118,32 @@ public partial class LogbookSessionTests
         Assert.Equal(expected, worker.Companions.Length);
     }
 
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(1, false)]
+    public void A_cheaper_group_beats_a_larger_or_full_group_after_a_three_way_tie(int spare, bool cheaperPair)
+    {
+        var worker = RodTrip();
+        worker.CompanionSlots = spare;
+        var trout = new LogEntry(513, 1553, 18, 18, "Trout");
+        var eel = new LogEntry(514, 1554, 18, 19, "Eel");
+        var cod = new LogEntry(515, 1555, 18, 20, "Cod");
+        var other = Hole with { Spot = 51 };
+        worker.Routes[Shad.Id] = new(10, Rod: new(Hole with { Spot = 65 }));
+        worker.Routes[Perch.Id] = worker.Routes[Carp.Id] = new(10, Rod: new(cheaperPair ? Hole : other));
+        worker.Routes[trout.Id] = worker.Routes[eel.Id] = worker.Routes[cod.Id] = new(10, Rod: new(cheaperPair ? other : Hole));
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp, trout, eel, cod);
+        SurveyRod(run, worker, cod);
+        if (cheaperPair)
+            worker.Routes[Perch.Id] = worker.Routes[Carp.Id] = new(9, Rod: new(Hole));
+        else
+            worker.Routes[trout.Id] = worker.Routes[eel.Id] = worker.Routes[cod.Id] = new(9, Rod: new(Hole));
+        Go(run, Now);
+        Assert.Equal(cheaperPair ? Perch : trout, run.Current);
+        Assert.Equal(cheaperPair ? Carp : eel, Assert.Single(worker.Companions));
+        Assert.Single(worker.Starts);
+    }
+
     [Fact]
     public void An_expired_price_does_not_discard_the_earlier_group_that_can_still_fish_together()
     {

@@ -318,22 +318,21 @@ internal sealed partial class Fisher
     /// The first trip for one catch, using the same spot, weather, preparation and bait checks as the worker. RetryIn: a spot left alone
     /// for a while can be tried again before anything else could be done for it.
     /// </summary>
-    public (double TravelCost, TimeSpan DepartsIn, TimeSpan? OpensIn, TimeSpan? ArrivesIn, TimeSpan? ClosesIn,
-        string? Problem, TimeSpan? RetryIn, RodOptions? Rod) InspectCatch(uint itemId, DateTimeOffset now, Func<uint, bool> canRestock)
+    public CatchTrip InspectCatch(uint itemId, DateTimeOffset now, Func<uint, bool> canRestock)
     {
-        if (Problem(itemId, 1, canRestock, checkFunds: true) is { } why) return (0, default, null, null, null, why, null, null);
+        if (Problem(itemId, 1, canRestock, checkFunds: true) is { } why) return new(Problem: why);
         var f = Data.Fish(itemId)!;
         var here = Services.ClientState.TerritoryType;
         var spots = Places(itemId).Spots.Select(p => Candidate(itemId, f, p, now, here)).ToList();
         var next = SpotChoice.NextTrip(spots, Lead(f), Following);
         var rests = spots.Where(s => s.Resting && s.Wait != null && !IsBroken(s.SpotId)).Select(s => resting[s.SpotId].Until - DateTime.UtcNow);
-        if (SpotChoice.RestEndsFirst(next?.In, rests) is { } again) return (0, default, null, null, null, null, again, null);
+        if (SpotChoice.RestEndsFirst(next?.In, rests) is { } again) return new(RetryIn: again);
         return next is { } trip
-            ? (trip.Spot.Here ? trip.Spot.TravelTime.GetValueOrDefault().TotalSeconds : 10_000d + trip.Spot.TeleportCost,
-                trip.In, trip.Spot.Timed ? trip.Spot.Wait : null, trip.In + trip.Spot.TravelTime,
-                trip.Spot is { Timed: true, Wait.Ticks: 0 } ? trip.Spot.Closes : null, null, null,
-                trip.Spot.Timed ? null : RodOptions.For(f, trip.Spot, spots))
-            : (0, default, null, null, null, L("no fishing window at a reachable spot within the forecast"), null, null);
+            ? new(trip.Spot.Here ? trip.Spot.TravelTime.GetValueOrDefault().TotalSeconds : 10_000d + trip.Spot.TeleportCost,
+                DepartsIn: trip.In, OpensIn: trip.Spot.Timed ? trip.Spot.Wait : null, ArrivesIn: trip.In + trip.Spot.TravelTime,
+                ClosesIn: trip.Spot is { Timed: true, Wait.Ticks: 0 } ? trip.Spot.Closes : null,
+                Rod: trip.Spot.Timed ? null : RodOptions.For(f, trip.Spot, spots))
+            : new(Problem: L("no fishing window at a reachable spot within the forecast"));
 
         SpotCandidate? Following(SpotCandidate closing) => Data.Spot(closing.SpotId) is { } spot
             ? Candidate(itemId, f, PlaceOf(f, spot, now + closing.Closes), now, here) : null;

@@ -36,22 +36,24 @@ internal sealed record RodVisit(LogEntry Lead, RodMatch Match, LogEntry[] Compan
                 if (cost == first.Cost && canLead) leads.Add((entry, match));
             }
         }
-        // Inspect only groups that can beat the current choice. Count live matches before
-        // applying the limit so a late guide update cannot take the last place in a group.
+        // Compare current prices first. Even a full group can lose to a cheaper trip.
+        // Count eligible matches before applying the slot limit.
         RodVisit? best = null;
+        var bestCost = double.PositiveInfinity;
         foreach (var (lead, match) in leads)
         {
-            var count = best?.Companions.Length ?? 0;
-            if (!groups.TryGetValue(match, out var members) || members.Count - 1 <= count
+            if (!groups.TryGetValue(match, out var members) || members.Count < 2
                 || open(lead) is not { } trip || trip.Rod?.CanLead(match) != true) continue;
-            // The first eligible lead quotes this trip. A dearer group cannot replace a valid earlier one.
+            // The first eligible lead quotes this trip. Never book it again through a different member.
             groups.Remove(match);
             if (lead != first.Entry && (trip.TravelCost > first.Cost || trip.TravelCost > open(first.Entry)?.TravelCost)) continue;
+            var count = trip.TravelCost == bestCost ? best?.Companions.Length ?? 0 : 0;
+            if (trip.TravelCost > bestCost || Math.Min(extra, members.Count - 1) <= count) continue;
             var others = members.Where(e => e.ItemId != lead.ItemId && open(e)?.Rod?.Offers(match) == true)
                 .Take(extra).ToArray();
             if (others.Length <= count) continue;
             best = new(lead, match, others);
-            if (others.Length == extra) break;
+            bestCost = trip.TravelCost;
         }
         return best;
     }
