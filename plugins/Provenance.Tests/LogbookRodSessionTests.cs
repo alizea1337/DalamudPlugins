@@ -17,6 +17,7 @@ public partial class LogbookSessionTests
     private sealed class RodWorker : Worker, IFishingLogWorker
     {
         public readonly HashSet<uint> Catches = [];
+        public int CompanionSlots { get; set; } = 7;
         public LogEntry[] Companions = [];
         public bool Landed(LogEntry companion) => Catches.Contains(companion.ItemId);
         public void BeginVisit(LogEntry lead, int startingGil, RodMatch rod, IReadOnlyList<LogEntry> companions)
@@ -53,13 +54,17 @@ public partial class LogbookSessionTests
     [InlineData("cheaper singleton")]
     [InlineData("different bait")]
     [InlineData("companion recorded")]
+    [InlineData("only the lead fits")]
+    [InlineData("lost the last slot")]
     public void A_promoted_tie_must_still_beat_the_original_singleton_when_leaving(string change)
     {
         var worker = RodTrip();
         worker.Routes[Shad.Id] = new(10, Rod: new(Hole with { Spot = 51 }));
+        if (change == "only the lead fits") worker.CompanionSlots = 0;
         var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp);
         run.Tick(Now, 134);
         Assert.Empty(worker.Starts);
+        if (change == "lost the last slot") worker.CompanionSlots = 0;
         if (change == "dearer") worker.Routes[Perch.Id] = new(50, Rod: new(Hole));
         if (change == "cheaper singleton") worker.Routes[Shad.Id] = new(9, Rod: new(Hole with { Spot = 51 }));
         if (change == "different bait") worker.Routes[Carp.Id] = new(10, Rod: new(Hole with { Bait = 777 }));
@@ -68,6 +73,36 @@ public partial class LogbookSessionTests
         Assert.Equal(Shad, run.Current);
         Assert.Empty(worker.Companions);
         Assert.Single(worker.Starts);
+    }
+
+    [Fact]
+    public void One_spare_slot_keeps_the_earlier_pair_ahead_of_a_larger_group()
+    {
+        var worker = RodTrip();
+        worker.CompanionSlots = 1;
+        var trout = new LogEntry(513, 1553, 18, 18, "Trout");
+        var eel = new LogEntry(514, 1554, 18, 19, "Eel");
+        var other = Hole with { Spot = 51 };
+        worker.Routes[Carp.Id] = worker.Routes[trout.Id] = worker.Routes[eel.Id] = new(10, Rod: new(other));
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp, trout, eel);
+        Go(run, Now);
+        Assert.Equal(Shad, run.Current);
+        Assert.Equal([Perch], worker.Companions);
+    }
+
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    public void The_visit_only_tracks_companions_that_can_fit(int spare, int expected)
+    {
+        var worker = RodTrip();
+        worker.CompanionSlots = spare;
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp);
+        Go(run, Now);
+        Assert.Equal(Shad, run.Current);
+        Assert.Equal(expected, worker.Companions.Length);
     }
 
     [Fact]

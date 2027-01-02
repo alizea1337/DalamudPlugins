@@ -526,7 +526,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         var ranked = ready.UnorderedItems.Where(r => r.Priority.Section == first.Section
                 && r.Priority.Turn == first.Turn && fishingSpots.ContainsKey(r.Element))
             .OrderBy(r => r.Priority).Select(r => (r.Element, r.Priority.Cost, fishingSpots[r.Element]));
-        if (RodVisit.Pick(ranked, first.Cost) is not { } visit) return default;
+        if (RodVisit.Pick(ranked, first.Cost, guide.CompanionSlots) is not { } visit) return default;
         // A tie can disappear while surveying. Keep the queue intact until the group and its price are confirmed.
         var lead = guide.Inspect(visit.Lead, now);
         if (visit.Lead != ready.Peek() && (lead.TravelCost > first.Cost || lead.TravelCost > guide.Inspect(ready.Peek(), now).TravelCost))

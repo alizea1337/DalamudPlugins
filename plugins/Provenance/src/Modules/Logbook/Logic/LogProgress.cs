@@ -97,6 +97,8 @@ internal interface ITourLogWorker : ILogWorker
 /// <summary>The lead owns the rod trip. Its companions can only add matching bites.</summary>
 internal interface IFishingLogWorker : ILogWorker
 {
+    /// <summary>Free bag slots after the reserve and one slot for the lead.</summary>
+    int CompanionSlots { get; }
     void BeginVisit(LogEntry lead, int startingGil, RodMatch rod, IReadOnlyList<LogEntry> companions);
     bool Landed(LogEntry companion);
 }

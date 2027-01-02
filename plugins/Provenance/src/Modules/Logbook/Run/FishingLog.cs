@@ -94,6 +94,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline, IFishingLog
     }
 
     public bool Landed(LogEntry companion) => others?.Caught(companion.ItemId) == true;
+    public int CompanionSlots => Math.Max(0, Stock.FreeSlots() - core.Config.Security.MinFreeSlots - 1);
 
     public void Begin(LogEntry entry, int startingGil) => BeginVisit(entry, startingGil, default, []);
 
@@ -111,12 +112,11 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline, IFishingLog
         if (companions.Count != 0 && trip.Rod?.CanLead(rod) == true)
         {
             // Leave room for the lead even if all the optional catches arrive first.
-            int Spare() => Stock.FreeSlots() - core.Config.Security.MinFreeSlots - 1;
-            var extra = Spare();
+            var extra = CompanionSlots;
             if (extra > 0)
                 others = new RodCompanions(rod, companions.Take(extra).Select(e => e.ItemId))
                 {
-                    MayHook = id => Spare() > 0 && companions.Any(e => e.ItemId == id && Recorded(e) == false),
+                    MayHook = id => CompanionSlots > 0 && companions.Any(e => e.ItemId == id && Recorded(e) == false),
                 };
         }
         target = entry;
