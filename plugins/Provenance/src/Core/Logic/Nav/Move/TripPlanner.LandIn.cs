@@ -35,13 +35,15 @@ public static partial class TripPlanner
         return null;
     }
 
+    /// <summary>The flight map's floor may lie this far to the side of a place, and differ this much from the ground map's height for it, in yalms.</summary>
+    private const float FlightMapAside = 2.5f, AsHigh = 1f;
     /// <summary>This many more places are flown to where only the flight map has a floor, after those the ground map knows.</summary>
     private const int UnsureChecks = 2;
 
     /// <summary>
     /// The flight to the best landing in the area: good ones first, then those better left, then tight ones (the rules of
-    /// <see cref="FinishRoomy"/>), each time on ground the ground map knows before a floor only the flight map has, and the nearest to the goal
-    /// first. The flight map's floor may really lie a little to the side, so there nobody standing at the goal moves the landing away from it:
+    /// <see cref="FinishRoomy"/>), each time on ground the ground map knows, with someone on it too, before a floor only the flight map has, and
+    /// the nearest to the goal first. The flight map's floor may really lie a little to the side, so there nobody standing at the goal moves the landing away from it:
     /// the goal is the one place sure to have a floor. At most <see cref="LandingChecks"/> of them are flown to (<see cref="UnsureChecks"/> more
     /// for those). A landing the last trip was refused stays barred, even where that leaves none: the caller has other ways to come to the
     /// spot. The ones saved on earlier days are a preference only, as in <see cref="Finish"/>.
@@ -50,7 +52,7 @@ public static partial class TripPlanner
         CancellationToken cancel, Turns turns, TripVariation variation, TripTimeModel model)
     {
         var found = FlownIntoBest(maps, r, area, start, mode, ground, cancel, turns, variation, model);
-        if (found.Plan.Failure == null || variation.RefusedKnown is not { Count: > 0 }) return found;
+        if (found.Plan is { Failure: null } or { Retryable: true } || variation.RefusedKnown is not { Count: > 0 }) return found;
         var without = FlownIntoBest(maps, r, area, start, mode, ground, cancel, turns, variation with { RefusedKnown = null }, model);
         return without.Plan.Failure == null ? without : found;
     }
@@ -61,14 +63,17 @@ public static partial class TripPlanner
         var places = new AreaPlaces(maps, r, area, start, mode);
         var flown = new List<Vector3>();
         static LandingRule[] Rules(TripRequest? leave) => [new(tight: false, leave, clearBeside: true), new(tight: false, leave), new(tight: false), new(tight: true)];
-        var (sure, unsure) = variation.Exact ? (Rules(null), Rules(null)) : (Rules(r), Rules(r with { Occupied = [] }));
-        (LandingRule, bool)[] order = [(sure[0], true), (sure[1], true), (unsure[0], false), (unsure[1], false), (sure[2], true), (unsure[2], false), (sure[3], true), (unsure[3], false)];
+        var alone = variation.Exact ? null : r with { Occupied = [] };
+        var (sure, crowded, unsure) = (Rules(variation.Exact ? null : r), Rules(alone)[1], Rules(alone));
+        (LandingRule Rule, bool Known)[] order = [(sure[0], true), (sure[1], true), (crowded, true), (unsure[0], false), (unsure[1], false), (sure[2], true), (unsure[2], false), (sure[3], true), (unsure[3], false)];
         foreach (var (rule, known) in order)
             foreach (var (free, landing, mapped) in places.All())
             {
                 cancel.ThrowIfCancellationRequested();
                 if (flown.Count >= (known ? LandingChecks : LandingChecks + UnsureChecks)) break;
                 if (mapped != known || flown.Exists(f => SameLanding(f, landing)) || !rule.Allows(maps, free, landing, variation)) continue;
+                // The air beside a ledge the ground map knows has the ledge's height too: no good floor, whatever keeps the ledge from being one.
+                if ((rule == unsure[0] || rule == unsure[1]) && places.BesideMapped(landing)) continue;
                 flown.Add(landing);
                 var (path, takeOff) = mode == AirMode.Fly ? TakeOffTowards(maps, r, start, free, model, variation, cancel) : (null, new Departure([r.From], null));
                 path = Straighter(maps, r, path ?? maps.Fly(start, free, mode, cancel), takeOff);
@@ -118,6 +123,10 @@ public static partial class TripPlanner
                 yield return found[i];
             }
         }
+
+        /// <summary>A floor the ground map knows, as high as this one, was found so near that the flight map's floor here may be that one's.</summary>
+        public bool BesideMapped(Vector3 landing)
+            => found.Exists(f => f.Mapped && MathF.Abs(f.Landing.Y - landing.Y) <= AsHigh && Flat(f.Landing, landing) <= FlightMapAside);
 
         /// <summary>Looks at the next point of the grid; false when there is none left.</summary>
         private bool LookFurther()

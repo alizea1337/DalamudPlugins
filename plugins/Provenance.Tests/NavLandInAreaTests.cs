@@ -32,6 +32,8 @@ public class NavLandInAreaTests
         /// <summary>Where something hangs low over the floor, where the game marks it "no landing", where it is the top of water, and what a flight gets to.</summary>
         public Func<Vector3, bool> Low = _ => false, Marked = _ => false, Wet = _ => false, Reaches = _ => true;
         public NavStatus Flight = NavStatus.Ready, GroundStatus = NavStatus.Ready;
+        /// <summary>Where the ground isn't built yet.</summary>
+        public Func<Vector3, bool> Unbuilt = _ => false;
         public int Walks, Flights;
 
         public Task<NavAnswer<GroundPath?>> Walk(Vector3 from, Vector3 to, CancellationToken cancel)
@@ -45,7 +47,7 @@ public class NavLandInAreaTests
         public Vector3? AirNear(Vector3 point, AirMode mode, Vector3 from) => !Open(point) ? point + new Vector3(0, 60, 0) : Low(point) ? point with { Y = 11.5f } : point;
         public Vector3? DiveSurface(Vector3 free) => Wet(free) ? free with { Y = 10 } : null;
         public NavAnswer<float?> GroundUnder(Vector3 point, float depth)
-            => new(GroundStatus, GroundStatus == NavStatus.Ready && Ground(point) is { } y && point.Y - y <= depth ? y : null);
+            => Unbuilt(point) ? new(NavStatus.NotReady, null) : new(GroundStatus, GroundStatus == NavStatus.Ready && Ground(point) is { } y && point.Y - y <= depth ? y : null);
         public float? SolidUnder(Vector3 free) => Solid(free);
         public float? FreeHeight(Vector3 from, Vector3 to) => Low(from) ? 0.5f : null;
         public bool NoLanding(Vector3 point) => Marked(point);
@@ -313,6 +315,18 @@ public class NavLandInAreaTests
     }
 
     [Fact]
+    public void APlankTwoYalmsOverWaterIsAFloorInTheRealMaps()
+    {
+        var plank = new Vector3(14, 7, 0);
+        var maps = Real(new ZoneScene.Builder().Floor(-60, -60, 60, 60, 5, Surfaces.Water).Floor(-60, -60, 60, 60, -5)
+            .Block(new Vector3(8, 6.8f, -0.4f), new Vector3(20, 7, 0.4f)), out var ground);
+        using var owned = ground;
+        var over = plank + new Vector3(0, 2, 0);
+        Assert.Null(maps.GroundUnder(over, 6).Value);
+        Assert.True(maps.SolidUnder(over) is > 6.5f and < 7.5f, $"floor {maps.SolidUnder(over)}, top {ground.HeightAt(over.X, over.Z, 7, 4)}");
+    }
+
+    [Fact]
     public void GroundTheMapKnowsComesBeforeAFloorOnlyTheFlightMapHas()
     {
         var maps = new Field { Ground = p => p.X >= 6 ? 10f : null, Solid = _ => 10f };
@@ -320,6 +334,39 @@ public class NavLandInAreaTests
         // And is not waited for where no flight gets to it.
         maps.Reaches = p => p.X < 6;
         Assert.Equal(Point, Landed(Plan(maps)));
+    }
+
+    [Fact]
+    public void GroundTheMapKnowsWithSomeoneOnItComesBeforeTheAirBesideIt()
+    {
+        // A ledge two yalms wide with another player in the middle: past its edge only the flight map still says floor.
+        var onIt = (Vector3 p) => MathF.Abs(p.X) <= 1 && MathF.Abs(p.Z) <= 1;
+        var maps = new Field { Ground = p => onIt(p) ? 10f : null, Solid = _ => 10f };
+        var landing = Landed(Plan(maps, FromAfar() with { Occupied = [Point] }, new TripVariation(1)));
+        Assert.True(onIt(landing), $"lands at {landing}");
+    }
+
+    [Fact]
+    public void ALedgeMarkedAllOverComesBeforeTheAirBesideIt()
+    {
+        var within = (Vector3 p, float reach) => MathF.Abs(p.X) <= reach && MathF.Abs(p.Z) <= reach;
+        var maps = new Field { Ground = p => within(p, 1) ? 10f : null, Solid = p => within(p, 2.5f) ? 10f : null, Marked = p => within(p, 1) };
+        Assert.Equal(Point, Landed(Plan(maps, variation: new TripVariation(1))));
+        // A rock of its own farther off is another matter: a good floor.
+        maps.Solid = p => within(p, 2.5f) || p.X >= 5 ? 10f : null;
+        Assert.Equal(new Vector3(5, 10, 0), Landed(Plan(maps, variation: new TripVariation(1))));
+    }
+
+    [Fact]
+    public void WaitingForTheMapIsNoReasonToTryARefusedLandingAgain()
+    {
+        var maps = new Field { Ground = p => p.X >= 6 ? null : 10f, Unbuilt = p => p.X >= 6 };
+        var r = FromAfar() with { LandIn = Area with { Half = new Vector3(8, 2, 2) } };
+        var refused = new List<Vector3>();
+        for (var x = -8; x <= 6; x += 2) refused.Add(new Vector3(x, 10, 0));
+        var plan = Plan(maps, r, new TripVariation(1) { RefusedKnown = refused });
+        Assert.NotNull(plan.Failure);
+        Assert.True(plan.Retryable);
     }
 
     [Theory]
