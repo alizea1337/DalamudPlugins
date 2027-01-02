@@ -75,4 +75,24 @@ public class AreaLoadTests
         Assert.False(area.Ready((0, 1), false, now.AddSeconds(30)));
         Assert.False(area.Ready((129, 1), false, now.AddSeconds(31)));
     }
+
+    [Fact]
+    public void A_loading_screen_right_after_a_knock_out_is_the_way_home_until_the_next_one()
+    {
+        var loads = new AreaLoads();
+        loads.Observe(loading: false, down: true, now: 100);
+        // Raised where it lay, and off over a zone line a while later.
+        loads.Observe(loading: false, down: false, now: 130);
+        loads.Observe(loading: true, down: false, now: 131);
+        Assert.False(loads.AfterKnockOut);
+
+        loads.Observe(loading: false, down: true, now: 200);
+        loads.Observe(loading: false, down: false, now: 202);
+        loads.Observe(loading: true, down: false, now: 203);
+        loads.Observe(loading: false, down: false, now: 215);
+        Assert.True(loads.AfterKnockOut);
+
+        loads.Observe(loading: true, down: false, now: 300);
+        Assert.False(loads.AfterKnockOut);
+    }
 }

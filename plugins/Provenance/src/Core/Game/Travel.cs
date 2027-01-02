@@ -1677,7 +1677,7 @@ internal sealed unsafe partial class Travel
         {
             if (TakenElsewhere(territory, me)) return;
             Note($"{what}: the way led out of zone {territory} into zone {Services.ClientState.TerritoryType}");
-            if (LeftZone.After(Borders.Table, territory, Services.ClientState.TerritoryType, me, CanRecoverByTeleport) == LeftZoneStep.TeleportBack) { TeleportInZone(); return; }
+            if (LeftZone.After(Borders.Table, territory, Services.ClientState.TerritoryType, me, CanRecoverByTeleport, HomeOrDuty) == LeftZoneStep.TeleportBack) { TeleportInZone(); return; }
             Navigator.Stop();
             FailToReach(L("The way there led out of the zone."));
             return;
@@ -3000,6 +3000,9 @@ internal sealed unsafe partial class Travel
         => MayRescue && Teleporter.NearestTo(territory, null) != null && Rescue() == null
             ? " " + L("Starting over from the aetheryte would cost more gil than you have or than your gil limit still allows.") : "";
 
+    /// <summary>A knock-out sent the character home, or it is in a duty: not for the player to have stopped what is under way (<see cref="LeftZone"/>).</summary>
+    private static bool HomeOrDuty => GameState.AreaLoads.AfterKnockOut || GameState.InDuty;
+
     /// <summary>
     /// The character left a zone, and not over a zone line (<see cref="LeftZone"/>): what the trip serves is asked to stop
     /// (<see cref="TookElsewhere"/>), once this frame's work is over, as it is this trip's caller. A trip nobody stops then ends by itself.
@@ -3014,7 +3017,7 @@ internal sealed unsafe partial class Travel
             return true;
         }
         var here = (uint)Services.ClientState.TerritoryType;
-        if (LeftZone.After(Borders.Table, left, here, me, canTeleport: false) != LeftZoneStep.Stop) return false;
+        if (LeftZone.After(Borders.Table, left, here, me, canTeleport: false, HomeOrDuty) != LeftZoneStep.Stop) return false;
         takenElsewhere = L($"Stopped: something other than this trip took the character to {Place(here)}.");
         Note($"[!] {what}: out of zone {left} into zone {here} at {Where(me)}, where no known zone line comes out; no teleport back, what is under way stops");
         Navigator.Stop();
