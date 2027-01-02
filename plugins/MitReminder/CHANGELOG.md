@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0
+
+**New**
+
+- Added a bug icon beside the close button in `/mitreminder`. Click it after a missed reminder, even in combat, then paste the report with **Ctrl+V**. A tick confirms the copy. Nothing is sent automatically.
+- Added details for the current and previous pull. The report shows your confirmed position, which actions could trigger a reminder, how the timeline synced and why a reminder was skipped. It distinguishes a queued reminder from a pop-up or hotbar highlight that was drawn.
+- Added separate checks in the report for normal hotbars, cross hotbars and double cross hotbars. Try **Play preview** outside combat to check whether MitReminder finds the action on your visible bars.
+- Added two local log files of up to 512 KiB each for older events. Reports and logs omit player names, chat, profile names, imported notes and raw ACT or IINACT messages.
+
 ## 1.2.0
 
 **New**

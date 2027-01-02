@@ -53,11 +53,11 @@ public sealed class Plugin : IDalamudPlugin
         duties.DutyWiped += OnWipe;
         duties.DutyRecommenced += OnWipe;
         duties.DutyCompleted += OnComplete;
+        battle.Raid.Log.Start(new DiagnosticFile(directory));
         framework.Update += Update;
         plugin.UiBuilder.OpenMainUi += Open;
         plugin.UiBuilder.OpenConfigUi += Open;
         plugin.UiBuilder.Draw += Draw;
-        battle.Raid.Log.Start(new DiagnosticFile(directory));
     }
 
     private void OnCommand(string command, string args)
