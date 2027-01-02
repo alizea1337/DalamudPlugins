@@ -33,6 +33,18 @@ public class NavLinkOfferTests
     }
 
     [Fact]
+    public void AFerryWithALevelIsLeftOutOnlyWhenNoClassHasReachedIt()
+    {
+        // The game's own numbers of the ferry between the Silver Bazaar and Crescent Cove; the lift has no level, the last warp no row.
+        var links = ZoneLinks.WithLevels([Link(1, LinkTableKind.Ferry), Link(2), Link(3, LinkTableKind.Ferry)], warp => warp switch { 1 => 12, 2 => 0, _ => null });
+
+        Assert.Equal(new[] { 2u, 3u }, Offered(new LinkFacts { HighestLevel = 11 }, [.. links]));
+        Assert.Equal(new[] { 1u, 2u, 3u }, Offered(new LinkFacts { HighestLevel = 12 }, [.. links]));
+        // The level can't be read: offered, and the ferryman says no if it is too low.
+        Assert.Equal(new[] { 1u, 2u, 3u }, Offered(new LinkFacts(), [.. links]));
+    }
+
+    [Fact]
     public void DirectTripsKeepLiftsAndPadsButNeverOpenAShardMenu()
     {
         var kugane = Link(1, LinkTableKind.Shard, from: 111, stop: 115);

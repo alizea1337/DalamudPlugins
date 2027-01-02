@@ -94,6 +94,22 @@ public class NavLinkTableTests
             Assert.DoesNotContain(LinkOffer.Usable(ZoneLinks.Of(table, zone), new LinkFacts(), new LinkRules(NoPaid: true)), l => l.Gil > 0);
     }
 
+    [Theory]
+    // Zone, the holder's warp, the quest after which nobody stands there any more, and the warp of whoever stands there from then on.
+    [InlineData(612u, 131254u, 68572u, 131299u)] // the guard at Virdjala
+    [InlineData(620u, 131277u, 68077u, 131271u)] // the gate of Specula Imperatoris, in
+    [InlineData(620u, 131278u, 68077u, 131272u)] // and out
+    public void AHolderTheStoryTakesAwayIsNotOfferedOnceItsQuestIsDone(uint zone, uint warp, uint quest, uint after)
+    {
+        LinkTable table;
+        using (var file = File.OpenRead(Shipped())) table = LinkTable.Read(file);
+        uint[] Offered(params uint[] done) => LinkOffer.Usable(ZoneLinks.Of(table, zone), new LinkFacts { QuestDone = done.Contains }, default).Select(l => l.Id).ToArray();
+
+        Assert.Contains(warp, Offered());
+        Assert.DoesNotContain(warp, Offered(quest));
+        Assert.Contains(after, Offered(quest));
+    }
+
     [Fact]
     public void TheShippedTableKnowsWhereATownsCrystalsStand()
     {

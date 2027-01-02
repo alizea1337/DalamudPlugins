@@ -3746,6 +3746,25 @@ public class NavMoveTripTests
         Assert.Equal(TripPhase.Done, trip.Phase);
     }
 
+    [Theory]
+    [InlineData(10611851u, 3.4f, 3.1f)]
+    [InlineData(10611868u, 1.7f, 1.4f)] // its trigger reaches 1.9 yalms from the centre: 3.2 away nothing would happen
+    public void AtASolutionNinePadTheWalkGoesOnUntilItIsInsideTheTrigger(uint id, float outside, float inside)
+    {
+        var pad = Assert.Single(ZoneLinks.Of(new LinkTable([], []), 1186), p => p.Id == id);
+        var sim = new Sim { At = pad.From - Vector3.UnitX * 10 };
+        var goal = pad.To + Vector3.UnitX * 10;
+        var trip = Started(sim, Request(goal), new TripPlan([
+            new TripLeg(LegKind.Walk, [sim.At, pad.From]), TripLeg.Taking(pad),
+            new TripLeg(LegKind.Walk, [pad.To, goal])], false, "", null));
+        Assert.True(sim.Step(trip).Move);
+        sim.At = pad.From - Vector3.UnitX * outside;
+        Assert.True(sim.Step(trip).Move);
+        sim.At = pad.From - Vector3.UnitX * inside;
+        Assert.False(sim.Step(trip).Move);
+        Assert.Equal(TripPhase.Link, trip.Phase);
+    }
+
     private static readonly NavLink Lift = new(131092, 128, LinkTableKind.Lift, new LinkHolder(LinkTrigger.Npc, 1003597), new Vector3(0, 0, 10), new Vector3(0, 90, 10),
         131092, 0, 0, 0, Array.Empty<uint>(), false, 0, false, 0, "");
 

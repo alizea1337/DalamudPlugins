@@ -17,13 +17,16 @@ public class NavLinkTakeTests
     {
         var table = new LinkTable([], []);
         var pads = LinkOffer.Usable(ZoneLinks.Of(table, 1186), new LinkFacts { HolderMissing = _ => true }, default);
-        Assert.Equal(4, pads.Count);
+        Assert.Equal(6, pads.Count);
         Assert.Empty(ZoneLinks.Of(table, 1185));
         var east = Assert.Single(pads, p => p.From == new Vector3(146.6f, .55f, 5));
         Assert.Equal(new Vector3(220, 60.7f, 5), east.To);
         Assert.Contains(pads, p => p.From.X == 220 && p.From.Z == -5 && p.To.X == 146.6f);
         Assert.Contains(pads, p => p.From.Z == -117 && p.To.Z == -170);
         Assert.Contains(pads, p => p.From.Z == -170 && p.To.Z == -117);
+        // The pair of half-size pads in the west, up and back down (the layout's own triggers and landings).
+        Assert.Contains(pads, p => p.Id == 10611868 && p.From == new Vector3(-218.77f, 1.08f, -67.73f) && p.To == new Vector3(-224.55f, 36.1f, -73.54f));
+        Assert.Contains(pads, p => p.Id == 10611881 && p.From == new Vector3(-228.07f, 36.1f, -70.04f) && p.To == new Vector3(-222.28f, 1.08f, -64.18f));
         var game = new Game { At = east.From, Holder = false };
         var take = new LinkTake(east, 0, game.At);
         Assert.Equal(LinkStep.Wait, game.Step(take));
@@ -78,16 +81,20 @@ public class NavLinkTakeTests
     public void SolutionNinePadLandingZoneEndsJustOutsideItsTolerance()
     {
         var lanes = ZoneLinks.Of(new LinkTable([], []), 1186).Where(l => l.Holder.Type == LinkTrigger.Pad).ToList();
-        Assert.Equal(4, lanes.Count);
+        Assert.Equal(6, lanes.Count);
         foreach (var lane in lanes)
         {
-            Assert.True(lane.NearPadLanding(lane.To + new Vector3(4.9f, 3.9f, 0)));
-            Assert.False(lane.NearPadLanding(lane.To + new Vector3(5.1f, 0, 0)));
-            Assert.False(lane.NearPadLanding(lane.To + new Vector3(0, 0, -5.1f)));
+            var within = lane.Id is 10611868 or 10611881 ? 3 : 5;
+            Assert.True(lane.NearPadLanding(lane.To + new Vector3(within - .1f, 3.9f, 0)));
+            Assert.False(lane.NearPadLanding(lane.To + new Vector3(within + .1f, 0, 0)));
+            Assert.False(lane.NearPadLanding(lane.To + new Vector3(0, 0, -within - .1f)));
             Assert.False(lane.NearPadLanding(lane.To + new Vector3(0, 4.1f, 0)));
             // Another lane's landing is never this lane's.
             foreach (var other in lanes.Where(o => o.Id != lane.Id))
+            {
                 Assert.False(lane.NearPadLanding(other.To), $"{lane.Id} accepted the landing of {other.Id}");
+                Assert.False(lane.NearPadLanding(other.From), $"{lane.Id} took the pad {other.Id} for its landing");
+            }
         }
     }
 

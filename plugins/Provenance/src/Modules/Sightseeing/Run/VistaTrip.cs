@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Provenance.Core;
@@ -46,6 +47,9 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     private bool landOnSpot;
     /// <summary>Emote presses the visit before a landing on the spot spent: the public allowance holds across both tries.</summary>
     private int pressedBeforeLanding;
+    /// <summary>This vista's trip dives to its Level point (<see cref="VistaDive"/>); off once that failed, then it goes to the water over it.</summary>
+    private bool dives;
+    private LastSwim swim = new();
     // A tour through the log: the vistas already tried, and how the tour went so far. Null on a single trip.
     private HashSet<uint>? tour;
     private int tourRecorded, tourSkipped;
@@ -207,7 +211,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         if (NextOfTour() is not { } entry)
         {
             tour = null;
-            return L("No vista is ready now or opens within the trip limit.");
+            return NothingForTour(journal.Fresh());
         }
         log.Clear();
         Begin(entry);
@@ -225,6 +229,12 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
 
     private bool LeftToPlayer(uint id) => JumpRoutes.NeedsPuzzle(id) && (!Climbs || JumpRoutes.For(id) == null);
 
+    /// <summary>How many vistas a tour started now would go to, from the given read of the log.</summary>
+    public int ForTour(VistaSnapshot book) => Ordered(book, new HashSet<uint>()).Count();
+
+    /// <summary>Why a tour has nothing to set out for (<see cref="VistaTour.Nothing"/>).</summary>
+    public string NothingForTour(VistaSnapshot? book) => VistaTour.Nothing(book?.Entries ?? [], LeftToPlayer);
+
     /// <summary>The vista under way, or null.</summary>
     public Vista? Target => target;
 
@@ -233,7 +243,10 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
 
     /// <summary>The vistas a tour would go to next, after the one under way, from the given read of the log.</summary>
     public IEnumerable<VistaEntry> TourAhead(VistaSnapshot book)
-        => tour == null ? [] : VistaTour.Order(book.Entries, book.Now, core.Config.Security.MaxRunMinutes, Services.ClientState.TerritoryType, tour, LeftToPlayer);
+        => tour == null ? [] : Ordered(book, tour);
+
+    private IEnumerable<VistaEntry> Ordered(VistaSnapshot book, IReadOnlySet<uint> tried)
+        => VistaTour.Order(book.Entries, book.Now, core.Config.Security.MaxRunMinutes, Services.ClientState.TerritoryType, tried, LeftToPlayer);
 
     // A class still to put back (the worn one differs from the last unlock quest's start, or it's being put back) blocks every
     // start here (an unlock quest, a vista, a tour): the restore finishes first.
@@ -273,6 +286,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         climbed = false;
         landOnSpot = false;
         pressedBeforeLanding = 0;
+        dives = VistaDive.UnderWater(spot.Id) && Travel.MayFlyIn(spot.Territory);
         Failed = false;
         Status = tour != null ? L($"Tour: on the way to {spot.Name}") : L($"On the way to {spot.Name}");
         log.Add(Status);
@@ -344,12 +358,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
                 var e = climbing.Entrance;
                 trip.GoTo(spot.Name, spot.Territory, new Vector2(e.X, e.Z), 2, null, e.Y, useSavedLanding: false);
             }
-            else
-            {
-                // Aim for the game's Level point with a little room to stop, never a guessed landing or a jump.
-                var p = spot.Position;
-                trip.GoTo(spot.Name, spot.Territory, new Vector2(p.X, p.Z), 5, null, p.Y, useSavedLanding: false);
-            }
+            else SetOut(spot);
         }
         trip.Tick();
         if (!trip.Done)
@@ -359,6 +368,14 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         }
         if (trip.Current == Travel.State.Failed)
         {
+            // The dive failed (diving not unlocked, no way down): to the water over the vista, for the player to go on from.
+            if (dives && !trip.StoppedByPlayer && !trip.SteeringConflict && Services.ClientState.TerritoryType == spot.Territory)
+            {
+                Note($"vista {spot.Id}: the dive failed: {trip.Failure}; going to the water over it");
+                dives = false;
+                SetOut(spot);
+                return;
+            }
             // A trip within the vista's own zone that failed: the stall rule counts these (a take-off that can't start here). The landing on
             // the spot set out (it is a second try from where the first one ended).
             setOutFailed = !landOnSpot && Services.ClientState.TerritoryType == spot.Territory && setOutZone == spot.Territory;
@@ -379,7 +396,42 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             BeginClimb(spot, up, 0);
             return;
         }
+        if (dives && visit == null && SwimIn(spot)) return;
         Visit(spot);
+    }
+
+    /// <summary>The trip to the vista: the game's Level point with a little room to stop, never a guessed landing or a jump.</summary>
+    private void SetOut(Vista spot)
+    {
+        var p = spot.Position;
+        var at = new Vector2(p.X, p.Z);
+        if (dives) trip.GoTo(spot.Name, spot.Territory, at, VistaDive.Within(spot.Volume, p), () => p, p.Y, useSavedLanding: false, variedEnd: true);
+        else trip.GoTo(spot.Name, spot.Territory, at, 5, null, p.Y, useSavedLanding: false);
+    }
+
+    /// <summary>
+    /// The last yalms of a dive, while the mount can still swim them: Travel counts a point in view as reached up to three yalms under the
+    /// character, which is outside the smallest spots. True while it swims; false once inside, or when it can't get nearer.
+    /// </summary>
+    private bool SwimIn(Vista spot)
+    {
+        if (Services.Objects.LocalPlayer is not { } me) return false;
+        var c = Services.Condition;
+        switch (swim.Next(Navigator.Busy, Navigator.Failure is { ByPlayer: true }, Services.ClientState.TerritoryType == spot.Territory
+                    && c[ConditionFlag.Diving] && c[ConditionFlag.Mounted] && !spot.Volume.Contains(me.Position)))
+        {
+            case SwimDo.Go:
+                var started = Navigator.MoveCloseTo(spot.Position, fly: true, VistaVolume.NearestStop, variedWithin: VistaDive.Within(spot.Volume, spot.Position));
+                Note($"vista {spot.Id}: swimming the last {Vector3.Distance(me.Position, spot.Position):0.0} yalms into the spot (started {started})");
+                return true;
+            case SwimDo.Wait:
+                return true;
+            case SwimDo.Stopped:
+                Stop(L($"Stopped by you: {Navigator.Failure?.Text}"), true);
+                return true;
+            default:
+                return false;
+        }
     }
 
     private static double Seconds => Clock.Elapsed.TotalSeconds;
@@ -567,7 +619,9 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
                 && Vector3.Distance(me.Position, spot.Position) > OffMapAfter && MathF.Abs(me.Position.Y - spot.Position.Y) > Landing.MaxHeightOff)
             {
                 if (TryLandingOnSpot(spot, "ended on other ground")) return;
-                Done(L($"{spot.Name} stands on a ledge Provenance's ground map doesn't have. Get onto it yourself and use {spot.Emote}."), true);
+                Done(VistaDive.UnderWater(spot.Id)
+                    ? L($"{spot.Name} is under water, and Provenance didn't get down to it. Dive down yourself and use {spot.Emote}.")
+                    : L($"{spot.Name} stands on a ledge Provenance's ground map doesn't have. Get onto it yourself and use {spot.Emote}."), true);
                 return;
             }
             WaitForWindow(spot);
@@ -662,8 +716,8 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     /// </summary>
     private bool TryLandingOnSpot(Vista spot, string why)
     {
-        // Not for a jump puzzle (climbed, or left to the player), and only where the character may fly.
-        if (landOnSpot || route != null || JumpRoutes.For(spot.Id) != null || JumpRoutes.NeedsPuzzle(spot.Id)
+        // Not for a jump puzzle (climbed, or left to the player) or a vista under water, and only where the character may fly.
+        if (landOnSpot || VistaDive.UnderWater(spot.Id) || route != null || JumpRoutes.For(spot.Id) != null || JumpRoutes.NeedsPuzzle(spot.Id)
             || Services.ClientState.TerritoryType != spot.Territory || trip.NoFly || !Travel.MayFlyIn(spot.Territory)) return false;
         landOnSpot = true;
         pressedBeforeLanding = visit?.Presses ?? 0;
@@ -750,7 +804,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
             return;
         }
         var summary = L($"The sightseeing tour is over: {tourRecorded} recorded, {tourSkipped} skipped.");
-        Stop(blocked == null ? summary : summary + " " + blocked, blocked != null);
+        Stop(blocked == null ? VistaTour.WithPuzzles(summary, journal.Fresh()?.Entries ?? [], LeftToPlayer) : summary + " " + blocked, blocked != null);
         if (blocked == null) Echo.Print(Status);
     }
 
@@ -761,8 +815,9 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         // The climb's drive is let go on every way out.
         if (climb != null || paused != null) Navigator.Release();
         climb = paused = null;
-        // The visit's own walk belongs to this trip, also when the visit ended while it still ran.
-        if (visit != null && Navigator.Busy) Navigator.Stop();
+        // The visit's own walk and a dive's last swim belong to this trip, also when it ended while they still ran.
+        if ((visit != null || swim.UnderWay) && Navigator.Busy) Navigator.Stop();
+        swim = new();
         visit = null;
         target = null;
     }
