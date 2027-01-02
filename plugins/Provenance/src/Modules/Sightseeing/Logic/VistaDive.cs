@@ -23,3 +23,32 @@ public static class VistaDive
     public static float Within(VistaVolume volume, Vector3 level)
         => MathF.Min(Usual, MathF.Min(volume.HorizontalMargin(level), volume.VerticalMargin(level)));
 }
+
+public enum SwimDo { Go, Wait, Stopped, Done }
+
+/// <summary>
+/// The last yalms of a dive, swum after the trip has arrived: at most <see cref="MostGoes"/> goes, each over before the next. The trip
+/// that arrived doesn't know of these walks, so <see cref="UnderWay"/> says when one has to be stopped with the vista.
+/// </summary>
+public sealed class LastSwim
+{
+    public const int MostGoes = 2;
+    private int goes;
+
+    public bool UnderWay { get; private set; }
+
+    /// <param name="moving">Our navigation is planning or moving.</param>
+    /// <param name="stoppedByPlayer">Its last walk ended by the player's own movement.</param>
+    /// <param name="canSwim">On the mount under water in the vista's zone, and still outside the spot.</param>
+    public SwimDo Next(bool moving, bool stoppedByPlayer, bool canSwim)
+    {
+        if (UnderWay && moving) return SwimDo.Wait;
+        var swam = UnderWay;
+        UnderWay = false;
+        if (swam && stoppedByPlayer) return SwimDo.Stopped;
+        if (goes >= MostGoes || !canSwim) return SwimDo.Done;
+        goes++;
+        UnderWay = true;
+        return SwimDo.Go;
+    }
+}

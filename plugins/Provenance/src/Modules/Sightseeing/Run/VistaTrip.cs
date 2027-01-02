@@ -48,8 +48,7 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     private int pressedBeforeLanding;
     /// <summary>This vista's trip dives to its Level point (<see cref="VistaDive"/>); off once that failed, then it goes to the water over it.</summary>
     private bool dives;
-    private int swims;
-    private const int MostSwims = 2;
+    private LastSwim swim = new();
     // A tour through the log: the vistas already tried, and how the tour went so far. Null on a single trip.
     private HashSet<uint>? tour;
     private int tourRecorded, tourSkipped;
@@ -288,7 +287,6 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         landOnSpot = false;
         pressedBeforeLanding = 0;
         dives = VistaDive.UnderWater(spot.Id) && Travel.MayFlyIn(spot.Territory);
-        swims = 0;
         Failed = false;
         Status = tour != null ? L($"Tour: on the way to {spot.Name}") : L($"On the way to {spot.Name}");
         log.Add(Status);
@@ -417,19 +415,23 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
     /// </summary>
     private bool SwimIn(Vista spot)
     {
-        if (swims > 0 && Navigator.Busy) return true;
-        if (swims > 0 && Navigator.Failure is { ByPlayer: true } stopped)
-        {
-            Stop(L($"Stopped by you: {stopped.Text}"), true);
-            return true;
-        }
+        if (Services.Objects.LocalPlayer is not { } me) return false;
         var c = Services.Condition;
-        if (swims >= MostSwims || Services.ClientState.TerritoryType != spot.Territory || !c[ConditionFlag.Diving] || !c[ConditionFlag.Mounted]
-            || Services.Objects.LocalPlayer is not { } me || spot.Volume.Contains(me.Position)) return false;
-        swims++;
-        var started = Navigator.MoveCloseTo(spot.Position, fly: true, VistaVolume.NearestStop, variedWithin: VistaDive.Within(spot.Volume, spot.Position));
-        Note($"vista {spot.Id}: swimming the last {Vector3.Distance(me.Position, spot.Position):0.0} yalms into the spot (started {started})");
-        return true;
+        switch (swim.Next(Navigator.Busy, Navigator.Failure is { ByPlayer: true }, Services.ClientState.TerritoryType == spot.Territory
+                    && c[ConditionFlag.Diving] && c[ConditionFlag.Mounted] && !spot.Volume.Contains(me.Position)))
+        {
+            case SwimDo.Go:
+                var started = Navigator.MoveCloseTo(spot.Position, fly: true, VistaVolume.NearestStop, variedWithin: VistaDive.Within(spot.Volume, spot.Position));
+                Note($"vista {spot.Id}: swimming the last {Vector3.Distance(me.Position, spot.Position):0.0} yalms into the spot (started {started})");
+                return true;
+            case SwimDo.Wait:
+                return true;
+            case SwimDo.Stopped:
+                Stop(L($"Stopped by you: {Navigator.Failure?.Text}"), true);
+                return true;
+            default:
+                return false;
+        }
     }
 
     private static double Seconds => Clock.Elapsed.TotalSeconds;
@@ -813,8 +815,9 @@ internal sealed class VistaTrip(CoreContext core, VistaJournal journal) : IActiv
         // The climb's drive is let go on every way out.
         if (climb != null || paused != null) Navigator.Release();
         climb = paused = null;
-        // The visit's own walk belongs to this trip, also when the visit ended while it still ran.
-        if (visit != null && Navigator.Busy) Navigator.Stop();
+        // The visit's own walk and a dive's last swim belong to this trip, also when it ended while they still ran.
+        if ((visit != null || swim.UnderWay) && Navigator.Busy) Navigator.Stop();
+        swim = new();
         visit = null;
         target = null;
     }

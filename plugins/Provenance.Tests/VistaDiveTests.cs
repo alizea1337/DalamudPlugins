@@ -48,4 +48,40 @@ public class VistaDiveTests
         Assert.Equal(1f, VistaDive.Within(volume, new Vector3(0, 2, 0)));
         Assert.Equal(1f, VistaDive.Within(volume, new Vector3(4, 0, 0)));
     }
+
+    [Fact]
+    public void A_last_swim_is_the_vistas_own_walk_from_its_start_to_its_end()
+    {
+        var swim = new LastSwim();
+        Assert.False(swim.UnderWay); // a walk going on now isn't ours to stop
+
+        Assert.Equal(SwimDo.Go, swim.Next(moving: false, stoppedByPlayer: false, canSwim: true));
+        Assert.True(swim.UnderWay);
+        Assert.Equal(SwimDo.Wait, swim.Next(moving: true, stoppedByPlayer: false, canSwim: true));
+        Assert.True(swim.UnderWay);
+
+        Assert.Equal(SwimDo.Done, swim.Next(moving: false, stoppedByPlayer: false, canSwim: false)); // inside the spot
+        Assert.False(swim.UnderWay);
+    }
+
+    [Fact]
+    public void A_swim_that_never_gets_inside_ends_after_two_goes()
+    {
+        var swim = new LastSwim();
+
+        Assert.Equal(SwimDo.Go, swim.Next(false, false, true));
+        Assert.Equal(SwimDo.Go, swim.Next(false, false, true));
+        Assert.Equal(SwimDo.Done, swim.Next(false, false, true));
+        Assert.False(swim.UnderWay);
+    }
+
+    [Fact]
+    public void The_players_own_movement_ends_the_swim_but_one_from_before_it_does_not()
+    {
+        var swim = new LastSwim();
+
+        Assert.Equal(SwimDo.Go, swim.Next(moving: false, stoppedByPlayer: true, canSwim: true));
+        Assert.Equal(SwimDo.Stopped, swim.Next(moving: false, stoppedByPlayer: true, canSwim: true));
+        Assert.False(swim.UnderWay);
+    }
 }
