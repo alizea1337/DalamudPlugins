@@ -39,6 +39,10 @@ internal static class RetainerWithdrawal
             || step == RetainerStep.Talk && opening
             || step is RetainerStep.Talk or RetainerStep.PickRetainer && listVisible && ours);
 
+    /// <summary>The farewell of a dismissed retainer, when the game counts nobody as called any more.</summary>
+    /// <param name="active">The retainer called at the bell: 0 for none, null when that can't be read.</param>
+    public static bool ClicksFarewell(bool inventoryVisible, ulong? active) => !inventoryVisible && active == 0;
+
     // Crystal stacks in particular can move only in part. Credit what actually left the source.
     public static int Confirmed(int before, int remaining, int bagBefore, int bagNow)
     {

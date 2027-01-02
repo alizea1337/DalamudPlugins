@@ -534,11 +534,15 @@ internal sealed unsafe class RetainerRun
     }
 
     private bool WithRetainer()
+        => current is { } expected && BagReader.Manager != null && ActiveRetainer() is { } active && active != 0 && active == expected.Retainer;
+
+    /// <summary>The retainer called at the bell: 0 for none, null when that can't be read.</summary>
+    private static ulong? ActiveRetainer()
     {
-        if (current is not { } expected || BagReader.Manager == null) return false;
         var manager = RetainerManager.Instance();
-        var active = manager == null ? null : manager->GetActiveRetainer();
-        return active != null && active->RetainerId != 0 && active->RetainerId == expected.Retainer;
+        if (manager == null) return null;
+        var active = manager->GetActiveRetainer();
+        return active == null ? 0 : active->RetainerId;
     }
 
     private static string? VisibleInventoryName()
@@ -551,7 +555,12 @@ internal sealed unsafe class RetainerRun
         if (inventory == null && Interact.Ready("RetainerList") != null) { current = null; Go(Step.PickRetainer, 10); return; }
         // Before the menu: an entry that does nothing would otherwise be chosen again without end.
         if (DateTime.UtcNow > deadline) { Fail(L("Couldn't dismiss the retainer.")); return; }
-        if (!WithRetainer()) { Wait(0.3); return; }
+        if (!WithRetainer())
+        {
+            if (RetainerWithdrawal.ClicksFarewell(inventory != null, ActiveRetainer())) Interact.SkipTalk();
+            Wait(0.3);
+            return;
+        }
         if (inventory != null) { Interact.Close(inventory); Wait(0.3); return; }
         if (Interact.SkipTalk()) { Wait(0.3); return; }
         var menu = Interact.Menu();

@@ -112,6 +112,18 @@ public sealed class HuntEngagementTests
             Assert.Equal(RetainerCleanup.None, RetainerWithdrawal.Cleanup(step, inventoryVisible: false, sameRetainer: false, ours: true));
     }
 
+    /// <summary>The game may let the retainer go as soon as Quit is chosen, with the farewell still up.</summary>
+    [Fact]
+    public void A_farewell_is_clicked_on_when_the_game_has_already_let_the_retainer_go()
+    {
+        Assert.True(RetainerWithdrawal.ClicksFarewell(inventoryVisible: false, active: 0));
+        // A retainer is still at the bell: this visit's has its own way, and another one's talk is the player's.
+        Assert.False(RetainerWithdrawal.ClicksFarewell(inventoryVisible: false, active: 7));
+        // No farewell with a retainer's inventory open, and no guess while the retainers can't be read.
+        Assert.False(RetainerWithdrawal.ClicksFarewell(inventoryVisible: true, active: 0));
+        Assert.False(RetainerWithdrawal.ClicksFarewell(inventoryVisible: false, active: null));
+    }
+
     [Fact]
     public void An_attack_at_handover_or_on_the_way_out_resumes_the_interrupted_trip()
     {
