@@ -10,12 +10,16 @@ namespace Provenance.Core.Game;
 /// Only the map estimates run in the background.</summary>
 internal static class TourPlanner
 {
-    public static VisitTour Compare(IReadOnlyList<TourStop> stops, uint here, Vector3 start, bool keepPriority = false)
+    public static VisitTour Compare(IReadOnlyList<TourStop> stops, uint here, Vector3 start, DateTime now, bool keepPriority = false)
     {
         var unlocked = Teleporter.Unlocked();
-        return new VisitTour(stops, here, start, DateTime.UtcNow,
-            zone => new TourArrival(Travel.Options(unlocked.Where(d => d.TerritoryId == zone && d.Estate == null
-                && zone != Travel.Firmament)), Navigator.TimesIn(zone).TeleportSeconds),
+        TourArrival Entry(uint zone)
+        {
+            var times = Navigator.TimesIn(zone);
+            var crystals = Travel.Options(unlocked.Where(d => d.TerritoryId == zone && d.Estate == null && zone != Travel.Firmament));
+            return new(crystals, times.TeleportSeconds, times, Travel.MayFlyIn(zone));
+        }
+        return new VisitTour(stops, here, start, now, Entry,
             (stop, from, cancel) => Navigator.TravelTimes(stop.Zone, stop.At, stop.Range, from, Travel.MayFlyIn(stop.Zone), cancel, rules: default),
             keepPriority);
     }

@@ -677,7 +677,7 @@ internal sealed unsafe class DeliveryRun : IActivity
                 return landing == null ? new TourStop(client.Territory, client.Position)
                     : new TourStop(client.Territory, landing.Spot, 1.5f);
             }).ToArray();
-            routes = TourPlanner.Compare(stops, here, player.Position, keepPriority: goal == DeliveryGoal.Achievements);
+            routes = TourPlanner.Compare(stops, here, player.Position, DateTime.UtcNow, keepPriority: goal == DeliveryGoal.Achievements);
             Status = L("Checking routes to delivery clients");
             Go(Step.CompareRoutes);
             return;

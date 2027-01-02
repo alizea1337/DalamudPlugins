@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
+using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 
 namespace Provenance.Modules.Logbook.Logic;
@@ -82,6 +84,13 @@ internal interface ILogWorker
     IEnumerable<string> Describe() => [];
     void RequestStop();
     void Cancel();
+}
+
+/// <summary>A whole-book hunt can compare a small tour between fights.</summary>
+internal interface ITourLogWorker : ILogWorker
+{
+    Vector3? Position { get; }
+    VisitTour? Compare(IReadOnlyList<LogEntry> entries, Vector3 start, DateTime now);
 }
 
 /// <summary>Land gathering can use a short opening across level brackets and visit a closed node early when idle.</summary>

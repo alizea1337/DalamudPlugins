@@ -9,8 +9,9 @@ using Provenance.Core.Logic.Nav.Move;
 
 namespace Provenance.Core.Logic.Planning;
 
-internal readonly record struct TourStop(uint Zone, Vector3 At, float Range = 3.5f);
-internal sealed record TourArrival(IReadOnlyList<TeleportOption> Crystals, float CastSeconds);
+internal readonly record struct TourStop(uint Zone, Vector3 At, float Range = 3.5f, bool KnownHeight = true);
+internal sealed record TourArrival(IReadOnlyList<TeleportOption> Crystals, float CastSeconds,
+    TripTimeModel? Times = null, bool MayFly = false);
 internal sealed record TourResult(int[] Order, int[] Blocked);
 
 /// <summary>Compare routes within a bounded time. Keep every destination, including stops without a mapped approach.</summary>
@@ -52,11 +53,16 @@ internal sealed class VisitTour : IDisposable
                 || !local && arrival.Crystals.Count == 0 || arrival.Crystals.Any(c => c.At == null)) continue;
             var starts = arrival.Crystals.Select(c => c.At!.Value).ToList();
             if (local) starts.Insert(0, player);
+            // A missing floor would also be an invented start for every other leg in this group.
+            var flat = indices.Any(i => !stops[i].KnownHeight);
             for (var j = 0; j < indices.Length; j++)
             {
                 var goal = indices[j];
                 var from = starts.Concat(indices.Where(i => i != goal).Select(i => stops[i].At)).ToArray();
-                columns[j] = estimate(stops[goal], from, stop.Token);
+                columns[j] = flat
+                    ? Task.FromResult<IReadOnlyList<float?>?>(from.Select(origin => (float?)TravelTimes.Straight(
+                        TravelTimes.Across(origin, stops[goal].At), arrival.Times ?? TripTimeModel.Starting, arrival.MayFly)).ToArray())
+                    : estimate(stops[goal], from, stop.Token);
             }
         }
     }

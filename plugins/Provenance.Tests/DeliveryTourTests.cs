@@ -20,6 +20,17 @@ public class DeliveryTourTests
         => Task.FromResult<IReadOnlyList<float?>?>(values);
 
     [Fact]
+    public void Pins_without_heights_use_travel_estimates_without_claiming_unreachable_ground()
+    {
+        TourStop[] stops = [new(1, new(400, 0, 0), KnownHeight: false), new(1, new(30, 55, 0))];
+        using var tour = new VisitTour(stops, 1, Here, Now, Entry, (_, _, _) =>
+            throw new InvalidOperationException("Never request map paths from an assumed floor"));
+        Assert.True(tour.TryFinish(Now, out var result));
+        Assert.Equal([1, 0], result.Order);
+        Assert.Empty(result.Blocked);
+    }
+
+    [Fact]
     public void A_tour_answer_is_only_for_the_same_territory_and_start_position()
     {
         using var tour = new VisitTour([new(1, Crystal)], 1, Here, Now, Entry, (_, _, _) => Answer(12, 8));

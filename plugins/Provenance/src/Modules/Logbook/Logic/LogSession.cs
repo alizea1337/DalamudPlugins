@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using Provenance.Core.Logic.Gathering;
+using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using static Provenance.Core.Logic.Text.Loc;
 using Rank = (int Section, int Turn, System.DateTimeOffset Window, double Cost, int Level, uint Job, uint Id);
@@ -47,6 +49,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private static readonly TimeSpan RecordTime = TimeSpan.FromSeconds(8);
 
     private readonly PriorityQueue<LogEntry, Rank> ready = new();
+    private (VisitTour Tour, LogEntry[] Entries)? comparing;
     private readonly Dictionary<LogEntry, string> failed = [];
     private Phase phase;
     private uint surveyTerritory;
@@ -271,6 +274,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void NewSurvey()
     {
+        EndComparison();
         index = unread = 0;
         firstBlock = otherExpedition = null;
         consumed = false;
@@ -436,6 +440,34 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void RememberBlock(LogEntry entry, string reason) => firstBlock ??= $"{entry.Name} — {reason}";
 
+    private void EndComparison()
+    {
+        comparing?.Tour.Dispose();
+        comparing = null;
+    }
+
+    // Take one leg only. After the fight the character may be elsewhere and the rank may have changed.
+    private bool ComparingStops(DateTimeOffset now, out LogEntry? preferred)
+    {
+        preferred = null;
+        if (worker is not ITourLogWorker tour || worker.SingleTarget || ready.Count < 2) return false;
+        if (tour.Position is not { } position) { EndComparison(); return false; }
+        if (comparing == null)
+        {
+            var stops = ready.UnorderedItems.OrderBy(r => r.Priority).Take(NodeTour.ExactLimit).Select(r => r.Element).ToArray();
+            if (tour.Compare(stops, position, now.UtcDateTime) is not { } routes) return false;
+            comparing = (routes, stops);
+        }
+        var (plan, candidates) = comparing.Value;
+        if (plan.StartsAt(surveyTerritory, position))
+        {
+            if (!plan.TryFinish(now.UtcDateTime, out var result)) return true;
+            preferred = candidates[result.Order[0]];
+        }
+        EndComparison();
+        return false;
+    }
+
     private void Choose(DateTimeOffset now, DateTimeOffset? runUntil)
     {
         if (batcher != null) { ChooseBatch(batcher, now, runUntil); return; }
@@ -445,7 +477,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         var early = ready.TryPeek(out _, out var first) && first.Section == EarlyTrip;
         if (early && NextWindow < first.Window && now < nextDeparture) { NothingToStart(now, runUntil); return; }
         if (!early && SectionDone(now, runUntil)) return;
-        if (ready.TryDequeue(out var entry, out var rank))
+        if (ComparingStops(now, out var preferred)) return;
+        if (preferred != null ? ready.Remove(preferred, out var entry, out var rank) : ready.TryDequeue(out entry, out rank))
         {
             consumed = true;
             if (worker.Recorded(entry) != false) return;
@@ -1225,6 +1258,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void Hold(string reason)
     {
+        EndComparison();
         phase = Phase.Paused;
         Current = null;
         requestedPause = requestedStop = null;
@@ -1233,6 +1267,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void End(string reason, bool problem)
     {
+        EndComparison();
         phase = Phase.Ended;
         Current = null;
         requestedPause = requestedStop = null;
