@@ -108,7 +108,8 @@ the shop is closed. Anything that was in the chest before stays there, and so do
 it has just bought. If a request then can't be handed in, the page names the piece so you can move it yourself.
 A piece that one of your gearsets holds without materia, dye or glamour is neither bought nor crafted: the game would
 count the new one as part of the gearset, and it couldn't be handed in. A crafted piece that landed in the Armoury Chest
-is named too and isn't crafted again.
+is named too and isn't crafted again. While the chest holds a copy that could be handed in, no other one is bought or
+crafted: move that one to your bags to use it, or put it elsewhere.
 
 The expedition pauses before a reward would put you over the seal cap. With **Hand in what fits**, it
 first hands in other ready items whose rewards still fit. Spend some seals and press **Resume**.
