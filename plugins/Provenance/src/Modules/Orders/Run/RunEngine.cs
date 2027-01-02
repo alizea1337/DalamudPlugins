@@ -229,6 +229,7 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         Crafter.Crafted += OnCrafted;
         Shopper = new Shopper(core, Add, () => GilLeft, vendorSpending ?? limits.Vendors, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
         if (!hosted) Shopper.PurchaseBlocker = PurchaseBlocker;
+        if (!hosted) Shopper.OrderOutdated = (item, amount) => moreSaddlebagStock ? StartRules.RecheckPurchase(ActivePlan[item], amount) : null;
         if (!hosted) Shopper.StockProblem = () => plans.CanDispatch() ? null : L("Wait for your bags to finish loading.");
         Retainers = new RetainerRun(core, Add) { StockReady = plans.CanDispatch, StillNeeded = hosted ? null : StillNeeded };
         Books = new BookBuyer(core, Add) { Received = RecordExchange, OtherExchange = plans.OtherExchange };

@@ -45,6 +45,7 @@ internal sealed unsafe class Shopper
     /// <summary>The run-log line of the purchase sent, written once the shop's receipt arrives.</summary>
     private string? receiptLine;
     private int orderedAmount;
+    private DateTime orderedAt;
     /// <summary>The can't-equip warning of the purchase under way got its Yes, which may have sent the purchase already.</summary>
     private bool warningAccepted;
     /// <summary>Leaving a vendor (its list is bought, it turned the shopper away, or a pause holds before the next purchase): its windows must be gone in time, else the shopper fails.</summary>
@@ -94,6 +95,11 @@ internal sealed unsafe class Shopper
     /// <summary>Why what is held can't be counted right now (null: it can). Waited for a moment before every purchase.</summary>
     public Func<string?>? StockProblem { get; set; }
     private readonly Logic.Scrips.ScripBagWait stockWait = new();
+    /// <summary>
+    /// Why an item's order is for more than is still missing (null: it isn't), asked once more before each click that commits to it.
+    /// Apart from <see cref="PurchaseBlocker"/>, which also gets the order ready.
+    /// </summary>
+    public Func<uint, int, string?>? OrderOutdated { get; set; }
     public Func<VendorPurchase, string?>? Ordered { get; set; }
     public string? RecoveryOwner { get; set; }
     public Action<bool>? Settled { get; set; }
@@ -489,6 +495,15 @@ internal sealed unsafe class Shopper
                     : L($"The run reached its gil limit before buying {name}. Check the open question before continuing."));
                 return true;
             }
+            var unreadable = StockProblem?.Invoke();
+            var outdated = unreadable == null ? OrderOutdated?.Invoke(spending.PendingItem, orderedAmount) : null;
+            switch (StopShoppingRule.BeforeYes(spending.CanDecline(this), unreadable == null, outdated != null, DateTime.UtcNow - orderedAt))
+            {
+                case LastLook.Hold: Wait(0.3); return true;
+                case LastLook.Decline:
+                    if (TakeBack()) Fail(outdated ?? unreadable!);
+                    return true;
+            }
             if (BindPurchase == null && AnswerCannotEquip()) return true;
             // Before the purchase's one confirmation is used up.
             if (Questions.YesHeld()) { Wait(0.3); return true; }
@@ -523,12 +538,17 @@ internal sealed unsafe class Shopper
     /// </summary>
     private void DeclineOrder()
     {
-        if (!SayNo()) { Wait(0.3); return; }
+        if (TakeBack()) LeaveVendor();
+    }
+
+    private bool TakeBack()
+    {
+        if (!SayNo()) { Wait(0.3); return false; }
         spending!.Cancel(declined: true, this);
         Settle(refunded: true);
         receiptLine = null;
-        LeaveVendor();
         Wait(0.5);
+        return true;
     }
 
     /// <summary>
@@ -724,6 +744,7 @@ internal sealed unsafe class Shopper
         }
         boundPurchase = order;
         orderedAmount = amount;
+        orderedAt = DateTime.UtcNow;
         warningAccepted = false;
         spending?.Order(next.ItemId, held, amount, items[index].CostAmount, DateTime.UtcNow, this);
         if (boundPurchase != null && buyWait.Busy(Environment.TickCount64, Scene.Busy))

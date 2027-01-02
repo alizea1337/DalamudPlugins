@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Generic;
+using Provenance.Core.Logic.Orders;
+using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
+using Provenance.Modules.Orders.Logic;
 using Xunit;
 
 namespace Provenance.Tests;
@@ -101,4 +105,54 @@ public sealed class StopShoppingTests
     [Fact]
     public void A_stop_waits_longer_than_a_receipt_may_take()
         => Assert.True(StopShoppingRule.Within > TimeSpan.FromSeconds(ExchangeReceipt.TimeoutSeconds));
+
+    private LastLook Look(int missingNow, int ordered, double seconds = 1, bool readable = true)
+        => StopShoppingRule.BeforeYes(spending.CanDecline(shopper), readable,
+            StartRules.RecheckPurchase(Missing(missingNow), ordered) != null, TimeSpan.FromSeconds(seconds));
+
+    /// <summary>The vendor line of a plan that is still short of this many.</summary>
+    private static PlanLine? Missing(int dyes) => Planner.Build(
+        new Order { Lines = [new OrderLine(FakeCatalog.FancyDye, 5, mode: OrderMode.RestockTo)] }, new FakeCatalog(),
+        new Dictionary<uint, int> { [FakeCatalog.FancyDye] = 5 - dyes }, new PlannerOptions { PreferVendor = true, VendorMaxPrice = 0 })[FakeCatalog.FancyDye];
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0)]
+    public void Stock_found_after_the_amount_was_chosen_declines_the_order_and_frees_its_gil(int missingNow)
+    {
+        spending.Reset(1000);
+        spending.Order(FakeCatalog.FancyDye, 3, 2, 200, Now, shopper);
+        Assert.Equal(LastLook.Decline, Look(missingNow, ordered: 2));
+        spending.Cancel(declined: true, shopper);
+        Assert.Equal(1000L, spending.Remaining(1000));
+    }
+
+    [Fact]
+    public void An_order_that_is_still_needed_gets_its_one_Yes()
+    {
+        spending.Order(FakeCatalog.FancyDye, 3, 2, 200, Now, shopper);
+        Assert.Equal(LastLook.GoOn, Look(missingNow: 2, ordered: 2));
+        Assert.Equal(LastLook.GoOn, Look(missingNow: 5, ordered: 2));
+    }
+
+    [Fact]
+    public void An_order_whose_Yes_is_sent_is_neither_declined_nor_confirmed_again()
+    {
+        spending.Order(FakeCatalog.FancyDye, 3, 2, 200, Now, shopper);
+        Assert.True(spending.TryConfirm(Now, sceneBusy: false, shopper));
+        Assert.Equal(LastLook.GoOn, Look(missingNow: 0, ordered: 2));
+        Assert.Equal(LastLook.GoOn, Look(missingNow: 0, ordered: 2, readable: false));
+        Assert.False(spending.TryConfirm(Now.AddSeconds(1), sceneBusy: false, shopper));
+    }
+
+    [Fact]
+    public void Unreadable_bags_hold_the_Yes_and_decline_it_well_before_the_receipts_time_limit()
+    {
+        spending.Order(FakeCatalog.FancyDye, 3, 2, 200, Now, shopper);
+        Assert.Equal(LastLook.Hold, Look(missingNow: 2, ordered: 2, seconds: 1, readable: false));
+        Assert.Equal(LastLook.Hold, Look(missingNow: 2, ordered: 2, seconds: 5.9, readable: false));
+        Assert.Equal(LastLook.GoOn, Look(missingNow: 2, ordered: 2, seconds: 5.9));
+        Assert.Equal(LastLook.Decline, Look(missingNow: 2, ordered: 2, seconds: 6, readable: false));
+        Assert.False(spending.ReceiptExpired(Now.AddSeconds(6), shopper));
+    }
 }
