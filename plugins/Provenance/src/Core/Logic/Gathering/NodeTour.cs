@@ -32,13 +32,17 @@ public static class NodeTour
     /// Directed travel seconds to each point. Row zero starts at the player, row i + 1 at point i.
     /// Infinity blocks a leg. No complete tour or more than ten points leaves the caller's order in place.
     /// </summary>
-    public static int[]? ByTime(float[,] seconds)
+    public static int[]? ByTime(float[,] seconds) => ByTime(seconds, null);
+
+    // Keep the original indices when the caller can rule out a subset of destinations.
+    internal static int[]? ByTime(float[,] seconds, IReadOnlyList<bool>? possible)
     {
         var count = seconds.GetLength(1);
-        if (count is 0 or > ExactLimit || seconds.GetLength(0) != count + 1) return null;
+        if (count is 0 or > ExactLimit || seconds.GetLength(0) != count + 1 || possible != null && possible.Count != count) return null;
         var left = new List<int>(count);
-        for (var i = 0; i < count; i++) left.Add(i);
-        return Exact(left, (i, j) => seconds[i + 1, j]);
+        for (var i = 0; i < count; i++)
+            if (possible == null || possible[i]) left.Add(i);
+        return left.Count == 0 ? null : Exact(left, (i, j) => seconds[i + 1, j]);
     }
 
     /// <summary>Length of the path from <paramref name="start"/> through <paramref name="order"/>.</summary>

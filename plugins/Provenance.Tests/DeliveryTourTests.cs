@@ -40,6 +40,27 @@ public class DeliveryTourTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Missing_maps_still_compare_travel_time_and_keep_known_dead_ends(bool partial)
+    {
+        TourStop[] stops = [new(1, new(900, 0, 0)), new(1, new(45, 0, 0)), new(1, new(10, 0, 0))];
+        using var tour = new VisitTour(stops, 1, Here, Now, _ => new([], 8), (stop, _, _) =>
+            partial && stop.At.X == 10 ? Answer(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity) : null);
+        Assert.True(tour.TryFinish(Now, out var result));
+        if (partial)
+        {
+            Assert.Equal([2], result.Blocked);
+            Assert.Equal([1, 0, 2], result.Order);
+        }
+        else
+        {
+            Assert.Empty(result.Blocked);
+            Assert.Equal([2, 1, 0], result.Order);
+        }
+    }
+
+    [Theory]
     [InlineData(17, 100, false, 0)] // 40 - (17 + 3) is the same 20 second saving required on the real trip.
     [InlineData(18, 100, false, 1)]
     [InlineData(17, 99, false, 1)]
