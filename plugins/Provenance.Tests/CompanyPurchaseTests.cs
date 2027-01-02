@@ -73,8 +73,8 @@ public sealed class CompanyPurchaseTests
 
     [Theory]
     [InlineData(0, 0, false)]
-    [InlineData(1, 1, false)] // the player's own, in a gearset
-    [InlineData(1, 0, true)] // bought before a restart, or never used: it could be handed in
+    [InlineData(1, 1, false)] // the player's own, with materia or in high quality in a gearset
+    [InlineData(1, 0, true)] // plain: bought before a restart, or never used
     [InlineData(2, 1, true)]
     [InlineData(1, null, true)] // the gearsets can't be read
     [InlineData(0, null, false)]
@@ -91,6 +91,19 @@ public sealed class CompanyPurchaseTests
     [InlineData(1, 1, false, false, (int)GearPurchase.Unreadable)]
     public void A_refused_order_gives_the_reason_that_fits(int held, int kept, bool readable, bool boughtBefore, int expected)
         => Assert.Equal((GearPurchase)expected, new ArmouryCopies(held, kept).Check(readable, boughtBefore));
+
+    /// <summary>The game can't tell a bought plain piece from the gearset's own, so it would be bought again and again and never handed in.</summary>
+    [Theory]
+    [InlineData(0, 0, true)] // the gearset's piece is worn, or lies in the bags
+    [InlineData(1, 0, true)]
+    [InlineData(2, 1, true)]
+    [InlineData(0, 0, false)]
+    public void A_plain_piece_of_a_gearset_is_not_bought_again_and_the_reason_says_so(int held, int kept, bool readable)
+    {
+        var copies = new ArmouryCopies(held, kept, PlainInGearset: true);
+        Assert.Equal(GearPurchase.InGearset, copies.Check(readable, boughtBefore: false));
+        Assert.Equal(GearPurchase.InChest, copies.Check(readable, boughtBefore: true));
+    }
 
     [Fact]
     public void The_slot_proof_rejects_busy_or_rearranged_sections_and_invalid_pages()

@@ -83,6 +83,7 @@ internal sealed partial class CompanyPreparation
             equipment.Before(id, count, price, reserved.GetValueOrDefault(id) == 1, boughtGear.Contains(id)) switch
             {
                 GearPurchase.InChest => ArmouryMessage([id]),
+                GearPurchase.InGearset => $"{Catalog.ItemName(id)}: {GearsetReason}",
                 GearPurchase.Unreadable => L("Could not read the supplies for the next step."),
                 _ => null,
             };

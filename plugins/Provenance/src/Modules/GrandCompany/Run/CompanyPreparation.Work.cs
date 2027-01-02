@@ -74,11 +74,7 @@ internal sealed partial class CompanyPreparation
             return;
         }
 
-        if (plan.Lines.FirstOrDefault(l => l.Supply == Supply.Vendor && l.Remaining > 0 && InArmoury(l.ItemId)) is { } waiting)
-        {
-            BlockArmoury(waiting.ItemId);
-            return;
-        }
+        if (plan.Lines.FirstOrDefault(l => l.Supply == Supply.Vendor && l.Remaining > 0 && HeldBack(l.ItemId)) != null) return;
         var purchases = sourceRetries.Select(MaterialStops.Purchases(core, plan, Log, shopper.TurnedAway), p => p.ItemId);
         if (purchases.Count > 0)
         {
@@ -293,8 +289,7 @@ internal sealed partial class CompanyPreparation
             if (blocked.ContainsKey(id)) continue;
             if (Usable(id) < expected)
             {
-                if (step == Step.Shop && InArmoury(id)) BlockArmoury(id);
-                else unfinished.Add(id);
+                if (step != Step.Shop || !HeldBack(id)) unfinished.Add(id);
             }
             else if (reserved.TryGetValue(id, out var amount) && CompanyOfficer.HandInQuantity(id) < amount)
                 Block(id, L("the new supplies arrived in separate stacks. Put the required quantity in one stack of the same quality."));
@@ -306,17 +301,28 @@ internal sealed partial class CompanyPreparation
         Replan();
     }
 
+    /// <summary>Another one is not bought, and the piece is left out with the reason.</summary>
     // A restart loses the shop receipt. A matching piece is a reason to avoid buying it twice,
     // never permission to take equipment from the Armoury Chest.
-    private bool InArmoury(uint id) => reserved.ContainsKey(id) && CompanyOfficer.IsEquipment(id)
-        ? boughtGear.Contains(id) || CompanyPurchases.InChest(id).Blocks : shopper.WentToArmoury(id);
-
-    private void BlockArmoury(uint id)
+    private bool HeldBack(uint id)
     {
+        if (!reserved.ContainsKey(id) || !CompanyOfficer.IsEquipment(id))
+        {
+            if (!shopper.WentToArmoury(id)) return false;
+        }
+        else
+            switch (CompanyPurchases.InChest(id).Check(readable: true, boughtGear.Contains(id)))
+            {
+                case GearPurchase.InGearset: Block(id, GearsetReason); return true;
+                case GearPurchase.Buy: return false;
+            }
         inArmoury.Add(id);
         blocked[id] = ArmouryMessage([id]);
         Log($"item {id}: in Armoury Chest, skipping repeat purchase", true);
+        return true;
     }
+
+    private static string GearsetReason => L("one of your gearsets holds the same piece, so a bought one can't be handed in. Take it out of the gearset, then start again.");
 
     private void Block(uint id, string why)
     {
