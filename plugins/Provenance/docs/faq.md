@@ -45,7 +45,8 @@ Artisan isn't needed either.
 No. Provenance moves your character with its own navigation: it walks, rides and flies, and takes lifts,
 ferries, aethernet shards and cosmoliners on the way. Teleports are Provenance's own too, so no teleport or
 navigation plugin is needed, and one you still have installed can go. If another plugin steers your character
-during a trip, Provenance notices and stops the trip with the reason.
+during a trip, Provenance notices: the run pauses with that reason, or stops where it can't be paused. Stop the
+other plugin's movement, then resume or start again.
 
 ### What are the maps, and why is my PC busy after entering a zone?
 

@@ -399,8 +399,9 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   mapped in the background and the map is kept on your PC for next time; *Map building speed* sets how much
   of the PC that may take. The *Navigation* page under Settings shows this zone's map, and the server info bar
   has a *Map* entry ("Map: Ready", "Map: 40%" while building) that opens it. *Show the path and map* draws
-  the trip's path and the mapped ground into the game world. A trip it can't make stops with the reason, and so
-  does a trip another plugin steers at the same time. *Preferred city for shopping* sends runs to Limsa Lominsa,
+  the trip's path and the mapped ground into the game world. A trip it can't make stops with the reason. When
+  another plugin steers your character at the same time, the run pauses with that reason, or stops where it can't
+  be paused. *Preferred city for shopping* sends runs to Limsa Lominsa,
   Gridania or Ul'dah when that city sells what they need for gil. After a game update that changed the game's movement, a run
   that moves the character doesn't start until a Provenance update; it says so.
 - **Travel tools**: `/prov tp <aetheryte>` teleports with Provenance's own teleport (no other

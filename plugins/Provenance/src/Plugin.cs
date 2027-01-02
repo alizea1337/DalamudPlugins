@@ -175,8 +175,9 @@ public sealed class Plugin : IDalamudPlugin
         Core.Game.Teleporter.TicketChoice = () => Config.Navigation.TicketUse;
         // A teleport's time goes into the movement values measured on this PC.
         Core.Game.Travel.Measured = Context.Navigation.Experience.Measured;
-        // A teleport within the zone that the teleport choice weighs is held to the run's gil limit.
+        // Something other than the trip took the character to another zone: what works stops, once the frame is done.
         Core.Game.Travel.TookElsewhere = why => tookElsewhere = why;
+        // A teleport within the zone that the teleport choice weighs is held to the run's gil limit.
         Core.Game.Travel.GilLeft = () => runGil.Left(Config.Security.MaxGilPerRun, GameState.BagCount(1));
         // Every trip goes through the Navigator, which is Provenance's own navigation.
         Navigator.Set(Context.Mover);
