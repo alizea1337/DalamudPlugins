@@ -1610,6 +1610,27 @@ public class NavMoveTripTests
         Assert.InRange(stood.Count * Frame, 0, 1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACornerMarkedCloseIsFlownRightUpTo(bool marked)
+    {
+        Vector3[] points = [new(0, 100, 0), new(0, 100, 40.2f), new(60, 100, 40.2f)];
+        var sim = new Sim { At = points[0], Mounted = true, Flying = true, Speed = 20f };
+        var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = points[0], Flying = true },
+            new TripPlan([new TripLeg(LegKind.Fly, points) { Close = marked ? new Dictionary<int, float> { [1] = 0.2f } : TripLeg.NoneClose }], false, "", null));
+        var (last, nearest) = (sim.At, float.MaxValue);
+        sim.Run(trip, 10, _ =>
+        {
+            var way = sim.At - last;
+            var along = way.LengthSquared() < 1e-6f ? 0 : Math.Clamp(Vector3.Dot(points[1] - last, way) / way.LengthSquared(), 0, 1);
+            (nearest, last) = (MathF.Min(nearest, Vector3.Distance(last + along * way, points[1])), sim.At);
+            return false;
+        });
+        Assert.Equal(TripPhase.Done, trip.Phase);
+        Assert.Equal(marked, nearest <= 0.2f);
+    }
+
     [Fact]
     public void StraightDownAndBackAMountCarriedAlongItsNoseDoesntGoRoundTheSpot()
     {
@@ -1623,8 +1644,10 @@ public class NavMoveTripTests
         Assert.InRange(sim.T, 0, 5);
     }
 
-    [Fact]
-    public void AMountCarriedAlongItsNoseNeverCirclesACorner()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // every corner flown right up to
+    public void AMountCarriedAlongItsNoseNeverCirclesACorner(bool marked)
     {
         // The next corner can lie inside the circle the mount turns in: beside where it sets off, after a sharp turn, or at the way's end.
         const float deg = MathF.PI / 180;
@@ -1634,7 +1657,10 @@ public class NavMoveTripTests
         {
             var sim = new Sim { At = from, Mounted = true, Flying = true, Speed = 20f, Facing = facing * deg, Drifts = true, GroundAt = _ => points[^1].Y - TripPlanner.Hover };
             var trip = Started(sim, Request(points[^1], mayFly: true, mounted: true) with { From = from, Flying = true },
-                new TripPlan([new TripLeg(LegKind.Fly, points, Land: land)], false, "", null));
+                new TripPlan([new TripLeg(LegKind.Fly, points, Land: land)
+                {
+                    Close = marked ? Enumerable.Range(1, points.Length - 2).ToDictionary(c => c, _ => 0.2f) : TripLeg.NoneClose,
+                }], false, "", null));
             var length = 0f;
             for (var i = 1; i < points.Length; i++) length += Vector3.Distance(points[i - 1], points[i]);
             sim.Run(trip, 30);

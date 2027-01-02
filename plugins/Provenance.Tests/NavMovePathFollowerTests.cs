@@ -214,6 +214,52 @@ public class NavMovePathFollowerTests
         Assert.Equal(lift, f.CanPassVertically(new Vector3(0, 1.9f, 9.5f), lift: true));
     }
 
+    [Theory]
+    [InlineData(0.8f, 1)]
+    [InlineData(0.5f, 2)]
+    public void ACornerMarkedCloseIsNeverLeftSoonerThanAnUnmarkedOne(float before, int next)
+    {
+        // Thirty degrees: left at 0.6 in open air. The mark was worked out for a gentler way in, which a new start has replaced.
+        var path = new[] { new Vector3(0, 0, 0), new Vector3(0, 0, 10), new Vector3(10, 0, 27.3f) };
+        var f = new PathFollower(path, flying: true, arrive: 1f) { Close = new Dictionary<int, float> { [1] = 1f } };
+        f.Advance(new Vector3(0, 0, 9 - before), new Vector3(0, 0, 10 - before));
+        Assert.Equal(next, f.Next);
+    }
+
+    [Fact]
+    public void AMarkMakesNoLiftOfTheLastOfASlopeTheMountWouldFly()
+    {
+        // Up at 45 degrees to a corner that bends ten: 0.9 across of it the mount still flies, marked or not.
+        var path = new[] { new Vector3(0, 0, 0), new Vector3(0, 20, 20), new Vector3(3.5f, 40, 39.7f) };
+        foreach (var close in new[] { TripLeg.NoneClose, new Dictionary<int, float> { [1] = 1f } })
+            Assert.False(new PathFollower(path, flying: true, arrive: 1f) { Close = close }.CanPassVertically(new Vector3(0, 19.1f, 19.1f), lift: true));
+    }
+
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 1)]
+    public void HangingHigherThanTheFirstCornerIsNotPastItWhereItIsMarkedClose(bool marked, int next)
+    {
+        // The take-off left the mount two yalms up; the first free point is 1.5 up and 0.7 to the side, a rock between it and the way on.
+        var path = new[] { new Vector3(0, 8, 0), new Vector3(0.7f, 9.5f, 0), new Vector3(1.5f, 11, -40) };
+        var f = new PathFollower(path, flying: true, arrive: 1f) { Close = marked ? new Dictionary<int, float> { [1] = 0.2f } : TripLeg.NoneClose };
+        f.Advance(new Vector3(0, 9.9f, 0), new Vector3(0, 10, 0));
+        Assert.Equal(next, f.Next);
+        f.Advance(new Vector3(0, 10, 0), new Vector3(0.65f, 9.55f, 0));
+        Assert.Equal(2, f.Next);
+    }
+
+    [Fact]
+    public void AMarkedFirstCornerStraightAboveIsPassedOnceTheMountIsAboveIt()
+    {
+        var path = new[] { new Vector3(0, 0, 0), new Vector3(0.1f, 5, 0), new Vector3(0.1f, 5, 40) };
+        var f = new PathFollower(path, flying: true, arrive: 1f) { Close = new Dictionary<int, float> { [1] = 0.2f } };
+        f.Advance(new Vector3(0, 4, 0), new Vector3(0.05f, 4.4f, 0));
+        Assert.Equal(1, f.Next);
+        f.Advance(new Vector3(0.05f, 4.4f, 0), new Vector3(0.05f, 5.6f, 0));
+        Assert.Equal(2, f.Next);
+    }
+
     [Fact]
     public void ArrivesWithinTheRangeOfTheEnd()
     {

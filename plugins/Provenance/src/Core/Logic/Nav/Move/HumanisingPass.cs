@@ -20,7 +20,8 @@ namespace Provenance.Core.Logic.Nav.Move;
 /// (<see cref="RiddenTurn.Room"/>; behaviour, also in exact mode): nothing moves, the trip cuts those corners on its eased curve no
 /// deeper (or swings out no further) than the map shows room for. Last, because it measures the corners as they finally are.</item>
 /// <item>A flight close under something let down a little where there is room (<see cref="AirLine.UnderCeilings"/>; behaviour, also in exact mode).</item>
-/// <item>The corners of a flight the mount is turned at standing (<see cref="AirSwing"/>; behaviour, also in exact mode): nothing moves.</item>
+/// <item>The corners of a flight left only nearer to them than elsewhere, and those the mount is turned at standing
+/// (<see cref="AirSwing"/>; behaviour, also in exact mode): nothing moves.</item>
 /// </list>
 /// The way's time is estimated again when anything changed (the candidates keep the seconds they were scored with). Nothing
 /// here is searched for.

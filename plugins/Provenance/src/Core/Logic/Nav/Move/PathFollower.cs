@@ -143,7 +143,7 @@ public sealed class PathFollower
         // Flown close up to: neither the last of a slope to it nor the last way across to it is a lift.
         if (!held && Close.TryGetValue(Next, out var near) && Next > 0
             && (MathF.Abs(at.Y - Target.Y) <= reach || Vector2.DistanceSquared(new(points[Next - 1].X, points[Next - 1].Z), new(Target.X, Target.Z)) > reach * reach))
-            within = near;
+            within = MathF.Min(within, near);
         if (Vector2.DistanceSquared(new(at.X, at.Z), new(Target.X, Target.Z)) <= within * within)
         {
             verticalFor = Next;
@@ -252,7 +252,9 @@ public sealed class PathFollower
             && Vector2.DistanceSquared(new(now.X, now.Z), new(corner.X, corner.Z)) <= VerticalHold * VerticalHold)
             return true;
         var within = flying && TurnAt(Next) <= GentleTurn ? MathF.Max(reach, GentleReach) : reach;
-        if (flying && Close.TryGetValue(Next, out var near)) within = near;
+        var marked = Close.TryGetValue(Next, out var near);
+        // Never sooner than without the mark: it was worked out for the way in the plan had, a new start can turn harder here.
+        if (marked) within = MathF.Min(within, near);
         // Stay close to a sharp first corner and each short step before aiming down the exit.
         if (TightShortcutBend)
             within = MathF.Min(within, Trip.CreepCorridor);
@@ -266,6 +268,12 @@ public sealed class PathFollower
         if (length < 1e-4f) return true;
         var along = Vector3.Dot(Flat(now - from), leg) / length;
         if (along < length) return false;
+        // Up from the ground the mount can hang higher than a first free point to its side: past it only once it has come across to it.
+        if (marked && Next == 1)
+        {
+            Vector2 side = new(leg.X, leg.Z), come = new(now.X - from.X, now.Z - from.Z);
+            if (side.Length() > near && Vector2.Dot(come, side) < side.LengthSquared()) return false;
+        }
         var beside = Length(Flat(now - from) - leg / length * along);
         return beside <= PastBeside;
     }

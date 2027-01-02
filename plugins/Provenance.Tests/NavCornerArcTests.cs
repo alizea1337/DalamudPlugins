@@ -133,6 +133,22 @@ public class NavCornerArcTests
     }
 
     [Fact]
+    public void ACornerOfAFlightWithARockOnItsInsideIsMarkedToBeFlownRightUpTo()
+    {
+        // Free air is the line itself and 0.3 on the inside of the first corner; the second one stands free.
+        Vector3[] points = [new(0, 30, 0), new(0, 30, 60), new(60, 30, 60), new(60, 30, 120)];
+        var maps = new GivenMaps { ClearAir = (a, b) => a.X < 0.01f && b.X < 0.01f || MathF.Min(a.Z, b.Z) > 59.7f };
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, points, AirMode.Fly)], false, "", null);
+
+        foreach (var made in new[] { HumanisingPass.Run(maps, plan, new TripVariation(1)), HumanisingPass.Unshaped(maps, plan) })
+        {
+            var leg = Assert.Single(made.Legs);
+            var (corner, near) = Assert.Single(leg.Close);
+            Assert.Equal((points[1], 0.2f), (leg.Points[corner], near));
+        }
+    }
+
+    [Fact]
     public void TheArcsRadiusIsTheSpeedOverTheSteeringsSustainedTurnRate()
     {
         // The starting values: a run of 6, a ride of 12 and a flight of 20 yalms a second, turning 90 degrees a second on the

@@ -1513,11 +1513,13 @@ public class NavMoveTripPlannerTests
     {
         var start = new Vector3(0, 20, 0);
         Vector3 corner = new(0, 20, 15), back = new(0, 25, 40), goal = new(0, 25, 34);
-        var plan = new TripPlan([new TripLeg(LegKind.Fly, [start, start, corner, back, goal]) { Stands = new HashSet<int> { 3 } }], false, "", null);
+        var plan = new TripPlan([new TripLeg(LegKind.Fly, [start, start, corner, back, goal]) { Stands = new HashSet<int> { 3 }, Close = new Dictionary<int, float> { [3] = 0.4f } }], false, "", null);
 
         var leg = plan.CheckFlightStart(start + new Vector3(0, 0, 6), (_, _) => false).Legs[0];
 
         Assert.Equal(back, leg.Points[Assert.Single(leg.Stands)]);
+        var (close, near) = Assert.Single(leg.Close);
+        Assert.Equal((back, 0.4f), (leg.Points[close], near));
     }
 
     /// <summary>

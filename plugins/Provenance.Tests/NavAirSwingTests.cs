@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Nav.Move;
@@ -57,6 +58,16 @@ public class NavAirSwingTests
         // Up from the ground (no free air there) to a point 0.7 to the side, then past a wall on the near side.
         Vector3[] points = [new(0, 8, 0), new(0.7f, 9.5f, 0), new(1.5f, 11, -40)];
         Assert.Equal(0.2f, AirSwing.Close(points, (a, b) => a.Y > 9 && a.X > 0.45f)[1]);
+    }
+
+    [Fact]
+    public void ACornerLeftLaterSwingsWiderAndIsStoodAtWhereThatLeavesTheFreeAir()
+    {
+        // A cliff 3.7 yalms beyond the corner: left at 0.6 the mount swings 3.4 out, left at 0.2 it swings 3.9.
+        Vector3[] points = [new(0, 50, 0), new(0, 50, 40.5f), new(60, 50, 40.5f)];
+        bool Clear(Vector3 a, Vector3 b) => b.Z < 44.2f;
+        Assert.Empty(AirSwing.Stands(points, Clear));
+        Assert.Equal([1], AirSwing.Stands(points, Clear, new Dictionary<int, float> { [1] = 0.2f }));
     }
 
     [Fact]

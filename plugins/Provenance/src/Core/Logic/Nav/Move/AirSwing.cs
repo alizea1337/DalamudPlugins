@@ -6,7 +6,8 @@ using System.Numerics;
 namespace Provenance.Core.Logic.Nav.Move;
 
 /// <summary>
-/// The corners of a flight the mount is still turned at standing. Every other corner is flown at speed: a mount in the air goes along
+/// The corners of a flight the mount is still turned at standing, and those it has to come nearer to than elsewhere before it turns
+/// (<see cref="Close"/>). Every other corner is flown at speed: a mount in the air goes along
 /// the way it is told at once while its body comes round behind (measured at 3 to 17 yalms a second, turned up to 74 degrees off). To be
 /// safe the plan flies the line once with a mount that is carried along its nose while it comes round instead, and marks each corner
 /// where that would take it out of the air the map calls free.
@@ -35,6 +36,7 @@ internal static class AirSwing
         for (var i = 1; i < points.Count - 1; i++)
         {
             Vector3 from = points[i - 1], corner = points[i], next = points[i + 1];
+            // No free line on from it (down to a landing, which ends closer over the ground than the map calls free): nothing to hold a cut against.
             if (!clear(corner, next)) continue;
             if (!clear(from, corner))
             {
