@@ -76,6 +76,12 @@ public class NavFilterTests
 
         Assert.True(Took(drop.FindPath(Start, Goal), 1));
         Assert.False(Took(jump.FindPath(Start, Goal), 1));
+        if (Search == WaySearch.Detour)
+        {
+            // By its measure the drop already pays beside a shorter way round.
+            using var shorter = Build(U(6.5f), Over(LinkKind.Drop));
+            Assert.True(Took(shorter.FindPath(Start, Goal), 1));
+        }
         Assert.Equal(15f, NavFilter.JumpCost);
         Assert.Equal(5f, NavFilter.DropCost);
     }

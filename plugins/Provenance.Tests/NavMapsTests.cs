@@ -1569,6 +1569,7 @@ public class NavMapsTests
         maps.Enter(Zone(), new Vector3(8, 0, 8));
         Assert.True(maps.WaitSettled(Long));
         var saved = maps.SavedMaps.Get(501)!;
+        maps.WaySearch = WaySearch.Polyanya;
         maps.Ground!.FailAnyAngle = saved.Ground.FailAnyAngle = true;
         Vector3 from = new(4, 0, 4), to = new(40, 0, 40);
 
@@ -1590,8 +1591,8 @@ public class NavMapsTests
         using var maps = setup.Maps();
         maps.Enter(Zone(territory: 501), new Vector3(8, 0, 8));
         Assert.True(maps.WaitSettled(Long));
-        Assert.Equal(WaySearch.Polyanya, maps.Ground!.WaySearch);
-        Assert.Contains("ground search Polyanya", maps.Report(MapBuildSpeed.Normal, false));
+        Assert.Equal(WaySearches.Default, maps.Ground!.WaySearch);
+        Assert.Contains($"ground search {WaySearches.Default}", maps.Report(MapBuildSpeed.Normal, false));
         maps.WaySearch = WaySearch.Detour;
         Assert.Equal(WaySearch.Detour, maps.Ground!.WaySearch);
         Assert.Contains("ground search Detour", maps.Report(MapBuildSpeed.Normal, false));
