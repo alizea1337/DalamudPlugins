@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.63.0
+
+**New**
+
+- Added trips to a map flag in another zone to `/prov flag`, except housing districts and duties. It says what each teleport costs before the cast.
+- Added a second way into a zone: through a town's gate where that is plainly quicker than the zone's own aetheryte.
+- Added a choice of Miner, Botanist or both to the Gathering Log.
+- Added a card at the top of the screen that shows progress while a zone's map loads or builds. The map entry in the server info bar now appears once the map is ready.
+- Added shared trips to the Fish Guide: while fishing for one missing fish, it also hooks up to seven other ordinary ones at the same spot on the same bait.
+- Added a list of the Diadem materials a Skysteel tool still needs, on Relics. For the last stage of Miner and Botanist, a run can now fetch them too.
+
+**Changed**
+
+- Changed flying: your mount flies through most corners at speed instead of stopping in the air to turn. It takes off while riding in more places, keeps a straighter line and lands straight ahead. When it sees from the air that a gathering spot is empty, it flies on to the next one.
+- Changed the flight map: it is finer near trees, walls, roofs and arches, so your mount can start and land in more places. Each zone's flight map is made anew on your next visit; a trip waits a little longer for it and says so.
+- Changed walking: your character takes straighter ways with fewer turns, and no longer sways or takes random bows.
+- Changed what happens after a missed jump or ledge: your character stands still first, then takes a new way, and doesn't try that jump the same way again on that trip.
+- Changed what happens when something else moves your character: when another plugin does, the run pauses, or stops where it can't pause. When you teleport away or are summoned during a trip, the run stops instead of paying to go back.
+- Changed trips to start sooner: the next zone's map is read while you are still gathering, and housing wards, inn rooms and town menus need less waiting.
+- Changed the Gathering Log: points that close within ten minutes go first, nearby entries of any level share a trip, and it leaves for other work while a point isn't up. It uses attempts left at a point for other missing items, and sells once it has what it can get.
+- Changed *Hunt every target* to go by travel time.
+- Changed the Crafting Log to plan up to ten recipes by what your bags hold at their fullest moment. With few slots left, it first crafts a missing recipe that frees space, when one is ready.
+- Changed the reason for a zone you can't reach yet: it names what to attune to.
+- Changed orders to craft parts job by job where their order allows it.
+- Changed Grand Company supply: equipment bought for a request is moved from the Armoury Chest to your bags. Your own pieces stay where they are.
+- Changed sightseeing: your mount dives to vistas under water and can land anywhere inside a vista's area. A tour names the vistas at the top of a jump puzzle.
+- Changed how bags, saddlebag and retainers are read: a run no longer counts them half loaded, and checks again before it buys, withdraws or hands in. This is also meant to protect against a crash while the saddlebag loads.
+
+**Bugs Fixed**
+
+- Fixed a bug that could lead a trip through a zone exit it wasn't meant to cross.
+- Fixed a bug that ended trips at a zone line that didn't open and could pay to go there again. They now try another way in.
+- Fixed a bug that could stop a Diadem run or a relic's Diadem trip while the zone was still loading.
+- Fixed a bug that could stop a levequest at the hand-over window.
+- Fixed a bug that sent your character to outdated places for 17 gathering points.
+- Fixed a bug that forgot finished items when a run ended while your bags couldn't be read, and made them again.
+- Fixed a bug that crafted a Grand Company piece again when the first one lay in your Armoury Chest.
+- Fixed a bug that closed a retainer list you had opened yourself.
+
 ## 0.62.1
 
 **New**
