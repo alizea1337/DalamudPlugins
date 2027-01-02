@@ -1,7 +1,44 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Provenance.Core.Logic.Nav.Move;
 using Provenance.Core.Logic.Timing;
 
 namespace Provenance.Core.Logic.Gathering;
+
+/// <summary>One eligible timed site including all of its sibling spawns and unlocked landing points.</summary>
+internal sealed class TimedNodeSite
+{
+    public uint TerritoryId { get; }
+    public uint BaseId { get; }
+    public uint Mask { get; }
+    private readonly Vector3[] spawns;
+    private readonly double? viaCrystal;
+
+    public TimedNodeSite(uint territoryId, uint baseId, uint mask, Vector3[] spawns, IEnumerable<Vector3?> landings)
+    {
+        (TerritoryId, BaseId, Mask) = (territoryId, baseId, mask);
+        this.spawns = spawns;
+        viaCrystal = landings.Select(p => (double?)NodeChoice.FastestTrip(true, Nearest(p))).Min();
+    }
+
+    // Unknown distances must not exclude an opening. A shortcut is only an optimistic bound,
+    // never an instruction to spend gil. Recalculate the local distance as the character moves.
+    public double FastestTrip(uint here, Vector3? position)
+    {
+        if (TerritoryId != here) return viaCrystal ?? NodeChoice.FastestTrip(true, 0);
+        return Math.Min(NodeChoice.FastestTrip(false, Nearest(position)), viaCrystal ?? double.PositiveInfinity);
+    }
+
+    private float Nearest(Vector3? from)
+    {
+        if (from is not { } origin) return 0;
+        var shortest = float.PositiveInfinity;
+        foreach (var at in spawns) shortest = Math.Min(shortest, TravelTimes.Across(origin, at));
+        return float.IsFinite(shortest) ? shortest : 0;
+    }
+}
 
 /// <summary>First usable opening including the approach and the time to open the node.
 /// Wait measures time until the window opens, not time until arrival. A zero wait is available now.</summary>

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
-using Provenance.Core.Logic.Catalog;
 using Provenance.Core.Logic.Gathering;
 using Provenance.Core.Logic.Timing;
 using Provenance.Core.Workers.Gathering;
@@ -16,7 +15,8 @@ namespace Provenance.Modules.Orders.Run;
 internal sealed partial class RunEngine
 {
     private readonly TimedNodeGear tripGear = new();
-    private readonly Dictionary<uint, GatherPoint[]> timedSites = new();
+    private readonly Dictionary<uint, TimedNodeSite[]> timedSites = new();
+    private ILookup<uint, uint>? siteCrystals;
     private readonly Dictionary<uint, bool> reachableZones = new();
     private (uint Territory, uint World) sitesLocation;
     private DateTimeOffset refreshSitesAt;
@@ -100,14 +100,15 @@ internal sealed partial class RunEngine
         var now = GameState.ScheduleNow;
         (uint, TimedSpot, TimeSpan)? best = null;
         var bestWait = TimeSpan.MaxValue;
+        var here = Services.ClientState.TerritoryType;
+        var position = Services.Objects.LocalPlayer?.Position;
         foreach (var t in workTargets.Where(t => Timed(t) && WorkLeft(t) > 0 && !Gather.Unreachable.Contains(t.ItemId)))
             foreach (var s in catalog.TimedSpots(t.ItemId))
             {
-                if (tripFailed.Contains(s) && s.TerritoryId != Services.ClientState.TerritoryType) continue;
-                if (!AvailableSites(t.ItemId, now).Any(p => p.BaseId == s.BaseId && p.TerritoryId == s.TerritoryId && p.Mask == s.Mask)) continue;
-                if (Gather.TimedWindows.TripWait(s.TerritoryId, s.BaseId, s.Mask, now,
-                    s.TerritoryId != Services.ClientState.TerritoryType) is not { } wait) continue;
-                if (wait > bestWait || (wait == bestWait && s.TerritoryId != Services.ClientState.TerritoryType)) continue;
+                if (tripFailed.Contains(s) && s.TerritoryId != here) continue;
+                var site = AvailableSites(t.ItemId, now).FirstOrDefault(p => p.BaseId == s.BaseId && p.TerritoryId == s.TerritoryId && p.Mask == s.Mask);
+                if (site == null || Gather.TimedWindows.TripWait(site, now, here, position) is not { } wait) continue;
+                if (wait > bestWait || (wait == bestWait && s.TerritoryId != here)) continue;
                 best = (t.ItemId, s, wait);
                 bestWait = wait;
             }
@@ -115,13 +116,14 @@ internal sealed partial class RunEngine
     }
 
     // Level, folklore and teleport access change infrequently. Window times and harvested sites are checked live.
-    private GatherPoint[] AvailableSites(uint item, DateTimeOffset now)
+    private TimedNodeSite[] AvailableSites(uint item, DateTimeOffset now)
     {
         var territory = Services.ClientState.TerritoryType;
         var world = Services.Objects.LocalPlayer?.CurrentWorld.RowId ?? 0;
         if ((territory, world) != sitesLocation || now >= refreshSitesAt)
         {
             timedSites.Clear();
+            siteCrystals = null;
             reachableZones.Clear();
             sitesLocation = (territory, world);
             refreshSitesAt = now.AddSeconds(30);
@@ -131,18 +133,28 @@ internal sealed partial class RunEngine
         bool CanReach(uint zone) => zone == territory || (reachableZones.TryGetValue(zone, out var ok) ? ok : reachableZones[zone] = Teleporter.CanReach(zone));
         return timedSites[item] = catalog.GatherPoints(item)
             .Where(p => p.Timed && Gatherer.OnGatheringWorld(p) && catalog.Gather.Positions(p.PointId).Count > 0)
-            .DistinctBy(p => (p.TerritoryId, p.BaseId, p.Mask))
             .Where(p => PlanService.JobLevel(p.ClassJobId) >= p.Level && (p.Tome == 0 || ItemUnlocks.IsLearned(p.Tome)) && CanReach(p.TerritoryId))
+            .GroupBy(p => (p.TerritoryId, p.BaseId, p.Mask))
+            .Select(g => new TimedNodeSite(g.Key.TerritoryId, g.Key.BaseId, g.Key.Mask,
+                g.SelectMany(p => catalog.Gather.Positions(p.PointId)).Distinct().ToArray(),
+                Crystals(g.Key.TerritoryId).Select(Teleporter.Position)))
             .ToArray();
+
+        IEnumerable<uint> Crystals(uint zone)
+        {
+            siteCrystals ??= Teleporter.Unlocked().Where(d => d.Estate == null).ToLookup(d => d.TerritoryId, d => d.AetheryteId);
+            return siteCrystals[zone];
+        }
     }
 
     private TimeSpan? LandWait(uint item, DateTimeOffset now, bool closed = false)
     {
         var here = Services.ClientState.TerritoryType;
         var visiting = Gather.CurrentItem == item && Gather.NodeUnderWay;
+        var position = Services.Objects.LocalPlayer?.Position;
         return AvailableSites(item, now).Select(p => visiting
                 ? Gather.TimedWindows.Wait(p.TerritoryId, p.BaseId, p.Mask, now)
-                : Gather.TimedWindows.TripWait(p.TerritoryId, p.BaseId, p.Mask, now, p.TerritoryId != here))
+                : Gather.TimedWindows.TripWait(p, now, here, position))
             .Where(wait => !closed || wait > TimeSpan.Zero).Min();
     }
 
