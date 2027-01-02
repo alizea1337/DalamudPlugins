@@ -11,11 +11,12 @@ namespace Provenance.Core.UI;
 /// <summary>Draw directly over the game so the loading card never takes focus or catches a click.</summary>
 internal static class MapLoadingBar
 {
+    private static readonly MapWorkWait Wait = new();
     private static uint lastTerritory;
 
     public static void Draw(WindowSettings window, MapProgress progress)
     {
-        if (progress.LoadingLabel is not { } label)
+        if (!Wait.Lasted(progress, ImGui.GetTime()) || progress.LoadingLabel is not { } label)
         {
             lastTerritory = 0;
             return;
@@ -35,7 +36,7 @@ internal static class MapLoadingBar
 
         var pos = viewport.Pos + bar.Offset;
         var s = bar.Scale;
-        var dl = ImGui.GetForegroundDrawList();
+        var dl = ImGui.GetForegroundDrawList(viewport);
         dl.AddRectFilled(pos, pos + bar.Size, Palette.U32(Palette.Surface), Ui.CardRadius * s);
 
         var time = ImGui.GetTime();

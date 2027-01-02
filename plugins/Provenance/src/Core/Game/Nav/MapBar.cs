@@ -17,7 +17,8 @@ internal sealed class MapBar : IDisposable
 
     private readonly NavMaps maps;
     private readonly IDtrBarEntry entry;
-    private (FlightState Flight, UiLanguage Language)? shown;
+    private readonly MapWorkWait wait = new();
+    private (uint Territory, FlightState Flight, UiLanguage Language)? shown;
 
     /// <param name="open">Opens the Navigation page.</param>
     public MapBar(NavMaps maps, Action open)
@@ -28,18 +29,23 @@ internal sealed class MapBar : IDisposable
         entry.OnClick = _ => open();
     }
 
-    /// <summary>Hide immediately on a new build. Only rewrite the ready entry when its text can change.</summary>
+    /// <summary>
+    /// Hide on a new build, but stay through the short re-reads within a zone (<see cref="MapWorkWait"/>). Only rewrite the ready entry when
+    /// its text can change.
+    /// </summary>
     public void Update()
     {
         var progress = maps.Progress;
+        var keep = wait.KeepsReady(shown?.Territory ?? 0, progress, Environment.TickCount64 / 1000d);
         if (progress.ServerBarText is not { } text)
         {
+            if (shown.HasValue && keep) return;
             if (shown.HasValue) entry.Shown = false;
             shown = null;
             return;
         }
 
-        var key = (progress.Flight, Current);
+        var key = (progress.Territory, progress.Flight, Current);
         if (key == shown) return;
         entry.Text = new SeStringBuilder().AddText(text).Build();
         var words = Current == UiLanguage.German ? progress.Words : progress.Words.ToLowerInvariant();
