@@ -6,8 +6,19 @@ using Provenance.Core.Logic.Gathering;
 
 namespace Provenance.Modules.Logbook.Logic;
 
-internal readonly record struct GatheringSite(uint BaseId, uint Territory, Vector3 Position, double TravelSeconds, bool Timed, uint Mask, uint JobId = 0)
+/// <summary>Point is zero if this discovery cannot share a node. Site-wide cooldowns use the base ID instead.</summary>
+internal readonly record struct DiscoveryStop(uint Point, bool Local, bool SameJob)
 {
+    // Trip estimates, not gil, separate destinations outside the current zone.
+    public long Priority => NodeChoice.Score(false, Local ? 0 : 1, null, SameJob);
+}
+
+internal readonly record struct GatheringSite(uint BaseId, uint Territory, Vector3 Position, double TravelSeconds, bool Timed, uint Mask,
+    uint JobId = 0, uint Point = 0)
+{
+    public DiscoveryStop Stop(GatheringDiscovery item, uint here, uint currentJob)
+        => new(item.Direct ? Point : 0, Territory == here, JobId == currentJob);
+
     // Break close calls in favour of a discovery with only one source, then the job already equipped.
     // These are ranking weights. Window, departure and run-limit checks use the actual trip estimate.
     public double RankCost(uint currentJob, bool otherSites)

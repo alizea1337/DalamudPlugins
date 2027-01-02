@@ -10,7 +10,10 @@ public enum GatheringLogJobs { Both, Miner, Botanist }
 
 /// <summary>A notebook discovery and the item to select at its node. A sublime discovery uses its prime item's slot.</summary>
 internal sealed record GatheringDiscovery(uint Id, uint ItemId, int Level, string Name, uint NodeItemId, uint QuestId,
-    int Perception, bool Collectable);
+    int Perception, bool Collectable)
+{
+    public bool Direct => !Collectable && QuestId == 0 && NodeItemId == ItemId;
+}
 
 internal sealed class GatheringBook
 {
@@ -21,9 +24,9 @@ internal sealed class GatheringBook
     /// <summary>Only direct discoveries on this exact point and selected job can share the remaining swings.</summary>
     public static bool CanShare(LogEntry entry, GatheringDiscovery discovery, GatheringSite site, GatheringOffer offer,
         IReadOnlyList<GatherPoint> points, int level, int perception, Func<uint, bool>? tomeRead = null)
-        => entry.Id == discovery.Id && entry.ItemId == discovery.ItemId && discovery.NodeItemId == entry.ItemId
+        => entry.Id == discovery.Id && entry.ItemId == discovery.ItemId && discovery.Direct
             && (entry.JobId == site.JobId || entry.OtherJobId == site.JobId) && offer.Items.Contains(entry.ItemId)
-            && !discovery.Collectable && discovery.QuestId == 0 && discovery.Level <= level && discovery.Perception <= perception
+            && discovery.Level <= level && discovery.Perception <= perception
             && points.Any(p => p.PointId == offer.Point && p.BaseId == site.BaseId && p.TerritoryId == site.Territory
                 && p.ClassJobId == site.JobId && p.Mask == site.Mask && p.Timed == site.Timed && !p.Hidden && p.Level <= level
                 && (p.Tome == 0 || tomeRead?.Invoke(p.Tome) == true));

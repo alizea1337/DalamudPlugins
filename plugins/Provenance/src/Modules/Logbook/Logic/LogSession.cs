@@ -87,6 +87,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private readonly HashSet<(uint Territory, uint Group)> yieldedSites = [];
     private DateTimeOffset? finishSearchFrom;
     private readonly List<(LogEntry Entry, DateTimeOffset? Opens)> landEntries = [];
+    private readonly Dictionary<LogEntry, DiscoveryStop> landStops = [];
+    private readonly SortedSet<int> gatheredSections = [];
     private int nextAlternative;
     private DateTimeOffset checkAlternativesAt;
     /// <summary>As long as the gatherer leaves a node and the fisher a spot alone that was no use.</summary>
@@ -281,6 +283,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         NextWindow = null;
         windowEntry = null;
         landEntries.Clear();
+        landStops.Clear();
         nextAlternative = 0;
         checkAlternativesAt = default;
         ready.Clear();
@@ -342,7 +345,9 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
         if (worker is IGatheringLogWorker)
             landEntries.Add((entry, opportunity.OpensAt > now ? opportunity.OpensAt : null));
-        if (!WaitForWindow(entry, opportunity, now, runUntil)) ready.Enqueue(entry, RankOf(entry, opportunity, now));
+        if (WaitForWindow(entry, opportunity, now, runUntil)) return;
+        if (opportunity.Land is { } stop) landStops[entry] = stop;
+        ready.Enqueue(entry, RankOf(entry, opportunity, now));
     }
 
     // Take a short opening before the ordinary sections. Only set off early for a closed site with nothing else ready.
@@ -356,6 +361,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
                 return (EarlyTrip, 0, opens, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
             if (opportunity.ClosesAt is { } closes && closes <= now + ClosingSoon)
                 return (OpenNode, 0, closes, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+            // All reachable discoveries compete on one route. Sections are still reported by actual level.
+            if (opportunity.Land != null) return (0, 1, default, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
         }
         return (worker.InSections ? LogSection.Of(entry.Level) : 0, CantWait(opportunity, now) ? 0 : 1, default,
             stillDue.Contains(entry) ? -1 : opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
@@ -468,6 +475,21 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         return false;
     }
 
+    private LogEntry? NextDiscovery(Rank first)
+    {
+        if (landStops.Count < 2 || ready.Count < 2 || worker.SingleTarget || first.Section == EarlyTrip
+            || !landStops.ContainsKey(ready.Peek())) return null;
+        var choices = ready.UnorderedItems.Where(r => r.Priority.Section == first.Section && r.Priority.Window == first.Window
+            && landStops.ContainsKey(r.Element));
+        var shared = NodeChoice.SharedItems(choices.Where(r => landStops[r.Element].Point != 0)
+            .Select(r => (landStops[r.Element].Point, r.Element.ItemId)));
+        return choices.MinBy(r =>
+        {
+            var stop = landStops[r.Element];
+            return (stop.Priority, r.Priority.Cost, -shared.GetValueOrDefault(stop.Point, 1), r.Priority);
+        }).Element;
+    }
+
     private void Choose(DateTimeOffset now, DateTimeOffset? runUntil)
     {
         if (batcher != null) { ChooseBatch(batcher, now, runUntil); return; }
@@ -478,6 +500,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (early && NextWindow < first.Window && now < nextDeparture) { NothingToStart(now, runUntil); return; }
         if (!early && SectionDone(now, runUntil)) return;
         if (ComparingStops(now, out var preferred)) return;
+        preferred ??= NextDiscovery(first);
         if (preferred != null ? ready.Remove(preferred, out var entry, out var rank) : ready.TryDequeue(out entry, out rank))
         {
             consumed = true;
@@ -728,12 +751,23 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             && (ready.Count > 0 || NextWindow is { } next && !(next >= runUntil))) return false;
         if (begun > reported)
         {
-            var (from, to) = LogSection.Levels(reported = begun);
-            notes.Add(L($"Levels {from} to {to} are done for now."));
+            if (worker is IGatheringLogWorker)
+            {
+                foreach (var section in gatheredSections) ReportSection(section);
+                gatheredSections.Clear();
+            }
+            else ReportSection(begun);
+            reported = begun;
         }
         leftovers = sectionSale = selling && sales!.TryBegin(StillNeeded(), everything: true);
         if (leftovers) phase = Phase.Selling;
         return leftovers;
+    }
+
+    private void ReportSection(int section)
+    {
+        var (from, to) = LogSection.Levels(section);
+        notes.Add(L($"Levels {from} to {to} are done for now."));
     }
 
     /// <summary>
@@ -1034,6 +1068,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
 
     private void Credit(LogEntry entry)
     {
+        if (worker is IGatheringLogWorker)
+        {
+            var section = LogSection.Of(entry.Level);
+            if (section > reported && section <= begun) gatheredSections.Add(section);
+        }
         Added++;
         recorded.Add(entry);
         later.Remove(entry);
