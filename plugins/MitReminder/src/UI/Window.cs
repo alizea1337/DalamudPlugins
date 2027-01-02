@@ -165,6 +165,8 @@ internal sealed partial class Window : IDisposable
         playerJob = job;
         playerLevel = level;
         combat = inCombat;
+        if (serverCheck != null && (!Open || combat || pane != Pane.Group))
+            CancelServerCheck();
         raid.WatchTimeline = Open && saved != null && saved == raid.ProfileId && !editor.Dirty;
         if (!combat)
             follow = true;
@@ -414,32 +416,37 @@ internal sealed partial class Window : IDisposable
         Hint(status);
     }
 
+    private string ConnectionStatus => raid.ActStatus switch
+    {
+        ActState.Connected => "WebSocket connected",
+        ActState.Received => "Timing data received",
+        ActState.Delayed => "WebSocket delayed",
+        ActState.Connecting => "Connecting to WebSocket",
+        ActState.Retrying => "WebSocket retrying",
+        ActState.Unavailable => "WebSocket unavailable",
+        _ => "WebSocket off"
+    };
+
     private string CombatStatus()
     {
         if (raid.ProfileId == null)
             return "Reminders off · Confirm a role to follow the fight.";
         if (!raid.WatchTimeline)
             return "Open the confirmed group profile to follow the fight. Saving and importing are paused.";
-        string act = raid.ActStatus switch
-        {
-            ActState.Watching => " · Watching ACT log",
-            ActState.Delayed => " · ACT delayed",
-            ActState.Waiting => " · Waiting for ACT log",
-            ActState.Unavailable => " · ACT unavailable",
-            _ => ""
-        };
+        string act = raid.ActStatus == ActState.Off ? "" : " · " + ConnectionStatus;
         if (raid.Position is not { } position)
             return (raid.LastSignal == null ? "Waiting for a matching boss cast" :
                 $"Sync paused after {raid.LastSignal}. Waiting for another confirmed cast") + act;
         if (LivePosition == null)
             return "The phase origin in this profile differs from the fight. Following is paused.";
         var upcoming = editor.Upcoming(position, search, mine ? Slot : null);
-        string status = "Synced · " + raid.LastSignal + (raid.FromAct ? " (ACT)" : "");
+        string status = "Synced · " + raid.LastSignal + (raid.FromAct ? " (WebSocket)" : "");
         return (upcoming == null ? status : $"{status}   /   {upcoming.Name} in {Seconds(upcoming.Hit.AtMs - position.TimeMs)} s") + act;
     }
 
     public void Stop()
     {
+        CancelServerCheck();
         CancelPaste();
         overlay.Stop();
         raid.Skip();
@@ -450,6 +457,7 @@ internal sealed partial class Window : IDisposable
 
     public void Dispose()
     {
+        CancelServerCheck();
         import.Dispose();
         pastebin.Dispose();
     }

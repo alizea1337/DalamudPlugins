@@ -1,4 +1,5 @@
 using System;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.Game.WKS;
 using Provenance.Core.Logic.Crafting;
 
@@ -21,6 +22,26 @@ internal sealed unsafe class SteadyHandWatch : IFrameObserver
         => WKSManager.Instance() is var manager && manager != null && manager->IsLoaded && manager->TerritoryId == Services.ClientState.TerritoryType
             ? manager->State.CurrentMission.MissionUnitRowId
             : WKSManager.Instance() == null ? 0u : null;
+
+    /// <summary>The active mission's server deadline, shared by the duty and standalone Crafter.</summary>
+    internal static long? MissionEndTimestamp
+    {
+        get
+        {
+            if (!Services.Framework.IsInFrameworkUpdateThread || Mission is not > 0) return null;
+            var ui = UIState.Instance();
+            if (ui == null) return null;
+            var director = ui->MassivePcContentTodo.Director;
+            if (director == null) return null;
+            var sets = director->MassivePcContentTodos;
+            if (sets.Length < 2) return null;
+            var todos = sets[1];
+            var count = todos.LongCount;
+            if (count < 2 || count > 16) return null;
+            ref var timer = ref todos[1];
+            return timer.Enabled && timer.EndTimestamp > 0 ? timer.EndTimestamp : null;
+        }
+    }
 
     public void Observe()
     {

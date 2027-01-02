@@ -5,7 +5,8 @@ internal sealed record Hit(string Id, string Phase, int AtMs, string Name, strin
     uint[]? Variants = null, bool SyncEffect = false);
 
 // Reference data stays private to the plugin. Each group gets a fresh editable copy.
-internal sealed record EncounterData(string Fight, string Source, Phase[] Phases, Hit[] Hits, string[][]? BranchGroups = null)
+internal sealed record EncounterData(string Fight, string Source, Phase[] Phases, Hit[] Hits,
+    string[][]? BranchGroups = null, string TimelineVersion = "7.58h1 · 2")
 {
     private static readonly Dictionary<string, EncounterData> Catalogue =
         Encounter.All.ToDictionary(f => f.Code, f => DataFiles.Read<EncounterData>(f.Code));
@@ -71,7 +72,7 @@ internal sealed record EncounterData(string Fight, string Source, Phase[] Phases
 
         return new Plan("MitReminder", 1, Fight, Fight + " · Group plan",
             events.Concat(markers).OrderBy(e => int.Parse(e.Phase.AsSpan(1))).ThenBy(e => e.AtMs).ToList(),
-            [], [], "7.58h1 · 2", Phases.ToDictionary(p => p.Id, p => p.Origin));
+            [], [], TimelineVersion, Phases.ToDictionary(p => p.Id, p => p.Origin));
     }
 
     // Keep distinct paired casts (DSR). A second actor casting the same named action (M10S)

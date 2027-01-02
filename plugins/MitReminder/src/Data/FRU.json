@@ -1,5 +1,6 @@
 {
   "fight": "FRU",
+  "timelineVersion": "7.58h1 · 3",
   "source": "https://github.com/OverlayPlugin/cactbot/blob/3b179f895b994fdd7c40fb3643b0b7dd1778b68d/ui/raidboss/data/07-dt/ultimate/futures_rewritten.txt",
   "phases": [
     {
@@ -15,9 +16,12 @@
         {"id":"p1-9cd6-1-cast","name":"Turn of the Heavens","atMs":57200,"actionId":40150,"dataId":17820,"durationMs":7000,"sourceLine":32,"evidence":"trigger+cast","variant":"p1-32"},
         {"id":"p1-9cd7-1-cast","name":"Turn of the Heavens","atMs":57200,"actionId":40151,"dataId":17820,"durationMs":7000,"sourceLine":32,"evidence":"trigger+cast","variant":"p1-32"},
         {"id":"p1-9cea-1-cast","name":"Burnished Glory","atMs":81700,"actionId":40170,"dataId":17819,"durationMs":5000,"sourceLine":41,"evidence":"trigger+cast"},
-        {"id":"p1-9ce8-2-cast","name":"Powder Mark Trail","atMs":124900,"actionId":40168,"dataId":17819,"durationMs":5000,"sourceLine":53,"evidence":"trigger+cast"},
-        {"id":"p1-9cc1-1-cast","name":"Burnt Strike","atMs":134800,"actionId":40129,"dataId":17819,"durationMs":6500,"sourceLine":55,"evidence":"trigger+cast","variant":"p1-55"},
-        {"id":"p1-9cc5-1-cast","name":"Burnt Strike","atMs":134800,"actionId":40133,"dataId":17819,"durationMs":6500,"sourceLine":55,"evidence":"trigger+cast","variant":"p1-55"}
+        {"id":"p1-9cc9-1-cast","name":"Fall of Faith","atMs":93300,"actionId":40137,"dataId":17819,"durationMs":9000,"sourceLine":42,"evidence":"recorded","variant":"p1-42"},
+        {"id":"p1-9ccc-1-cast","name":"Fall of Faith","atMs":93300,"actionId":40140,"dataId":17819,"durationMs":9000,"sourceLine":42,"evidence":"recorded","variant":"p1-42"},
+        {"id":"p1-9cea-2-cast","name":"Burnished Glory","atMs":117100,"actionId":40170,"dataId":17819,"durationMs":5000,"sourceLine":51,"evidence":"recorded"},
+        {"id":"p1-9ce8-2-cast","name":"Powder Mark Trail","atMs":125700,"actionId":40168,"dataId":17819,"durationMs":5000,"sourceLine":53,"evidence":"trigger+cast"},
+        {"id":"p1-9cc1-1-cast","name":"Burnt Strike","atMs":135800,"actionId":40129,"dataId":17819,"durationMs":6500,"sourceLine":55,"evidence":"trigger+cast","variant":"p1-55"},
+        {"id":"p1-9cc5-1-cast","name":"Burnt Strike","atMs":135800,"actionId":40133,"dataId":17819,"durationMs":6500,"sourceLine":55,"evidence":"trigger+cast","variant":"p1-55"}
       ]
     },
     {
@@ -100,12 +104,22 @@
   ],
   "hits": [
     {"id":"p1-9cd1-1","phase":"P1","atMs":14600,"name":"Cyclonic Break","kind":"spread","damageType":"physical","area":"aoe","actionId":40145,"dataId":9020,"sourceLine":12,"uncertain":true},
+    {"id":"p1-9cd3-1","phase":"P1","atMs":16700,"name":"Sinsmoke / Sinsmite","kind":"other","damageType":"magical","area":"aoe","actionId":40147,"dataId":9020,"sourceLine":14,"uncertain":true,"variants":[40149]},
     {"id":"p1-9ce8-1","phase":"P1","atMs":24500,"name":"Powder Mark Trail","kind":"tankbuster","damageType":"magical","area":"single","actionId":40168,"dataId":17819,"sourceLine":17},
     {"id":"p1-9ce9-1","phase":"P1","atMs":40600,"name":"Burn Mark","kind":"spread","damageType":"magical","area":"aoe","actionId":40169,"dataId":9020,"sourceLine":22,"uncertain":true},
+    {"id":"p1-9cdf-1","phase":"P1","atMs":50400,"name":"Utopian Sky · Light parties / spread","kind":"other","damageType":"magical","area":"aoe","actionId":40159,"dataId":9020,"sourceLine":24,"uncertain":true,"variants":[40160]},
+    {"id":"p1-9cd1-2","phase":"P1","atMs":56700,"name":"Cyclonic Break","kind":"spread","damageType":"physical","area":"aoe","actionId":40145,"dataId":9020,"sourceLine":27,"uncertain":true},
+    {"id":"p1-9cd3-2","phase":"P1","atMs":58800,"name":"Sinsmoke / Sinsmite","kind":"other","damageType":"magical","area":"aoe","actionId":40147,"dataId":9020,"sourceLine":29,"uncertain":true,"variants":[40149]},
     {"id":"p1-9ce7-1","phase":"P1","atMs":79200,"name":"Sinsmoke","kind":"stack","damageType":"magical","area":"aoe","actionId":40167,"dataId":9020,"sourceLine":38,"uncertain":true},
     {"id":"p1-9cea-1","phase":"P1","atMs":86700,"name":"Burnished Glory","kind":"raidwide","damageType":"magical","area":"aoe","actionId":40170,"dataId":17819,"sourceLine":41},
-    {"id":"p1-9ce8-2","phase":"P1","atMs":129900,"name":"Powder Mark Trail","kind":"tankbuster","damageType":"magical","area":"single","actionId":40168,"dataId":17819,"sourceLine":53},
-    {"id":"p1-9cbd-1","phase":"P1","atMs":145100,"name":"Explosion","kind":"stack","damageType":"magical","area":"aoe","actionId":40125,"dataId":9020,"sourceLine":58,"uncertain":true},
+    {"id":"p1-9cce-1","phase":"P1","atMs":106300,"name":"Fall of Faith 1","kind":"other","damageType":"magical","area":"unknown","actionId":40142,"dataId":9020,"sourceLine":45,"uncertain":true,"variants":[40156]},
+    {"id":"p1-9cce-2","phase":"P1","atMs":109400,"name":"Fall of Faith 2","kind":"other","damageType":"magical","area":"unknown","actionId":40142,"dataId":9020,"sourceLine":47,"uncertain":true,"variants":[40156]},
+    {"id":"p1-9cce-3","phase":"P1","atMs":111900,"name":"Fall of Faith 3","kind":"other","damageType":"magical","area":"unknown","actionId":40142,"dataId":9020,"sourceLine":49,"uncertain":true,"variants":[40156]},
+    {"id":"p1-9cce-4","phase":"P1","atMs":114400,"name":"Fall of Faith 4","kind":"other","damageType":"magical","area":"unknown","actionId":40142,"dataId":9020,"sourceLine":50,"uncertain":true,"variants":[40156]},
+    {"id":"p1-9cea-2","phase":"P1","atMs":122100,"name":"Burnished Glory","kind":"raidwide","damageType":"magical","area":"aoe","actionId":40170,"dataId":17819,"sourceLine":51},
+    {"id":"p1-9ce8-2","phase":"P1","atMs":130600,"name":"Powder Mark Trail","kind":"tankbuster","damageType":"magical","area":"single","actionId":40168,"dataId":17819,"sourceLine":53},
+    {"id":"p1-9cbd-1","phase":"P1","atMs":146300,"name":"Explosion","kind":"stack","damageType":"magical","area":"aoe","actionId":40125,"dataId":9020,"sourceLine":58,"uncertain":true,"variants":[40122,40123,40124,40126,40127,40131,40135]},
+    {"id":"p1-9ce9-2","phase":"P1","atMs":146700,"name":"Burn Mark","kind":"spread","damageType":"magical","area":"aoe","actionId":40169,"dataId":9020,"sourceLine":22,"uncertain":true},
     {"id":"p2-9cff-1","phase":"P2","atMs":15300,"name":"Quadruple Slap","kind":"tankbuster","damageType":"physical","area":"single","actionId":40191,"dataId":17823,"sourceLine":69},
     {"id":"p2-9d00-1","phase":"P2","atMs":19400,"name":"Quadruple Slap","kind":"tankbuster","damageType":"physical","area":"single","actionId":40192,"dataId":17823,"sourceLine":70},
     {"id":"p2-9d05-1","phase":"P2","atMs":35900,"name":"Diamond Dust","kind":"raidwide","damageType":"magical","area":"aoe","actionId":40197,"dataId":17823,"sourceLine":73},

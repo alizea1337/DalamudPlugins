@@ -616,6 +616,9 @@ public sealed class CraftingSettings
     /// action brought forward). Settings files from before have it on.
     /// </summary>
     public bool ReactToConditions { get; set; } = true;
+    /// <summary>Allow chance actions on supported expert recipes when adapting and the planned rotation falls short.</summary>
+    public bool AllowExpertRisk { get; set; } = true;
+    internal bool ExpertRiskEnabled => ReactToConditions && AllowExpertRisk;
     /// <summary>
     /// Use the game's Quick Synthesis for crafts that want no quality when the crafter is far above the recipe
     /// (<see cref="Core.Logic.Crafting.QuickSynthesis"/>). Off until the player turns it on.

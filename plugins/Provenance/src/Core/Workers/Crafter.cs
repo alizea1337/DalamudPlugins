@@ -22,6 +22,7 @@ using Provenance.Core.Logic.Estimating;
 using Provenance.Core.Logic.Inventory;
 using EventFramework = FFXIVClientStructs.FFXIV.Client.Game.Event.EventFramework;
 using Step = Provenance.Core.Logic.Crafting.CraftStep;
+using static Provenance.Core.Logic.Crafting.CraftEffects;
 using static Provenance.Core.Logic.Text.Loc;
 
 namespace Provenance.Core.Workers;
@@ -42,7 +43,10 @@ namespace Provenance.Core.Workers;
 /// <param name="UseLiveCharges">A standalone Cosmic batch follows duty actions replenished when a mission reaches a score target.</param>
 internal sealed record CraftJob(RecipeInfo Recipe, int Crafts, bool Hq, int? Quality = null, bool Cosmic = false, int SteadyHand = 0, bool UseConsumables = true,
     bool LiveRecipe = false, int MaterialMiracle = 0, bool ShareSteadyHand = false, bool UseLiveCharges = false,
-    bool RequireHq = false);
+    bool RequireHq = false)
+{
+    public int? TargetQuality => CraftGoal.Target(Recipe, Hq, Quality);
+}
 
 /// <summary>
 /// Crafts a queue of recipes, one synthesis at a time: right job and gearset, repair, food and
@@ -50,7 +54,7 @@ internal sealed record CraftJob(RecipeInfo Recipe, int Crafts, bool Hq, int? Qua
 /// action. Ticked every frame on the framework thread. Pause and stop always land between crafts,
 /// so no materials are lost.
 /// </summary>
-internal sealed unsafe class Crafter
+internal sealed unsafe partial class Crafter
 {
     private const uint BasicSynthesis = 100001;
 
@@ -154,13 +158,11 @@ internal sealed unsafe class Crafter
     /// <summary>The quality and step number the Synthesis window showed last.</summary>
     private int seenQuality = -1, seenStep = -1;
     /// <summary>A rotation that falls short of HQ, waiting for its HQ chance before the run log says so.</summary>
-    private (RaphaelRequest Request, RaphaelSolution Solution, string Text, string Hint, bool React, DateTime Since)? qualityNote;
+    private (RaphaelRequest Request, RaphaelSolution Solution, string Text, string Hint, bool React, bool EnhancedGood, DateTime Since)? qualityNote;
     /// <summary>The HQ ingredients the rotation in use was worked out for (null: not an HQ craft).</summary>
     private IReadOnlyList<int>? macroHq;
     private int actionIndex;
     private int stepIndexBefore = -1;
-    private bool actionPending;
-    private bool awaitingSteadyHand;
     /// <summary>Fresh solves the Steady Hand check before Synthesize asked for this craft (<see cref="SteadyHandOpening"/>).</summary>
     private int openingResolves;
     /// <summary>The rotation in hand was worked out with no Steady Hand charges, as that check's last resort.</summary>
@@ -200,9 +202,6 @@ internal sealed unsafe class Crafter
     /// item. Any other action the game refuses is skipped, and Basic Synthesis finishes whatever progress is left.
     /// </summary>
     private static readonly HashSet<uint> Essential = new() { 4574, 4631, 4639, 100003, 100467, 100475, StellarSteadyHand };
-
-    /// <summary>Raphael's ids of the specialist actions (Heart and Soul, Quick Innovation).</summary>
-    private static readonly HashSet<uint> SpecialistActions = new() { 100419, 100459 };
 
     /// <summary>A rotation can use both specialist actions, one Crafter's Delineation each: specialist rotations only with this many in the bags.</summary>
     private const int DelineationsPerCraft = 2;
@@ -270,25 +269,28 @@ internal sealed unsafe class Crafter
     public int ActionNumber => Math.Min(actionIndex, Steps.Count);
     public int ActionCount => Steps.Count;
     /// <summary>The rotation ready for the next synthesis, including while its button is waiting to be pressed.</summary>
-    public int PlannedActionCount => macro.Count;
+    public int PlannedActionCount => expertPlan != null && planned?.Sim is { } sim
+        ? ExpertStrategy.EstimatedActions(sim) : macro.Count;
 
     /// <summary>Time available for the current synthesis, sampled on the framework thread.</summary>
     public Func<double?>? MissionSecondsLeft { get; init; }
 
-    private int RemainingActions()
+    private int RemainingActions(int? reserve = null)
     {
-        if (MissionSecondsLeft?.Invoke() is not { } seconds) return int.MaxValue;
         var timings = core.Config.Timings;
-        return Replanning.ActionBudget(seconds, timings.SecondsPerAction, Current!.Crafts - doneThisJob - 1,
-            PlannedActionCount, timings.SecondsBetweenCrafts);
+        var job = Current!;
+        // A missing mission clock is never permission to start or continue a longer expert attempt.
+        var needsClock = job.Cosmic && (reserve != null || expertPlan != null);
+        return Replanning.ActionBudget(MissionSecondsLeft?.Invoke(), timings.SecondsPerAction, job.Crafts - doneThisJob - 1,
+            reserve ?? PlannedActionCount, timings.SecondsBetweenCrafts, needsClock);
     }
     /// <summary>The actions of the craft under way, or the rotation between crafts.</summary>
     private List<uint> Steps => MidCraft ? rotation : macro;
     public IReadOnlyList<CraftJob> Upcoming => pending.ToList();
     /// <summary>The last rotation worked out: recipe, stats, HQ ingredients, steps and the quality it reaches (bug report).</summary>
     public string LastSolve { get; private set; } = "";
-    /// <summary>The quality the rotation in use ends at (-1: unknown), so a Cosmic mission can note what it scored with.</summary>
-    public int LastQuality { get; private set; } = -1;
+    /// <summary>The rotation’s planned quality before any condition reactions or Material Miracle (-1 if unknown).</summary>
+    public int LastPlannedQuality { get; private set; } = -1;
 
     /// <summary>Stellar Steady Hand used since <see cref="Begin"/>: a mission lends its uses for all its crafts together.</summary>
     public int SteadyHandUsed { get; private set; }
@@ -298,8 +300,7 @@ internal sealed unsafe class Crafter
 
     private const uint StellarSteadyHand = CosmicCraftActions.SteadyHandId;
     private const uint MaterialMiracle = CosmicCraftActions.MiracleId;
-    private const uint MaterialMiracleStatus = 4220;
-    private const uint SteadyHandStatus = 4839;
+    internal const uint MaterialMiracleStatus = 4220;
     /// <summary>Material Miracle was used this craft, or isn't wanted (decided before its first step).</summary>
     private bool miracleDecided;
     private DateTime miracleWaitUntil;
@@ -375,6 +376,7 @@ internal sealed unsafe class Crafter
         if (!betweenWindows) runHq.Clear();
         EndResultWatch();
         pending.AddRange(jobs.Where(j => j.Crafts > 0));
+        floors = CheckList(pending);
         CraftsTotal = pending.Sum(j => j.Crafts);
         CraftsDone = 0;
         Current = null;
@@ -391,8 +393,9 @@ internal sealed unsafe class Crafter
         SummariseReplans();
         DropReplanner("a new crafting list");
         watch = null;
+        expertPlan = null;
         qualityNote = null;
-        LastQuality = -1;
+        LastPlannedQuality = -1;
         SteadyHandUsed = 0;
         MiracleUsed = 0;
         ForgetOpening();
@@ -639,6 +642,7 @@ internal sealed unsafe class Crafter
                 else EndOfQueue();
                 return;
             }
+            if (!QueueReady()) return;
             // While deferring, take the first recipe that can be crafted now; otherwise strictly in order.
             var next = availability.ReadyRecipesOnly ? pending.FirstOrDefault(ReadyToCraft) : pending[0];
             if (next == null)
@@ -1016,7 +1020,7 @@ internal sealed unsafe class Crafter
             macroStats = stats;
             var request = new RaphaelRequest(r.RecipeId, GameState.JobLevel(r.Job.ClassJobId()), stats[0], stats[1], stats[2],
                 manipulation, specialist,
-                Current.Quality ?? (Current.Hq ? null : 0), hqIn, PlansWithout(Current) ? 0 : SteadyHandFor(Current),
+                Current.TargetQuality, hqIn, PlansWithout(Current) ? 0 : SteadyHandFor(Current),
                 Live: Current.LiveRecipe ? live : null);
             Status = L("Working out the rotation");
             DebugLog.Write("crafter", $"solve recipe {r.RecipeId} ({core.Plans.Catalog!.ItemName(r.ItemId)}), level {request.Level}, stats {request.Craftsmanship}/{request.Control}/{request.Cp}, "
@@ -1047,7 +1051,7 @@ internal sealed unsafe class Crafter
                 return;
             }
             // No quality wanted: Basic Synthesis finishes the item just the same.
-            if ((Current.Quality ?? (Current.Hq ? -1 : 0)) == 0)
+            if (Current.TargetQuality == 0)
             {
                 log(L($"{why} Finishing {core.Plans.Catalog!.ItemName(r.ItemId)} with Basic Synthesis instead."), true);
                 macro = new List<uint> { BasicSynthesis };
@@ -1060,6 +1064,7 @@ internal sealed unsafe class Crafter
             return;
         }
         var solution = task.Result;
+        if (!PlanReady(r, solution)) return;
         // A part a later recipe takes in its equipment slot, and the parts made for it, get no quality: the game's picker is
         // given only NQ pieces or HQ ones this run crafted (anything else waits for the player), and far above the recipe the
         // fastest rotation's Delicate Synthesis fills the quality (2026-12-20 report). Nor does it react to conditions (WatchStep); a re-plan after a refusal is swapped too.
@@ -1077,7 +1082,7 @@ internal sealed unsafe class Crafter
         plannedFor = solvingFor;
         // Prepare the live solver while the recipe opens and the ingredients go in.
         WarmReplanner();
-        LastQuality = solution.FinalQuality;
+        LastPlannedQuality = solution.FinalQuality;
         DebugLog.Write("crafter", $"rotation {macro.Count} steps, quality {solution.FinalQuality} of {solution.MaxQuality}: {string.Join(" ", macro)}");
         var name = core.Plans.Catalog!.ItemName(r.ItemId);
         if (solvingFor is { } asked)
@@ -1097,7 +1102,7 @@ internal sealed unsafe class Crafter
             if (Current.RequireHq)
                 log(L($"{head}. HQ is uncertain. An NQ result will stop this order. {hint}"), true);
             else if (solvingFor is { } asked2 && solution.Simulable && CraftActions.NormalConditions(r.RecipeId))
-                qualityNote = (asked2, solution, head, hint, core.Config.Crafting.ReactToConditions, DateTime.UtcNow);
+                qualityNote = (asked2, solution, head, hint, core.Config.Crafting.ReactToConditions, CraftActions.EnhancedGood(), DateTime.UtcNow);
             else log(L($"{head}, so it comes out HQ only sometimes. {hint}"), true);
         }
         Go(Step.OpenRecipe);
@@ -1504,8 +1509,7 @@ internal sealed unsafe class Crafter
                 t.SecondsBetweenCrafts = Math.Clamp(Timings.Blend(t.SecondsBetweenCrafts, (synthStarted - lastCraftEnded).TotalSeconds), 1, 20);
             }
             actionIndex = 0;
-            actionPending = false;
-            awaitingSteadyHand = false;
+            actionGate = new CraftActionGate(result);
             fallback = false;
             stall.Reset();
             stepIndexBefore = -1;
@@ -1583,6 +1587,7 @@ internal sealed unsafe class Crafter
                         CheckIngredientPlan(recipeGear == null ? null : HqIngredients(job), selectionChanged: true);
                         return;
                     }
+                    if (!PrepareQuality(job)) return;
                     var before = QualifiedCount(job);
                     if (job.RequireHq && before == null)
                     {
@@ -1767,87 +1772,32 @@ internal sealed unsafe class Crafter
     private void Acting()
     {
         var synth = Addon("Synthesis");
-        if (synth == null || !synth->IsVisible || result is { Outcome: not CraftOutcome.Unknown })
-        {
-            // The craft ended while a re-plan was out: its answer isn't wanted any more.
-            if (replanning is { } gone)
-            {
-                raphael.Server.GiveUp(gone.Id);
-                EndReplan("dropped (craft ended)");
-            }
-            Go(Step.WaitResult);
-            return;
-        }
-        if (synth->AtkValuesCount > 15)
-        {
-            seenQuality = synth->AtkValues[9].Int;
-            seenStep = synth->AtkValues[15].Int;
-        }
-        if (Services.Condition[ConditionFlag.ExecutingCraftingAction] || !GenericHelpers.IsAddonReady(synth)) { Wait(0.1); return; }
-        if (result?.MatchesRecipe(ActiveRecipe()) != true) { Fail(L("Couldn't confirm the active recipe before using a crafting action."), reviewResult: true); return; }
-
-        var stepIndex = synth->AtkValuesCount > 15 ? synth->AtkValues[15].Int : -1;
-        if (actionPending)
-        {
-            // Basic Synthesis always moves the step; some of a rotation's own actions don't.
-            var sentFallback = fallback;
-            if (awaitingSteadyHand)
-            {
-                var active = HasStatus(SteadyHandStatus);
-                var confirmed = CosmicCraftActions.ConfirmSteadyHand(stepIndexBefore, stepIndex, active, DateTime.UtcNow >= deadline);
-                if (confirmed == SteadyHandConfirmation.Wait) { Wait(0.1); return; }
-                awaitingSteadyHand = false;
-                if (confirmed == SteadyHandConfirmation.Applied)
-                {
-                    SteadyHandUsed++;
-                    core.SteadyHand.Balance.Spent();
-                }
-                else FinishWithoutSteadyHand();
-            }
-            else
-            {
-                var check = Replanning.AfterAction(stepIndexBefore, stepIndex, DateTime.UtcNow >= deadline);
-                if (check == ReplanValidity.Unreadable) { Wait(0.1); return; }
-                if (check == ReplanValidity.StepChanged && watch is { Active: true })
-                {
-                    Fail(L("The synthesis step changed while planning. Finish this craft manually."), reviewResult: true);
-                    return;
-                }
-            }
-            actionPending = false; // applied, or timed out and we move on
-            if (stall.Settled(DateTime.UtcNow, stepIndexBefore, stepIndex, sentFallback)) { FailStalled(); return; }
-            deadline = default; // the next action gets its own grace for a refusal, not what is left of this one's
-        }
-        // Sitting down at the start of a craft, and every action's animation, lock actions for a moment; one sent then is
-        // refused. Wait the lock out (the game keeps it), and give the very first action a second after the window opens.
-        var openingAction = actionIndex == 0 && !fallback && rotation.Count > 0;
-        if (openingAction)
-        {
-            var (firstType, firstId) = CraftActions.For(rotation[0], Current!.Recipe.Job.ClassJobId());
-            firstAction.Look(DateTime.UtcNow - synthStarted, ActionManager.Instance()->AnimationLock, GameState.CanUse(firstType, firstId));
-        }
-        if (ActionManager.Instance()->AnimationLock > 0 || actionIndex == 0 && !fallback && DateTime.UtcNow - synthStarted < TimeSpan.FromSeconds(1))
+        if (!ReadyForCraftAction(synth, out var stepIndex, out var openingAction)) return;
+        // Sitting down at the start of synthesis can delay the first accepted move.
+        if (actionIndex == 0 && !fallback && DateTime.UtcNow - synthStarted < TimeSpan.FromSeconds(1))
         {
             Wait(0.1);
             return;
         }
-        if (Current!.LiveRecipe && !windowChecked)
+        if (!windowChecked && (Current!.LiveRecipe || ProtectQuality))
         {
+            if (!CheckSynthesisWindow(synth)) return;
             windowChecked = true;
-            CheckSynthesisWindow(synth);
         }
 
+        if (expertPlan != null && (!RiskEnabled || watch is not { Active: true })) { HandOverQuality(); return; }
         // Material Miracle before the first step, when the rotation doesn't reach full quality.
         if (actionIndex == 0 && !fallback && !miracleDecided && !TryMiracle()) return;
 
         // Read this step before deciding whether to replace the rest of the rotation.
         if (replanning != null && !ReplanArrived(synth)) return;
-        if (watch is { Active: true } && !fallback && actionIndex < rotation.Count && watchedAt != actionIndex && !WatchStep(synth)) return;
+        if (watch is { Active: true } && (ProtectQuality || !fallback && actionIndex < rotation.Count)
+            && watchedAt != actionIndex && !WatchStep(synth)) return;
 
         // Action readiness can take several seconds after WatchStep. Never act on a different step.
         if (watch is { Active: true } && watchedAt == actionIndex && watchedStep >= 0)
         {
-            var check = Replanning.GuardStep(watchedStep, stepIndex, UnreadFor(stepIndex, watchedStep));
+            var check = Replanning.CheckStepNumber(watchedStep, stepIndex, UnreadFor(stepIndex, watchedStep));
             if (check == ReplanValidity.Unreadable) { Wait(0.05); return; }
             if (check == ReplanValidity.StepChanged)
             {
@@ -1856,6 +1806,7 @@ internal sealed unsafe class Crafter
             }
         }
 
+        if (ProtectQuality && !GuardAction(synth)) return;
         var job = Current!.Recipe.Job.ClassJobId();
         uint raphaelId;
         if (!fallback && actionIndex < rotation.Count) raphaelId = rotation[actionIndex];
@@ -1871,12 +1822,13 @@ internal sealed unsafe class Crafter
             fallback = true;
             StopWatching("the rotation ended before the item was finished");
             // Finished another way than planned: the quality it ends at isn't known.
-            LastQuality = -1;
+            LastPlannedQuality = -1;
             raphaelId = BasicSynthesis;
         }
 
-        if (Current.Cosmic && !fallback && !CosmicCraftActions.CanUseAtCurrentStep(raphaelId, HasStatus(SteadyHandStatus)))
+        if (Current.Cosmic && expertPlan == null && !fallback && !CosmicCraftActions.CanUseAtCurrentStep(raphaelId, HasStatus(SteadyHandStatus)))
         {
+            if (ProtectQuality) { HandOverQuality(); return; }
             FinishWithoutSteadyHand();
             return;
         }
@@ -1888,8 +1840,9 @@ internal sealed unsafe class Crafter
             // The first action gets a little longer: the craft can take a moment to accept actions.
             if (deadline == default) deadline = DateTime.UtcNow.AddSeconds(actionIndex == 0 ? 4 : 2);
             if (DateTime.UtcNow < deadline) { Wait(0.1); return; }
+            if (expertPlan != null) { HandOverQuality(); return; }
             var why = $"the game says {GameState.ActionStatus(type, id)}, step {actionIndex + 1} of {rotation.Count}";
-            if (SpecialistActions.Contains(raphaelId) && !specialistRefused)
+            if (UsesDelineation(raphaelId) && !specialistRefused)
             {
                 specialistRefused = true;
                 log(L("Specialist actions are left out of the rotations from now on (one was refused)."), true);
@@ -1905,10 +1858,11 @@ internal sealed unsafe class Crafter
             if (!fallback && RefusalReplan(raphaelId, synth, out ruledOut))
             {
                 log(L($"Couldn't use {CurrentAction} ({why}); going on without it."), true);
-                LastQuality = -1;
+                LastPlannedQuality = -1;
                 deadline = default;
                 return;
             }
+            if (ProtectQuality) { HandOverQuality(); return; }
             // A prediction that already went on without the refused action (no time left to ask Raphael) stays in use for a rotation that
             // goes on without it; the watch keeps reacting to the steps after it.
             if (!ruledOut || Essential.Contains(raphaelId)) StopWatching($"the game refused {CurrentAction}");
@@ -1920,7 +1874,7 @@ internal sealed unsafe class Crafter
             if (!fallback && !Essential.Contains(raphaelId))
             {
                 log(L($"Couldn't use {CurrentAction} ({why}); going on without it."), true);
-                LastQuality = -1;
+                LastPlannedQuality = -1;
                 actionIndex++;
                 deadline = default;
                 return;
@@ -1930,25 +1884,25 @@ internal sealed unsafe class Crafter
             if (fallback && stall.NotTaken(DateTime.UtcNow, stepIndex)) { FailStalled(); return; }
             if (!again) log(L($"Couldn't use {CurrentAction} ({why}); finishing with Basic Synthesis."), true);
             fallback = true;
-            LastQuality = -1;
+            LastPlannedQuality = -1;
             deadline = default;
             return;
         }
-        deadline = DateTime.UtcNow.AddSeconds(6);
+        // Even with reactions off, use the actual condition to verify CP and duration on a buff refresh.
+        if (SynthesisStep.Read(synth) != stepIndex || actionGate is not { } gate) { UnconfirmedAction(); return; }
+        var actual = (CraftCondition)synth->AtkValues[12].Int;
+        if (!gate.Begin(raphaelId, DateTime.UtcNow, Signal(raphaelId), actual)) { UnconfirmedAction(); return; }
         stepIndexBefore = stepIndex;
-        // Capture the condition before sending the action, while this is still the step shown in the window.
-        var conditionCode = synth->AtkValuesCount > 12 ? synth->AtkValues[12].Int : -1;
-        var observedCondition = (uint)conditionCode <= (int)CraftCondition.Robust ? ((CraftCondition)conditionCode).ToString() : "unknown";
-        actionPending = GameState.Use(type, id);
-        DebugLog.Write("crafter", $"step {actionIndex + 1}/{rotation.Count} {CurrentAction} ({id}){(fallback ? " fallback" : "")}: {(actionPending ? "sent" : "not sent")}; window step {stepIndex}, condition {observedCondition}"
-            + (openingAction && actionPending ? "; first action " + firstAction.Sent(DateTime.UtcNow - synthStarted) : ""));
-        if (raphaelId == StellarSteadyHand && !actionPending) FinishWithoutSteadyHand();
-        if (!actionPending && stall.NotTaken(DateTime.UtcNow, stepIndex)) { FailStalled(); return; }
-        if (actionPending) actionsUsed++;
-        awaitingSteadyHand = actionPending && raphaelId == StellarSteadyHand;
-        if (actionPending && !fallback)
+        // Even a false return may be followed by a late update. Never submit twice on the same evidence.
+        var sent = GameState.Use(type, id);
+        if (!sent) gate.Rejected();
+        DebugLog.Write("crafter", $"step {actionIndex + 1}/{rotation.Count} {CurrentAction} ({id}){(fallback ? " fallback" : "")}: {(sent ? "sent" : "rejected, waiting for result")}; window step {stepIndex}, condition {actual}"
+            + (openingAction && sent ? "; first action " + firstAction.Sent(DateTime.UtcNow - synthStarted) : ""));
+        if (!sent) { Wait(0.1); return; }
+        actionsUsed++;
+        if (!fallback)
         {
-            if (watch is { Active: true }) watch.Used(raphaelId, stepCondition);
+            if (watch is { Active: true }) watch.Used(raphaelId, stepCondition, allowRisk: expertPlan != null);
             actionIndex++;
         }
         Wait(0.25);
@@ -1958,10 +1912,11 @@ internal sealed unsafe class Crafter
 
     private void FinishWithoutSteadyHand()
     {
+        if (ProtectQuality) { HandOverQuality(); return; }
         log(L($"{CraftActions.Name(StellarSteadyHand)} is not active. Finishing with Basic Synthesis."), true);
         fallback = true;
         solveAgainAfterCraft = true;
-        LastQuality = -1;
+        LastPlannedQuality = -1;
     }
 
     private void WaitResult()
@@ -2006,6 +1961,9 @@ internal sealed unsafe class Crafter
         var name = core.Plans.Catalog!.ItemName(Current!.Recipe.ItemId);
         log(L($"Crafted {name} ({doneThisJob} of {Current.Crafts})."), false);
         var latestQuality = seenStep > stepIndexBefore ? seenQuality : -1;
+        // Cosmic history compares the next unassisted plan with this one. Keep the
+        // achieved quality for the report below, including any Material Miracle gains.
+        expertPlan = null;
         DebugLog.Write("crafter", $"quality evidence: recipe {Current.Recipe.RecipeId}, planned {rotationQuality}, "
             + $"solver quality target {planned?.MaxQuality ?? -1}, last observed {seenQuality} at step {seenStep}, confirmed final {latestQuality}");
         if (watch is { } w)
@@ -2021,7 +1979,7 @@ internal sealed unsafe class Crafter
         }
         SummariseReplans();
         if (Current.Cosmic && (macro.Contains(StellarSteadyHand) || Current.UseLiveCharges && Current.SteadyHand > 0)) macro.Clear();
-        DebugLog.Write("crafter", $"crafted {name} ({doneThisJob} of {Current.Crafts}), {actionsUsed} actions, rotation quality {LastQuality}, Steady Hand used {SteadyHandUsed}");
+        DebugLog.Write("crafter", $"crafted {name} ({doneThisJob} of {Current.Crafts}), {actionsUsed} actions, rotation quality {LastPlannedQuality}, Steady Hand used {SteadyHandUsed}");
         Crafted?.Invoke(Current.Recipe);
         if (solveAgainAfterCraft)
         {
@@ -2032,7 +1990,7 @@ internal sealed unsafe class Crafter
         }
         // The delineations ran low: the next craft's rotation leaves the specialist actions out.
         // (A re-plan may have put them in this craft's rotation too: the next one is worked out again then, without them.)
-        if ((macro.Any(SpecialistActions.Contains) || rotation.Any(SpecialistActions.Contains)) && GameState.Delineations < DelineationsPerCraft) macro.Clear();
+        if ((macro.Any(UsesDelineation) || rotation.Any(UsesDelineation)) && GameState.Delineations < DelineationsPerCraft) macro.Clear();
         if (Handoff == CraftHandoff.Pause) { Pause(); return; }
         Wait(0.6);
         Go(Step.AfterCraft, keepWait: true);
@@ -2070,29 +2028,29 @@ internal sealed unsafe class Crafter
     // ------------------------------------------------------------------ reacting to crafting conditions
 
     // Crafting buffs by status id (as Artisan reads them, RawInformation/Character/Buffs.cs).
-    private const uint InnerQuietStatus = 251, WasteNotStatus = 252, GreatStridesStatus = 254, WasteNot2Status = 257, ManipulationStatus = 1164,
-        InnovationStatus = 2189, MuscleMemoryStatus = 2191, VenerationStatus = 2226, HeartAndSoulStatus = 2665, TrainedPerfectionStatus = 3813;
+    private const uint InnerQuietStatus = 251, ExpedienceStatus = 3812;
 
     /// <summary>
     /// Starts following the live craft once the simulator reproduces Raphael's starting rotation.
     /// </summary>
     private CraftWatch? StartWatch(out string why)
     {
-        if (!Reacting(out why)) return null;
+        if (!Reacting(out why, permitPassive: true)) return null;
         var solution = planned!;
         var job = Current!;
-        return CraftWatch.For(solution.Sim!, solution.InitialQuality, solution.MaxQuality, macro, solution.FinalQuality, out why,
-            CraftActions.ConditionMask(job.Recipe.RecipeId), expert: job.Cosmic, enhancedGood: CraftActions.EnhancedGood());
+        var settings = solution.Sim! with { RequiredGain = CraftGoal.RequiredGain(job.Recipe, solution.InitialQuality) };
+        return CraftWatch.For(settings, solution.InitialQuality, solution.MaxQuality, macro, solution.FinalQuality, out why,
+            CraftActions.ConditionMask(job.Recipe.RecipeId), expert: job.Cosmic || job.Recipe.Expert, enhancedGood: CraftActions.EnhancedGood());
     }
 
     /// <summary>
     /// Checks the player's setting, recipe conditions and availability of a verifiable starting rotation.
     /// </summary>
-    private bool Reacting(out string why)
+    private bool Reacting(out string why, bool permitPassive = false)
     {
         var job = Current!;
         why = "";
-        if (!core.Config.Crafting.ReactToConditions) { why = "turned off"; return false; }
+        if (!core.Config.Crafting.ReactToConditions && !(permitPassive && job.Recipe.RequiredQuality > 0)) { why = "turned off"; return false; }
         if (!CraftConditions.SupportedMask(CraftActions.ConditionMask(job.Recipe.RecipeId)))
         { why = "unsupported recipe conditions"; return false; }
         if (planned is not { Simulable: true } solution || !solution.Actions.SequenceEqual(macro))
@@ -2111,15 +2069,16 @@ internal sealed unsafe class Crafter
     private bool TryMiracle()
     {
         var job = Current!;
-        // Not wanted: no use left, or the rotation reaches full quality without it.
-        if (CosmicCraftActions.Allowance(job.MaterialMiracle, MiracleUsed, job.UseLiveCharges) == 0 ||
-            planned is not { } p || rotationQuality < 0 || rotationQuality >= p.MaxQuality)
+        var allowance = CosmicCraftActions.Allowance(job.MaterialMiracle, MiracleUsed, job.UseLiveCharges);
+        if (!MiracleOpening.ShouldCheck(miracleSubmittedAt, core.Config.Crafting.ReactToConditions, allowance,
+            rotationQuality, planned?.MaxQuality ?? -1))
         {
             miracleDecided = true;
             return true;
         }
-        if (watch is not { Active: true } w)
+        if (planned is not { } p || watch is not { Active: true } w)
         {
+            if (miracleSubmittedAt != null) { UnconfirmedAction(); return false; }
             miracleDecided = true;
             DebugLog.Write("crafter", "Material Miracle skipped: the worker cannot follow this rotation");
             return true;
@@ -2132,11 +2091,9 @@ internal sealed unsafe class Crafter
         switch (MiracleOpening.Decide(miracleSubmittedAt, charges, effect, ready, now >= miracleWaitUntil))
         {
             case MiracleDecision.Use:
-                if (GameState.Use(ActionType.Action, MaterialMiracle))
-                {
-                    miracleSubmittedAt = charges;
-                    miracleWaitUntil = now.AddSeconds(3);
-                }
+                miracleSubmittedAt = charges;
+                miracleWaitUntil = now.AddSeconds(3);
+                GameState.Use(ActionType.Action, MaterialMiracle);
                 Wait(0.25);
                 return false;
             case MiracleDecision.Wait:
@@ -2149,6 +2106,7 @@ internal sealed unsafe class Crafter
                 log(L($"Used Material Miracle: the rotation alone reaches {rotationQuality:N0} of {p.MaxQuality:N0} quality."), false);
                 break;
             case MiracleDecision.Skip:
+                if (miracleSubmittedAt != null) { UnconfirmedAction(); return false; }
                 if (effect) w.ConditionRerolled();
                 DebugLog.Write("crafter", $"Material Miracle skipped: slot {charges}, effect {effect}, ready {ready}, submitted at {miracleSubmittedAt}");
                 break;
@@ -2166,7 +2124,7 @@ internal sealed unsafe class Crafter
     /// </summary>
     private void WarmReplanner()
     {
-        if (Current == null || !Reacting(out _) || plannedFor is not { } asked || planned?.Sim is not { } sim)
+        if (Current == null || expertPlan != null || !Reacting(out _) || plannedFor is not { } asked || planned?.Sim is not { } sim)
         {
             // End the process prepared for an earlier rotation; forgetting only its key would leave it running.
             DropReplanner("this craft doesn't adapt to conditions");
@@ -2228,7 +2186,7 @@ internal sealed unsafe class Crafter
         }
         var reading = ReadStep(synth);
         if (Current!.Cosmic) w.Miracle = HasStatus(MaterialMiracleStatus);
-        if (w.Compare(reading, out var condition) is { } differs)
+        if (w.Compare(reading, out var condition, DateTime.UtcNow) is { } differs)
         {
             if (differsSince == default) differsSince = DateTime.UtcNow;
             if (DateTime.UtcNow - differsSince < TimeSpan.FromSeconds(1.5)) { Wait(0.1); return false; }
@@ -2241,16 +2199,18 @@ internal sealed unsafe class Crafter
         watchedStep = synth->AtkValues[15].Int;
         watchedReading = reading;
         stepCondition = condition;
+        // The mission lends fewer Stellar Steady Hand charges than the rest of the rotation counts on (the player or
+        // another craft used some): the prediction keeps what is left, so a re-plan or small edit spends no more.
+        if (Current.Cosmic && SteadyHandSeen(Current) is { } seen && w.Predicted.SteadyHandCharges is var before && w.LimitSteadyHand(seen))
+            DebugLog.Write("crafter", $"step {actionIndex + 1}: the mission now lends {w.Predicted.SteadyHandCharges} Steady Hand, the rest counted on {before}");
+        if (expertPlan != null) return ChooseExpert(w, condition);
+        if (!core.Config.Crafting.ReactToConditions || fallback || actionIndex >= rotation.Count) return true;
         var rest = rotation.GetRange(actionIndex, rotation.Count - actionIndex);
         // A part for an equipment piece gets no quality: no reacting to Good or Excellent steps. The watch still follows the
         // craft for RefusalReplan; its answer is swapped too (RefusalArrived). Refused essential actions take the fallback, as on any craft.
         if (normalQualityPart) return true;
         // The step a re-plan already began with Heart and Soul or Quick Innovation: its actions stand.
         if (actionIndex <= replanCoversUntil || !w.CanReact(condition, rest)) return true;
-        // The mission lends fewer Stellar Steady Hand charges than the rest of the rotation counts on (the player or
-        // another craft used some): the prediction keeps what is left, so a re-plan or small edit spends no more.
-        if (Current.Cosmic && SteadyHandSeen(Current) is { } seen && w.Predicted.SteadyHandCharges is var before && w.LimitSteadyHand(seen))
-            DebugLog.Write("crafter", $"step {actionIndex + 1}: the mission now lends {w.Predicted.SteadyHandCharges} Steady Hand, the rest counted on {before}");
         w.ActionBudget = RemainingActions();
         var (decision, waitLimit) = w.PlanStep(condition, rest, core.Config.Timings.SecondsPerAction);
         switch (decision)
@@ -2358,18 +2318,27 @@ internal sealed unsafe class Crafter
         var (id, answer, since, step, requested, refusal, _, _, waitLimit) = replanning!.Value;
         var condition = (CraftCondition)requested.ConditionCode;
         var w = watch!;
-        var liveStep = synth->AtkValuesCount > 15 ? synth->AtkValues[15].Int : -1;
-        var validity = Replanning.CheckStep(step, requested, liveStep, liveStep < 0 ? default : ReadStep(synth), UnreadFor(liveStep, step));
+        var liveStep = SynthesisStep.Read(synth);
+        var validity = Replanning.CheckStep(step, requested, liveStep, liveStep < 0 ? default : ReadStep(synth),
+            UnreadFor(liveStep, step), core.Config.Crafting.ReactToConditions && serveKey != null);
         if (validity == ReplanValidity.Unreadable) { Wait(0.05); return false; }
         if (validity != ReplanValidity.Current)
         {
             raphael.Server.GiveUp(id);
-            EndReplan(validity == ReplanValidity.StepChanged ? "dropped (step changed)" : "dropped (step readings changed)");
+            EndReplan(validity switch
+            {
+                ReplanValidity.StepChanged => "dropped (step changed)",
+                ReplanValidity.Disabled => "dropped (adapting turned off)",
+                _ => "dropped (step readings changed)",
+            });
             if (validity == ReplanValidity.StepChanged)
             {
                 Fail(L("The synthesis step changed while planning. Finish this craft manually."), reviewResult: true);
                 return false;
             }
+            // A refused action already invalidated the old rotation. Otherwise keep it, even if
+            // the solver returned an answer or a shutdown error before the switch took effect.
+            if (refusal && validity == ReplanValidity.Disabled) { HandOverQuality(); return false; }
             if (refusal) { RefusalFallback("the game's numbers changed while planning"); return true; }
             watchedAt = -1;
             return true;
@@ -2426,11 +2395,11 @@ internal sealed unsafe class Crafter
     private bool RefusalReplan(uint raphaelId, AtkUnitBase* synth, out bool ruledOut)
     {
         ruledOut = false;
-        if (watch is not { Active: true } w || RaphaelSim.FromId(raphaelId) is not { } refused) return false;
+        if (!core.Config.Crafting.ReactToConditions || watch is not { Active: true } w || RaphaelSim.FromId(raphaelId) is not { } refused) return false;
         var modelled = Refusal.RuledOut(w.Predicted, refused) != null;
         var ready = serveKey != null && Replanning.Blocked(w.Predicted, raphael.Server.NotReady(serveKey)) == null;
         // The condition or buffs may have changed while waiting for the action to become available.
-        var stepIndex = synth->AtkValuesCount > 15 ? synth->AtkValues[15].Int : -1;
+        var stepIndex = SynthesisStep.Read(synth);
         if (!Refusal.Replans(watchedAt == actionIndex && stepIndex >= 0 && stepIndex == watchedStep, Essential.Contains(raphaelId), modelled, ready)) return false;
         if (ReadStep(synth) != watchedReading || !w.RuleOut(raphaelId)) return false;
         ruledOut = true;
@@ -2514,7 +2483,7 @@ internal sealed unsafe class Crafter
     /// The step as the game shows it: progress, quality, durability and condition from the Synthesis window (AtkValues 5, 9,
     /// 7 and 12, as Artisan reads them), the CP and the crafting buffs from the player.
     /// </summary>
-    private static CraftReading ReadStep(AtkUnitBase* synth)
+    internal static CraftReading ReadStep(AtkUnitBase* synth)
     {
         var values = synth->AtkValues;
         var progress = values[5].Int;
@@ -2528,14 +2497,14 @@ internal sealed unsafe class Crafter
         if (wasteNot == 0) wasteNot = Param(WasteNotStatus);
         return new CraftReading(progress, quality, durability, (int)(me?.CurrentCp ?? 0), condition, Param(InnerQuietStatus), Param(InnovationStatus),
             Param(VenerationStatus), Param(GreatStridesStatus), wasteNot, Param(ManipulationStatus), Param(MuscleMemoryStatus),
-            Has(HeartAndSoulStatus), Has(TrainedPerfectionStatus), Has(SteadyHandStatus));
+            Has(HeartAndSoulStatus), Has(TrainedPerfectionStatus), Has(SteadyHandStatus), Has(ExpedienceStatus), Param(FinalAppraisalStatus));
     }
 
     /// <summary>The run log's note about a rotation that falls short of HQ, once its HQ chance is known (or after a few seconds without).</summary>
     private void FlushQualityNote()
     {
         if (qualityNote is not { } note) return;
-        var estimate = raphael.HqEstimateFor(note.Request, note.Solution, note.React);
+        var estimate = raphael.HqEstimateFor(note.Request, note.Solution, note.React, note.EnhancedGood);
         if (estimate == null && DateTime.UtcNow - note.Since < TimeSpan.FromSeconds(5)) return;
         qualityNote = null;
         log(estimate is { } e
@@ -2585,30 +2554,39 @@ internal sealed unsafe class Crafter
 
     /// <summary>
     /// At the start of a synthesis: the progress, quality and durability the synthesis window shows, next to the sheet's
-    /// and the ones the rotation was worked out for (debug log). When the window's differ, the next craft gets a
-    /// rotation for them; this one finishes with Basic Synthesis if its rotation falls short.
+    /// and the ones the rotation was worked out for (debug log). Require a match before any duty or crafting
+    /// action on a compulsory or risky craft. On other adjusted recipes, correct the next rotation.
     /// </summary>
-    private void CheckSynthesisWindow(AtkUnitBase* addon)
+    private bool CheckSynthesisWindow(AtkUnitBase* addon)
     {
         var synth = (FFXIVClientStructs.FFXIV.Client.UI.AddonSynthesis*)addon;
         var progress = Number(synth->MaxProgress);
         var quality = Number(synth->MaxQuality);
         var durability = Number(synth->StartingDurability);
+        if (ProtectQuality)
+        {
+            if (CraftGoal.MatchesWindow(planned, progress, quality, durability)
+                && watch is { Active: true } w && w.Compare(ReadStep(addon), out _) == null) return true;
+            if (DateTime.UtcNow - synthStarted < TimeSpan.FromSeconds(6)) Wait(0.1);
+            else HandOverQuality();
+            return false;
+        }
         var id = Current!.Recipe.RecipeId;
         var sheet = SheetNumbers(id);
-        var planned = live ?? sheet;
+        var numbers = live ?? sheet;
         DebugLog.Write("crafter", $"recipe {id} at the start of the synthesis: progress {progress}, quality {quality}, durability {durability}; "
-                                  + $"the sheet: {sheet?.ToString() ?? "unknown"}; planned with {planned?.ToString() ?? "unknown"}");
-        if (progress <= 0 || durability <= 0 || planned is not { } p) return;
-        if (p.Progress == progress && p.Durability == durability && (quality <= 0 || p.Quality == quality)) return;
+                                  + $"the sheet: {sheet?.ToString() ?? "unknown"}; planned with {numbers?.ToString() ?? "unknown"}");
+        if (progress <= 0 || durability <= 0 || numbers is not { } p) return true;
+        if (p.Progress == progress && p.Durability == durability && (quality <= 0 || p.Quality == quality)) return true;
         var rlvl = SelectedEntry() is var e && e != null && e->RecipeLevelTableId > 0 ? (int)e->RecipeLevelTableId : p.RecipeLevel;
         live = new LiveRecipe(rlvl, progress, quality > 0 ? quality : p.Quality, durability);
         solveAgainAfterCraft = true;
         DebugLog.Write("crafter", $"[!] recipe {id}: the synthesis window's numbers differ from the plan's; the next craft is planned with {live}");
+        return true;
     }
 
     /// <summary>A number a text node shows ("3,500" → 3500); 0 when it has none.</summary>
-    private static int Number(AtkTextNode* node)
+    internal static int Number(AtkTextNode* node)
     {
         if (node == null) return 0;
         var digits = new string(node->NodeText.ToString().Where(char.IsDigit).ToArray());
@@ -2758,6 +2736,7 @@ internal sealed unsafe class Crafter
         if (result == null) return;
         Services.Chat.LogMessage -= OnCraftLog;
         result = null;
+        actionGate = null;
     }
 
     private Ingredient? Missing(CraftJob job) => job.Cosmic ? null : MissingIngredient(job.Recipe);
@@ -2798,7 +2777,7 @@ internal sealed unsafe class Crafter
 
     // Read only with the synthesis window open. The event handler runs the craft;
     // the recipe notebook can already have a different recipe selected.
-    private static uint ActiveRecipe()
+    internal static uint ActiveRecipe()
     {
         var events = EventFramework.Instance();
         var craft = events == null ? null : events->GetCraftEventHandler();

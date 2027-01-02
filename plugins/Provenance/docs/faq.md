@@ -251,6 +251,36 @@ Waits for timed nodes and fish windows are counted in.
 
 ## Gathering & fishing
 
+### How do I try a recipe or gathering node without using supplies?
+
+Select an entry in the game's Crafting Log or Gathering Log and click **Simulate**. Look for the
+button or calculator icon on the title bar or beside the log. If there's too little space, move the
+log or use the command below. If the gathering row cannot be read, search for the item in the
+simulator. The window shows the stats it used. Choose 1 to 5,000 trials and select **Simulate**.
+No game actions, materials or GP are needed.
+
+With one log selected, `/prov simulate` opens the window and `/prov simulate 5000` runs 5,000 trials.
+If both logs are open, use the button on the one you want. **Cancel** or `/prov simulate cancel` keeps
+the completed trials. Closing the window also cancels a run. Reopen the same selection to see those
+partial results. Use **Refresh** to read the current stats and clear the results.
+
+- **Gathering** estimates one fresh node for a miner or botanist. Check starting GP, attempts,
+  items per hit, success and boon against the node. A saved gearset starts with full GP.
+  The average includes visits that yield nothing. GP left includes GP gained on hits. Active buffs,
+  cordials and revisits are excluded. After Wise to the World grants another attempt, the simulator
+  follows the original plan. In game, the gatherer can change its plan and spend a different amount
+  of GP. Crystals, collectables, hidden-only items and fishing need different calculations and
+  are unavailable here.
+- **Crafting** shows starting quality, the result on Normal and how often the trials make an item
+  or fill the quality bar. Average quality covers items made. Estimated HQ chance includes every
+  attempt. A full bar guarantees HQ on an HQ-capable recipe, but a high average alone does not.
+  Check the selected HQ ingredients before relying on the estimate. The simulator says when it had
+  to assume zero starting quality. Live replanning, reaction time and mission deadlines can change
+  the result.
+- **Manual crafting hints** suggest the next action on a supported ordinary or trial synthesis.
+  Turn them on before the first step. They never press an action or use supplies. If the craft
+  diverges from the plan or another activity starts, the hints stop.
+
 ### Why does it throw away extra fish or overgathered items?
 
 A node is always gathered to the end, so it often brings in a few more than the order needs; afterwards the
@@ -384,18 +414,35 @@ recipes outside Cosmic Exploration. On Normal steps it follows the rotation whil
 Raphael planned for. If a condition or a small edit changes that state, it can ask again. Progress-only crafts
 keep their speed target. Quick Synthesis has no individual actions to change.
 
-On Cosmic missions, when the planned quality falls short, the Crafter can spend a remaining Material
-Miracle charge from the active mission. Rotations that use Stellar Steady Hand are followed the same way: the
-simulator knows Steady Hand and the actions it makes certain for its three steps (Rapid Synthesis, Hasty Touch,
-Daring Touch), and a new rotation may spend only the charges the craft still has, never more than the mission
-lends. A chance action goes to the game only while it shows Steady Hand active; otherwise the craft finishes with
-Basic Synthesis. Right before such a craft starts, the Crafter checks the mission still lends the charges it was
-planned with, and works the rotation out again if not. After every step it checks the game's numbers against the
-simulator's; at the first difference it stops reacting and plays the rest of the rotation as it stands. When the
-game refuses a supported action on a watched craft (Heart and Soul, Quick Innovation or Trained Perfection), the Crafter asks
-Raphael again without it before going on; other refusals end the reacting and the
-craft goes on without that action. The run log says when a craft reacted and what quality it reached. Turn it off
-under Settings, Crafting.
+A Cosmic mission can lend Material Miracle or Stellar Steady Hand. The Crafter checks the charges
+again before starting. Steady Hand makes Rapid Synthesis, Hasty Touch and Daring Touch certain for
+its duration. A part that needs quality can use a charge the final craft would otherwise receive.
+
+If a step, effect or required spend cannot be confirmed, the Crafter stops issuing actions. Finish
+the item manually and check your bags before restarting. A change to a predicted value on an ordinary
+craft can also end condition adjustments while the original rotation continues.
+
+### Why does the Crafter check quality with HQ turned off?
+
+Some recipes require a minimum quality to make anything, including parts that cannot come out HQ.
+The Crafter checks those parts before starting a batch. The preview shows what the planned rotation
+achieves on Normal and, when available, how low the same steps can go under changing conditions.
+A warning means the outcome can vary. A blocked recipe needs a different plan or better stats.
+
+### Can I turn off risky expert actions?
+
+Yes. Open **Settings → Crafting**. Under **Adapt to crafting conditions**, turn off **Allow risky
+actions on expert recipes**. It starts on. With both settings on, supported level 100 expert crafts
+can use chance-based actions when the planned rotation falls short. A miss can cost materials.
+Your chances can drop sharply with less CP or weaker gear. Choose **Simulate** on the Crafting Log
+to check your current setup before using expensive materials.
+
+Provenance checks the outcome before choosing another action. If you turn the setting off during
+an expert attempt, be ready to finish the craft manually.
+
+Turning risk off still allows actions made certain by Steady Hand. Conditions can still affect
+quality. If the planned rotation cannot reach a compulsory minimum and no eligible expert attempt
+is available, the Crafter stops before starting that recipe.
 
 ### How do I craft one recipe many times without an order?
 
@@ -502,8 +549,9 @@ going count with its next bonus, and a mission that ends it counts that much les
 
 ### Does it use Material Miracle?
 
-On crafts whose rotation alone doesn't reach full quality, before the first step, as long as the mission still
-lends a use. Each step's condition is then re-planned on from the game's numbers (Sturdy uses half the
+Before the first step of a craft that falls short of full quality, if the mission still lends a use
+and adaptation is on. Provenance can save a charge for a later item with a larger shortfall against
+its minimum. The Crafter uses the condition shown by the game (Sturdy uses half the
 durability, Pliant half the CP, Malleable adds half again to progress, Primed makes buffs last longer). Once a
 mission has reached gold this way, the plan counts it as gold from then on.
 

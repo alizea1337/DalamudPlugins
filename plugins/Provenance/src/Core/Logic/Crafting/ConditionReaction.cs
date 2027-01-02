@@ -154,7 +154,7 @@ public static class ConditionReaction
     /// The best finishing edit found by the bounded search. Ordinary recipes search Good, Excellent and Poor steps;
     /// Cosmic recipes consider their current condition and the expanded action choices on each advancing step.
     /// </summary>
-    public static ReactionChoice? Choose(SimSettings s, SimState st, IReadOnlyList<SimAction> rest, CraftCondition c, bool expert = false, int budget = int.MaxValue)
+    public static ReactionChoice? Choose(SimSettings s, SimState st, IReadOnlyList<SimAction> rest, CraftCondition c, bool expert = false, int budget = int.MaxValue, bool describe = true)
     {
         if (!(expert || IsSpecial(c)) || rest.Count == 0 || !RaphaelSim.UsesStep(rest[0])) return null;
         var kept = Replanning.Quality(s, st, rest, c, out var bestUsed);
@@ -166,14 +166,14 @@ public static class ConditionReaction
             if (!RaphaelSim.UsesStep(actions[0])) continue;
             var q = Replanning.Quality(s, st, actions, c, out var used);
             // Only an edit that still finishes the item.
-            if (expert ? Replanning.Better(q, used, bestQuality, bestUsed, budget) : q > bestQuality && q >= 0)
+            if (expert ? Replanning.Better(q, used, bestQuality, bestUsed, budget, s.RequiredGain) : q > bestQuality && q >= 0)
             {
                 best = (cand, actions);
                 bestQuality = q;
                 bestUsed = used;
             }
         }
-        return best is { } b ? new ReactionChoice(b.Actions, b.Edit.Describe(rest), kept, bestQuality, b.Edit.Pulled == 0) : null;
+        return best is { } b ? new ReactionChoice(b.Actions, describe ? b.Edit.Describe(rest) : "", kept, bestQuality, b.Edit.Pulled == 0) : null;
     }
 
     /// <summary>"Precise Touch" for <see cref="SimAction.PreciseTouch"/>.</summary>

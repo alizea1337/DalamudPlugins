@@ -73,7 +73,7 @@
     "InternalName": "MitReminder",
     "Punchline": "Plan mitigation with your group and highlight the actions assigned to you.",
     "Description": "Open /mitreminder to create, import and share group mitigation plans. Confirm your position when entering a duty to see personal reminders as the fight progresses. Visual reminders only. MitReminder never presses actions or changes targets.",
-    "Changelog": "**New**\n\n- Added search to the Action dropdown in assignments and Review. Type a name or initials such as `HoC` for Heart of Corundum. Use the arrow keys to browse, Enter to choose and Esc to cancel.\n- Added a **My job** filter that shows your job and role actions at your current level or the duty cap, whichever is lower. Choose a party position or **All jobs** to plan for someone else. The list returns to your job when you reopen it or switch jobs.\n- Added action icons to the search field, results, timing line and reminder pop-up.\n- Added Helios Conjunction to the Astrologian planner from level 96.\n\n**Changed**\n\n- Changed the pop-up to keep the action name and icon in place during the countdown and highlight **Press now** when it reaches zero.\n- Changed Review to show the question first and highlight missing targets.\n\n**Bugs Fixed**\n\n- Fixed a bug that could hide the R2 column in a narrow window.\n- Fixed a bug that could suggest an action for the wrong job when adding an assignment.\n- Fixed a bug that could misread a pasted sheet with blank columns, padded phase headings or punctuation inside quoted notes.\n- Fixed a bug that could flag shields on different players as conflicting.\n- Fixed a bug that could miss cooldown conflicts across different mechanic orders in M9S and M11S.\n- Fixed a bug that could leave reminders paused after a death before the pull or a missed phase change.\n- Fixed a bug that could interrupt timeline sync when many enemies cast at once or when Holiest of Holy and Faith Unmoving overlap in DSR.\r\n",
+    "Changelog": "**New**\n\n- Added optional timeline sync through ACT's OverlayPlugin or IINACT. Start the local WebSocket server, then open **Group → Sync via ACT or IINACT** outside combat. Check the port (default `10501`) and select **Test**.\n- Added connection status in **Group** during combat. **(WebSocket)** beside a mechanic means the timeline used that event to sync.\n- Added the Utopian Sky light parties or spread, all four Fall of Faith hits and the second Burnished Glory to phase one of Futures Rewritten (Ultimate). The towers and the second Burn Mark now have separate rows.\n\n**Changed**\n\n- Changed ACT sync to use the local WebSocket server instead of reading log files. Your previous sync setting carries over. If the connection drops, MitReminder retries automatically and keeps tracking boss casts.\n- Changed the timing of the second Powder Mark Trail to 02:10.6 in new FRU plans. Existing profiles keep their times. If you have an enemy reminder at 02:09.9, update it to match the new hit time.\n- Changed the editor to explain which actions you can preview but cannot use for combat reminders. For actions that replace another button, such as Accession, use **Pop-up** to preview them.\n\n**Bugs Fixed**\n\n- Fixed a bug that could cause the FRU timeline to lose sync between the two Burnished Glory casts.\n- Fixed a bug that could make **Play preview** miss dimmed actions on visible hotbars, including double cross hotbars, outside combat.\r\n",
     "Tags": [
       "mitigation",
       "reminders",
@@ -93,13 +93,13 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "1.1.0.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/MitReminder-v1.1.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/MitReminder-v1.1.0/latest.zip",
+    "AssemblyVersion": "1.2.0.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/MitReminder-v1.2.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/MitReminder-v1.2.0/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1798411272
+    "LastUpdate": 1798770998
   },
   {
     "Author": "alizea1337",
@@ -107,7 +107,7 @@
     "InternalName": "Provenance",
     "Punchline": "Turns a Teamcraft list into finished items: gathers, fishes, buys and crafts every material for you.",
     "Description": "Provenance takes a Teamcraft list (link, copied text or import string) or items you pick in its recipe browser, works out every material down to the crystals, then gets everything and crafts it in one run: items from your retainers, master books and folklore tomes from scrip exchanges (earning the scrips with collectables when needed), vendors, monster drops with a basic combo, its own gathering including timed nodes and collectables, its own fishing and spearfishing including mooch chains, Fisher's Intuition and fish windows, and crafting with Raphael rotations. Expeditions include Cosmic Exploration, Custom Deliveries, Grand Company, Logbook, Ocean Fishing and the Diadem. Provenance uses its own navigation by default. Open /provenance to get started.",
-    "Changelog": "**New**\n\n- Added a way to bring back a gathering node that ran out before there was enough: your character uses up as many as four other nodes near it, then looks at the first place again. Until now the material was given up, and every recipe that needs it with it.\n- Added a Logbook section to the bug report.\n\n**Changed**\n\n- Changed what the Logbook does while a timed node is closed: it works on other recipes and comes back a few minutes before the node opens, with a *Craft here* place selected too, and also for a second timed node of the same recipe. With no other recipe left, it gets the other materials for recipes that need that node.\n- Changed the order within ten levels: an item or fish whose time is over in ten minutes, or that it is time to set off for, goes before the others.\n- Changed what happens when a node or fishing spot is no use right now: the Logbook does other entries and tries again later, three times at most.\n- Changed how many Crafting Log recipes are planned together: finished gear that goes to the Armoury Chest no longer counts as a bag slot, so nearly full bags don't shrink the plan to one or two recipes.\n- Changed trips and job changes in the Logbook to fewer of them: parts of one job are made together, monster drops from one zone are hunted in one visit, and Hunting Log targets in the zone you are in go first.\n- Changed the Gathering Log: it now reaches places in zones without an aetheryte.\n\n**Bugs Fixed**\n\n- Fixed a bug that left your character standing next to a closed timed node, or in the house, for up to half an hour with other recipes still to make.\n- Fixed a bug that let the Logbook sell the last of an item you already had after a craft had used some of it.\n- Fixed a bug that made one failed fish or material leave out recipes that don't need it.\n- Fixed a bug that kept your character at a gathering node that no longer reacts, for example with full bags.\n- Fixed a bug that could walk away in the middle of a purchase when a run was stopped, and one that went on after a purchase the game never confirmed.\n- Fixed a bug that made the Logbook gather or buy materials again that it already had, or craft with your own, with *Inventory and crystals* off.\n- Fixed a bug that could make the Logbook craft a recipe twice when the game took a moment to record it.\n- Fixed a bug that could stop a teleport you started yourself.\n- Fixed a bug that made the Fish Guide wait for Resume after a fishing hole had to rest, and one that let no order set out in time for a fish that bites for about a minute and a half.\n- Fixed a bug that sent your character from node to node for a crystal you can't carry any more of.\r\n",
+    "Changelog": "**New**\n\n- Added **Simulate** to the Crafting Log and Gathering Log. Try the selected recipe or a supported mining or botany item up to 5,000 times without using materials or GP. Cancelling keeps the trials that finished.\n- Added `/prov simulate` to open the simulator, `/prov simulate 5000` to run a batch and `/prov simulate cancel` to stop it.\n- Added optional hints for manual crafting. They suggest the next action without pressing it.\n\n**Changed**\n\n- Changed how the Crafter handles difficult level 100 expert recipes. It saves CP for the last synthesis and checks for a guaranteed finish before taking another chance. When the planned rotation falls short, it can use actions that may fail. **You can lose materials.** To switch this off, go to Settings → Crafting → Adapt to crafting conditions and turn off **Allow risky actions on expert recipes**. It starts on.\n- Changed the crafting preview to show when a recipe needs a minimum quality. The Crafter checks the parts as well as the finished item, even with HQ turned off.\n- Changed Cosmic Exploration to share charges between parts and final crafts, and to allow more time for difficult expert recipes.\n\n**Bugs Fixed**\n\n- Fixed a bug that could change the next crafting action after you switched off **Adapt to crafting conditions** while Provenance was planning.\n- Fixed a bug that could make Cosmic Exploration expect gold from a past Material Miracle result with condition adjustments switched off.\n- Fixed a bug that could let a run carry on after the game failed to confirm a crafting action. If Provenance hands control back, finish the craft yourself and check your bags before restarting.\r\n",
     "Tags": [
       "crafting",
       "gathering",
@@ -129,13 +129,13 @@
     "FeedbackMessage": null,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "AssemblyVersion": "0.61.0.0",
-    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.61.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.61.0/latest.zip",
+    "AssemblyVersion": "0.62.1.0",
+    "DownloadLinkInstall": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.62.1/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/alizea1337/DalamudPlugins/releases/download/Provenance-v0.62.1/latest.zip",
     "TestingAssemblyVersion": null,
     "TestingDalamudApiLevel": null,
     "DownloadLinkTesting": null,
-    "LastUpdate": 1798439989
+    "LastUpdate": 1798626109
   },
   {
     "Author": "alizea1337",

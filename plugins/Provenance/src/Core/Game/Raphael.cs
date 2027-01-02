@@ -152,19 +152,17 @@ internal sealed class Raphael : IDisposable
         }
     }
 
-    /// <summary>A kept rotation for the request, or null.</summary>
-    private RaphaelSolution? FromKept(string key) => FromKept(key, out _);
-
     /// <param name="asked">raphael-cli was asked what the rotation was worked out for (even when it didn't say).</param>
-    private RaphaelSolution? FromKept(string key, out bool asked)
+    private RaphaelSolution? FromKept(RaphaelRequest request, out bool asked)
     {
         lock (keptLock)
         {
             asked = false;
-            if (!KeptRotations().TryGetValue(key, out var k)) return null;
+            if (!KeptRotations().TryGetValue(request.CacheKey, out var k)) return null;
             k.Used = DateTime.UtcNow;
             asked = k.Asked;
-            return new RaphaelSolution(k.Actions, k.Final, k.Max, k.Initial, k.Sim);
+            var solution = new RaphaelSolution(k.Actions, k.Final, k.Max, k.Initial, k.Sim);
+            return solution.ReusableFor(request) ? solution : null;
         }
     }
 
@@ -203,7 +201,7 @@ internal sealed class Raphael : IDisposable
     /// </summary>
     /// <param name="forCraft">The crafter waits for it: background work makes way.</param>
     public Task<RaphaelSolution> Solve(RaphaelRequest request, bool forCraft = false)
-        => cache.GetOrAdd(request.CacheKey, key => FromKept(key, out var asked) is { } known
+        => cache.GetOrAdd(request.CacheKey, key => FromKept(request, out var asked) is { } known
             ? Task.FromResult(asked || !Refreshable(request) || !refreshing.TryAdd(key, 0) ? known : Refresh(key, request, known))
             : Task.Run(async () =>
             {
@@ -250,17 +248,17 @@ internal sealed class Raphael : IDisposable
     /// the reactions to Good, Excellent and Poor steps or without), worked out in the background once per rotation. Null until
     /// it's ready, or when the simulator can't follow the rotation.
     /// </summary>
-    public HqEstimate? HqEstimateFor(RaphaelRequest request, RaphaelSolution solution, bool react)
+    public HqEstimate? HqEstimateFor(RaphaelRequest request, RaphaelSolution solution, bool react, bool enhancedGood)
     {
         if (!solution.Simulable) return null;
-        var key = $"{request.CacheKey}|{(react ? "react" : "plain")}|{solution.FinalQuality}|{string.Join(",", solution.Actions)}";
+        var key = $"{request.CacheKey}|{enhancedGood}|{(react ? "react" : "plain")}|{solution.FinalQuality}|{string.Join(",", solution.Actions)}";
         var task = hqEstimates.GetOrAdd(key, _ => Task.Run(async () =>
         {
             await EstimateGate.WaitAsync().ConfigureAwait(false);
             try
             {
                 await MakeWayForCraft().ConfigureAwait(false);
-                return Estimate(solution, react);
+                return Estimate(solution, react, enhancedGood);
             }
             finally { EstimateGate.Release(); }
         }));
@@ -273,7 +271,7 @@ internal sealed class Raphael : IDisposable
         while (Volatile.Read(ref craftWaiting) > 0) await Task.Delay(250).ConfigureAwait(false);
     }
 
-    private static HqEstimate? Estimate(RaphaelSolution solution, bool react)
+    private static HqEstimate? Estimate(RaphaelSolution solution, bool react, bool enhancedGood)
     {
         if (solution.Sim is not { } s || RaphaelSim.FromIds(solution.Actions) is not { } plan) return null;
         if (CraftWatch.For(s, solution.InitialQuality, solution.MaxQuality, solution.Actions, solution.FinalQuality, out var why) == null)
@@ -281,12 +279,12 @@ internal sealed class Raphael : IDisposable
             Services.Log.Debug("No HQ chance for this rotation: {Why}", why);
             return null;
         }
-        return HqChance.Estimate(s, solution.InitialQuality, solution.MaxQuality, plan, react);
+        return HqChance.Estimate(s with { EnhancedGood = enhancedGood }, solution.InitialQuality, solution.MaxQuality, plan, react);
     }
 
     /// <summary>The finished answer for a request, without starting one.</summary>
     public RaphaelSolution? Known(RaphaelRequest request)
-        => cache.TryGetValue(request.CacheKey, out var t) ? t.IsCompletedSuccessfully ? t.Result : null : FromKept(request.CacheKey);
+        => cache.TryGetValue(request.CacheKey, out var t) ? t.IsCompletedSuccessfully ? t.Result : null : FromKept(request, out _);
 
     /// <summary>Drops a cached failure so the next solve tries again (the crafter does this before a real craft).</summary>
     public void ForgetFailure(RaphaelRequest request)

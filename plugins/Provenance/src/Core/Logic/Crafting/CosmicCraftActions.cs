@@ -9,6 +9,16 @@ public readonly record struct CosmicCraftActions(int SteadyHand, int MaterialMir
 {
     public const uint SteadyHandId = 46843;
     public const uint MiracleId = 41269;
+    internal const double ReportMarginSeconds = 15;
+
+    /// <summary>Reject unreadable clocks and deadlines left over from a different mission.</summary>
+    internal static double? SecondsLeft(long endTimestamp, long serverNow, int timeLimitSeconds)
+    {
+        if (endTimestamp <= 0 || serverNow <= 0) return null;
+        var left = endTimestamp - serverNow;
+        if (left < -5 || timeLimitSeconds > 0 && left > timeLimitSeconds + 30L) return null;
+        return Math.Max(0, left);
+    }
 
     public static CosmicCraftActions ForRecipe(uint recipe, IReadOnlyCollection<uint> recipes, IEnumerable<(uint Action, int Charges)> tiers)
     {
@@ -69,6 +79,9 @@ public enum MiracleDecision { Wait, Use, Confirmed, Skip }
 /// <summary>A submitted action takes no synthesis step. Wait for the game to acknowledge it before reacting to the new condition.</summary>
 public static class MiracleOpening
 {
+    internal static bool ShouldCheck(int? submittedAt, bool react, int allowance, int plannedQuality, int cap)
+        => submittedAt != null || react && allowance > 0 && plannedQuality >= 0 && plannedQuality < cap;
+
     public static MiracleDecision Decide(int? submittedAt, int charges, bool effect, bool ready, bool expired)
     {
         if (submittedAt is { } before)

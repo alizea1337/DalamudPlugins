@@ -11,12 +11,13 @@ namespace Provenance.Core.Logic.Crafting;
 /// </summary>
 public readonly record struct CraftReading(int Progress, int Quality, int Durability, int Cp, int ConditionCode,
     int InnerQuiet, int Innovation, int Veneration, int GreatStrides, int WasteNot, int Manipulation, int MuscleMemory,
-    bool HeartAndSoul, bool TrainedPerfection, bool SteadyHand = false)
+    bool HeartAndSoul, bool TrainedPerfection, bool SteadyHand = false, bool Expedience = false, int FinalAppraisal = 0)
 {
     public override string ToString()
         => $"progress {Progress}, quality {Quality}, durability {Durability}, CP {Cp}, condition {ConditionCode}, Inner Quiet {InnerQuiet}, Innovation {Innovation}, "
            + $"Veneration {Veneration}, Great Strides {GreatStrides}, Waste Not {WasteNot}, Manipulation {Manipulation}, Muscle Memory {MuscleMemory}"
-           + (HeartAndSoul ? ", Heart and Soul" : "") + (TrainedPerfection ? ", Trained Perfection" : "") + (SteadyHand ? ", Steady Hand" : "");
+           + (HeartAndSoul ? ", Heart and Soul" : "") + (TrainedPerfection ? ", Trained Perfection" : "") + (SteadyHand ? ", Steady Hand" : "") + (Expedience ? ", Expedience" : "")
+           + (FinalAppraisal > 0 ? $", Final Appraisal {FinalAppraisal}" : "");
 }
 
 /// <summary>
@@ -33,6 +34,9 @@ public sealed class CraftWatch
     private readonly int conditionMask;
     private readonly bool expert;
     private SimState predicted;
+    private SimState? possibleMiss;
+    private CraftReading? pendingReading;
+    private DateTime unchangedSince;
     /// <summary>The condition of the step the last action was used on; null before the first action.</summary>
     private CraftCondition? lastCondition;
     private bool miracleRoll;
@@ -195,9 +199,21 @@ public sealed class CraftWatch
     /// Compares what the game shows with the prediction. Null when they agree (<paramref name="condition"/> is then this
     /// step's condition); otherwise what differs.
     /// </summary>
-    public string? Compare(CraftReading r, out CraftCondition condition)
+    public string? Compare(CraftReading r, out CraftCondition condition, DateTime? observedAt = null)
     {
         condition = CraftCondition.Normal;
+        // A live step can advance before progress or quality changes. That first frame can
+        // exactly match a miss. Keep both outcomes until the whole reading has settled.
+        // WatchStep bounds this wait like other lagging status reads. Replays are atomic.
+        if (possibleMiss != null && observedAt is { } now)
+        {
+            if (pendingReading != r)
+            {
+                pendingReading = r;
+                unchangedSince = now;
+            }
+            if (now - unchangedSince < TimeSpan.FromMilliseconds(150)) return "waiting for the chance action to settle";
+        }
         if ((uint)r.ConditionCode > (int)CraftCondition.Robust) return $"unrecognised condition code {r.ConditionCode}";
         condition = (CraftCondition)r.ConditionCode;
         // The condition already on the window survives the timed status expiring between actions.
@@ -206,15 +222,15 @@ public sealed class CraftWatch
         // Robust can force Sturdy even on a recipe whose natural rolls don't include Sturdy.
         if ((allowed & (1 << r.ConditionCode)) == 0 && !(lastCondition == CraftCondition.Robust && condition == CraftCondition.Sturdy))
             return $"condition {condition} is outside this recipe's conditions";
-        if (!fromMiracle)
+        if (!fromMiracle || lastAction == SimAction.FinalAppraisal)
         {
             if (lastCondition is { } last)
             {
                 var follows = CraftConditions.CanFollow(last, condition, expert && conditionMask != CraftConditions.OrdinaryMask);
-                // Heart and Soul keeps the condition. Quick Innovation may keep it or roll another.
+                // Final Appraisal and Heart and Soul preserve the condition. Quick Innovation can reroll it.
                 var valid = lastAction switch
                 {
-                    SimAction.HeartAndSoul => condition == last,
+                    SimAction.HeartAndSoul or SimAction.FinalAppraisal => condition == last,
                     SimAction.QuickInnovation => condition == last || follows,
                     _ => follows,
                 };
@@ -222,7 +238,12 @@ public sealed class CraftWatch
             }
             else if (condition != CraftCondition.Normal) return $"condition {condition} on the first step";
         }
+        // Resolve a chance action only after a complete reading agrees. A partly refreshed
+        // window can still show the old progress and the new durability, or vice versa.
         var p = predicted;
+        if (possibleMiss is { } miss && r.Progress == miss.Progress && r.Quality == Shown(miss.Quality)
+            && r.InnerQuiet == miss.InnerQuiet && r.FinalAppraisal == miss.FinalAppraisal && r.MuscleMemory == miss.MuscleMemory)
+            p = miss;
         var diffs = new List<string>();
         void Check(string what, int game, int sim)
         {
@@ -232,7 +253,7 @@ public sealed class CraftWatch
         // Progress-only solves omit HQ ingredients. Learn their contribution once, after the other readings agree.
         var learnQuality = settings.MaxQuality == 0 && !openingChecked && lastAction == null
             && initialQuality == 0 && r.Quality >= 0 && r.Quality <= recipeMaxQuality;
-        if (!learnQuality) Check("quality", r.Quality, PredictedQuality);
+        if (!learnQuality) Check("quality", r.Quality, Shown(p.Quality));
         Check("durability", r.Durability, p.Durability);
         Check("CP", r.Cp, p.Cp);
         Check("Inner Quiet", r.InnerQuiet, p.InnerQuiet);
@@ -242,11 +263,16 @@ public sealed class CraftWatch
         Check("Waste Not", r.WasteNot, p.WasteNot);
         Check("Manipulation", r.Manipulation, p.Manipulation);
         Check("Muscle Memory", r.MuscleMemory, p.MuscleMemory);
+        Check("Final Appraisal", r.FinalAppraisal, p.FinalAppraisal);
         if (r.HeartAndSoul != p.HeartAndSoulActive) diffs.Add($"Heart and Soul {(r.HeartAndSoul ? "on" : "off")}");
         if (r.TrainedPerfection != p.TrainedPerfectionActive) diffs.Add($"Trained Perfection {(r.TrainedPerfection ? "on" : "off")}");
         // How many steps the game's Steady Hand still covers isn't read; on or off must agree (a chance action is only certain under it).
         if (r.SteadyHand != p.SteadyHand > 0) diffs.Add($"Steady Hand {(r.SteadyHand ? "on" : "off")}");
+        if (r.Expedience != p.Expedience) diffs.Add($"Expedience {(r.Expedience ? "on" : "off")}");
         if (diffs.Count != 0) return string.Join(", ", diffs);
+        predicted = p;
+        possibleMiss = null;
+        pendingReading = null;
         if (learnQuality) initialQuality = r.Quality;
         openingChecked = true;
         return null;
@@ -375,7 +401,7 @@ public sealed class CraftWatch
     /// An action went to the game on a step with this condition: the prediction moves on. Stops watching when the simulator
     /// can't follow it.
     /// </summary>
-    public void Used(uint raphaelId, CraftCondition condition)
+    public void Used(uint raphaelId, CraftCondition condition, bool allowRisk = false)
     {
         if (!Active) return;
         if (RaphaelSim.FromId(raphaelId) is not { } a)
@@ -383,14 +409,25 @@ public sealed class CraftWatch
             Stop($"action {raphaelId} isn't one the simulator knows");
             return;
         }
+        if (possibleMiss != null)
+        {
+            Stop("the previous chance action has no confirmed outcome");
+            return;
+        }
         if (!RaphaelSim.TryUse(predicted, a, condition, settings, out var next))
         {
-            Stop($"the simulator says {ConditionReaction.Name(a)} can't be used here");
-            return;
+            if (!allowRisk || !expert || !RaphaelSim.TryRisk(predicted, a, condition, settings, out next, out var miss))
+            {
+                Stop($"the simulator says {ConditionReaction.Name(a)} can't be used here");
+                return;
+            }
+            possibleMiss = miss;
+            Unback();
         }
         // Played on another condition than the backing solve priced: unbacked once that changed what the action did.
         if (Backed && condition != backedCondition
             && (!RaphaelSim.TryUse(predicted, a, backedCondition, settings, out var assumed) || !Same(assumed, next))) Unback();
+        if (a == SimAction.FinalAppraisal) Unback(); // serve 1 cannot model the protected step.
         if (RaphaelSim.UsesStep(a)) backedCondition = CraftCondition.Normal;
         predicted = next;
         miracleRoll = Miracle || !RaphaelSim.UsesStep(a) && miracleRoll;
@@ -404,5 +441,5 @@ public sealed class CraftWatch
            && a.MuscleMemory == b.MuscleMemory && a.Manipulation == b.Manipulation && a.TrainedPerfectionAvailable == b.TrainedPerfectionAvailable
            && a.HeartAndSoulAvailable == b.HeartAndSoulAvailable && a.QuickInnovationAvailable == b.QuickInnovationAvailable
            && a.TrainedPerfectionActive == b.TrainedPerfectionActive && a.HeartAndSoulActive == b.HeartAndSoulActive && a.Combo == b.Combo
-           && a.SteadyHandCharges == b.SteadyHandCharges && a.SteadyHand == b.SteadyHand && a.Expedience == b.Expedience;
+           && a.FinalAppraisal == b.FinalAppraisal && a.SteadyHandCharges == b.SteadyHandCharges && a.SteadyHand == b.SteadyHand && a.Expedience == b.Expedience;
 }

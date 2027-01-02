@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.62.1
+
+**New**
+
+- Added **Simulate** to the Crafting Log and Gathering Log. Try the selected recipe or a supported mining or botany item up to 5,000 times without using materials or GP. Cancelling keeps the trials that finished.
+- Added `/prov simulate` to open the simulator, `/prov simulate 5000` to run a batch and `/prov simulate cancel` to stop it.
+- Added optional hints for manual crafting. They suggest the next action without pressing it.
+
+**Changed**
+
+- Changed how the Crafter handles difficult level 100 expert recipes. It saves CP for the last synthesis and checks for a guaranteed finish before taking another chance. When the planned rotation falls short, it can use actions that may fail. **You can lose materials.** To switch this off, go to Settings → Crafting → Adapt to crafting conditions and turn off **Allow risky actions on expert recipes**. It starts on.
+- Changed the crafting preview to show when a recipe needs a minimum quality. The Crafter checks the parts as well as the finished item, even with HQ turned off.
+- Changed Cosmic Exploration to share charges between parts and final crafts, and to allow more time for difficult expert recipes.
+
+**Bugs Fixed**
+
+- Fixed a bug that could change the next crafting action after you switched off **Adapt to crafting conditions** while Provenance was planning.
+- Fixed a bug that could make Cosmic Exploration expect gold from a past Material Miracle result with condition adjustments switched off.
+- Fixed a bug that could let a run carry on after the game failed to confirm a crafting action. If Provenance hands control back, finish the craft yourself and check your bags before restarting.
+
 ## 0.62.0
 
 **New**

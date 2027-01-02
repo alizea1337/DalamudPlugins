@@ -10,5 +10,5 @@ public static class HqMaterials
     /// (owner, 2026-12-20). Expert recipes and ones that must reach a minimum quality keep HQ materials.
     /// </summary>
     public static bool NqSuffice(RecipeInfo recipe, int crafterLevel)
-        => !recipe.Expert && !recipe.QualityRequired && crafterLevel >= 80 && crafterLevel - recipe.Level >= 10;
+        => !recipe.Expert && recipe.RequiredQuality == 0 && crafterLevel >= 80 && crafterLevel - recipe.Level >= 10;
 }

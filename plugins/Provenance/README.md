@@ -88,11 +88,12 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   that always bite, and a switch waits for the node or catch under way. Places to stand that work are
   remembered on your PC (never uploaded).
 - **Run (crafting)**: after gathering, every recipe is crafted, intermediates first, on the job's
-  best gearset, with repairs, your food and medicine, and a Raphael rotation for your live stats
-  (best quality for HQ items, with HQ ingredients first; the crafted materials under an HQ item are
-  made HQ too, unless your crafter is level 80 or higher and at least 10 levels above that recipe (expert
-  recipes excepted); everything else gets the fastest rotation). With *Extract materia* on, Provenance extracts
-  materia from gear at 100% spiritbond when the recipe changes, before waiting for materials or when crafting ends.
+  best gearset, with repairs, your food and medicine, and a Raphael rotation for your live stats.
+  For HQ orders, Provenance uses HQ ingredients first and aims for HQ on the parts too. If your crafter
+  is level 80 or above and at least ten levels above a recipe, its ingredients can be normal quality.
+  Expert recipes and recipes with a minimum quality keep their HQ ingredients.
+  With *Extract materia* on, Provenance extracts materia from gear at 100% spiritbond when the recipe
+  changes, before waiting for materials or when crafting ends.
   After gathering or fishing, it checks the next crafting job's gear when crafting resumes.
   *Repair gear below* also covers gathering and fishing gear, between gathering points and fishing holes.
   With *Adapt to crafting conditions*
@@ -101,12 +102,22 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   takes more than six seconds on a condition change, the Crafter checks for a smaller edit that improves
   quality and still finishes the item. Pause and Stop wait for the item
   being crafted. Recipes whose materials aren't in your bags are skipped and listed.
+- **Simulate** on the game's Crafting Log or Gathering Log opens a larger window for the selected recipe or
+  item. Run up to 5,000 trials without spending materials or GP. Compare completion, maximum quality and
+  expected HQ chance, or check yield and GP for one supported mining or botany node. *Cancel* keeps completed
+  trials. You can also use `/prov simulate`, `/prov simulate 5000` and `/prov simulate cancel`.
+  [How the estimates work](docs/faq.md#how-do-i-try-a-recipe-or-gathering-node-without-using-supplies)
+- **Expert recipes** can use actions that sometimes miss when a rotation falls short. This can cost materials.
+  *Allow risky actions on expert recipes* starts on under *Settings → Crafting → Adapt to crafting conditions*.
+  Turn it off to keep guaranteed actions only. If the game cannot confirm a step, finish the craft manually
+  and check your bags before starting again.
 - **Crafter** (under *Run*): crafts the recipe open in the game's crafting log, a number of times or as many
   times as your bags allow, from what's in your bags only: parts the recipe needs are crafted first from bag
   materials, and nothing is gathered, bought or fetched from retainers. The page shows the recipe, what Raphael's
   rotation reaches (its steps, the quality and how often it comes out HQ), the time it takes, and each material
   with how many a craft takes, how many are in your bags and how many are crafted first. *Aim for high quality*
-  gives the recipe and its parts quality rotations; off, the fastest. Crafting is the same as an order's (gearset,
+  asks for quality on the recipe and its parts. With it off, the Crafter still aims for any compulsory minimum.
+  Crafting is the same as an order's (gearset,
   repair, materia extraction, food and medicine), crafts where you stand, and Pause and Stop wait for the item
   being crafted. It stops when you log out, a duty starts, you are knocked out, the bags reach the free-slot limit
   or the run's time limit is up.

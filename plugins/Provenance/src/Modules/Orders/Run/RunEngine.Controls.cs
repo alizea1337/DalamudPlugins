@@ -38,7 +38,7 @@ internal sealed partial class RunEngine
         else if (Stage == RunStage.Learn) Headline = L("Pausing");
         else if (Stage == RunStage.TurnIn) { TurnIn.RequestPause(); Headline = L("Pausing after this turn-in"); }
         else if (Stage == RunStage.ToPlace) Headline = L($"Pausing at {toPlaceWhat}");
-        else if (Stage is RunStage.CheckPlace or RunStage.CheckBags) Headline = L("Pausing");
+        else if (Stage is RunStage.CheckPlace or RunStage.CheckBags or RunStage.CheckRecipes) Headline = L("Pausing");
         else if (Stage == RunStage.Return)
         {
             // The trip after the order stops where it is; Resume sets off again.
@@ -131,6 +131,7 @@ internal sealed partial class RunEngine
             RunStage.CheckPlace => L("Checking the ground around the saved spot"),
             RunStage.TurnIn => L("Turning in collectables"),
             RunStage.CheckBags => L("Waiting for your bags to load"),
+            RunStage.CheckRecipes => L("Checking required quality…"),
             RunStage.Gather when worker == Worker.Fish => L("Fishing"),
             _ => L("Gathering"),
         };
@@ -166,7 +167,7 @@ internal sealed partial class RunEngine
     private void PlanAgainForNewSettings()
     {
         int? before = bookStop ? booksBeforeStop : null;
-        var earning = scripPhase ? plans.ScripPools : Array.Empty<ScripPool>();
+        var earning = previousPools ?? (scripPhase ? plans.ScripPools : Array.Empty<ScripPool>());
         CancelNodeTrip();
         Gather.Pause();
         Gather.Stop();
@@ -184,17 +185,14 @@ internal sealed partial class RunEngine
         gatheringTally = null;
         Gather.ObserveGatheringSlot = null;
         scripCutShort = false;
-        turnInFirst = false;
         // Rebuilt while still in the scrip phase, so a round under way keeps its collectable, counted again.
         RecountScrips(before);
         ResetForNextPlan();
         TakeAmounts();
         scripPhase = plans.ScripTasks.Count > 0;
+        turnInFirst = turnInFirst && Stage == RunStage.CheckRecipes && scripPhase;
         Add(L("Planning again with the new settings, from what you have now."), false);
-        if (TurnInDropped(earning)) return;
-        if (scripPhase && ScripBuysNow() > 0) { BeginBookStop(); return; }
-        if (scripPhase) LogScripRound("Earning scrips first: ");
-        StartRetainers();
+        CheckBeforeSourcing(earning);
     }
 
     /// <summary>
@@ -391,6 +389,9 @@ internal sealed partial class RunEngine
         // Raphael's serve process (re-planning while crafting) goes with the run, not a few minutes later.
         Crafter.Release("the run ended");
         // The next run plans the order from scratch again.
+        qualityChecks = null;
+        qualityPlan = null;
+        previousPools = null;
         plans.ScripStock.Clear();
         if (!hosted && plans.StockAtRunStart != null)
         {

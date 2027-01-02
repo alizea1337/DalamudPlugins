@@ -75,6 +75,51 @@ public class ArchitectureTests
     }
 
     [Fact]
+    public void Craft_duration_requests_from_the_run_page_never_read_live_specialist_stock()
+    {
+        var src = SourceFolder();
+        var plans = CodeOnly(File.ReadAllText(Path.Combine(src, "Core/Data/PlanService.cs")));
+        var request = Regex.Match(plans, @"private RaphaelRequest\? Request\(.*?\n    \}", RegexOptions.Singleline);
+        Assert.True(request.Success);
+        Assert.DoesNotContain("GameState.Delineations", request.Value);
+        Assert.DoesNotContain("GameState.BagCount", request.Value);
+        var worker = CodeOnly(File.ReadAllText(Path.Combine(src, "Core/Workers/Crafter.cs")));
+        Assert.Contains("GameState.Delineations", worker);
+    }
+
+    [Fact]
+    public void A_rebuilt_order_checks_required_quality_before_sourcing_again()
+    {
+        var src = Path.Combine(SourceFolder(), "Modules/Orders/Run");
+        var controls = CodeOnly(File.ReadAllText(Path.Combine(src, "RunEngine.Controls.cs")));
+        var replan = Regex.Match(controls, @"private void PlanAgainForNewSettings\(\).*?\n    \}", RegexOptions.Singleline);
+        Assert.True(replan.Success);
+        Assert.DoesNotContain("BeginBookStop(", replan.Value);
+        Assert.DoesNotContain("StartRetainers(", replan.Value);
+        Assert.Contains("CheckBeforeSourcing(", replan.Value);
+        var engine = CodeOnly(File.ReadAllText(Path.Combine(src, "RunEngine.cs")));
+        Assert.Contains("CheckBeforeSourcing();", engine);
+        var check = Regex.Match(engine, @"private void CheckBeforeSourcing\(.*?\n    \}", RegexOptions.Singleline);
+        Assert.True(check.Success);
+        Assert.Contains("qualityChecks = Crafter.CheckList(", check.Value);
+        Assert.Contains("Stage = RunStage.CheckRecipes", check.Value);
+        Assert.Contains("plans.CheckFloors(", engine);
+    }
+
+    [Fact]
+    public void Active_order_checks_revalidate_the_plan_before_accepting_any_pending_result()
+    {
+        var engine = CodeOnly(File.ReadAllText(Path.Combine(SourceFolder(), "Modules/Orders/Run/RunEngine.cs")));
+        var before = Regex.Match(engine, @"if \(Stage == RunStage\.CheckRecipes\).*?plans\.CheckFloors\(", RegexOptions.Singleline);
+        Assert.True(before.Success);
+        Assert.Contains("SettingsChangedSincePlanned", before.Value);
+        Assert.Contains("plannedWith.OutOfDate(plans.PlannedSettings)", before.Value);
+        Assert.Contains("PlanAgainForNewSettings()", before.Value);
+        Assert.Contains("ReferenceEquals(qualityPlan, plans.Plan)", before.Value);
+        Assert.Contains("CheckBeforeSourcing(previousPools, qualityChecks)", before.Value);
+    }
+
+    [Fact]
     public void Modules_and_the_core_keep_to_themselves()
     {
         var src = SourceFolder();

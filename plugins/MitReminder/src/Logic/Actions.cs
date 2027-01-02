@@ -13,6 +13,7 @@ internal sealed record Skill(
 {
     // Group 58 is the shared spell recast. Some spells also have a longer personal cooldown.
     public int GlobalRecastMs => CdGroup == 58 ? RecastMs : SpellRecastMs;
+    public bool PlanningOnly => Mode == "review";
 
     public bool Available(string job, int level) =>
         level >= MinLevel && level <= MaxLevel && job.Length == 3 && Jobs.Contains(job, StringComparison.Ordinal);

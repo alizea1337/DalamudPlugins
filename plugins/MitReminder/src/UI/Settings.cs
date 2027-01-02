@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using MitReminder.Logic;
@@ -9,6 +10,9 @@ internal sealed partial class Window
 {
     private string groupName = "";
     private string newName = "";
+    private string portText = "";
+    private Task<bool>? serverCheck;
+    private CancellationTokenSource? checkStop;
     private string? ProfileLock => combat ? "Wait until combat ends to change profiles or settings." :
         profiles.ReadOnly ? "Check the saved profile file or restore a backup first." : null;
     private static readonly string[] Jobs = ["Plan", .. PlanRules.Jobs];
@@ -18,6 +22,7 @@ internal sealed partial class Window
     {
         CancelPaste();
         groupName = Plan.Profile;
+        ResetPort();
         pane = Pane.Group;
     }
 
@@ -188,17 +193,134 @@ internal sealed partial class Window
             Hint(combat ? "Wait until combat ends to restore the backup." : null);
         }
         ImGui.Separator();
+        SyncSettings();
+        DisplayOptions(null);
+    }
+
+    private void ResetPort()
+    {
+        CancelServerCheck();
+        portText = profiles.ActPort == 0 ? "" : profiles.ActPort.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private void CancelServerCheck()
+    {
+        serverCheck = null;
+        checkStop?.Cancel();
+        checkStop?.Dispose();
+        checkStop = null;
+    }
+
+    private void SyncSettings()
+    {
         bool useAct = display.UseAct;
-        ImGui.BeginDisabled(combat || profiles.ReadOnly);
-        if (ImGui.Checkbox("Use local ACT logs for sync", ref useAct))
+        float right = ImGui.GetCursorScreenPos().X + Space;
+        ImGui.BeginDisabled(ProfileLock != null);
+        if (ImGui.Checkbox("Sync via ACT or IINACT", ref useAct))
         {
             Try(() => profiles.SetDisplay(display with { UseAct = useAct }));
             display = profiles.Display;
+            ResetPort();
         }
-        ImGui.EndDisabled();
         Hint(ProfileLock);
-        Label("Optional. Reads new FFXIV network log lines during combat. Boss casts work without ACT.", Muted, true);
-        DisplayOptions(null);
+        if (!display.UseAct)
+        {
+            ImGui.EndDisabled();
+            Label("Optional. Boss casts keep the timeline in sync on their own.", Muted, true);
+            return;
+        }
+
+        float button = Math.Max(ButtonWidth("Apply"), ButtonWidth("Test"));
+        PortInput(right, button);
+        bool valid = int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out int port) &&
+            OverlaySocket.ValidPort(port);
+        bool edit = !valid || port != profiles.ActPort;
+        ImGui.SameLine();
+        if (edit)
+        {
+            if (Button("Apply", width: button, enabled: valid))
+                Try(() => ApplyPort(port));
+        }
+        else if (Button("Test", width: button, enabled: serverCheck?.IsCompleted != false))
+            StartServerCheck(port);
+        Hint(ProfileLock ?? (edit ? "Save this port on this device." : $"Ask {OverlaySocket.Address(port)} for its version."));
+        ImGui.EndDisabled();
+
+        if (combat && profiles.ActPort != 0)
+        {
+            int colour = raid.ActStatus switch
+            {
+                ActState.Connected or ActState.Received => Accent,
+                ActState.Connecting or ActState.Off => Muted,
+                _ => Warning
+            };
+            ServerStatus(ConnectionStatus, colour, OverlaySocket.Address(profiles.ActPort));
+        }
+        else if (!valid)
+            Label($"Enter a port from 1 to 65535. The default is {OverlaySocket.DefaultPort}.", Warning, true);
+        else if (edit)
+            Label($"Apply to use {OverlaySocket.Address(port)} for the next pull.", Muted, true);
+        else if (serverCheck == null)
+            Label("Start the WebSocket server in OverlayPlugin or IINACT.", Muted, true);
+        else if (!serverCheck.IsCompleted)
+            ServerStatus("Checking", Muted, OverlaySocket.Address(port));
+        else if (serverCheck.IsCompletedSuccessfully && serverCheck.Result)
+            ServerStatus("Test passed", Accent, OverlaySocket.Address(port));
+        else
+            ServerStatus("Test failed", Warning, "Start the server and check the port.");
+    }
+
+    private static void ServerStatus(string state, int colour, string detail)
+    {
+        float height = ImGui.GetFrameHeight();
+        var pos = ImGui.GetCursorScreenPos();
+        var size = new Vector2(ImGui.CalcTextSize(state).X + 30 * S, height);
+        var draw = ImGui.GetWindowDrawList();
+        draw.AddRectFilled(pos, pos + size, U(colour, .14f), height / 2);
+        draw.AddCircleFilled(pos + new Vector2(11 * S, height / 2), 3.5f * S, U(colour));
+        draw.AddText(pos + new Vector2(21 * S, ImGui.GetStyle().FramePadding.Y), U(colour), state);
+        bool beside = Space >= size.X + ImGui.GetStyle().ItemSpacing.X + ImGui.CalcTextSize(detail).X;
+        ImGui.Dummy(size);
+        if (beside)
+        {
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+        }
+        Label(detail, Muted, true);
+    }
+
+    private void PortInput(float right, float button)
+    {
+        float field = Math.Max(64 * S, ImGui.CalcTextSize("65535").X + ImGui.GetStyle().FramePadding.X * 2 + 2 * S);
+        float gap = ImGui.GetStyle().ItemSpacing.X;
+        float width = ImGui.CalcTextSize("Port").X + field + button + 2 * gap;
+        if (right - ImGui.GetItemRectMax().X >= width + gap)
+        {
+            ImGui.SameLine();
+            RightAlign(width);
+        }
+        ImGui.AlignTextToFramePadding();
+        Label("Port", Muted);
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(field);
+        if (ImGui.InputText("##ws-port", ref portText, 16, ImGuiInputTextFlags.CharsDecimal | ImGuiInputTextFlags.AutoSelectAll))
+            CancelServerCheck();
+        Hint(ProfileLock ?? $"Use the same port as the local WebSocket server. The default is {OverlaySocket.DefaultPort}.");
+    }
+
+    private void ApplyPort(int port)
+    {
+        profiles.SetActPort(port);
+        ResetPort();
+        Report("WebSocket port saved on this device.");
+    }
+
+    private void StartServerCheck(int port)
+    {
+        CancelServerCheck();
+        checkStop = new CancellationTokenSource();
+        var token = checkStop.Token;
+        serverCheck = Task.Run(() => OverlaySocket.Test(port, token));
     }
 
     private void ReturnToRow()
@@ -298,7 +420,8 @@ internal sealed partial class Window
         ImGui.BeginGroup();
         Label($"{skill.Name} · {Seconds(display.LeadMs)} s to press", Accent, true);
         Label($"{(InDuty ? "Lv." : "Plan Lv.")} {Level} · {Seconds(skill.DurationMs)} s effect · {Seconds(skill.RecastMs)} s recast", Muted, true);
-        if (Button(overlay.Preview != null ? "Stop preview" : "Play preview", enabled: !combat && !overlay.Moving))
+        var clicked = Button(overlay.Preview != null ? "Stop preview" : "Play preview", enabled: !combat && !overlay.Moving);
+        if (clicked)
         {
             if (overlay.Preview != null)
                 overlay.Stop();
@@ -308,7 +431,16 @@ internal sealed partial class Window
         Hint(combat ? "Wait until combat ends to preview." :
             overlay.Moving ? "Finish moving the pop-up first." : null);
         ImGui.EndGroup();
-        if (overlay.Preview != null && !overlay.Moving && !hasButton && (frame || buttonTime))
-            Label("No matching visible button. Check the active bar, job and direct action. Macros are skipped.", Warning, true);
+        if (!clicked && overlay.Preview is { } playing && !overlay.Moving && !hasButton && (frame || buttonTime))
+            Label(MissingButtonHint(playing, playerJob, playerLevel), Warning, true);
+    }
+
+    internal static string MissingButtonHint(Skill action, string? job, int level)
+    {
+        if (!action.Direct)
+            return $"{action.Name} replaces another button. Use Pop-up to preview it.";
+        if (job == null || !action.Available(job, level))
+            return $"Check your equipped job and level. {action.Name} is unavailable.";
+        return $"Place {action.Name} directly on a visible hotbar or cross hotbar. Macros are skipped.";
     }
 }

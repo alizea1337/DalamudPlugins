@@ -145,7 +145,7 @@ public class PlannerTests
     [InlineData(100, 50, false, true, false)] // needs a minimum quality
     public void Nq_materials_suffice_only_well_above_the_recipe(int crafter, int recipeLevel, bool expert, bool qualityRequired, bool expected)
     {
-        var recipe = new RecipeInfo(1, Bow, Job.Carpenter, recipeLevel, 0, 1, expert, Array.Empty<Ingredient>(), QualityRequired: qualityRequired);
+        var recipe = new RecipeInfo(1, Bow, Job.Carpenter, recipeLevel, 0, 1, expert, Array.Empty<Ingredient>(), RequiredQuality: qualityRequired ? 1 : 0);
         Assert.Equal(expected, HqMaterials.NqSuffice(recipe, crafter));
     }
 

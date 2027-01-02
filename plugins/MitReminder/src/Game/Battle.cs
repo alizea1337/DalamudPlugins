@@ -14,7 +14,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
 {
     private readonly VisibleButtons buttons = new(gui);
     private readonly EffectObserver effects = new();
-    private ActLog? act;
+    private OverlaySync? act;
     private Func<Notice, Availability>? check;
     private Display currentDisplay = new();
     private long nextScan;
@@ -56,7 +56,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
     }
 
     // Only called by IFramework.Update. Draw sees numbers, strings and rectangles, never game objects.
-    public void Read(long now, Display display, Skill? preview)
+    public void Read(long now, Display display, int actPort, Skill? preview)
     {
         ClearFrame();
         FrameTime = now;
@@ -102,14 +102,14 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
         }
 
         if (!InCombat && CanDraw && preview != null && preview.Available(job, player.Level))
-            IconCount = buttons.Read(JobId, preview.Id, Icons);
+            IconCount = buttons.Read(JobId, preview.Id, Icons, preview: true);
         if (fight == null)
             return;
 
         bool alive = !player.IsDead && player.CurrentHp > 0;
-        if (InCombat && alive && Raid.Tracking && display.UseAct && duties.IsDutyStarted)
+        if (InCombat && alive && Raid.Tracking && display.UseAct && duties.IsDutyStarted && OverlaySocket.ValidPort(actPort))
         {
-            act ??= new ActLog(Raid.Data!);
+            act ??= new OverlaySync(Raid.Data!, actPort);
             Raid.ActStatus = act.State;
         }
         else if (act != null)
@@ -143,7 +143,7 @@ internal sealed class Battle(IClientState client, IDutyState duties, ICondition 
         Raid.ActStatus = ActState.Off;
     }
 
-    private int ResolveSignals(ActLog reader, Span<ActSignal> log)
+    private int ResolveSignals(OverlaySync reader, Span<ActSignal> log)
     {
         int count = 0;
         for (int i = 0; i < log.Length && reader.TryRead(out var entry); i++)

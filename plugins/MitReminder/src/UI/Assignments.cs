@@ -120,6 +120,8 @@ internal sealed partial class Window
                     Report("Assignment removed from the draft.");
                 }));
         }
+        if (skill?.PlanningOnly == true)
+            Label("You can preview this action. It has no combat reminder.", Muted, true);
         DisplayOptions(skill);
     }
 
@@ -166,10 +168,10 @@ internal sealed partial class Window
         if (personal?.Problem is { } problem)
             Label(problem, Warning, true);
         else if (personal?.CheckRecast == true && hasTarget)
-            Label("Recast after the phase change is unconfirmed. The reminder checks it in combat.", Warning, true);
+            Label("Check that the action will be ready after the phase change.", Warning, true);
         else if (!hasTarget)
             Label("Planning only. The damage source is uncertain, so this enemy action cannot trigger a reminder.", Warning, true);
-        else if (personal is { Active: true, Job: not null } && !ReminderQueue.CanRemind(personal))
+        else if (personal is { Active: true, Job: not null, Skill.PlanningOnly: false } && !ReminderQueue.CanRemind(personal))
             Label("Planning only. This use needs a verified timing, action or target.", Warning, true);
         if (alternative is not { } skill)
             return;

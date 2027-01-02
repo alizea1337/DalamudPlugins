@@ -1,9 +1,19 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+using MitReminder.Game;
 using MitReminder.Logic;
 using MitReminder.Preview;
+using MitReminder.Tests;
 using MitReminder.UI;
 
+CheckHotbarIcon();
+foreach (var action in Actions.All.Where(a => !a.Direct))
+{
+    var hint = Window.MissingButtonHint(action, action.Jobs[..3], action.MinLevel);
+    if (!hint.Contains("Pop-up", StringComparison.Ordinal))
+        throw new InvalidOperationException($"{action.Name} replaces another button. Its preview needs the pop-up.");
+}
 var folder = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../obj/screens"));
 Directory.CreateDirectory(folder);
 var temp = Path.Combine(folder, Guid.NewGuid().ToString("N"));
@@ -74,17 +84,56 @@ try
     Show("M9S", 985, 554, 1);
     Show("M9S", 1280, 720, 1.25f);
     Show("M9S", 1440, 900, 1.25f);
+    Show("M9S", 1402, 550, 1, Scenario.WebSocket);
+    Show("M9S", 1280, 720, 1.25f, Scenario.WebSocket);
     Show("M9S", 1402, 550, 1, Scenario.NewProfile);
     Show("M9S", 1280, 720, 1.25f, Scenario.NewProfile);
     Show("TOP", 1402, 705, 1, Scenario.DeleteProfile);
+    var fru = EncounterData.For("FRU").Template() with
+    {
+        Profile = "FRU · Scholar preview",
+        Jobs = new() { ["H2"] = "SCH" },
+        Uses = [new("p1-9cce-1", "H2", "Sacred Soil", -3000, Covers: ["p1-9cce-2"])]
+    };
+    profiles.Remember("FRU", profiles.Add(fru), "H2", false);
+    Show("FRU", 1402, 705, 1);
+    Show("FRU", 1280, 720, 1.25f);
 }
 finally
 {
     File.Delete(Path.Combine(temp, "plans-v1.json"));
     File.Delete(Path.Combine(temp, "plans-v1.json.bak"));
+    File.Delete(Path.Combine(temp, "websocket-port.txt"));
     Directory.Delete(temp);
 }
 Console.WriteLine("Previews in " + folder);
+
+// Local nodes only. No running client, native calls or game memory.
+static unsafe void CheckHotbarIcon()
+{
+    var root = new AtkResNode { NodeFlags = NodeFlags.Visible, ScaleX = 1, ScaleY = 1 };
+    root.Color.A = 255;
+    var image = new AtkImageNode { AtkResNode = root };
+    image.AtkResNode.ParentNode = &root;
+    image.AtkResNode.Width = image.AtkResNode.Height = 42;
+    var icon = new AtkComponentIcon { IconImage = &image, Flags = IconComponentFlags.IsDisabled };
+    if (!HotbarIcon.TryBounds(&icon, &root, true, out var rect) || rect.Max != new Vector2(42) ||
+        HotbarIcon.TryBounds(&icon, &root, false, out _))
+        throw new InvalidOperationException("A dimmed button must be visible only in an out-of-combat preview.");
+    foreach (var flag in new[] { IconComponentFlags.IsMacro, IconComponentFlags.IsBeingDragged, IconComponentFlags.IsIconLoading })
+    {
+        icon.Flags = IconComponentFlags.IsDisabled | flag;
+        if (HotbarIcon.TryBounds(&icon, &root, true, out _))
+            throw new InvalidOperationException($"A preview must reject {flag}.");
+    }
+
+    icon.Flags = IconComponentFlags.None;
+    if (!HotbarIcon.TryBounds(&icon, &root, false, out _))
+        throw new InvalidOperationException("A visible action lost its live frame.");
+    root.Color.A = 0;
+    if (HotbarIcon.TryBounds(&icon, &root, true, out _))
+        throw new InvalidOperationException("A hidden bar cannot supply a preview button.");
+}
 
 void CheckNotice(float scale)
 {
@@ -196,7 +245,14 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
     }
 
     var encounter = Encounter.Find(name)!;
-    raid.Observe(encounter.Territory, encounter.Duty, name switch { "M9S" => "MCH", "TOP" => "GNB", _ => "RDM" }, 100);
+    var (initialJob, expectedSlot) = name switch
+    {
+        "M9S" => ("MCH", "R2"),
+        "TOP" => ("GNB", "OT"),
+        "FRU" => ("SCH", "H2"),
+        _ => ("RDM", "M1")
+    };
+    raid.Observe(encounter.Territory, encounter.Duty, initialJob, 100);
     window.Open = false;
     Capture(name + "-entry");
     if (scenario == Scenario.Picker)
@@ -213,8 +269,8 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
         changed.Uses[2] = changed.Uses[2] with { Enabled = false };
         profiles.Replace(id, changed);
     }
-    Click(width / 2f + 64, height / 2f + (name is "M9S" or "TOP" ? 160 : 178) * scale);
-    if (raid.Visit.Slot != (name switch { "M9S" => "R2", "TOP" => "OT", _ => "M1" }))
+    Click(width / 2f + 64, height / 2f + (expectedSlot is "M1" or "M2" ? 178 : 160) * scale);
+    if (raid.Visit.Slot != expectedSlot)
         throw new InvalidOperationException($"Role confirmation failed for {name} at {width}.");
     if (scenario == Scenario.ChangeDuringPick)
     {
@@ -223,7 +279,34 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
         profiles.Replace(id, plan);
         return;
     }
+    if (name == "FRU" && raid.Tracking)
+        throw new InvalidOperationException("Confirming Sacred Soil alone must not arm a combat reminder.");
     window.Open = true;
+    if (name == "FRU")
+    {
+        Frame();
+        Frame();
+        ImGui.GetIO().AddMousePosEvent(312, 212);
+        Frame();
+        ImGui.GetIO().AddMouseWheelEvent(0, -2);
+        Frame();
+        ImGui.GetIO().AddMousePosEvent(-1, -1);
+        Capture("FRU");
+        if (!Renderer.HasIcon("Sacred Soil", 2))
+            throw new InvalidOperationException("Sacred Soil should still be available to preview.");
+        if (width == 1402)
+        {
+            Click(1018, 499);
+            Capture("FRU-preview");
+            if (window.Preview?.Name != "Sacred Soil")
+                throw new InvalidOperationException("Previewing a planning-only action failed.");
+            inCombat = true;
+            Frame();
+            if (window.Preview != null)
+                throw new InvalidOperationException("A button preview crossed into combat.");
+        }
+        return;
+    }
     if (scenario == Scenario.MissingTarget)
     {
         Frame();
@@ -355,6 +438,72 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
         }
         return;
     }
+    if (scenario == Scenario.WebSocket)
+    {
+        bool scaled = scale > 1;
+        string original = Exchange.Write(profiles.Copy(id));
+        Frame();
+        Frame();
+        Click(scaled ? 610 : 731, scaled ? 32 : 26);
+        Click(scaled ? 832 : 902, scaled ? 538 : 440);
+        Capture("WebSocket");
+        if (!profiles.Display.UseAct || profiles.ActPort != 10501)
+            throw new InvalidOperationException("The default endpoint must be available after opting in.");
+        int inputX = scaled ? 1106 : 1255, buttonX = scaled ? 1196 : 1334, rowY = scaled ? 538 : 436;
+        bool HasFeedback(int colour) => scaled ? Renderer.HasColour(colour, 812, 1225, 561, 604) :
+            Renderer.HasColour(colour, 885, 1355, 454, 492);
+        Click(inputX, rowY);
+        TypeText("65536");
+        Capture("Invalid-port");
+        if (!HasFeedback(Kit.Warning) || profiles.ActPort != 10501)
+            throw new InvalidOperationException("An invalid server port needs an inline warning.");
+        Click(buttonX, rowY);
+        Click(inputX, rowY);
+        using var server = new OverlayServer();
+        TypeText(server.Port.ToString());
+        Capture("Apply-port");
+        if (Renderer.HasColour(Kit.Accent, buttonX - 32, buttonX + 32, rowY - 19, rowY + 19))
+            throw new InvalidOperationException("Apply must stay secondary to the main profile action.");
+        inCombat = true;
+        Click(buttonX, rowY);
+        if (profiles.ActPort != 10501)
+            throw new InvalidOperationException("The active endpoint changed in combat.");
+        inCombat = false;
+        Click(buttonX, rowY);
+        if (new Profiles(temp).ActPort != server.Port)
+            throw new InvalidOperationException("The custom server port did not persist.");
+        foreach (bool success in new[] { true, false })
+        {
+            Click(buttonX, rowY);
+            using var socket = server.Accept().GetAwaiter().GetResult();
+            var request = server.Request(socket).GetAwaiter().GetResult();
+            if (request.GetProperty("call").GetString() != "getVersion" || request.TryGetProperty("events", out _))
+                throw new InvalidOperationException("The test button must only check the server version.");
+            server.Send(socket, new { rseq = request.GetProperty("rseq"), version = success ? "1.0" : "" })
+                .AsTask().GetAwaiter().GetResult();
+            if (!SpinWait.SpinUntil(() =>
+                {
+                    Frame();
+                    return HasFeedback(success ? Kit.Accent : Kit.Warning);
+                }, 2500))
+                throw new InvalidOperationException("The server test result was not shown.");
+            Capture(success ? "Server-ok" : "Server-error");
+        }
+        inCombat = true;
+        raid.ActStatus = ActState.Connected;
+        Capture("Server-open");
+        raid.ActStatus = ActState.Received;
+        Capture("Server-live");
+        if (!HasFeedback(Kit.Accent))
+            throw new InvalidOperationException("The live server status should replace setup instructions during combat.");
+        inCombat = false;
+        raid.ActStatus = ActState.Off;
+        profiles.SetActPort(10501);
+        Click(scaled ? 832 : 902, scaled ? 538 : 440);
+        if (profiles.Display.UseAct || raid.ProfileId != id || Exchange.Write(profiles.Copy(id)) != original)
+            throw new InvalidOperationException("Server settings must leave the active profile intact.");
+        return;
+    }
     if (scenario == Scenario.NewProfile)
     {
         int count = profiles.For(name).Count();
@@ -437,7 +586,7 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
             !Renderer.HasColour(Kit.Accent, 65 * scale, 86 * scale, 148 * scale, 328 * scale) ||
             !Renderer.HasColour(0x59BFFF, 0, width * .4f, 148 * scale, 328 * scale))
             throw new InvalidOperationException("The live timeline did not follow the observed cast.");
-        raid.ActStatus = ActState.Watching;
+        raid.ActStatus = ActState.Received;
         raid.Update(77200, true, true, [], [new ActSignal(45947, 9020, 98, 700)]);
         Capture("ACT");
         if (!raid.FromAct || raid.Position is not { ActorId: 45, TimeMs: 76200 })
@@ -744,4 +893,4 @@ void Show(string name, int width, int height, float scale, Scenario scenario = S
     }
 }
 
-internal enum Scenario { Normal, Sync, ChangeDuringPick, NewProfile, DeleteProfile, MissingTarget, Picker, UnknownAction, PreviewJob }
+internal enum Scenario { Normal, Sync, WebSocket, ChangeDuringPick, NewProfile, DeleteProfile, MissingTarget, Picker, UnknownAction, PreviewJob }

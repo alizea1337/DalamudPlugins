@@ -231,8 +231,8 @@ internal sealed partial class Window
             Label(job == null ? "Target" : $"Target · {job}", Muted);
             reviewUse = TargetPicker(reviewUse, skill);
         }
-        if (skill?.Mode == "review")
-            Label("Planning only. No hotbar reminder for this action.", Muted, true);
+        if (skill?.PlanningOnly == true)
+            Label("Planning only. No combat reminder for this action.", Muted, true);
         string? missing = MissingField(reviewUse, skill);
         string? blocked = missing;
         if (blocked == null)

@@ -13,9 +13,9 @@ public sealed record ServeReady(int Ms, int InitialQuality, int RecipeMaxQuality
 public enum ServeOutcome { Solved, NoSolution, Error }
 /// <summary>
 /// A re-plan's answer against the synthesis as it is now: the step and numbers it was asked for (current), the same step
-/// with other numbers (read again), the step data unreadable for a moment (read again next frame), or another step.
+/// with other numbers (read again), unreadable data, another step, or reactions disabled while waiting.
 /// </summary>
-public enum ReplanValidity { Current, ReadAgain, StepChanged, Unreadable }
+public enum ReplanValidity { Current, ReadAgain, StepChanged, Unreadable, Disabled }
 
 /// <summary>Whether a re-plan may be sent from the step as read: yes, wait a frame for readable step data, or not at all.</summary>
 public enum StepDispatch { Send, Wait, Skip }
@@ -137,30 +137,18 @@ public static class Replanning
     /// <summary>How long unreadable step data is read again before deciding without it.</summary>
     public static readonly TimeSpan StepReread = TimeSpan.FromSeconds(1);
 
-    /// <summary>
-    /// A lower step never confirms an action. Heart and Soul and Quick Innovation can leave it unchanged. A step that stays
-    /// unreadable (-1) until the wait ends is unknown, not changed: the craft goes on as before the check existed.
-    /// </summary>
-    public static ReplanValidity AfterAction(int before, int step, bool expired)
-        => step <= before && !expired ? ReplanValidity.Unreadable
-            : step < before && step >= 0 ? ReplanValidity.StepChanged : ReplanValidity.Current;
-
-    /// <summary>
-    /// <see cref="CheckStepNumber"/> for the guard just before an action is sent: a step that stayed unreadable (-1) for
-    /// <see cref="StepReread"/> is unknown, so the action goes on; a readable step that differs is still a change.
-    /// </summary>
-    public static ReplanValidity GuardStep(int requestedStep, int step, TimeSpan unreadableFor)
-        => step < 0 && unreadableFor >= StepReread ? ReplanValidity.Current : CheckStepNumber(requestedStep, step, unreadableFor);
-
     /// <summary>An advancing step invalidates the plan immediately. A missing or older display can lag briefly.</summary>
     public static ReplanValidity CheckStepNumber(int requestedStep, int step, TimeSpan unreadableFor)
         => step == requestedStep ? ReplanValidity.Current
             : step < requestedStep && unreadableFor < StepReread ? ReplanValidity.Unreadable : ReplanValidity.StepChanged;
 
-    public static ReplanValidity CheckStep(int requestedStep, CraftReading requested, int step, CraftReading live, TimeSpan unreadableFor)
+    public static ReplanValidity CheckStep(int requestedStep, CraftReading requested, int step, CraftReading live, TimeSpan unreadableFor,
+        bool reactToConditions = true)
     {
         var validity = CheckStepNumber(requestedStep, step, unreadableFor);
-        return validity == ReplanValidity.Current && live != requested ? ReplanValidity.ReadAgain : validity;
+        if (validity != ReplanValidity.Current) return validity;
+        if (!reactToConditions) return ReplanValidity.Disabled;
+        return live != requested ? ReplanValidity.ReadAgain : ReplanValidity.Current;
     }
 
     /// <summary>No solve is sent from an unreadable step: it's read again until <see cref="StepReread"/>, then the step goes without one.</summary>
@@ -191,6 +179,7 @@ public static class Replanning
     public static string? Blocked(in SimState predicted, string? serverNotReady)
     {
         if (predicted.HeartAndSoulActive) return "Heart and Soul is active";
+        if (predicted.FinalAppraisal > 0) return "Final Appraisal is active"; // serve 1 has no field for it.
         return serverNotReady;
     }
 
@@ -229,9 +218,11 @@ public static class Replanning
     }
 
     /// <summary>Estimate from the mission clock using the same three-second floor as the pre-craft check.</summary>
-    public static int ActionBudget(double? seconds, double secondsPerAction, int repeats = 0, int plannedActions = 0, double between = 0)
+    public static int ActionBudget(double? seconds, double secondsPerAction, int repeats = 0, int plannedActions = 0, double between = 0,
+        bool requireClock = false)
     {
-        if (seconds is not { } left || !double.IsFinite(left) || !double.IsFinite(secondsPerAction) || !double.IsFinite(between)) return int.MaxValue;
+        if (seconds is not { } left || !double.IsFinite(left) || !double.IsFinite(secondsPerAction) || !double.IsFinite(between))
+            return requireClock ? 0 : int.MaxValue;
         var perAction = Math.Max(3, secondsPerAction);
         // Only reserve a rotation for the same recipe. Later recipes can need quite different plans.
         left -= Math.Max(0, repeats) * (plannedActions * perAction + Math.Max(0, between));
@@ -240,10 +231,13 @@ public static class Replanning
 
     // Never trade a finish for a partial craft. When time is short, get back within budget
     // or minimise the overrun. Among fitting plans, maximise quality then save actions.
-    internal static bool Better(int quality, int used, int otherQuality, int otherUsed, int budget)
+    internal static bool Better(int quality, int used, int otherQuality, int otherUsed, int budget, int requiredGain = 0)
     {
         if (quality < 0) return false;
+        // A faster finish below the compulsory quality loses the item. If neither plan reaches
+        // the floor, leave the most quality to work with in case a later condition helps.
         if (otherQuality < 0) return true;
+        if (Math.Min(quality, otherQuality) < requiredGain && quality != otherQuality) return quality > otherQuality;
         if (used != otherUsed && Math.Max(used, otherUsed) > budget) return used < otherUsed;
         return quality > otherQuality || quality == otherQuality && used < otherUsed;
     }
@@ -262,12 +256,11 @@ public static class Replanning
         if (cheap != null) beaten = cheap.ChosenQuality;
         var used = 0;
         var q = replanned.Count == 0 ? -1 : Quality(s, st, replanned, c, out used);
-        return Better(q, used, beaten, otherUsed, budget) ? q : -1;
+        return Better(q, used, beaten, otherUsed, budget, s.RequiredGain) ? q : -1;
     }
 
     /// <summary>
-    /// How many actions of a re-planned rest come before its first one that takes a step (Heart and Soul, Quick
-    /// Innovation): the steps they're used on are this step still, so they aren't re-planned again.
+    /// Leading actions which leave the current step in place. The plan still applies after they are used.
     /// </summary>
     public static int LeadingNonSteps(IReadOnlyList<SimAction> actions)
     {
@@ -283,6 +276,7 @@ public static class Replanning
            + (st.Innovation > 0 ? $", Innovation {st.Innovation}" : "") + (st.Veneration > 0 ? $", Veneration {st.Veneration}" : "")
            + (st.GreatStrides > 0 ? $", Great Strides {st.GreatStrides}" : "") + (st.WasteNot > 0 ? $", Waste Not {st.WasteNot}" : "")
            + (st.Manipulation > 0 ? $", Manipulation {st.Manipulation}" : "") + (st.MuscleMemory > 0 ? $", Muscle Memory {st.MuscleMemory}" : "")
+           + (st.FinalAppraisal > 0 ? $", Final Appraisal {st.FinalAppraisal}" : "")
            + (st.Combo is SimCombo.BasicTouch or SimCombo.StandardTouch ? $", combo {st.Combo}" : "");
 
     /// <summary>The serve process's thread count: half the logical cores (at least one), so the game stays smooth.</summary>

@@ -87,7 +87,7 @@ public sealed class Plugin : IDalamudPlugin
             }
             if ((flags & ResetPull) != 0)
                 battle.Reset(false);
-            battle.Read(Environment.TickCount64, profiles.Display, window.Preview);
+            battle.Read(Environment.TickCount64, profiles.Display, profiles.ActPort, window.Preview);
             if ((flags & StopVisit) != 0)
             {
                 battle.Clear();

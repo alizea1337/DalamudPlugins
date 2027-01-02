@@ -77,6 +77,8 @@ internal sealed class PlanService : IDisposable
     private Dictionary<uint, int> owned = new();
     /// <summary>The high-quality part of <see cref="owned"/> (bags and saddlebag).</summary>
     private Dictionary<uint, int> ownedHq = new();
+    // PerCraft also runs from Draw. Only the framework update checks the bags for its estimate.
+    private volatile bool hasDelineations;
     private DateTime nextStockCheck = DateTime.MinValue;
     private DateTime nextRebuild = DateTime.MinValue;
     private bool dirty = true;
@@ -160,7 +162,12 @@ internal sealed class PlanService : IDisposable
     private void OnClassJobChanged(uint classJobId) => autoCheckAt = DateTime.UtcNow.AddSeconds(2.5);
     private void OnLevelChanged(uint classJobId, uint level) => autoCheckAt = DateTime.UtcNow.AddSeconds(2.5);
     private void OnLogin() => autoCheckAt = DateTime.UtcNow.AddSeconds(5);
-    private void OnLogout(int type, int code) => CancelMeldPlan();
+    private void OnLogout(int type, int code)
+    {
+        hasDelineations = false;
+        nextStockCheck = DateTime.MinValue;
+        CancelMeldPlan();
+    }
 
     /// <summary>The automatic check, quietly; it waits while crafting, gathering, fishing or between areas.</summary>
     private void AutoCheck()
@@ -398,6 +405,7 @@ internal sealed class PlanService : IDisposable
     private void RefreshStock()
     {
         nextStockCheck = DateTime.UtcNow.AddSeconds(1);
+        if (Services.Framework.IsInFrameworkUpdateThread) hasDelineations = GameState.Delineations >= 2;
         RetainerCache.Tick(config());
         var hq = new Dictionary<uint, int>();
         // Collectable copies are materials only for an order that wants the collectable itself.
@@ -1149,7 +1157,15 @@ internal sealed class PlanService : IDisposable
     /// Rotation length for a recipe at the stats from the last character check. Asks Raphael in the
     /// background the first time; null until it has answered (or when the character isn't checked).
     /// </summary>
-    private int? Steps(RecipeInfo recipe, bool hq) => Request(recipe, hq) is { } r ? raphael.Solve(r) is { IsCompletedSuccessfully: true } t ? t.Result.Actions.Count : null : null;
+    private int? Steps(RecipeInfo recipe, bool hq)
+    {
+        if (Request(recipe, hq) is not { } request || raphael.Solve(request) is not { IsCompletedSuccessfully: true } task)
+            return null;
+        var solution = task.Result;
+        var expert = recipe.Expert && config().Crafting.ExpertRiskEnabled
+            && CraftGoal.UseExpert(recipe, solution, CraftActions.ConditionMask(recipe.RecipeId));
+        return ExpertStrategy.PlannedActions(solution, expert);
+    }
 
     /// <summary>Raphael's "no rotation" answer for a recipe at the checked stats; null when fine or not answered yet.</summary>
     private string? RotationProblem(RecipeInfo recipe, bool hq)
@@ -1184,7 +1200,8 @@ internal sealed class PlanService : IDisposable
             return missing.Length == 0 ? null
                 : L($"The best rotation reaches full quality with {missing} as picked on the Character page, but you have none in your bags: the crafter goes without {them} and may fall short.");
         var head = L($"The best rotation reaches {solution.FinalQuality:N0} of {solution.MaxQuality:N0} quality");
-        var estimate = CraftActions.NormalConditions(recipe.RecipeId) ? raphael.HqEstimateFor(request, solution, config().Crafting.ReactToConditions) : null;
+        var estimate = CraftActions.NormalConditions(recipe.RecipeId) ? raphael.HqEstimateFor(request, solution,
+            config().Crafting.ReactToConditions, CraftActions.EnhancedGood(Profile?.Job(recipe.Job.ClassJobId()))) : null;
         var note = estimate is { } e
             ? L($"{head}. Estimated with the Good and Excellent steps that come along: {HqChance.Describe(e.HqPercent, config().Crafting.ReactToConditions && raphael.Server.Works)}.")
             : L($"{head}, so it comes out HQ only sometimes.");
@@ -1201,17 +1218,17 @@ internal sealed class PlanService : IDisposable
     {
         var job = Profile?.Job(recipe.Job.ClassJobId());
         if (job == null || job.Source == StatSource.None || job.Stats.Length < 3 || job.Level <= 0) return null;
+        var cfg = config();
+        var specialist = cfg.Crafting.UseSpecialistActions && job.Specialist
+            && ((stockSource ?? this).hasDelineations || hq && !Services.ClientState.IsLoggedIn);
         if (!hq)
             return new RaphaelRequest(recipe.RecipeId, job.Level, job.Stats[0], job.Stats[1], job.Stats[2], job.Manipulation,
-                config().Crafting.UseSpecialistActions && job.Specialist, 0);
+                recipe.RequiredQuality > 0 && specialist, CraftGoal.Target(recipe, hq));
         if (RunActive?.Invoke() == true && hqRequests.TryGetValue(recipe.RecipeId, out var kept)) return kept;
-        var cfg = config();
         var stats = Catalog is { } catalog ? CraftStats(job.Stats, catalog, cfg) : job.Stats;
         var hqIn = recipe.Ingredients.Where(i => !Items.IsCrystal(i.ItemId) && GameState.CanBeHq(i.ItemId))
             .Select(i => Plan.CraftSteps.Any(l => l.ItemId == i.ItemId && l.Hq) ? i.Amount : Math.Min(i.Amount, ownedHq.GetValueOrDefault(i.ItemId)))
             .ToArray();
-        // As the crafter: a rotation can use both specialist actions, one delineation each.
-        var specialist = cfg.Crafting.UseSpecialistActions && job.Specialist && (!Services.ClientState.IsLoggedIn || GameState.Delineations >= 2);
         var request = new RaphaelRequest(recipe.RecipeId, job.Level, stats[0], stats[1], stats[2], job.Manipulation, specialist, null, hqIn);
         hqRequests[recipe.RecipeId] = request;
         return request;
@@ -1237,16 +1254,27 @@ internal sealed class PlanService : IDisposable
 
     /// <summary>Preview a collectable before sourcing its ingredients. Assume ordinary inputs and only supplies on hand.</summary>
     public Task<RaphaelSolution>? CollectableRotation(RecipeInfo recipe, int quality)
+        => PreviewRequest(new(recipe, CraftGoal.Target(recipe, false, quality))) is { } request ? raphael.Solve(request) : null;
+
+    internal FloorCheck CheckFloors(CraftFloors floors)
     {
+        return floors.CheckCurrent(DateTime.UtcNow, PreviewRequest, request => raphael.Solve(request),
+            CraftActions.ConditionMask, config().Crafting.ExpertRiskEnabled);
+    }
+
+    private RaphaelRequest? PreviewRequest(CraftFloor floor)
+    {
+        var recipe = floor.Recipe;
         if (Catalog is not { } catalog || Profile?.Job(recipe.Job.ClassJobId()) is not
             { Source: not StatSource.None, Stats.Length: >= 3, Level: > 0 } job) return null;
         var cfg = config();
-        var stats = CraftStats(job.Stats, catalog, cfg, inBagsOnly: true);
+        var stats = floor.Supplies ? CraftStats(job.Stats, catalog, cfg, inBagsOnly: true) : job.Stats;
         var needs = catalog.NeedsFor(recipe);
         if (needs.Specialist && !job.Specialist || job.Source != StatSource.GearOnly &&
             (stats[0] < needs.Craftsmanship || stats[1] < needs.Control)) return null;
-        var specialist = cfg.Crafting.UseSpecialistActions && job.Specialist && GameState.Delineations >= 2;
-        return raphael.Solve(new(recipe.RecipeId, job.Level, stats[0], stats[1], stats[2], job.Manipulation, specialist, quality));
+        var specialist = !floor.Cosmic && cfg.Crafting.UseSpecialistActions && job.Specialist && GameState.Delineations >= 2;
+        return new RaphaelRequest(recipe.RecipeId, job.Level, stats[0], stats[1], stats[2], job.Manipulation,
+            specialist, floor.Target, SteadyHand: floor.SteadyHand);
     }
 
     /// <summary>
@@ -1281,7 +1309,7 @@ internal sealed class PlanService : IDisposable
     public TimeSpan PerCraft(RecipeInfo recipe, bool hq)
     {
         var t = config().Timings;
-        var steps = Steps(recipe, hq) ?? (hq ? Estimator.TypicalStepsHq : Estimator.TypicalStepsFast);
+        var steps = Steps(recipe, hq) ?? Estimator.TypicalSteps(recipe, hq);
         return TimeSpan.FromSeconds(steps * t.SecondsPerAction + t.SecondsBetweenCrafts);
     }
 

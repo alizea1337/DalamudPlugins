@@ -214,10 +214,11 @@ internal static partial class Ui
     }
 
     /// <summary>A pill button. Disabled buttons still show their tooltip so they can say why.</summary>
-    public static bool Button(string label, Kind kind, FontAwesomeIcon? icon = null, float width = 0, bool enabled = true, string? tooltip = null, string? id = null)
+    public static bool Button(string label, Kind kind, FontAwesomeIcon? icon = null, float width = 0, bool enabled = true,
+        string? tooltip = null, string? id = null, float minHeight = 0)
     {
         var s = S;
-        var h = 34 * s;
+        var h = MathF.Max(34 * s, minHeight);
         var w = width > 0 ? width : ButtonWidth(label, icon);
         var pos = ImGui.GetCursorScreenPos();
         var pressed = ImGui.InvisibleButton(id ?? ("##btn" + label), new Vector2(w, h)) && enabled;

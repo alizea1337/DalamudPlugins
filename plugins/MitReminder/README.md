@@ -50,15 +50,32 @@ reminders until the clock can match the fight again. Losing combat during a pull
 the clock and keeps previous reminders spent. A confirmed duty wipe or restart followed by a living player
 out of combat prepares a fresh clock.
 
-Boss casts work independently. For a second timing source, turn on **Group → Use local ACT logs for sync**
-out of combat. It is off by default and stays on your machine. With ACT network logging active in the standard
-`%APPDATA%\Advanced Combat Tracker\FFXIVLogs` folder, the plugin reads only new records during a tracked
-pull. It opens no sockets, changes no ACT settings and saves no log lines. The footer reports whether it is
-watching the file, waiting for it, receiving late records or unable to read it. **(ACT)** beside a mechanic
-means that its latest time came from an accepted log event. Missing or delayed logs leave boss-cast tracking on.
-
 For the revised recorded times use **New from timeline**. Existing group plans keep their saved times.
 Check older assignments against the [recorded timing changes](DATA.md#recorded-timing-checks) before use.
+
+### Optional sync with ACT or IINACT
+
+Boss casts work on their own. For extra timing signals, choose **one** local WebSocket server.
+
+1. In ACT, start the server on [OverlayPlugin's WSServer tab](https://overlayplugin.github.io/OverlayPlugin/devs/).
+   Alternatively, enable [IINACT](https://www.iinact.com/installation/) in Dalamud and check its server with
+   `/iinact`. MitReminder connects directly. You do not need a browser overlay.
+2. Out of combat, open **/mitreminder → Group → Sync via ACT or IINACT**. The default address is
+   `ws://127.0.0.1:10501/ws`. If your server uses another port, enter it and select **Apply**.
+   If both providers are running, give them different ports and enter the one you want to use.
+3. Choose **Test**. A reply confirms the server API is reachable. If it fails, check the server is running
+   on this PC, the port matches and the server accepts plain WebSocket connections on `/ws`.
+   The test requests only the server version. It cannot verify live fight timing.
+
+Sync starts off on new installs. Upgrading keeps your previous ACT setting and switches it to WebSocket.
+MitReminder no longer reads ACT log files. The setting and port stay on this device.
+
+While following the confirmed profile in combat, the footer shows the connection state.
+**WebSocket connected** means the connection is open. **Timing data received** means a recent cast
+or effect matched an action in this duty. **(WebSocket)** beside a mechanic means the timeline accepted
+the event as its last timing signal. The client retries automatically after a disconnect.
+Boss casts remain active if the server is unavailable or events arrive late. The live feed may include
+chat and names. MitReminder discards unrelated messages and saves no log lines.
 
 ## Choose your role
 
@@ -76,6 +93,10 @@ The pop-up shows the action icon and name above a countdown. **Press now** appea
 The name stays visible while icons load.
 Try **Play preview** outside combat. With the pop-up enabled, choose **Move pop-up**, drag it or use the arrow
 keys, then choose **Done moving**. Use **Reset position** to bring it back. Live notices are click-through.
+A preview can frame a dimmed action on a visible hotbar, cross hotbar or double cross hotbar.
+Equip the job, show the set and place the action directly on the bar. Macros are skipped.
+For actions that replace another button, such as Accession, use **Pop-up** for the preview.
+Planning-only actions such as Sacred Soil can be previewed, but have no combat reminder.
 A countdown can continue while you cast. An immediate press prompt waits for the cast to finish and
 disappears if the safe window closes. A hidden button cannot block a different visible reminder.
 If you change away from the required enemy after a reminder appears, it stops for that use.
@@ -179,6 +200,7 @@ dotnet run --project plugins/MitReminder.Tests/Preview -c Release
 ```
 
 The Windows preview renders the same ImGui windows offscreen and checks click paths with temporary profiles.
+It checks visible, dimmed, hidden, loading, dragged and macro icons using local copies of the game UI structures.
 Screenshots are written to `plugins/MitReminder.Tests/obj/screens`. The tests use simulated casts, fake HTTP
 responses and local files. They require no running game.
 By default the preview uses test textures. To check the action IDs, names and icons against a local game

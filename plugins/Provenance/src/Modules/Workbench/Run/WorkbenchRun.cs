@@ -6,6 +6,7 @@ using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Scrips;
 using Provenance.Core.Workers;
@@ -39,12 +40,38 @@ internal sealed class WorkbenchRun : IActivity
     private bool cosmicRun;
     /// <summary>The mission a Cosmic recipe's run was started in.</summary>
     private uint cosmicMission;
+    private int? cosmicLimit;
     private bool stopProblem;
 
     public WorkbenchRun(CoreContext core)
     {
         this.core = core;
-        crafter = new Crafter(core, Note);
+        crafter = new Crafter(core, Note) { MissionSecondsLeft = SecondsForRecipe };
+    }
+
+    // Workbench starts during a mission. Only its server deadline tells us how much time is left.
+    // There is one recipe in this queue. The worker reserves time for its remaining copies.
+    private double? SecondsForRecipe()
+    {
+        if (!cosmicRun || cosmicLimit is not { } limit || CraftingLog.Mission != cosmicMission) return null;
+        if (limit == 0) return double.MaxValue;
+        if (SteadyHandWatch.MissionEndTimestamp is not { } end) return null;
+        var left = CosmicCraftActions.SecondsLeft(end,
+            FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.GetServerTime(), limit);
+        return left is { } seconds ? Math.Max(0, seconds - CosmicCraftActions.ReportMarginSeconds) : null;
+    }
+
+    // Mastery objectives can extend the game clock. Their bonuses only bound a plausible reading,
+    // never add time to it. A missing row is different from a mission with no time limit.
+    private static int? MissionLimit(uint mission)
+    {
+        if (mission == 0 || Services.Data.GetExcelSheet<Lumina.Excel.Sheets.WKSMissionUnit>().GetRowOrDefault(mission) is not { } row) return null;
+        var limit = (int)row.MissionTime;
+        if (limit == 0) return 0;
+        foreach (var objective in row.MissionToDo)
+            if (objective.RowId != 0 && objective.ValueNullable is { Unknown19: not 0 } stage)
+                limit += Services.Data.GetExcelSheet<Lumina.Excel.Sheets.WKSMissionToDoRecover>().GetRowOrDefault(stage.Unknown19)?.Unknown0 ?? 0;
+        return limit;
     }
 
     public string Name => Key;
@@ -164,6 +191,7 @@ internal sealed class WorkbenchRun : IActivity
         Wanted = crafts;
         cosmicRun = jobs.Any(j => j.Cosmic);
         cosmicMission = cosmicRun ? CraftingLog.ActiveMission : 0;
+        cosmicLimit = cosmicRun ? MissionLimit(cosmicMission) : null;
         active = true;
         Paused = Pausing = false;
         Problem = false;

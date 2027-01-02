@@ -13,6 +13,7 @@ using Provenance.Core.Logic.Run;
 using Provenance.Core.UI;
 using Provenance.Core.UI.Pages;
 using Provenance.Core.UI.Theme;
+using Provenance.Core.Workers;
 using Provenance.Modules.Workbench.Data;
 using Provenance.Modules.Workbench.Run;
 using static Provenance.Core.Logic.Text.Loc;
@@ -31,6 +32,9 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
     private WorkbenchSettings Settings => Config.Workbench;
     private WorkbenchRun Run => module.Run;
     private WorkbenchPreview Preview => module.Preview;
+    private static string ExpertWarning => L("Expert actions can miss and cost materials. Choose Simulate on the Crafting Log to check your chances with this gear.");
+    private string? StartWarning => Preview.Solver?.Expert == true ? ExpertWarning
+        : Preview.Qualification.Risk ? Crafter.QualityMessage(Preview.Qualification, Plans.Catalog) : null;
 
     public override string Title => L("Crafter");
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Hammer;
@@ -58,10 +62,11 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
             var why = StartBlocker();
             yield return new FooterAction(L("Start crafting"), Ui.Kind.Primary, FontAwesomeIcon.Play, () => OnFramework(() =>
             {
-                // The recipe as it is now: the compact card's Start can come while the page (and its preview) is out of view.
-                startProblem = Run.Start(WorkbenchPreview.RecipeFor(Plans.Catalog, Settings.Recipe), Settings.AsManyAsPossible ? null : Settings.Crafts, Settings.AimForHq);
+                // The log or the risk settings can change between drawing either Start button and its click.
+                startProblem = StartBlocker() ?? Run.Start(WorkbenchPreview.RecipeFor(Plans.Catalog, Settings.Recipe),
+                    Settings.AsManyAsPossible ? null : Settings.Crafts, Settings.AimForHq);
                 if (startProblem != null) Services.Chat.PrintError("[Provenance] " + startProblem);
-            }), Enabled: why == null, Tooltip: why ?? (Preview.Cosmic ? L("Crafts the mission's recipe in the Cosmic crafting log, for full quality.") : L("Crafts the recipe from your bags, the parts it needs first.")));
+            }), Enabled: why == null, Tooltip: why ?? StartWarning ?? (Preview.Cosmic ? L("Crafts the mission's recipe in the Cosmic crafting log, for full quality.") : L("Crafts the recipe from your bags, the parts it needs first.")));
         }
     }
 
@@ -73,13 +78,14 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
         if (Context.Activities.AnyActive) return L("Stop what's running first.");
         if (Plans.Catalog == null) return L("Wait for the game data to load.");
         if (Settings.Recipe == 0) return L("Open the recipe in the game's crafting log first.");
+        if (!Preview.Current) return L("Working out the rotation…");
         if (Preview.Recipe == null) return L("Provenance can't craft this recipe.");
         if (Preview.Blocker is { } blocker) return blocker;
         if (Preview.BagsUnknown) return L("Wait for your bags to finish loading.");
         if (Preview.Most == 0) return L("Your bags don't hold enough for one craft.");
         if (!Settings.AsManyAsPossible && Settings.Crafts > Preview.Most)
             return Preview.Most == 1 ? L("Your bags hold enough for only 1 craft.") : L($"Your bags hold enough for only {Preview.Most} crafts.");
-        return null;
+        return Preview.Qualification.State == FloorState.Ready ? null : Crafter.QualityMessage(Preview.Qualification, Plans.Catalog);
     }
 
     public override void Draw()
@@ -105,6 +111,11 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
         if (Plans.Catalog is not { } catalog) { Ui.Wrapped(L("Reading the game data…"), Palette.TextMuted, width); return; }
         if (Run.Active || Run.Lines.Count > 0) DrawRun(catalog, width);
         if (Run.Active) return;
+        if (!Preview.Current && Settings.Recipe != 0 && Preview.Recipe?.RecipeId != Settings.Recipe)
+        {
+            Ui.Wrapped(L("Working out the rotation…"), Palette.TextMuted, width);
+            return;
+        }
         if (!DrawRecipe(catalog, width)) return;
         DrawSolver(width);
         DrawMaterials(catalog, width);
@@ -220,61 +231,97 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
     private void DrawSolver(float width)
     {
         var s = Ui.S;
+        var column = SolverColumn();
         Ui.BeginCard(width: width);
         Ui.Icon(FontAwesomeIcon.Magic, Palette.Accent);
         ImGui.SameLine(0, 10 * s);
         using (Ui.F.Strong.Push()) Ui.Text(L("What the solver would do"));
         ImGui.Dummy(new Vector2(0, 2 * s));
+        if (Preview.Recipe is { RequiredQuality: > 0 } recipe)
+            Row(column, L("Required"), L($"{recipe.RequiredQuality:N0} quality to make this item"), Palette.Text);
         if (Preview.Solver is { } solver)
         {
-            Row(L("Rotation"), solver.Steps == 1 ? L("1 step") : L($"{solver.Steps} steps"), Palette.Text);
-            if (Preview.Cosmic)
-                DrawCosmicQuality(solver);
-            else if (!solver.AimsForQuality)
-                Row(L("Quality"), L("The fastest rotation: normal quality."), Palette.TextMuted);
-            else if (solver.MaxQuality <= 0 || solver.Quality < 0)
-                Row(L("Quality"), L("Raphael didn't say how much quality it reaches."), Palette.TextMuted);
-            else if (solver.Quality >= solver.MaxQuality)
-                Row(L("Quality"), L($"{solver.Quality:N0} of {solver.MaxQuality:N0}: every craft comes out HQ"), Palette.Accent);
-            else
-                Row(L("Quality"), solver.HqPercent is { } hq
-                    ? L($"{solver.Quality:N0} of {solver.MaxQuality:N0}: {HqChance.Describe(hq, solver.Reacting)}")
-                    : L($"{solver.Quality:N0} of {solver.MaxQuality:N0}: it comes out HQ only sometimes"), Palette.Warn);
+            Row(column, L("Rotation"), solver.Steps == 1 ? L("1 step") : L($"{solver.Steps} steps"), Palette.Text);
+            DrawQuality(solver, column);
         }
         else if (Preview.SolverNote is { } note) Ui.Wrapped(note, Palette.TextMuted);
+        var check = Preview.Qualification;
+        if (check.State == FloorState.Waiting)
+        {
+            if (Preview.Solver != null) Ui.Wrapped(Crafter.QualityMessage(check, Plans.Catalog), Palette.TextMuted);
+        }
+        else if (check.State != FloorState.Ready || check.Risk && (Preview.Solver?.Expert != true || check.Recipe != Preview.Recipe))
+            Ui.Note(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, Crafter.QualityMessage(check, Plans.Catalog));
         if (Preview.Duration is { } time && Preview.Crafts > 0)
-            Row(L("Time"), Preview.Crafts == 1 ? L($"About {Estimator.Describe(time)} for 1 craft") : L($"About {Estimator.Describe(time)} for {Preview.Crafts} crafts"), Palette.Text);
+            Row(column, L("Time"), Preview.Crafts == 1 ? L($"About {Estimator.Describe(time)} for 1 craft") : L($"About {Estimator.Describe(time)} for {Preview.Crafts} crafts"), Palette.Text);
         Ui.EndCard();
     }
 
-    /// <summary>
-    /// A Cosmic recipe always aims for full quality (the mission scores each craft by it): what the rotation reaches, and
-    /// for a collectable the collectability that gives (a tenth of the quality).
-    /// </summary>
-    private void DrawCosmicQuality(SolverView solver)
+    /// <summary>The Normal result and the lowest quality found for the same steps without any reactions.</summary>
+    private void DrawQuality(SolverView solver, float column)
     {
-        Row(L("Aim"), L("Full quality. The mission scores each craft by its quality. The preview assumes Normal conditions."), Palette.TextMuted);
-        if (solver.MaxQuality <= 0 || solver.Quality < 0)
+        if (!solver.AimsForQuality)
         {
-            Row(L("Quality"), L("Raphael didn't say how much quality it reaches."), Palette.TextMuted);
+            Row(column, L("Quality"), L("The fastest rotation aims only to finish the craft."), Palette.TextMuted);
             return;
         }
-        var full = solver.Quality >= solver.MaxQuality;
-        Row(L("Quality"), full ? L($"{solver.Quality:N0} of {solver.MaxQuality:N0}: full quality")
-            : L($"{solver.Quality:N0} of {solver.MaxQuality:N0} on Normal steps"), full ? Palette.Accent : Palette.Warn);
-        if (Preview.Collectable)
-            Row(L("Collectability"), L($"{Logic.CosmicLogCrafts.Collectability(Math.Min(solver.Quality, solver.MaxQuality)):N0} of {Logic.CosmicLogCrafts.Collectability(solver.MaxQuality):N0}"),
-                full ? Palette.Accent : Palette.Warn);
+        if (Preview.Cosmic) Row(column, L("Aim"), L("Full quality"), Palette.TextMuted);
+        if (solver.MaxQuality <= 0 || solver.Quality < 0)
+        {
+            Row(column, L("Quality"), L("Raphael didn't say how much quality it reaches."), Palette.TextMuted);
+            return;
+        }
+        Row(column, L("Quality"), solver.Fixed.NormalQuality == null
+            ? L($"{solver.Quality:N0} of {solver.MaxQuality:N0}")
+            : L($"{solver.Quality:N0} of {solver.MaxQuality:N0} on Normal steps"), Palette.Text);
+        if (Preview.Cosmic && Preview.Collectable)
+            Row(column, L("Collectability"), L($"{Logic.CosmicLogCrafts.Collectability(Math.Min(solver.Quality, solver.MaxQuality)):N0} of {Logic.CosmicLogCrafts.Collectability(solver.MaxQuality):N0}"),
+                Palette.Text);
+        if (solver.HqPercent is { } hq) Row(column, L("HQ"), HqChance.Describe(hq), Palette.Text);
+        if (solver.Fixed.MinimumQuality is { } low && low < solver.Quality)
+            Ui.Note(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L($"With the same steps, quality can fall to {low:N0} as conditions change."));
+        else if (solver.Fixed.Verdict == RotationVerdict.AtRisk)
+            Ui.Note(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, L("Changing conditions can stop this rotation from finishing."));
+        else if ((solver.Fixed.Verdict == RotationVerdict.Unknown || solver.Fixed.NormalQuality == null) && Preview.Qualification.State == FloorState.Ready)
+            Ui.Wrapped(L("This rotation could not be checked under changing conditions."), Palette.TextMuted);
+        if (solver.Expert && Preview.Qualification.State == FloorState.Ready)
+            Ui.Note(FontAwesomeIcon.ExclamationTriangle, Palette.Warn, ExpertWarning);
     }
 
-    /// <summary>A label in a fixed column and its value after it, both on one line (the value wraps).</summary>
-    private static void Row(string label, string value, Vector4 color)
+    private float SolverColumn()
     {
-        var s = Ui.S;
+        var widest = 0f;
+        void Include(string label) => widest = MathF.Max(widest, ImGui.CalcTextSize(label).X);
+
+        if (Preview.Recipe is { RequiredQuality: > 0 }) Include(L("Required"));
+        if (Preview.Solver is { } solver)
+        {
+            Include(L("Rotation"));
+            Include(L("Quality"));
+            if (Preview.Cosmic && solver.AimsForQuality) Include(L("Aim"));
+            if (solver.AimsForQuality && solver.MaxQuality > 0 && solver.Quality >= 0)
+            {
+                if (Preview.Cosmic && Preview.Collectable) Include(L("Collectability"));
+                if (solver.HqPercent != null) Include(L("HQ"));
+            }
+        }
+        if (Preview.Duration != null && Preview.Crafts > 0) Include(L("Time"));
+        return widest + 10 * Ui.S;
+    }
+
+    private static void Row(float column, string label, string value, Vector4 color)
+    {
+        var width = Ui.CardInnerWidth;
+        if (column + ImGui.CalcTextSize(value).X > width)
+        {
+            Ui.Wrapped(label, Palette.TextMuted, width);
+            Ui.Wrapped(value, color, width);
+            return;
+        }
         var at = ImGui.GetCursorScreenPos();
         Ui.Text(label, Palette.TextMuted);
-        ImGui.SetCursorScreenPos(new Vector2(at.X + 110 * s, at.Y));
-        Ui.Wrapped(value, color, Ui.CardInnerWidth - 110 * s);
+        ImGui.SetCursorScreenPos(new Vector2(at.X + column, at.Y));
+        Ui.Text(value, color);
     }
 
     // ------------------------------------------------------------------ the materials
@@ -366,7 +413,7 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
         }
         ImGui.Dummy(new Vector2(0, 4 * s));
         var hq = Settings.AimForHq;
-        if (Ui.Checkbox(L("Aim for high quality"), ref hq, L("A quality rotation for the recipe and for the parts made for it. Off: the fastest rotation, in normal quality.")))
+        if (Ui.Checkbox(L("Aim for high quality"), ref hq, L("Aim for HQ on the item and its parts. With this off, each recipe still targets its required quality.")))
         { Settings.AimForHq = hq; Config.Save(); }
         if (!Ui.Collecting && Preview.Cosmic) Ui.Wrapped(L("A Cosmic recipe always aims for full quality, whatever this says."), Palette.TextMuted);
         ImGui.Dummy(new Vector2(0, 2 * s));
@@ -396,10 +443,13 @@ internal sealed class CrafterPage(CoreContext core, WorkbenchModule module) : Pa
             var catalog = Plans.Catalog;
             if (!Run.Active)
             {
+                module.Watch();
                 // What Start would craft now (the recipe picked in the crafting log), not the last run's.
                 var next = catalog != null && WorkbenchPreview.RecipeFor(catalog, Settings.Recipe) is { } recipe ? catalog.ItemName(recipe.ItemId) : L("Crafter");
                 var planned = Settings.AsManyAsPossible ? L("As many as the bags allow")
                     : Settings.Crafts == 1 ? L("1 craft planned") : L($"{Settings.Crafts} crafts planned");
+                if (Preview.Current && Preview.Qualification.State == FloorState.Ready && StartWarning is { } warning)
+                    return new(Palette.Warn, next, warning, null, "");
                 return new(Run.Problem ? Palette.Warn : Palette.TextMuted, next, planned, null, "");
             }
             var name = Run.Target is { } t && catalog != null ? catalog.ItemName(t.ItemId) : L("Crafter");

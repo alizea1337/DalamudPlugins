@@ -106,23 +106,7 @@ internal static unsafe class Cosmic
             FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.GetServerTime(), timeLimitSeconds) : null;
 
     /// <summary>The native server deadline for the active mission, shared by its timer and registration identity checks.</summary>
-    public static long? MissionEndTimestamp
-    {
-        get
-        {
-            var ui = UIState.Instance();
-            if (ui == null || ActiveMission == 0) return null;
-            var director = ui->MassivePcContentTodo.Director;
-            if (director == null) return null;
-            var sets = director->MassivePcContentTodos;
-            if (sets.Length < 2) return null;
-            var todos = sets[1];
-            var count = todos.LongCount;
-            if (count < 2 || count > 16) return null;
-            ref var t = ref todos[1];
-            return t.Enabled && t.EndTimestamp > 0 ? t.EndTimestamp : null;
-        }
-    }
+    public static long? MissionEndTimestamp => SteadyHandWatch.MissionEndTimestamp;
 
     /// <summary>The gathering windows are open ("Gathering", "GatheringMasterpiece").</summary>
     public static bool GatheringWindowOpen => Interact.IsOpen("Gathering") || Interact.IsOpen("GatheringMasterpiece");

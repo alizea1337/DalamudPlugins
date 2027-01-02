@@ -6,6 +6,7 @@ using Provenance.Core;
 using Provenance.Core.Data;
 using Provenance.Core.Game;
 using Provenance.Core.Logic.Combat;
+using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.Planning;
 using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Scrips;
@@ -32,7 +33,7 @@ internal enum RunPhase
 /// Learn books, take items out of retainers, buy from vendors, gather and fish (crafting while timed
 /// nodes and fish windows are closed), then craft the rest.
 /// </summary>
-internal enum RunStage { Retainers, Learn, Vendors, Hunt, Gather, Craft, TurnIn, Return, ToPlace, CheckPlace, CheckBags }
+internal enum RunStage { Retainers, Learn, Vendors, Hunt, Gather, Craft, TurnIn, Return, ToPlace, CheckPlace, CheckBags, CheckRecipes }
 
 internal sealed record RunLogEntry(DateTime Time, string Text, bool Problem);
 
@@ -421,28 +422,58 @@ internal sealed partial class RunEngine : IDisposable, IActivity
         scripPhase = plans.ScripTasks.Count > 0;
         bookStop = false;
         turnInFirst = scripPhase && startChecks.BagsAtStart() == FullBagsStart.TurnInFirst;
+        CheckBeforeSourcing();
+        if (Active) Notify(L($"Run started for {plans.Order.Name}."), false);
+        return null;
+    }
+
+    private CraftFloors? qualityChecks;
+    private Plan? qualityPlan;
+    private IReadOnlyList<ScripPool>? previousPools;
+
+    private void CheckBeforeSourcing(IReadOnlyList<ScripPool>? earning = null, CraftFloors? pending = null)
+    {
+        // A rebuild can replace the recipes while an earlier check is still pending.
+        previousPools = earning;
+        qualityPlan = plans.Plan;
+        // Check the main order before buying or gathering its materials, even if a scrip round comes first.
+        var recipes = qualityPlan.CraftSteps.Where(line => line is { Crafts: > 0, Recipe.RequiredQuality: > 0 })
+            .Select(line => new CraftJob(line.Recipe!, line.Crafts, line.Hq, line.IsTarget ? plans.QualityFor(line.Recipe!.RecipeId) : null));
+        qualityChecks = Crafter.CheckList(scripPhase ? recipes.Concat(CraftJobs()) : recipes);
+        if (pending != null) qualityChecks = pending.ForCurrentPlan(qualityChecks);
+        if (!qualityChecks.Empty)
+        {
+            Stage = RunStage.CheckRecipes;
+            Headline = L("Checking required quality…");
+        }
+        else StartSourcing();
+    }
+
+    private void StartSourcing()
+    {
+        qualityChecks = null;
+        qualityPlan = null;
+        var earning = previousPools;
+        previousPools = null;
+        if (earning != null && TurnInDropped(earning)) return;
         if (turnInFirst)
         {
             // Bags at the free-slot limit with collectables that pay: the appraiser frees the slots before anything else
             // takes one (books, retainers, vendors). It earns scrips, so it counts as a round cut short by the bags.
             scripCutShort = true;
             StartTurnIn(why: L("Your bags are at the free-slot limit; turning in the collectables in them first."));
-            if (Active) Notify(L($"Run started for {plans.Order.Name}."), false);
-            return null;
+            return;
         }
         if (scripPhase && ScripBuysNow() > 0)
         {
             // The scrips at hand buy some books or materials now; buying them first leaves room under the cap for the round.
             BeginBookStop();
-            if (Active) Notify(L($"Run started for {plans.Order.Name}."), false);
-            return null;
+            return;
         }
         if (scripPhase) LogScripRound("Earning scrips first: ");
 
         // Retainers first (a book may be with a retainer), then books, vendors, gathering, crafting.
         StartRetainers();
-        if (Active) Notify(L($"Run started for {plans.Order.Name}."), false);
-        return null;
     }
 
     /// <summary>Restocks of scrip bait this run, per bait: a cap keeps a restock that brings none from going round for ever.</summary>
@@ -545,6 +576,27 @@ internal sealed partial class RunEngine : IDisposable, IActivity
 
         // Even the last tick of an errand can see a loading inventory. It must not trip the
         // full-bag stop before control reaches the gathering handover.
+        if (Stage == RunStage.CheckRecipes)
+        {
+            if (Phase == RunPhase.Pausing) PauseErrand();
+            if (Phase != RunPhase.Running) return;
+            if (SettingsChangedSincePlanned || (!hosted && plannedWith.OutOfDate(plans.PlannedSettings)) || ScripFishingDisabled)
+            {
+                PlanAgainForNewSettings();
+                return;
+            }
+            if (!ReferenceEquals(qualityPlan, plans.Plan))
+            {
+                CheckBeforeSourcing(previousPools, qualityChecks);
+                if (qualityChecks == null) return; // No compulsory recipes left. Sourcing has already started.
+            }
+            var check = plans.CheckFloors(qualityChecks!);
+            if (check.State == FloorState.Waiting) return;
+            if (check.State != FloorState.Ready) { Stop(Crafter.QualityMessage(check, plans.Catalog), true, now: true); return; }
+            if (check.Risk) Add(Crafter.QualityMessage(check, plans.Catalog), true);
+            StartSourcing();
+            return;
+        }
         if (Stage == RunStage.CheckBags && Phase == RunPhase.Pausing) PauseErrand();
         if (Stage == RunStage.CheckBags && Phase != RunPhase.Running) return;
         var checkBags = Stage == RunStage.TurnIn || ScripShopping
