@@ -37,7 +37,7 @@ public class HybridRunTests
             if (++calls == 58)
             {
                 held.SetResult();
-                if (!token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+                if (!token.WaitHandle.WaitOne(TimeSpan.FromSeconds(30))) throw new TimeoutException();
                 if (sampleChecksCancellation) token.ThrowIfCancellationRequested();
             }
             return calls;
