@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Fishing;
@@ -13,6 +14,36 @@ public class RodCompanionTests
     private static readonly RodMatch Match = new(1, Lugworm, false);
     private static CatchRequest Request(params FishInfo[] residents)
         => new(Straight, Lugworm, residents, id => residents.FirstOrDefault(f => f.ItemId == id), AllLearned, 900, [], false, false);
+
+    [Theory]
+    [InlineData(9, false, 0, true, true)]
+    [InlineData(10, false, 0, true, true)]
+    [InlineData(11, false, 0, true, false)]
+    [InlineData(10, false, 75, true, false)]
+    [InlineData(10, true, 0, false, false)]
+    public void Alternative_stands_must_be_open_and_no_costlier_to_lead(int seconds, bool resting, int cost, bool offered, bool allowed)
+    {
+        var fish = Straight with { Spots = [1, 2] };
+        var hole = Match with { Spot = 2 };
+        var best = new SpotCandidate(fish.ItemId, 1, false, TimeSpan.Zero, TimeSpan.MaxValue, true, 0,
+            TravelTime: TimeSpan.FromSeconds(10));
+        var other = best with { SpotId = 2, TravelTime = TimeSpan.FromSeconds(seconds), Resting = resting, Here = cost == 0, TeleportCost = cost };
+        var options = RodOptions.For(fish, best, [best, other])!;
+        Assert.True(options.CanLead(Match));
+        Assert.Equal(offered, options.Offers(hole));
+        Assert.Equal(allowed, options.CanLead(hole));
+        Assert.False(options.Offers(hole with { Bait = Shrimp }));
+        var visit = new RodCompanions(hole, [Late.ItemId]);
+        Assert.Equal(allowed ? other : best, visit.Prefer(fish, best, [best, other]));
+        Assert.Equal(best, visit.Prefer(fish, best, [best, other with { Resting = true }]));
+        Assert.Equal(best, visit.Prefer(fish, best, [best, other with { Wait = null }]));
+        Assert.Equal(best, visit.Prefer(fish, best, [best, other with { Wait = TimeSpan.FromMinutes(1) }]));
+        Assert.Equal(best, visit.Prefer(fish, best, [best, other with { Restricted = true }]));
+        Assert.Equal(best, visit.Prefer(fish, best, [best, other with { ItemId = 404 }]));
+        Assert.Equal(best, visit.Prefer(fish with { Bait = Shrimp }, best, [best, other]));
+        var veto = new RodCompanions(hole, [Late.ItemId]) { MayHook = _ => false };
+        Assert.Equal(best, veto.Prefer(fish, best, [best, other]));
+    }
 
     [Theory]
     [InlineData(true)]

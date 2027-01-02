@@ -319,7 +319,7 @@ internal sealed partial class Fisher
     /// for a while can be tried again before anything else could be done for it.
     /// </summary>
     public (double TravelCost, TimeSpan DepartsIn, TimeSpan? OpensIn, TimeSpan? ArrivesIn, TimeSpan? ClosesIn,
-        string? Problem, TimeSpan? RetryIn, RodMatch? Rod) InspectCatch(uint itemId, DateTimeOffset now, Func<uint, bool> canRestock)
+        string? Problem, TimeSpan? RetryIn, RodOptions? Rod) InspectCatch(uint itemId, DateTimeOffset now, Func<uint, bool> canRestock)
     {
         if (Problem(itemId, 1, canRestock, checkFunds: true) is { } why) return (0, default, null, null, null, why, null, null);
         var f = Data.Fish(itemId)!;
@@ -332,7 +332,7 @@ internal sealed partial class Fisher
             ? (trip.Spot.Here ? trip.Spot.TravelTime.GetValueOrDefault().TotalSeconds : 10_000d + trip.Spot.TeleportCost,
                 trip.In, trip.Spot.Timed ? trip.Spot.Wait : null, trip.In + trip.Spot.TravelTime,
                 trip.Spot is { Timed: true, Wait.Ticks: 0 } ? trip.Spot.Closes : null, null, null,
-                trip.Spot.Timed ? null : RodMatch.For(f, trip.Spot.SpotId))
+                trip.Spot.Timed ? null : RodOptions.For(f, trip.Spot, spots))
             : (0, default, null, null, null, L("no fishing window at a reachable spot within the forecast"), null, null);
 
         SpotCandidate? Following(SpotCandidate closing) => Data.Spot(closing.SpotId) is { } spot
@@ -392,6 +392,7 @@ internal sealed partial class Fisher
             var f = Data.Fish(t.ItemId)!;
             var candidates = Places(t.ItemId).Spots.Select(p => (p.Spot, Candidate: Candidate(t.ItemId, f, p, now, here))).ToList();
             if (SpotChoice.Best(candidates.Select(c => c.Candidate), Lead(f)) is not { } b) continue;
+            if (SingleCatch && rodCompanions != null) b = rodCompanions.Prefer(f, b, candidates.Select(c => c.Candidate));
             best.Add(new Pick(t, f, candidates.First(c => c.Candidate.SpotId == b.SpotId).Spot, b));
         }
         foreach (var c in SpotChoice.Rank(best.Select(p => p.Candidate), spot?.Id ?? 0))

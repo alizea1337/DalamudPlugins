@@ -14,6 +14,28 @@ internal readonly record struct RodMatch(uint Spot, uint Bait, bool Snag)
             && spot != 0 && fish.Spots.Contains(spot) ? new(spot, fish.Bait, fish.Snag) : null;
 }
 
+/// <summary>Another open hole may supply a companion. The lead may only change to one with no extra trip cost.</summary>
+internal sealed record RodOptions(RodMatch Primary, params (RodMatch Match, bool CanLead)[] Alternatives)
+{
+    public bool Offers(RodMatch match) => Primary == match || Alternatives.Any(p => p.Match == match);
+    public bool CanLead(RodMatch match) => Primary == match || Alternatives.Any(p => p.CanLead && p.Match == match);
+
+    public static RodOptions? For(FishInfo fish, SpotCandidate best, IEnumerable<SpotCandidate> places)
+    {
+        RodMatch? Open(SpotCandidate spot) => spot.ItemId == fish.ItemId && !spot.Restricted && !spot.Resting
+            && spot.Wait == TimeSpan.Zero ? RodMatch.For(fish, spot.SpotId) : null;
+        if (Open(best) is not { } primary) return null;
+        var alternatives = new List<(RodMatch, bool)>();
+        foreach (var spot in places)
+        {
+            if (spot.SpotId == best.SpotId || Open(spot) is not { } other) continue;
+            var canLead = spot.Here == best.Here && spot.TeleportCost <= best.TeleportCost && spot.TravelTime <= best.TravelTime;
+            alternatives.Add((other, canLead));
+        }
+        return new(primary, alternatives.ToArray());
+    }
+}
+
 /// <summary>Extra bites on a single-target rod trip. Only the lead can start a trip, change tackle or request stock.</summary>
 internal sealed class RodCompanions(RodMatch match, IEnumerable<uint> items) : ICatchStrategy
 {
@@ -26,6 +48,14 @@ internal sealed class RodCompanions(RodMatch match, IEnumerable<uint> items) : I
     public Predicate<uint>? MayHook { get; init; }
     public bool Contains(uint id) => wanted.Contains(id);
     public bool Caught(uint id) => landed.Contains(id);
+
+    // Re-evaluate the actual stand selection after gear changes, bait purchase or a rest.
+    public SpotCandidate Prefer(FishInfo fish, SpotCandidate best, IEnumerable<SpotCandidate> places)
+    {
+        if (best.SpotId == match.Spot || !wanted.Any(id => !landed.Contains(id) && MayHook?.Invoke(id) != false)) return best;
+        var other = places.FirstOrDefault(c => c.SpotId == match.Spot);
+        return RodOptions.For(fish, best, [other])?.CanLead(match) == true ? other : best;
+    }
 
     public bool CanHook(CatchPlan plan, uint fish)
     {

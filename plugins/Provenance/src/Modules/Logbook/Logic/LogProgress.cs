@@ -55,7 +55,7 @@ internal sealed class LogScan(IReadOnlyList<LogEntry> entries)
 /// <param name="RetryAt">Every place that could do has to rest: when the first can be tried again.</param>
 internal readonly record struct LogOpportunity(double TravelCost = 0, DateTimeOffset? OpensAt = null,
     string? Blocked = null, DateTimeOffset? DepartsAt = null, DateTimeOffset? ArrivesAt = null, DateTimeOffset? ClosesAt = null,
-    DateTimeOffset? RetryAt = null, (uint Territory, uint Group)? Site = null, DiscoveryStop? Land = null, RodMatch? Rod = null);
+    DateTimeOffset? RetryAt = null, (uint Territory, uint Group)? Site = null, DiscoveryStop? Land = null, RodOptions? Rod = null);
 
 /// <summary>A worker can finish its physical action before the game publishes completion of the log entry.</summary>
 internal interface ILogWorker

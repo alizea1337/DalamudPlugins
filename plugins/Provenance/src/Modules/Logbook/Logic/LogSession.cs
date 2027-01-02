@@ -91,7 +91,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private readonly Dictionary<LogEntry, DiscoveryStop> landStops = [];
     private readonly SortedSet<int> gatheredSections = [];
     private readonly HashSet<int> creditedSections = [];
-    private readonly Dictionary<LogEntry, RodMatch> fishingSpots = [];
+    private readonly Dictionary<LogEntry, RodOptions> fishingSpots = [];
     private readonly List<(LogEntry Entry, DateTimeOffset? By)> fishingTogether = [];
     private int nextAlternative;
     private DateTimeOffset checkAlternativesAt;
@@ -370,7 +370,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             landEntries.Add((entry, opportunity.OpensAt > now ? opportunity.OpensAt : null));
         if (WaitForWindow(entry, opportunity, now, runUntil)) return;
         if (opportunity.Land is { } stop) landStops[entry] = stop;
-        if (OrdinaryRod(opportunity) is { } rod) fishingSpots[entry] = rod;
+        if (RodVisit.Ordinary(opportunity) is { } rod) fishingSpots[entry] = rod;
         ready.Enqueue(entry, RankOf(entry, opportunity, now));
     }
 
@@ -518,20 +518,14 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         return (best, shared.GetValueOrDefault(point) > 1 ? point : 0);
     }
 
-    private static RodMatch? OrdinaryRod(LogOpportunity trip)
-        => trip is { OpensAt: null, ClosesAt: null, RetryAt: null, Blocked: null } ? trip.Rod : null;
-
-    private void BeginFishing(IFishingLogWorker guide, LogEntry lead, RodMatch rod, DateTimeOffset now)
+    private RodVisit? NextRodVisit(Rank first)
     {
-        // The lead keeps its place in the queue. No separate journey or bait purchase for the extra bites.
-        var others = ready.UnorderedItems.Where(r => r.Priority.Section == LogSection.Of(lead.Level)
-                && r.Element.ItemId != lead.ItemId && fishingSpots.TryGetValue(r.Element, out var other) && other == rod)
-            .OrderBy(r => r.Priority).Select(r => r.Element).DistinctBy(e => e.ItemId).Take(7)
-            .Where(e => guide.Recorded(e) == false && guide.Inspect(e, now) is var trip
-                && OrdinaryRod(trip) == rod && !(trip.DepartsAt > now || trip.ArrivesAt >= endsAt)).ToArray();
-        if (others.Length == 0) { guide.Begin(lead, startingGil); return; }
-        foreach (var other in others) fishingTogether.Add((other, null));
-        guide.BeginVisit(lead, startingGil, rod, others);
+        if (fishingSpots.Count < 2 || ready.Count < 2 || first.Turn == 0 || worker.SingleTarget
+            || worker is not IFishingLogWorker || !fishingSpots.ContainsKey(ready.Peek())) return null;
+        var ranked = ready.UnorderedItems.Where(r => r.Priority.Section == first.Section
+                && r.Priority.Turn == first.Turn && fishingSpots.ContainsKey(r.Element))
+            .OrderBy(r => r.Priority).Select(r => (r.Element, r.Priority.Cost, fishingSpots[r.Element]));
+        return RodVisit.Pick(ranked, first.Cost);
     }
 
     // Keep fishing for the lead. A companion is never retried while waiting for its guide bit, even on a pause.
@@ -569,7 +563,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (!early && SectionDone(now, runUntil)) return;
         if (ComparingStops(now, out var preferred)) return;
         var discovery = NextDiscovery(first);
-        preferred ??= discovery.Entry;
+        var rod = NextRodVisit(first);
+        preferred ??= discovery.Entry ?? rod?.Lead;
         if (preferred != null ? ready.Remove(preferred, out var entry, out var rank) : ready.TryDequeue(out entry, out rank))
         {
             consumed = true;
@@ -593,8 +588,12 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             leftovers = worker.InSections;
             if (worker is IGatheringLogWorker gathering && discovery.SharedPoint != 0 && opportunity.Land?.Point == discovery.SharedPoint)
                 gathering.BeginVisit(entry, startingGil, discovery.SharedPoint);
-            else if (worker is IFishingLogWorker guide && !worker.SingleTarget && OrdinaryRod(opportunity) is { } rod)
-                BeginFishing(guide, entry, rod, now);
+            else if (worker is IFishingLogWorker guide && rod?.Lead == entry
+                && rod.Confirm(guide, opportunity, now, endsAt) is { Length: > 0 } others)
+            {
+                foreach (var other in others) fishingTogether.Add((other, null));
+                guide.BeginVisit(entry, startingGil, rod.Match, others);
+            }
             else worker.Begin(entry, startingGil);
             Status = worker.Status;
             return;

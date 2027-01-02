@@ -108,7 +108,7 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline, IFishingLog
         if (StartBlocker() is { } busy) { failure = busy; NeedsReview = true; return; }
         var trip = Inspect(entry, DateTimeOffset.UtcNow);
         if (trip.Blocked is { } blocked) { failure = blocked; return; }
-        if (trip.Rod == rod && companions.Count != 0)
+        if (companions.Count != 0 && trip.Rod?.CanLead(rod) == true)
         {
             // Leave room for the lead even if all the optional catches arrive first.
             int Spare() => Stock.FreeSlots() - core.Config.Security.MinFreeSlots - 1;

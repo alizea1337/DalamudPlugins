@@ -30,8 +30,52 @@ public partial class LogbookSessionTests
     private static RodWorker RodTrip() => new()
     {
         InSections = true,
-        Routes = { [Shad.Id] = new(10, Rod: Hole), [Perch.Id] = new(10, Rod: Hole), [Carp.Id] = new(10, Rod: Hole) },
+        Routes = { [Shad.Id] = new(10, Rod: new(Hole)), [Perch.Id] = new(10, Rod: new(Hole)), [Carp.Id] = new(10, Rod: new(Hole)) },
     };
+
+    [Fact]
+    public void A_shared_hole_leads_a_singleton_at_the_same_cost_but_never_an_extra_trip()
+    {
+        foreach (var cost in new[] { 10, 9 })
+        {
+            var worker = RodTrip();
+            worker.Routes[Shad.Id] = new(cost, Rod: new(Hole with { Spot = 51 }));
+            var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp);
+            Go(run, Now);
+            Assert.Equal(cost == 10 ? Perch : Shad, run.Current);
+            if (cost == 10) Assert.Equal([Carp], worker.Companions);
+            else Assert.Empty(worker.Companions);
+        }
+    }
+
+    [Fact]
+    public void A_shared_alternative_can_join_two_fish_with_different_first_choices()
+    {
+        var worker = RodTrip();
+        worker.Routes[Shad.Id] = new(10, Rod: new(Hole with { Spot = 14 }, (Hole, true)));
+        worker.Routes[Perch.Id] = new(10, Rod: new(Hole with { Spot = 29 }, (Hole, false)));
+        var run = InSections(worker, new SaleVisit(), Shad, Perch);
+        Go(run, Now);
+        Assert.Equal(Shad, run.Current);
+        Assert.Equal([Perch], worker.Companions);
+    }
+
+    [Fact]
+    public void A_shared_alternative_never_forces_a_longer_trip_or_a_stale_spot()
+    {
+        foreach (var withdraw in new[] { false, true })
+        {
+            var worker = RodTrip();
+            worker.Routes[Shad.Id] = new(10, Rod: new(Hole with { Spot = 14 }, (Hole, withdraw)));
+            worker.Routes[Perch.Id] = new(10, Rod: new(Hole with { Spot = 29 }, (Hole, false)));
+            var run = InSections(worker, new SaleVisit(), Shad, Perch);
+            run.Tick(Now, 134);
+            if (withdraw) worker.Routes[Shad.Id] = new(10, Rod: new(Hole with { Spot = 14 }));
+            Go(run, Now);
+            Assert.Equal(Shad, run.Current);
+            Assert.Empty(worker.Companions);
+        }
+    }
 
     [Fact]
     public void Companions_caught_first_keep_the_lead_on_the_rod_and_credit_each_bit_once()
@@ -109,13 +153,13 @@ public partial class LogbookSessionTests
         };
         worker.Routes[Perch.Id] = kind switch
         {
-            "bait" => new(10, Rod: Hole with { Bait = 42 }),
-            "spot" => new(10, Rod: Hole with { Spot = 36 }),
-            "snag" => new(10, Rod: Hole with { Snag = true }),
-            "rest" => new(10, RetryAt: Now.AddMinutes(1), Rod: Hole),
-            "late" => new(10, ArrivesAt: Now.AddMinutes(3), Rod: Hole),
-            "blocked" => new(Blocked: "Tome", Rod: Hole),
-            _ => new(10, Rod: Hole),
+            "bait" => new(10, Rod: new(Hole with { Bait = 42 })),
+            "spot" => new(10, Rod: new(Hole with { Spot = 36 })),
+            "snag" => new(10, Rod: new(Hole with { Snag = true })),
+            "rest" => new(10, RetryAt: Now.AddMinutes(1), Rod: new(Hole)),
+            "late" => new(10, ArrivesAt: Now.AddMinutes(3), Rod: new(Hole)),
+            "blocked" => new(Blocked: "Tome", Rod: new(Hole)),
+            _ => new(10, Rod: new(Hole)),
         };
         if (kind == "unknown") worker.Credit[Perch.Id] = null;
         if (kind == "recorded") worker.Credit[Perch.Id] = true;
