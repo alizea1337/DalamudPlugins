@@ -10,11 +10,23 @@ internal sealed record GatherSlot(int Index, uint ItemId, int Yield, int BoonCha
     public bool Ordinary => ItemId != 0 && Yield > 0 && !Collectable && !Hidden && !Rare;
 }
 
-internal readonly record struct GatheringClick(uint Item, DateTime Until)
+internal readonly record struct GatheringClick(uint Item, DateTime Until, int? Integrity = null)
 {
+    private bool Executing { get; init; }
+    private bool Resolved { get; init; }
+    public bool Watching => Integrity.HasValue && !Resolved;
+
+    // A miss consumes an attempt too. Never renew the claim when a later swing starts
+    // or if a previously unreadable window reappears with the same number of attempts.
+    public GatheringClick Observe(bool executing, int? remaining) => !Watching ? this : this with
+    {
+        Executing = executing,
+        Resolved = remaining != Integrity || (Executing && !executing),
+    };
+
     // The old swing still gates the next click, but selecting a different item ends its claim on drops.
     public uint OwnedItem(DateTime now, bool ownsNode, uint? followUp)
-        => ownsNode && now <= Until && (followUp == null || followUp == Item) ? Item : 0;
+        => ownsNode && !Resolved && (Integrity is null or > 0) && now <= Until && (followUp == null || followUp == Item) ? Item : 0;
 }
 
 /// <summary>Other discoveries seen at the last swing. Keep item IDs only, never a window or slot index.</summary>

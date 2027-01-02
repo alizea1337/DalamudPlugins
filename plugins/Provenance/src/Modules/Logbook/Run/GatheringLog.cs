@@ -166,6 +166,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         // let a manual swing on the same slot become part of this run's sale.
         if (!gained && gatherer.ClickedItem == nodeItem && GameState.GatheredInBags(current.ItemId) > startingCount)
             gained = true;
+        if (!gained) gatherer.ObserveVisitClick();
         if (Scene.Busy)
         {
             gatherer.ObserveNode();

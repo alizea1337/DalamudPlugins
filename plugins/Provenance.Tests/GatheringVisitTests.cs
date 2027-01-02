@@ -57,6 +57,35 @@ public class GatheringVisitTests
     }
 
     [Theory]
+    [InlineData(true, 3)]
+    [InlineData(false, 2)]
+    [InlineData(false, 4)]
+    [InlineData(false, null)]
+    public void A_missed_discovery_cannot_claim_a_manual_success_on_the_same_slot(bool actionSeen, int? remaining)
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var click = new GatheringClick(Bamboo.ItemId, start.UtcDateTime.AddSeconds(3), 3);
+        var active = click.Observe(actionSeen, 3);
+        Assert.Equal(Bamboo.ItemId, active.OwnedItem(start.UtcDateTime, true, Bamboo.ItemId));
+        var missed = active.Observe(false, remaining);
+        var now = start.AddSeconds(1);
+        Assert.Equal(0u, missed.OwnedItem(now.UtcDateTime, true, Bamboo.ItemId));
+        Assert.Equal(0u, missed.Observe(true, 3).OwnedItem(now.UtcDateTime, true, null));
+
+        var bags = new LogBagItem[LogOutputLedger.Slots];
+        var ledger = new LogOutputLedger();
+        ledger.Observe(bags, start);
+        LogOutputAction? tag = missed.OwnedItem(now.UtcDateTime, true, Bamboo.ItemId) != 0 ? LogOutputAction.Gather : null;
+        bags[0] = new(Bamboo.ItemId, false, 1);
+        ledger.Observe(bags, now, _ => tag);
+        ledger.BagIncrease(0, Bamboo.ItemId, false, 1, now, tag);
+        ledger.Produced(Bamboo.ItemId, false, 1, now, action: LogOutputAction.Gather, ownsAction: tag != null);
+        ledger.Observe(bags, now.AddSeconds(3));
+        Assert.Equal(0, ledger.InBags(Bamboo.ItemId, false));
+        Assert.Null(ledger.Next(_ => 0));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void A_second_manual_gather_during_handoff_cannot_become_saleable(bool sameStack)

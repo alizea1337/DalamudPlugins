@@ -211,14 +211,23 @@ internal sealed unsafe class Gatherer
     /// <summary>The item the gatherer chose last (0 before its first choice), for the run to say why it gathers that one.</summary>
     public uint CurrentItem => extra?.Item ?? current?.ItemId ?? 0;
 
+    public void ObserveVisitClick()
+    {
+        if (!lastClick.Watching || ClickedItem == 0) return;
+        lastClick = lastClick.Observe(Services.Condition[ConditionFlag.ExecutingGatheringAction],
+            OnNode ? GatheringWindow.Open()?.Integrity : null);
+    }
+
+    // The notebook can credit a completed swing after its output claim has ended.
+    private bool RecentSwing => lastClick.Item == CurrentItem && DateTime.UtcNow <= lastClick.Until;
+
     // A follow-up never becomes a travel target. The original, confirmed window must still be there.
-    public GatheringOffer? OtherDiscoveries => Running && wasOnNode && OnNode && leaving == null && ClickedItem == CurrentItem
+    public GatheringOffer? OtherDiscoveries => Running && wasOnNode && OnNode && leaving == null && RecentSwing
         && interaction.Confirmed ? offered : null;
 
     // The last swing can close the window before the game publishes the notebook entry.
     // An expired or closed window never grants permission to interact or to claim items.
-    public bool AwaitingVisitResult => OtherDiscoveries != null || (visit != null && wasOnNode && !OnNode
-        && lastClick.Item == CurrentItem && DateTime.UtcNow <= lastClick.Until);
+    public bool AwaitingVisitResult => OtherDiscoveries != null || (visit != null && wasOnNode && !OnNode && RecentSwing);
 
     public bool ContinueVisit(uint item)
     {
@@ -1732,10 +1741,10 @@ internal sealed unsafe class Gatherer
         }
         void TakeSlot()
         {
-            offered = visit is { MaximumCollectability: false } && area == null && OwnsNode && slot.ItemId == CurrentItem
-                ? GatheringOffer.After(lastNodePoint, window.Integrity, slot, slots) : null;
+            var discovery = visit is { MaximumCollectability: false } && area == null && OwnsNode && slot.Ordinary && slot.ItemId == CurrentItem;
+            offered = discovery ? GatheringOffer.After(lastNodePoint, window.Integrity, slot, slots) : null;
             lastRareSwing = rareOpenedAt.HasValue && interaction.Confirmed && !slot.Collectable && window.Integrity == 1;
-            lastClick = new(slot.ItemId, DateTime.UtcNow.AddSeconds(3));
+            lastClick = new(slot.ItemId, DateTime.UtcNow.AddSeconds(3), discovery ? window.Integrity : null);
             window.Gather(slot.Index);
             if (rareOpenedAt.HasValue) rareSlotsTried.Add(slot.ItemId);
         }
