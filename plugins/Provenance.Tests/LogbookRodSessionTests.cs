@@ -137,6 +137,31 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
+    public void A_companion_landed_during_wind_down_keeps_its_pending_guide_confirmation_across_pause()
+    {
+        var worker = RodTrip();
+        var run = InSections(worker, new SaleVisit { Available = false }, Shad, Perch);
+        Go(run, Now);
+        run.Pause(Now.AddSeconds(1));
+        Go(run, Now.AddSeconds(1));
+        Assert.True(worker.Stopping);
+        Assert.False(run.Paused);
+        worker.Catches.Add(Perch.ItemId);
+        worker.Finished = true;
+        Go(run, Now.AddSeconds(2));
+        Assert.True(run.Paused);
+        Assert.Empty(run.TakeRecorded());
+        run.Resume(Now.AddSeconds(3));
+        Go(run, Now.AddSeconds(3));
+        Assert.Single(worker.Starts);
+        worker.Credit[Perch.Id] = true;
+        Go(run, Now.AddSeconds(4));
+        Assert.Equal([Perch], run.TakeRecorded());
+        Assert.Equal(Shad, run.Current);
+        Assert.Equal(1, run.Added);
+    }
+
+    [Fact]
     public void A_pause_keeps_a_pending_bit_and_does_not_count_an_unobserved_catch()
     {
         var worker = RodTrip();

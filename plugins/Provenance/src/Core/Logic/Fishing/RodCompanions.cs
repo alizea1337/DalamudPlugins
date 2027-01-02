@@ -37,9 +37,9 @@ internal sealed class RodCompanions(RodMatch match, IEnumerable<uint> items) : I
         return false;
     }
 
-    public void Landed(uint id)
+    public void Landed(uint id, bool owned)
     {
-        if (eligible.Remove(id) && landed.Add(id)) remaining = null;
+        if (owned && eligible.Remove(id) && landed.Add(id)) remaining = null;
     }
 
     public ICatchStrategy? At(FishInfo lead, uint spot, uint bait)

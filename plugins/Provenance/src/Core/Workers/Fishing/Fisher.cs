@@ -328,7 +328,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         if (spear.Active) spear.Stop();
         if (OurAngler) angler.Stop(ProtectManualGear && gear.Owned != FishingGear.Rod);
         ResetRun();
-        if (this.targets.Count == 0) { step = Step.Idle; return; }
+        if (this.targets.Count == 0) { SetIdle(); return; }
         // Anything still out from before (the rod, a spearfishing window) is put away first.
         Settle(Step.Choose);
     }
@@ -573,10 +573,10 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// </summary>
     public void Stop(bool now = false)
     {
-        rodCompanions = null;
         upkeep.Cancel();
         var wasWorking = step != Step.Idle;
         var manual = !now && ManualGear;
+        if (now || manual) rodCompanions = null;
         // Only what the fisher itself has out is put away (not a rod the player took out while the run was paused).
         var reelIn = !now && step is not (Step.Idle or Step.Paused);
         pausing = false;
@@ -601,6 +601,12 @@ internal sealed unsafe partial class Fisher : IDisposable
             return;
         }
         gear.Clear();
+        SetIdle();
+    }
+
+    private void SetIdle()
+    {
+        rodCompanions = null;
         step = Step.Idle;
     }
 
@@ -615,7 +621,7 @@ internal sealed unsafe partial class Fisher : IDisposable
             travel.Cancel();
             shopper.Cancel();
         }
-        step = Step.Idle;
+        SetIdle();
         try
         {
             if (spear.Active) spear.Stop();
@@ -755,7 +761,7 @@ internal sealed unsafe partial class Fisher : IDisposable
             return;
         }
         if (ProtectManualGear && gear.Owned != FishingGear.None) return;
-        step = Step.Idle;
+        SetIdle();
     }
 
     /// <summary>No more cleanup ticks are available. Drop only this worker's ending session.</summary>
@@ -764,7 +770,7 @@ internal sealed unsafe partial class Fisher : IDisposable
         if (step != Step.Ending) return;
         if (OurAngler) angler.Stop(now: true);
         gear.Clear();
-        step = Step.Idle;
+        SetIdle();
     }
 
     /// <summary>The Quit action (puts the rod away), when the game allows it now.</summary>
@@ -844,6 +850,10 @@ internal sealed unsafe partial class Fisher : IDisposable
 
     private void OnCaught(FishCatch c)
     {
+        // A hook sent before a pause can still land while the owned rod is being put away.
+        // Keep the guide confirmation separate from the stopped order's catch counters.
+        if (c.Amount > 0 && step is Step.Fish or Step.Ending)
+            rodCompanions?.Landed(c.ItemId, OwnsCatch(FishingGear.Rod));
         if (!ProtectManualGear || angler.BelongsTo(gear) && gear.Owned == FishingGear.Rod) Landed(c.ItemId, c.Amount, c.Collectable);
     }
 
@@ -857,7 +867,6 @@ internal sealed unsafe partial class Fisher : IDisposable
             + (collectable is { } k ? k ? ", a collectable by the catch window" : ", a normal fish by the catch window" : "")
             + $", Collector's Glove {(CollectOn ? "on" : "off")}{(collect(itemId) ? ", wanted as a collectable" : "")}");
         caught[itemId] = caught.GetValueOrDefault(itemId) + amount;
-        if (step == Step.Fish) rodCompanions?.Landed(itemId);
         // A catch shows the fish still bite here, and that the bait works.
         amissLeaves = 0;
         noBaitStreak = default;

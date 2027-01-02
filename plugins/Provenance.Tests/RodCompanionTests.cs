@@ -29,14 +29,27 @@ public class RodCompanionTests
         Assert.Equal(RodMoveKind.Rest, strategy.Next(plan, Biting(Tug.Strong, 6, tackle)).Kind);
         Assert.Equal(new RodMove(RodMoveKind.Hook, FishingIds.Hook, Late.ItemId), strategy.Next(plan, bite));
         Assert.Equal(RodMoveKind.Rest, strategy.Next(plan, Biting(Tug.Legendary, 17, tackle)).Kind);
-        visit.Landed(Other.ItemId);
+        visit.Landed(Other.ItemId, owned: true);
         Assert.False(visit.Caught(Other.ItemId));
-        visit.Landed(Late.ItemId);
+        visit.Landed(Late.ItemId, owned: true);
         Assert.True(visit.Caught(Late.ItemId));
         Assert.Equal(RodMoveKind.Rest, strategy.Next(plan, bite).Kind);
         Assert.Equal(RodMoveKind.Rest, strategy.Next(plan, LineOut(15, tackle)).Kind);
         Assert.Equal(new RodMove(RodMoveKind.Hook, FishingIds.Hook, Straight.ItemId), strategy.Next(plan, Biting(Tug.Weak, 8, tackle)));
         Assert.Null(visit.At(Straight, 1, Lugworm));
+    }
+
+    [Fact]
+    public void A_late_catch_is_only_accepted_for_the_runs_own_rod()
+    {
+        var visit = new RodCompanions(Match, [Late.ItemId]);
+        var plan = visit.At(Straight, 1, Lugworm)!.Plan(Request(Straight, Late));
+        visit.Landed(Late.ItemId, owned: false);
+        Assert.False(visit.Caught(Late.ItemId));
+        Assert.True(visit.CanHook(plan, Late.ItemId));
+        visit.Landed(Late.ItemId, owned: true);
+        Assert.True(visit.Caught(Late.ItemId));
+        Assert.False(visit.CanHook(plan, Late.ItemId));
     }
 
     [Fact]
@@ -90,7 +103,7 @@ public class RodCompanionTests
         Assert.Equal([Straight.ItemId, Goby.ItemId], plan.RulesFor(tackle).Select(r => r.FishId));
         Assert.Equal(Straight.ItemId, strategy.Next(plan, Biting(Tug.Weak, 8, tackle)).Fish);
         Assert.Equal(Goby.ItemId, strategy.Next(plan, Biting(Tug.Weak, 17, tackle)).Fish);
-        visit.Landed(900);
+        visit.Landed(900, owned: true);
         Assert.False(visit.Caught(900));
     }
 
@@ -104,7 +117,7 @@ public class RodCompanionTests
         var strategy = visit.At(Straight, 1, Lugworm)!;
         var plan = strategy.Plan(Request(Straight, Late with { Bait = Shrimp }));
         Assert.Single(plan.RulesFor(CastContext.Tackle(false)));
-        visit.Landed(Late.ItemId);
+        visit.Landed(Late.ItemId, owned: true);
         Assert.False(visit.Caught(Late.ItemId));
     }
 
