@@ -177,7 +177,7 @@ public sealed partial class Trip
     /// A flight that lands is brought down once the character is this near its spot, across: the game brings the mount
     /// straight down (a dive steered at the spot swings past it, the flight's turns being gradual).
     /// </summary>
-    private const float LandOver = 1f;
+    internal const float LandOver = 1f;
     /// <summary>
     /// The same for a trip that lands on its goal itself (<see cref="TripRequest.LandOnGoal"/>: a vista on a plank about two yalms
     /// wide): the mount comes straight down, so this near the middle keeps it on the plank.

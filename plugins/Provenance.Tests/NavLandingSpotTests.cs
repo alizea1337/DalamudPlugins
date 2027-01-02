@@ -198,13 +198,22 @@ public class NavLandingSpotTests
     }
 
     [Theory]
-    [InlineData(2.4f, 3f)] // other floor is near: the first spot off the marked floor
+    [InlineData(1.9f, 3f)] // other floor is near: the first spot off the marked floor
+    [InlineData(2.4f, 4.5f)] // and not one beside it, as the mount may come down a yalm off its spot
     [InlineData(30f, 0f)] // none near: under the flight's own end, as on any floor
     public void FloorMarkedNoLandingIsLandedOnOnlyWhereNoOtherFloorIsNear(float marked, float off)
     {
         var maps = new Field { Marked = p => new Vector2(p.X, p.Z).Length() < marked };
         for (var seed = 1; seed <= 3; seed++)
             Assert.Equal(new Vector3(0, 0, -off), Landed(Plan(maps, FromAfar(), new TripVariation(seed))).Landing);
+    }
+
+    [Fact]
+    public void ASpotBesideMarkedFloorIsStillBetterThanTheMarkedFloor()
+    {
+        // Only a ring of plain floor round the goal, too narrow to come down in the middle of.
+        var maps = new Field { Marked = p => new Vector2(p.X, p.Z).Length() is < 2.4f or > 3.6f };
+        Assert.Equal(new Vector3(0, 0, -3), Landed(Plan(maps, FromAfar(), new TripVariation(1))).Landing);
     }
 
     [Fact]

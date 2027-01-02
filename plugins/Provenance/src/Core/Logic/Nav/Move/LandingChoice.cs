@@ -39,6 +39,16 @@ public static class LandingChoice
     /// </summary>
     public const float AwayFromOthers = EndSpot.AwayFromOthers;
 
+    /// <summary>Eight points round <paramref name="landing"/>, this far from it.</summary>
+    internal static IEnumerable<Vector3> Round(Vector3 landing, float away)
+    {
+        for (var i = 0; i < 8; i++)
+        {
+            var (sin, cos) = MathF.SinCos(i * MathF.PI / 4);
+            yield return landing + new Vector3(sin * away, 0, cos * away);
+        }
+    }
+
     /// <summary>Whether another player stands within <see cref="AwayFromOthers"/> of <paramref name="landing"/> (across, on about its level).</summary>
     public static bool Crowded(Vector3 landing, IReadOnlyList<Vector3> others)
     {

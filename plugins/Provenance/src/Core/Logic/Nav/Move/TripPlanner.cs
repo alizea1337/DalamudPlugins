@@ -2064,8 +2064,14 @@ public static class TripPlanner
     {
         // Good landings first. Where none is near, the roomy ones that are better left, and only where none of those works (or every one
         // near is overhung) the tight ones.
-        var good = new LandingRule(tight: false, leave: !variation.Exact && !r.PreciseEnd && !r.ExactLanding ? r : null);
+        var leave = !variation.Exact && !r.PreciseEnd && !r.ExactLanding ? r : null;
+        var good = new LandingRule(tight: false, leave, clearBeside: true);
         var first = await FinishWith(maps, r, air, mode, ground, cancel, turns, variation, takeOff, good, keepSide).ConfigureAwait(false);
+        if (good.MarkedBesideSeen && first.Plan is not { Failure: null })
+        {
+            good = new LandingRule(tight: false, leave);
+            first = await FinishWith(maps, r, air, mode, ground, cancel, turns, variation, takeOff, good, keepSide).ConfigureAwait(false);
+        }
         var roomy = good;
         if (good.LeftSeen && first.Plan is not { Failure: null })
         {
@@ -2227,9 +2233,10 @@ public static class TripPlanner
     /// <summary>
     /// Which landings one search of <see cref="Finish"/> takes: never one near a refused landing; roomy ones only (<see cref="LandingRoom"/>;
     /// a map that can't tell counts as roomy), unless <paramref name="tight"/>; and, for the trip <paramref name="leave"/>, none better
-    /// left (<see cref="LandingChoice.BetterLeft"/>, or floor marked "no landing") nor any much further from the goal than those. Notes what it left out.
+    /// left (<see cref="LandingChoice.BetterLeft"/>, or floor marked "no landing", with <paramref name="clearBeside"/> also all round it as far as the mount may
+    /// come down off its spot) nor any much further from the goal than those. Notes what it left out.
     /// </summary>
-    private sealed class LandingRule(bool tight, TripRequest? leave = null)
+    private sealed class LandingRule(bool tight, TripRequest? leave = null, bool clearBeside = false)
     {
         private float leftOff = float.PositiveInfinity;
 
@@ -2237,6 +2244,9 @@ public static class TripPlanner
 
         /// <summary>A spot that would do was left out as better left.</summary>
         public bool LeftSeen => float.IsFinite(leftOff);
+
+        /// <summary>A spot on good floor was left out for the marked floor beside it.</summary>
+        public bool MarkedBesideSeen { get; private set; }
 
         /// <summary>Whether the mount may be brought down on <paramref name="landing"/> from the free air <paramref name="free"/> over it.</summary>
         public bool Allows(ITripMaps maps, Vector3 free, Vector3 landing, TripVariation variation)
@@ -2251,7 +2261,12 @@ public static class TripPlanner
             }
             if (leave is not { } r) return true;
             var off = Flat(landing, r.To);
-            if (!LandingChoice.BetterLeft(landing, r.Occupied, variation) && !maps.NoLanding(landing)) return off <= leftOff + LandingChoice.Further;
+            if (!LandingChoice.BetterLeft(landing, r.Occupied, variation) && !maps.NoLanding(landing))
+            {
+                var beside = clearBeside && LandingChoice.Round(landing, Trip.LandOver).Any(maps.NoLanding);
+                if (!beside) return off <= leftOff + LandingChoice.Further;
+                MarkedBesideSeen = true;
+            }
             leftOff = MathF.Min(leftOff, off);
             return false;
         }
