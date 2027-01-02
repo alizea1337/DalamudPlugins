@@ -40,6 +40,27 @@ public class RodCompanionTests
     }
 
     [Fact]
+    public void A_full_bag_or_a_changed_record_at_the_spot_cannot_spend_the_leads_last_slot()
+    {
+        var space = false;
+        var visit = new RodCompanions(Match, [Late.ItemId]) { MayHook = id => space && id == Late.ItemId };
+        var strategy = visit.At(Straight, 1, Lugworm)!;
+        var request = Request(Straight, Late);
+        var tackle = CastContext.Tackle(false);
+        // A bait purchase used the spare slot on the way here.
+        Assert.Single(strategy.Plan(request).RulesFor(tackle));
+        space = true;
+        var plan = strategy.Plan(request);
+        Assert.Equal(2, plan.RulesFor(tackle).Count);
+        // A bycatch used that slot after the cast. Only the original target may still be hooked.
+        space = false;
+        Assert.Equal(RodMoveKind.Rest, strategy.Next(plan, Biting(Tug.Strong, 17, tackle)).Kind);
+        Assert.Equal(Straight.ItemId, strategy.Next(plan, Biting(Tug.Weak, 8, tackle)).Fish);
+        Assert.Equal(RodMoveKind.Rest, strategy.Next(plan, LineOut(15, tackle)).Kind);
+        Assert.False(visit.Caught(Late.ItemId));
+    }
+
+    [Fact]
     public void The_lead_wins_a_shared_tug_and_another_direct_bite_extends_the_cast()
     {
         var visit = new RodCompanions(Match, [Goby.ItemId, Straight.ItemId, 900, Goby.ItemId]);

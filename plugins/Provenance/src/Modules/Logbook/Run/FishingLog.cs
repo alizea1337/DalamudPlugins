@@ -111,8 +111,13 @@ internal sealed class FishingLog(CoreContext core) : ILogDiscipline, IFishingLog
         if (trip.Rod == rod && companions.Count != 0)
         {
             // Leave room for the lead even if all the optional catches arrive first.
-            var extra = Stock.FreeSlots() - core.Config.Security.MinFreeSlots - 1;
-            if (extra > 0) others = new RodCompanions(rod, companions.Take(extra).Select(e => e.ItemId));
+            int Spare() => Stock.FreeSlots() - core.Config.Security.MinFreeSlots - 1;
+            var extra = Spare();
+            if (extra > 0)
+                others = new RodCompanions(rod, companions.Take(extra).Select(e => e.ItemId))
+                {
+                    MayHook = id => Spare() > 0 && companions.Any(e => e.ItemId == id && Recorded(e) == false),
+                };
         }
         target = entry;
         Worker.Begin([new GatherTarget(entry.ItemId, Supply.Fish, 1, 1)],

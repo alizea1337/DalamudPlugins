@@ -573,6 +573,7 @@ internal sealed unsafe partial class Fisher : IDisposable
     /// </summary>
     public void Stop(bool now = false)
     {
+        rodCompanions = null;
         upkeep.Cancel();
         var wasWorking = step != Step.Idle;
         var manual = !now && ManualGear;

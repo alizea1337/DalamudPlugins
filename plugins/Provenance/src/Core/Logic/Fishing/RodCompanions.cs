@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -19,7 +20,10 @@ internal sealed class RodCompanions(RodMatch match, IEnumerable<uint> items) : I
     private readonly HashSet<uint> wanted = items.ToHashSet();
     private readonly HashSet<uint> eligible = [], landed = [];
     private CatchPlan? remaining;
+    private int planned;
 
+    /// <summary>Checked at the stand and on a bite on the framework thread. Never called by the catch hook.</summary>
+    public Predicate<uint>? MayHook { get; init; }
     public bool Contains(uint id) => wanted.Contains(id);
     public bool Caught(uint id) => landed.Contains(id);
 
@@ -40,15 +44,18 @@ internal sealed class RodCompanions(RodMatch match, IEnumerable<uint> items) : I
     {
         var plan = CatchPlanner.Plan(request);
         eligible.Clear();
+        planned = 0;
         remaining = null;
         if (plan.Problem != null || plan.TargetRoute.Bait != match.Bait || RodMatch.For(plan.Target, match.Spot) != match) return plan;
         var extra = new List<HookRule>();
         foreach (var fish in request.SpotFish)
         {
             if (fish.ItemId == plan.Target.ItemId || !wanted.Contains(fish.ItemId) || landed.Contains(fish.ItemId)
-                || RodMatch.For(fish, match.Spot) != match || !eligible.Add(fish.ItemId)) continue;
+                || RodMatch.For(fish, match.Spot) != match || MayHook?.Invoke(fish.ItemId) == false
+                || !eligible.Add(fish.ItemId)) continue;
             extra.Add(CatchPlanner.Rule(fish, CatchRole.Target, 0, request.SpotFish));
         }
+        planned = eligible.Count;
         // The lead wins a shared tug. Keep each species' own bite range in both tackle contexts.
         return extra.Count == 0 ? plan : plan with
         {
@@ -58,12 +65,13 @@ internal sealed class RodCompanions(RodMatch match, IEnumerable<uint> items) : I
 
     public RodMove Next(CatchPlan plan, RodSnapshot rod)
     {
-        // A physical catch retires its rule immediately. The caller waits for the guide before crediting it.
-        if (landed.Count == 0) return CatchDecider.Next(plan, rod);
+        // A bycatch can fill the last spare slot. Remove stale rules before choosing a hook, never the lead.
+        if (rod.Phase == RodPhase.Bite && MayHook != null && eligible.RemoveWhere(id => !MayHook(id)) > 0) remaining = null;
+        if (eligible.Count == planned) return CatchDecider.Next(plan, rod);
         remaining ??= plan with
         {
             Rules = plan.Rules.ToDictionary(p => p.Key,
-                p => (IReadOnlyList<HookRule>)p.Value.Where(r => !landed.Contains(r.FishId)).ToArray()),
+                p => (IReadOnlyList<HookRule>)p.Value.Where(r => r.FishId == plan.Target.ItemId || eligible.Contains(r.FishId)).ToArray()),
         };
         return CatchDecider.Next(remaining, rod);
     }
