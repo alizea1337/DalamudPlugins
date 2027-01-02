@@ -31,12 +31,14 @@ internal sealed partial class RunEngine
         {
             var saved = OrderCheckpoint.Capture(plans.Order, start.All, start.Hq, start.Retainers,
                 start.Saddlebag, GameState.CurrentJob, DateTime.UtcNow, core.Config.OrderQueue.Prepared, start.KnownRetainers, start.Gear);
+            saved.PremiumSaddlebag = start.PremiumSaddlebag;
             saved.Timed = CurrentTimed(owner);
             saved.Exchanged = start.Exchanged;
             if (saved.SeenNewRetainers != null) saved.SeenNewRetainers = start.SeenNewRetainers;
             core.Config.InterruptedOrders[owner] = saved;
             core.Config.Save();
         }
+        else if (previous.PinPremium(start.PremiumSaddlebag)) core.Config.Save();
         checkpointOwner = owner;
         Review = null;
         return null;
@@ -54,6 +56,33 @@ internal sealed partial class RunEngine
         nextReview = default;
     }
 
+    // Observe even when paused or the review window is closed. Once these pages have
+    // loaded, moving an old stack into the main bags must not finish the order.
+    private void ObserveSaddlebag()
+    {
+        if (hosted) return;
+        var owner = Active ? startedBy : core.Recovery.Owner;
+        if (owner == 0 || !Services.PlayerState.IsLoaded || owner != Services.PlayerState.ContentId) return;
+        var start = Active ? stockAtRunStart : null;
+        var saved = !Active || checkpointOwner == owner ? core.Config.InterruptedOrders.GetValueOrDefault(owner) : null;
+        if (start == null && saved == null) return;
+        var added = start != null ? Stock.AdditionalPages(start.Saddlebag, start.PremiumSaddlebag)
+            : Stock.AdditionalPages(saved!.Saddlebag, saved.PremiumSaddlebag);
+        if (added == null) return;
+        if (start != null)
+        {
+            if (core.Config.Stock.Saddlebag && added.All.Count > 0) moreSaddlebagStock = true;
+            stockAtRunStart = start.WithSaddlebag(added);
+            plans.TrackSaddlebag(stockAtRunStart);
+            if (plans.StockAtRunStart != null) plans.StockAtRunStart = stockAtRunStart;
+        }
+        if (saved == null) return;
+        core.Config.InterruptedOrders[owner] = saved.WithSaddlebag(added);
+        Review = null;
+        nextReview = default;
+        core.Config.Save();
+    }
+
     private void ObserveReview()
     {
         if (hosted) return;
@@ -67,10 +96,10 @@ internal sealed partial class RunEngine
     private RecoveryPreview? Compare(OrderCheckpoint saved)
     {
         if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId != core.Recovery.Owner
-            || GameState.CurrentJob == 0 || GameState.AreaLoads.Loading || !Stock.BagsReady() || saved.Saddlebag && !Stock.SaddlebagLoaded()
-            || plans.StockEverywhere(saved.Saddlebag, saved.KnownRetainers) is not { } now) return null;
+            || GameState.CurrentJob == 0 || GameState.AreaLoads.Loading || !Stock.BagsReady()
+            || plans.StockEverywhere(saved.Saddlebag, saved.KnownRetainers, saved.PremiumSaddlebag) is not { } now) return null;
         var countedHigh = new Dictionary<uint, int>();
-        var counted = Stock.Snapshot(core.Config, countedHigh);
+        if (Stock.Snapshot(core.Config, countedHigh) is not { } counted) return null;
         return new(saved, saved.Compare(now.All, now.Hq, now.Retainers, counted, countedHigh, now.ByRetainer, now.Gear), GameState.CurrentJob,
             core.Config.Security.MaxGilPerRun, PlanService.SettingsOf(core.Config) with { CountFinishedItems = plans.CountFinishedTargets },
             CurrentTimed(core.Recovery.Owner));
@@ -132,10 +161,14 @@ internal sealed partial class RunEngine
 
         // Rebuild the ordinary plan from the beginning of this exact order. No worker, queue cursor,
         // vendor confirmation or hand-in is restored. The player explicitly authorised a fresh budget.
+        if (plans.StockEverywhere(saved.Saddlebag, saved.KnownRetainers, saved.PremiumSaddlebag) is not { } now)
+        {
+            Notify(L("Wait for your bags to finish loading."), true);
+            return;
+        }
         plans.StockAtRunStart = new RunStock(saved.All, saved.Hq, saved.Retainers, saved.Saddlebag)
-            { Exchanged = saved.Exchanged, KnownRetainers = saved.KnownRetainers, SeenNewRetainers = saved.SeenNewRetainers ??= new(),
-                Gear = saved.GearAtStart() };
-        if (plans.StockEverywhere(saved.Saddlebag, saved.KnownRetainers) is { } now) plans.StockAtRunStart = plans.StockAtRunStart.OthersFrom(now);
+            { PremiumSaddlebag = now.PremiumSaddlebag, Exchanged = saved.Exchanged, KnownRetainers = saved.KnownRetainers,
+                SeenNewRetainers = saved.SeenNewRetainers ??= new(), Gear = saved.GearAtStart() }.OthersFrom(now);
         try
         {
             plans.RebuildCountingScripsAgain();

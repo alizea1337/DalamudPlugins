@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Provenance.Core.Logic.Inventory;
 
 namespace Provenance.Modules.GrandCompany.Logic;
 
@@ -16,6 +17,10 @@ internal readonly record struct CompanyStock(int NormalQuality, int HighQuality,
     private bool ProtectedNormal { get; init; }
     private bool ProtectedHigh { get; init; }
     public int LargestStack => Math.Max(LargestNormalStack, LargestHighStack);
+    public bool CanHandIn(bool highQuality, int quantity, int held)
+        => quantity > 0 && (highQuality ? LargestHighStack : LargestNormalStack) >= quantity
+            && ItemReservations.CanSpend(highQuality ? HighQuality : NormalQuality, held, quantity);
+
     // The recipe window chooses a quality, so a protected piece rules out every copy of that quality as an ingredient.
     public int Ingredients(bool highQuality)
     {

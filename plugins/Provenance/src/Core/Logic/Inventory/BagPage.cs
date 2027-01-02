@@ -1,0 +1,76 @@
+using System;
+using System.Collections.Generic;
+
+namespace Provenance.Core.Logic.Inventory;
+
+/// <summary>One inventory page. The loaded flag can precede the backing storage.</summary>
+internal readonly record struct BagPage(bool Loaded, bool Storage, int Size)
+{
+    public const int Slots = 35;
+    public bool HasSlots(int expected) => Loaded && Storage && Size == expected;
+    public bool Ready => HasSlots(Slots);
+
+    public bool Complete(Func<int, bool> readable)
+    {
+        if (!Ready) return false;
+        for (var slot = 0; slot < Slots; slot++)
+            if (!readable(slot)) return false;
+        return true;
+    }
+
+    /// <summary>Zero before the saddlebag is loaded. Null during a partial load or transfer.
+    /// The two extra pages are optional, but never count half a pair.</summary>
+    public static int? SaddlebagPages(BagPage first, BagPage second, BagPage premiumFirst, BagPage premiumSecond)
+    {
+        if (!first.Loaded && !second.Loaded && !premiumFirst.Loaded && !premiumSecond.Loaded) return 0;
+        if (!first.Ready || !second.Ready) return null;
+        if (!premiumFirst.Loaded && !premiumSecond.Loaded) return 2;
+        return premiumFirst.Ready && premiumSecond.Ready ? 4 : null;
+    }
+
+    /// <summary>The minimum page count for this order, or null outside a run.</summary>
+    public static int? RequiredPages(bool? included, bool? premium) => included switch
+    {
+        null => null,
+        false => 0,
+        true => premium == true ? 4 : 2,
+    };
+
+    /// <summary>The prefix already counted by this order. Earlier saves only recorded whether the bag was counted.</summary>
+    public static int? ForRun(int? loaded, bool? included, bool? premium)
+    {
+        var required = RequiredPages(included, premium);
+        if (required == null) return loaded;
+        if (required == 0) return 0;
+        if (loaded is not (2 or 4) || loaded < required) return null;
+        return premium == null ? loaded : required;
+    }
+
+    /// <summary>Compare equal page sets or extend the baseline first. When a pair is
+    /// missing or incomplete, neither operation is safe.</summary>
+    public static (int? Comparable, int? AdditionalFrom) Compare(int? loaded, bool? included, bool? premium)
+    {
+        if (loaded is not (0 or 2 or 4)) return default;
+        var counted = ForRun(loaded, included, premium);
+        return counted == loaded ? (loaded, null) : (null, counted);
+    }
+
+    // Unlike ordinary order planning, unique ownership requires seeing at least the normal pages.
+    public static bool KnownStorage(int? loaded, int expected) => expected is 2 or 4 && loaded == expected;
+}
+
+/// <summary>What was already on the additional pages when the game first made them readable.
+/// Add only this part to the starting stock, so a transfer is neutral and earlier gains survive.</summary>
+internal sealed record SaddlebagAddition(int TotalPages, Dictionary<uint, int> All, Dictionary<uint, int> Hq)
+{
+    public bool IncludesPremium => TotalPages == 4;
+
+    public Dictionary<uint, int> Include(IReadOnlyDictionary<uint, int> start, bool high, bool targetsOnly = false)
+    {
+        var counts = new Dictionary<uint, int>(start);
+        foreach (var (item, count) in high ? Hq : All)
+            if (!targetsOnly || start.ContainsKey(item))
+                counts[item] = counts.GetValueOrDefault(item) + count;
+        return counts;
+    }
+}

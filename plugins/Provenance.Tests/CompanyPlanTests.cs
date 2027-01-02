@@ -14,6 +14,35 @@ public class CompanyPlanTests
     private static CompanyDay Day(params CompanyRequest[] rows) => new(1, Reset, rows);
 
     [Fact]
+    public void The_four_armoury_purchases_do_not_block_the_seven_ready_deliveries_or_trigger_an_empty_visit()
+    {
+        CompanyRequest[] gear =
+        [
+            new(10, 2468, 1, false, 8, 420), new(11, 1681, 1, false, 8, 420),
+            new(13, 3307, 1, false, 8, 420), new(14, 1958, 1, false, 8, 420),
+        ];
+        var day = Day([.. gear, new(8, 3742, 1, false, 8, 0), new(9, 2546, 1, false, 8, 0), new(12, 2631, 1, false, 8, 0),
+            new(15, 4650, 3, false, 8, 0), new(16, 5106, 10, false, 8, 0), new(17, 5509, 10, false, 8, 0), new(18, 4925, 1, false, 12, 0)]);
+        var plan = new CompanyPlan(day, supply: true, provisioning: true);
+        var chest = new System.Collections.Generic.HashSet<uint> { 2468, 1681, 3307, 1958 };
+        int Bags(uint id) => chest.Contains(id) ? 0 : 10;
+
+        for (var i = 0; i < 7; i++)
+        {
+            var ready = plan.Next(day, Bags, prepared: true);
+            Assert.Equal(CompanyStep.HandIn, ready.Step);
+            Assert.False(CompanyPlan.OnlyArmouryLeft(plan.Pending, chest, Bags));
+            plan.Confirm(Assert.Single(ready.Requests).JobId);
+        }
+        Assert.Equal(CompanyStep.Short, plan.Next(day, Bags, prepared: true).Step);
+        Assert.True(CompanyPlan.OnlyArmouryLeft(plan.Pending, chest, Bags));
+        Assert.False(CompanyPlan.OnlyArmouryLeft([], chest, Bags));
+        Assert.False(CompanyPlan.OnlyArmouryLeft(plan.Pending, chest, id => id == 1958 ? 1 : 0));
+        chest.Remove(1958);
+        Assert.Equal(1958u, Assert.Single(plan.Next(day, Bags, prepared: true).Requests).ItemId);
+    }
+
+    [Fact]
     public void The_last_officer_visit_only_suggests_experience_for_the_current_company_day_and_job()
     {
         var day = Day(Carpenter, Miner with { Experience = 0 });

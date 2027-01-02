@@ -29,6 +29,7 @@ internal sealed unsafe partial class CompanyOfficer
     private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
 
     private CompanyRequest? request;
+    private HandOverWindow handOver = new(0);
     private DateTimeOffset allowance;
     private string itemName = "";
     private InventoryType bag;
@@ -44,20 +45,22 @@ internal sealed unsafe partial class CompanyOfficer
 
     public static bool IsEquipment(uint itemId) => Services.Data.GetExcelSheet<Item>().GetRowOrDefault(itemId)?.EquipSlotCategory.RowId > 0;
 
-    public static CompanyStock Stock(uint itemId)
+    public static CompanyStock Stock(uint itemId) => ReadStock(itemId) ?? default;
+
+    private static CompanyStock? ReadStock(uint itemId)
     {
-        if (itemId == 0 || !Services.Framework.IsInFrameworkUpdateThread || !Services.ClientState.IsLoggedIn) return default;
-        var inventory = InventoryManager.Instance();
-        if (inventory == null) return default;
+        var inventory = BagReader.Manager;
+        if (itemId == 0 || inventory == null) return null;
         var stock = new CompanyStock();
         foreach (var type in Bags)
         {
             var container = inventory->GetInventoryContainer(type);
-            if (container == null || !container->IsLoaded) return default;
+            if (!BagReader.Ready(container, type)) return null;
             for (var i = 0; i < container->Size; i++)
             {
-                var item = container->GetInventorySlot(i);
-                if (item == null || item->IsSymbolic || item->ItemId != itemId || item->Quantity <= 0) continue;
+                var item = BagReader.Slot(container, type, i);
+                if (item == null) return null;
+                if (item->ItemId != itemId) continue;
                 var quality = item->IsHighQuality();
                 stock = Unprotected(item) ? stock.Add(item->Quantity, quality) : stock.Protect(quality);
             }
@@ -72,11 +75,7 @@ internal sealed unsafe partial class CompanyOfficer
     }
 
     private static bool Unprotected(InventoryItem* item)
-    {
-        if (item->IsCollectable() || item->Materia.ContainsAnyExcept((ushort)0)) return false;
-        var gearsets = RaptureGearsetModule.Instance();
-        return gearsets != null && !gearsets->IsItemRegisteredToGearset(item);
-    }
+        => Gearsets.CanHandIn(item, RaptureGearsetModule.Instance());
 
     public void BeginDelivery(CompanyRequest expected, bool highQuality)
     {
@@ -99,6 +98,7 @@ internal sealed unsafe partial class CompanyOfficer
         Receipt = null;
         hq = highQuality;
         slot = -1;
+        handOver = new(0);
         answeredQuality = false;
         dismissal.Reset();
         OtherPlugins.HoldForHandIn(true);
@@ -230,31 +230,53 @@ internal sealed unsafe partial class CompanyOfficer
         Enter(Step.Request, L($"Waiting for the officer to request {itemName}"));
     }
 
+    // Null while either side of the request is loading. A different, fully populated request is a hard stop.
+    private bool? RequestMatches(AtkUnitBase* window)
+    {
+        var ui = UIState.Instance();
+        if (window == null || request == null || ui == null) return null;
+        ref var requests = ref ui->NpcTrade.Requests;
+        if (!HandOverWindow.RequestReady(((AddonRequest*)window)->EntryCount, requests.Count, requests.Items.Length)) return null;
+        ref readonly var asked = ref requests.Items[0];
+        if (asked.ItemId == 0 || asked.RequiredQuantity <= 0) return null;
+        return requests.Count == 1 && asked.ItemId == request.ItemId && asked.RequiredQuantity == request.Quantity
+            && !asked.WantCollectible && (!asked.WantHQ || hq);
+    }
+
     private void FillRequest(CompanyRequest expected)
     {
         var window = Interact.Ready("Request");
-        if (window == null) return;
-        if (((AddonRequest*)window)->EntryCount != 1 || !RequestMatches()) { Fail(L("The hand-over window asks for a different item or quantity.")); return; }
+        if (RequestMatches(window) is not { } matches) return;
+        if (!matches)
+        {
+            Fail(L("The hand-over window asks for a different item or quantity."));
+            return;
+        }
         var trade = AgentNpcTrade.Instance();
         if (trade == null || !trade->IsAgentActive()) return;
         if (step == Step.Request)
         {
-            if (Interact.IsOpen("ContextIconMenu")) return;
+            if (window->Id == 0 || Interact.IsOpen("ContextIconMenu") || Scene.Busy) return;
+            handOver = new(window->Id);
             Callback.Fire(window, false, 2, 0, 0, 0);
+            handOver.Opened(0);
             Enter(Step.Options, L($"Choosing {itemName} from your bags"));
             return;
         }
+        if (!handOver.Owns(window->Id)) { Fail(L("The officer's request changed before the hand-in.")); return; }
         if (step == Step.Options)
         {
             var menu = Interact.Ready("ContextIconMenu");
-            if (menu == null || trade->SelectedTurnInSlot != 0 || trade->SelectedTurnInSlotItemOptions is not (> 0 and <= 140)) return;
+            if (menu == null || !handOver.MayUseMenu(menu->ParentId, menu->BlockedParentId, menu->HostId)
+                || handOver.Next(0, true, trade->SelectedTurnInSlot, trade->SelectedTurnInSlotItemOptions,
+                    trade->SelectedTurnInSlotItemOptionValues.Length) != FillAction.Pick) return;
             ChooseStack(menu, trade, expected);
             return;
         }
         if (Interact.IsOpen("ContextIconMenu") || !ItemRequest.CanHandOver) return;
-        var inventory = InventoryManager.Instance();
-        var container = inventory != null ? inventory->GetInventoryContainer(bag) : null;
-        var chosen = container != null && container->IsLoaded && slot >= 0 && slot < container->Size ? container->GetInventorySlot(slot) : null;
+        var inventory = BagReader.Manager;
+        if (inventory == null) return;
+        var chosen = BagReader.MainSlot(bag, slot);
         if (!CanOffer(chosen, expected.ItemId) || chosen->IsHighQuality() != hq || chosen->Quantity < expected.Quantity)
         {
             Fail(L("The selected stack changed before it could be handed over."));
@@ -262,9 +284,10 @@ internal sealed unsafe partial class CompanyOfficer
         }
         if (!LeavesReserved(expected)) return;
         var staging = inventory->GetInventoryContainer(InventoryType.HandIn);
-        var offered = staging != null && staging->IsLoaded && staging->Size > 0 ? staging->GetInventorySlot(0) : null;
+        var offered = staging != null && staging->Type == InventoryType.HandIn && staging->IsLoaded && staging->Items != null && staging->Size > 0
+            ? staging->GetInventorySlot(0) : null;
         if (offered == null) return;
-        if (!StagedOffer(offered).Matches(expected, hq))
+        if (!StagedOffer(offered, chosen).Matches(expected, hq))
         {
             Fail(L("Couldn't verify that the offered item is the unprotected stack chosen from your bags."));
             return;
@@ -279,9 +302,15 @@ internal sealed unsafe partial class CompanyOfficer
         safeCopies = true;
         for (var i = 0; i < trade->SelectedTurnInSlotItemOptions; i++)
         {
-            var item = trade->SelectedTurnInSlotItemOptionValues[i].Value;
-            if (item == null || item->IsSymbolic) { safeCopies = false; continue; }
-            if (item->ItemId != expected.ItemId || item->Quantity < expected.Quantity || item->IsHighQuality() != hq) continue;
+            var option = trade->SelectedTurnInSlotItemOptionValues[i].Value;
+            if (option == null) return;
+            if (option->IsSymbolic) { safeCopies = false; continue; }
+            if (option->ItemId == 0) return;
+            if (option->ItemId != expected.ItemId || ((option->Flags & InventoryItem.ItemFlags.HighQuality) != 0) != hq) continue;
+            if (option->Container is < InventoryType.Inventory1 or > InventoryType.Inventory4) { safeCopies = false; continue; }
+            var item = BagReader.MainSlot(option->Container, option->Slot);
+            if (item == null || item->ItemId != option->ItemId || item->IsHighQuality() != hq) return;
+            if (item->Quantity < expected.Quantity) continue;
             if (!CanOffer(item, expected.ItemId)) { safeCopies = false; continue; }
             if (pick >= 0) continue;
             pick = i;
@@ -291,38 +320,33 @@ internal sealed unsafe partial class CompanyOfficer
         if (pick < 0) { Fail(L($"There is no eligible stack of {expected.Quantity} {itemName} in your main bags.")); return; }
         if (!LeavesReserved(expected)) return;
         before = GameState.BagCount(expected.ItemId, hq);
+        if (Scene.Busy || !handOver.Owns(Interact.VisibleWindow("Request"))) return;
         Callback.Fire(menu, true, 0, pick, 1021003, 0, 0);
+        handOver.Picked();
         Enter(Step.Filled, L($"Offering {itemName}"));
     }
 
     /// <summary>Handing the request in leaves every copy reserved for another activity in the bags; otherwise the visit stops.</summary>
     private bool LeavesReserved(CompanyRequest expected)
     {
+        if (ReadStock(expected.ItemId) is not { } stock) return false; // The delivery's existing deadline bounds the wait.
         var held = Reservations.For(config).Held(expected.ItemId, hq);
-        if (held == 0 || ItemReservations.CanSpend(GameState.BagCount(expected.ItemId, hq), held, expected.Quantity)) return true;
+        if (stock.CanHandIn(hq, expected.Quantity, held)) return true;
         Fail(L($"{itemName} in your bags is held for another activity. Nothing was handed in."));
         return false;
     }
 
-    private CompanyOffer StagedOffer(InventoryItem* offered)
+    private CompanyOffer StagedOffer(InventoryItem* offered, InventoryItem* chosen)
     {
         // A copied offer can stand for any matching picker entry. A linked offer identifies the bag slot.
-        var safeSource = safeCopies;
         if (offered->IsSymbolic)
         {
-            safeSource = offered->LinkedInventoryType == (ushort)bag && offered->LinkedItemSlot == slot;
-            offered = offered->GetLinkedItem();
+            if (offered->LinkedInventoryType != (ushort)bag || offered->LinkedItemSlot != slot) return default;
+            return new CompanyOffer(chosen->ItemId, chosen->Quantity, chosen->IsHighQuality(), true);
         }
-        return offered == null || offered->IsSymbolic ? default :
-            new CompanyOffer(offered->ItemId, offered->Quantity, offered->IsHighQuality(), safeSource && Unprotected(offered));
-    }
-
-    private bool RequestMatches()
-    {
-        var ui = UIState.Instance();
-        if (ui == null || request == null || ui->NpcTrade.Requests.Count != 1) return false;
-        ref readonly var asked = ref ui->NpcTrade.Requests.Items[0];
-        return asked.ItemId == request.ItemId && asked.RequiredQuantity == request.Quantity && !asked.WantCollectible;
+        // A protected copy of the same quality may have appeared since the picker closed.
+        var unambiguous = safeCopies && Stock(chosen->ItemId).Ingredients(hq) > 0;
+        return new CompanyOffer(offered->ItemId, offered->Quantity, offered->IsHighQuality(), unambiguous && Unprotected(offered));
     }
 
     private void ConfirmReward(CompanyRequest expected)

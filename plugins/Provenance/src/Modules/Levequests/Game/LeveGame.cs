@@ -10,6 +10,7 @@ using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Provenance.Core.Game;
+using Provenance.Core.Logic.Inventory;
 using Provenance.Modules.Levequests.Logic;
 using Provenance.Core.Logic.Text;
 
@@ -85,12 +86,12 @@ internal static unsafe class LeveGame
     {
         get
         {
-            var inventory = InventoryManager.Instance();
+            var inventory = BagReader.Manager;
             if (inventory == null) return false;
             foreach (var type in Bags)
             {
                 var container = inventory->GetInventoryContainer(type);
-                if (container == null || !container->IsLoaded) return false;
+                if (!BagReader.Ready(container, type)) return false;
             }
             return true;
         }
@@ -106,28 +107,34 @@ internal static unsafe class LeveGame
 
     /// <summary>Copies of each item in the main bags, both qualities; null while a bag isn't loaded.</summary>
     public static Dictionary<uint, int>? Counts(IEnumerable<uint> items)
-        => BagsLoaded ? items.Distinct().ToDictionary(i => i, i => GameState.BagCount(i, false) + GameState.BagCount(i, true)) : null;
+    {
+        var counts = items.Distinct().ToDictionary(i => i, _ => 0);
+        if (Stacks(counts.Keys) is not { } stacks) return null;
+        foreach (var stack in stacks) counts[stack.ItemId] += stack.Count;
+        return counts;
+    }
 
     /// <summary>
     /// The main bags' stacks of these items, keyed so they can be found again (bag × 1000 + slot), each marked protected
-    /// when it must never be handed in: registered to a gearset, melded, collectable, or a symbolic copy. Null while a bag
+    /// when it must never be handed in: registered to a gearset, modified, collectable, or a symbolic copy. Null while a bag
     /// isn't loaded (unknown, not empty).
     /// </summary>
     public static List<BagStack>? Stacks(IReadOnlyCollection<uint> items)
     {
-        var inventory = InventoryManager.Instance();
+        var inventory = BagReader.Manager;
         var gearsets = RaptureGearsetModule.Instance();
         if (inventory == null || gearsets == null) return null;
         var stacks = new List<BagStack>();
         foreach (var type in Bags)
         {
             var container = inventory->GetInventoryContainer(type);
-            if (container == null || !container->IsLoaded) return null;
+            if (!BagReader.Ready(container, type)) return null;
             for (var i = 0; i < container->Size; i++)
             {
-                var item = container->GetInventorySlot(i);
-                if (item == null || item->ItemId == 0 || item->Quantity <= 0 || !items.Contains(item->ItemId)) continue;
-                stacks.Add(new BagStack(Key(type, (short)i), item->ItemId, item->IsHighQuality(), item->Quantity, !Unprotected(item, gearsets)));
+                var item = BagReader.Slot(container, type, i);
+                if (item == null) return null;
+                if (item->ItemId == 0 || !items.Contains(item->ItemId)) continue;
+                stacks.Add(new BagStack(Key(type, (short)i), item->ItemId, item->IsHighQuality(), item->Quantity, !Gearsets.CanHandIn(item, gearsets)));
             }
         }
         return stacks;
@@ -136,19 +143,13 @@ internal static unsafe class LeveGame
     public static int Key(InventoryType bag, short slot) => (int)bag * 1000 + slot;
     public static (InventoryType Bag, short Slot) FromKey(int key) => ((InventoryType)(key / 1000), (short)(key % 1000));
 
-    private static bool Unprotected(InventoryItem* item, RaptureGearsetModule* gearsets)
-        => !item->IsSymbolic && !item->IsCollectable() && !item->Materia.ContainsAnyExcept((ushort)0) && !gearsets->IsItemRegisteredToGearset(item);
-
     /// <summary>The stack still holds at least <paramref name="count"/> unprotected copies of the item in that quality.</summary>
     public static bool StackStill(PickedStack pick, int count)
     {
-        var inventory = InventoryManager.Instance();
         var gearsets = RaptureGearsetModule.Instance();
-        if (inventory == null || gearsets == null) return false;
-        var container = inventory->GetInventoryContainer(pick.Bag);
-        if (container == null || !container->IsLoaded || pick.BagSlot < 0 || pick.BagSlot >= container->Size) return false;
-        var item = container->GetInventorySlot(pick.BagSlot);
-        return item != null && item->ItemId == pick.ItemId && item->IsHighQuality() == pick.Hq && item->Quantity >= count && Unprotected(item, gearsets);
+        if (gearsets == null) return false;
+        var item = BagReader.MainSlot(pick.Bag, pick.BagSlot);
+        return item != null && item->ItemId == pick.ItemId && item->IsHighQuality() == pick.Hq && item->Quantity >= count && Gearsets.CanHandIn(item, gearsets);
     }
 
     // ------------------------------------------------------------------ counter window
@@ -185,19 +186,30 @@ internal static unsafe class LeveGame
     // ------------------------------------------------------------------ hand-over window
 
     /// <summary>What the hand-over window asks for, slot by slot (item, count, high quality only), or null when it isn't open.</summary>
-    public static List<LeveSlot>? Requested()
+    public static List<LeveSlot>? Requested(out string waiting)
     {
-        if (Interact.Ready("Request") == null) return null;
+        waiting = "request or trade agent not ready";
+        var request = (AddonRequest*)Interact.Ready("Request");
+        if (request == null) return null;
         var ui = UIState.Instance();
         var trade = AgentNpcTrade.Instance();
         if (ui == null || trade == null || !trade->IsAgentActive()) return null;
-        var requests = ui->NpcTrade.Requests;
-        var slots = new List<LeveSlot>();
+        ref var requests = ref ui->NpcTrade.Requests;
+        if (!HandOverWindow.RequestReady(request->EntryCount, requests.Count, requests.Items.Length))
+        {
+            waiting = $"request entries {request->EntryCount}, trade entries {requests.Count}";
+            return null;
+        }
+        var slots = new List<LeveSlot>(requests.Count);
         for (var i = 0; i < requests.Count; i++)
         {
             ref readonly var asked = ref requests.Items[i];
-            if (asked.WantCollectible) return null;
-            slots.Add(new LeveSlot(asked.ItemId, (int)asked.RequiredQuantity, asked.WantHQ));
+            if (asked.WantCollectible || asked.ItemId == 0 || asked.RequiredQuantity <= 0)
+            {
+                waiting = $"request slot {i}: {asked.ItemId}x{asked.RequiredQuantity}, collectable {asked.WantCollectible}";
+                return null;
+            }
+            slots.Add(new LeveSlot(asked.ItemId, asked.RequiredQuantity, asked.WantHQ));
         }
         return slots;
     }
@@ -207,29 +219,48 @@ internal static unsafe class LeveGame
 
     public static Staged? StagedAt(int slot)
     {
-        var inventory = InventoryManager.Instance();
+        var inventory = BagReader.Manager;
         var staging = inventory != null ? inventory->GetInventoryContainer(InventoryType.HandIn) : null;
-        if (staging == null || !staging->IsLoaded || slot < 0 || slot >= staging->Size) return null;
+        if (staging == null || staging->Type != InventoryType.HandIn || !staging->IsLoaded || staging->Items == null || slot < 0 || slot >= staging->Size) return null;
         var item = staging->GetInventorySlot(slot);
         if (item == null) return null;
         // A symbolic copy's item id shares its memory with the linked bag and slot (the first bag's slot 0 reads as 0):
         // only an ordinary copy is empty at item id 0.
-        if (!item->IsSymbolic) return item->ItemId == 0 ? null : new Staged(item->ItemId, item->Quantity, item->IsHighQuality(), false, default, -1);
+        if (!item->IsSymbolic) return item->ItemId == 0 ? null : new Staged(item->ItemId, item->Quantity, HighQuality(item), false, default, -1);
         var bag = (InventoryType)item->LinkedInventoryType;
-        var source = item->GetLinkedItem();
-        if (source == null) return null;
+        var source = BagReader.MainSlot(bag, item->LinkedItemSlot);
+        if (source == null || source->ItemId == 0) return null;
         // A linked copy stands for its source stack: the source's quantity is what counts (as the Grand Company hand-in reads it).
         return new Staged(source->ItemId, source->Quantity, source->IsHighQuality(), true, bag, (short)item->LinkedItemSlot);
     }
 
-    /// <summary>The slot whose picker is open (-1: none).</summary>
-    public static int PickerSlot => AgentNpcTrade.Instance() is var t && t != null ? t->SelectedTurnInSlot : -1;
+    public static FillAction NextAction(HandOverWindow window, int slot, out string waiting)
+    {
+        var trade = AgentNpcTrade.Instance();
+        if (trade == null || !trade->IsAgentActive())
+        {
+            waiting = "trade agent unavailable";
+            return FillAction.WaitForList;
+        }
+        var menu = Interact.Ready("ContextIconMenu");
+        if (menu != null && !window.MayUseMenu(menu->ParentId, menu->BlockedParentId, menu->HostId))
+        {
+            waiting = "item list belongs to another window";
+            return FillAction.WaitForClose;
+        }
+        var action = window.Next(slot, Interact.IsOpen("ContextIconMenu"), trade->SelectedTurnInSlot,
+            trade->SelectedTurnInSlotItemOptions, trade->SelectedTurnInSlotItemOptionValues.Length);
+        waiting = $"{action}: slot {slot}, selected {trade->SelectedTurnInSlot}, options {trade->SelectedTurnInSlotItemOptions}";
+        return action;
+    }
 
     /// <summary>Opens a slot's item picker. Only while the game isn't busy.</summary>
-    public static bool OpenPicker(int slot)
+    public static bool OpenPicker(HandOverWindow window, int slot)
     {
-        if (Scene.Busy || Interact.Ready("Request") is var request && request == null) return false;
+        var request = Interact.Ready("Request");
+        if (Scene.Busy || request == null || !window.Owns(request->Id) || Interact.IsOpen("ContextIconMenu")) return false;
         Callback.Fire(request, false, OpenPickerValue, slot, 0, 0);
+        window.Opened(slot);
         return true;
     }
 
@@ -238,33 +269,49 @@ internal static unsafe class LeveGame
     /// <paramref name="choice"/> says whether an unlinked copy staged for it can only stand for an eligible stack
     /// (<see cref="PickerScan.Find"/>) and what else the picker listed, for the debug log.
     /// </summary>
-    public static bool PickStack(PickedStack pick, out PickerChoice choice, out string why)
+    public static bool PickStack(HandOverWindow window, PickedStack pick, out PickerChoice choice, out string why)
     {
         why = "";
         choice = default;
-        if (Scene.Busy) return false;
+        if (Scene.Busy || !window.Owns(Interact.VisibleWindow("Request"))) return false;
         var menu = Interact.Ready("ContextIconMenu");
         var trade = AgentNpcTrade.Instance();
         var gearsets = RaptureGearsetModule.Instance();
-        if (menu == null || trade == null || gearsets == null || trade->SelectedTurnInSlot != pick.Slot) return false;
-        var options = Math.Min((int)trade->SelectedTurnInSlotItemOptions, 140);
+        if (menu == null || trade == null || gearsets == null || !trade->IsAgentActive()) return false;
+        if (!window.MayUseMenu(menu->ParentId, menu->BlockedParentId, menu->HostId)) return false;
+        var options = trade->SelectedTurnInSlotItemOptions;
+        if (window.Next(pick.Slot, true, trade->SelectedTurnInSlot, options, trade->SelectedTurnInSlotItemOptionValues.Length) != FillAction.Pick) return false;
         var entries = new List<PickerEntry?>(options);
         for (var i = 0; i < options; i++)
-        {
-            var item = trade->SelectedTurnInSlotItemOptionValues[i].Value;
-            entries.Add(item == null ? null : item->IsSymbolic
-                // A symbolic entry's item id is its link: what it stands for is read from the stack it links to.
-                ? item->GetLinkedItem() is var linked && linked != null && !linked->IsSymbolic
-                    ? new PickerEntry(linked->ItemId, linked->IsHighQuality(), true, false, true, (int)item->Container, item->Slot)
-                    : null
-                : new PickerEntry(item->ItemId, item->IsHighQuality(), false, item->Container is >= InventoryType.Inventory1 and <= InventoryType.Inventory4,
-                    !Unprotected(item, gearsets), (int)item->Container, item->Slot));
-        }
-        // Entries past the ones read can't be checked: as an unreadable entry, they make an unlinked copy unsafe.
-        if (trade->SelectedTurnInSlotItemOptions > 140) entries.Add(null);
+            entries.Add(ReadOption(trade->SelectedTurnInSlotItemOptionValues[i].Value, gearsets));
         choice = PickerScan.Find(entries, new StagedPick(pick.ItemId, pick.Count, pick.Hq, (int)pick.Bag, pick.BagSlot));
+        if (choice.At < 0 && choice.Tally.Unreadable != 0) return false;
         if (choice.At < 0) { why = "the picked stack isn't in the picker"; return false; }
+        if (!StackStill(pick, pick.Count)) { why = "the stack changed while the picker was open"; return false; }
         Callback.Fire(menu, true, PickEntryValue, choice.At, PickerMenuId, 0, 0);
+        window.Picked();
         return true;
     }
+
+    // Never invoke an item method on a borrowed picker pointer. Re-read the physical bag slot instead.
+    private static PickerEntry? ReadOption(InventoryItem* option, RaptureGearsetModule* gearsets)
+    {
+        if (option == null) return null;
+        if (option->IsSymbolic)
+        {
+            var linked = BagReader.MainSlot((InventoryType)option->LinkedInventoryType, option->LinkedItemSlot);
+            return linked == null || linked->ItemId == 0 ? null :
+                new PickerEntry(linked->ItemId, HighQuality(linked), true, false, true, (int)option->Container, option->Slot);
+        }
+        if (option->ItemId == 0) return null;
+        var bag = option->Container;
+        var slot = option->Slot;
+        if (bag is < InventoryType.Inventory1 or > InventoryType.Inventory4)
+            return new PickerEntry(option->ItemId, HighQuality(option), false, false, true, (int)bag, slot);
+        var source = BagReader.MainSlot(bag, slot);
+        if (source == null || source->ItemId != option->ItemId || HighQuality(source) != HighQuality(option)) return null;
+        return new PickerEntry(source->ItemId, HighQuality(source), false, true, !Gearsets.CanHandIn(source, gearsets), (int)bag, slot);
+    }
+
+    private static bool HighQuality(InventoryItem* item) => (item->Flags & InventoryItem.ItemFlags.HighQuality) != 0;
 }

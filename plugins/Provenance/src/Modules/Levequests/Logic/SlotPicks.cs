@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Inventory;
 
 namespace Provenance.Modules.Levequests.Logic;
 
@@ -91,6 +92,13 @@ internal static class SlotPicks
         return picks.OrderBy(p => p.Slot).ToList();
     }
 
+    /// <summary>A reservation can change while the picker is open. Several slots can use the same item and quality.</summary>
+    public static bool LeavesReserved(IEnumerable<StagedPick> picks, IReadOnlyList<BagStack> bags,
+        IReadOnlyDictionary<(uint Item, bool Hq), int> reserved)
+        => picks.GroupBy(p => (p.ItemId, p.Hq)).All(group => ItemReservations.CanSpend(
+            bags.Where(b => !b.Protected && b.ItemId == group.Key.ItemId && b.HighQuality == group.Key.Hq).Sum(b => b.Count),
+            reserved.GetValueOrDefault(group.Key), group.Sum(p => p.Count)));
+
     private static Dictionary<int, int> Left(List<BagStack> stacks, IReadOnlyDictionary<(uint Item, bool Hq), int> reserved)
     {
         var left = stacks.ToDictionary(b => b.Key, b => b.Count);
@@ -173,6 +181,11 @@ internal readonly record struct StagedItem(uint ItemId, int Quantity, bool Hq, b
         => staged.ItemId == pick.ItemId && staged.Hq == pick.Hq && staged.Quantity >= pick.Count && pick.Count > 0
            && (staged.Linked ? staged.Bag == pick.Bag && staged.BagSlot == pick.BagSlot : safeCopies);
 
+    /// <summary>A copy can become ambiguous between the picker closing and the hand-over button enabling.</summary>
+    public static bool Matches(StagedItem staged, StagedPick pick, bool safeCopies, IReadOnlyList<BagStack> bags)
+        => Matches(staged, pick, safeCopies) && (staged.Linked ||
+            !bags.Any(b => b.ItemId == pick.ItemId && b.HighQuality == pick.Hq && b.Protected));
+
     /// <summary>The staged item links to the picked stack's bag slot (then it is that stack, whoever placed it).</summary>
     public static bool LinksTo(StagedItem staged, StagedPick pick) => staged.Linked && staged.Bag == pick.Bag && staged.BagSlot == pick.BagSlot;
 }
@@ -214,10 +227,10 @@ internal static class PickerScan
             if (e.Symbolic) symbolic++;
             else if (!e.MainBag) outside++;
             else if (e.Protected) locked++;
-            if (!e.Symbolic && e.Bag == pick.Bag && e.Slot == pick.BagSlot) at = i;
+            else if (e.Bag == pick.Bag && e.Slot == pick.BagSlot) at = i;
         }
         var safe = unreadable == 0 && symbolic == 0 && outside == 0 && locked == 0;
-        return new PickerChoice(at, safe, new PickerTally(entries.Count, unreadable, same, other, outside, locked, symbolic));
+        return new PickerChoice(unreadable == 0 ? at : -1, safe, new PickerTally(entries.Count, unreadable, same, other, outside, locked, symbolic));
     }
 }
 

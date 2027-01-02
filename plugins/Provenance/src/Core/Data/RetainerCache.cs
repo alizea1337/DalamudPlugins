@@ -42,24 +42,22 @@ internal static unsafe class RetainerCache
     public static bool Capture(Configuration config, ulong? expectedRetainer = null)
     {
         if (!Services.PlayerState.IsLoaded || !Sampling.Due(DateTime.UtcNow, expectedRetainer.HasValue)) return false;
+        var inv = Game.BagReader.Manager;
+        if (inv == null) return false;
         var rm = RetainerManager.Instance();
         var retainer = rm == null ? null : rm->GetActiveRetainer();
         if (retainer == null || retainer->RetainerId == 0 || expectedRetainer.HasValue && expectedRetainer != retainer->RetainerId) return false;
-        var inv = InventoryManager.Instance();
-        if (inv == null) return false;
-        var first = inv->GetInventoryContainer(InventoryType.RetainerPage1);
-        if (first == null || !first->IsLoaded) return false;
-
         var items = new Dictionary<uint, int>();
         foreach (var type in Pages)
         {
             var c = inv->GetInventoryContainer(type);
-            if (c == null || !c->IsLoaded) continue;
+            if (!Game.BagReader.Ready(c, type)) return false;
             for (var i = 0; i < c->Size; i++)
             {
-                var slot = c->GetInventorySlot(i);
-                if (slot == null || slot->GetBaseItemId() == 0) continue;
-                items[slot->GetBaseItemId()] = items.GetValueOrDefault(slot->GetBaseItemId()) + (int)slot->GetQuantity();
+                var slot = Game.BagReader.Slot(c, type, i);
+                if (slot == null) return false;
+                if (slot->ItemId == 0 || slot->Quantity == 0) continue;
+                items[slot->ItemId] = items.GetValueOrDefault(slot->ItemId) + slot->Quantity;
             }
         }
 

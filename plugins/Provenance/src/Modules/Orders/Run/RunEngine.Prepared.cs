@@ -12,7 +12,8 @@ internal sealed partial class RunEngine
 
     public StockGains? PreparedGains()
     {
-        if (hosted || !Active || stockAtRunStart is not { } start || plans.StockEverywhere(start.Saddlebag, start.KnownRetainers) is not { } now)
+        if (hosted || !Active || stockAtRunStart is not { } start ||
+            plans.StockEverywhere(start.Saddlebag, start.KnownRetainers, start.PremiumSaddlebag) is not { } now)
             return null;
         return start.Gains(now);
     }

@@ -1,3 +1,4 @@
+using Provenance.Core.Logic.Inventory;
 using Provenance.Modules.GrandCompany.Logic;
 using Xunit;
 
@@ -5,6 +6,38 @@ namespace Provenance.Tests;
 
 public class CompanyHandoverTests
 {
+    [Fact]
+    public void The_officers_single_slot_requires_the_original_request_and_a_ready_list()
+    {
+        var offer = new HandOverWindow(32);
+        Assert.False(HandOverWindow.RequestReady(1, 0, 5));
+        Assert.True(HandOverWindow.RequestReady(1, 1, 5));
+        offer.Opened(0);
+        Assert.False(offer.Owns(33));
+        Assert.False(offer.MayUseMenu(33, 33, 0));
+        Assert.True(offer.MayUseMenu(32, 0, 0));
+        Assert.False(offer.OwnsMenu(0, 0, 0));
+        Assert.True(offer.OwnsMenu(0, 32, 0));
+        Assert.Equal(FillAction.WaitForList, offer.Next(0, true, 0, -1, 140));
+        Assert.Equal(FillAction.Pick, offer.Next(0, true, 0, 1, 140));
+        offer.Picked();
+        Assert.False(offer.OwnsMenu(32, 0, 0));
+        Assert.Equal(FillAction.WaitForClose, offer.Next(0, true, 0, 1, 140));
+    }
+
+    [Fact]
+    public void The_final_stack_check_leaves_reservations_in_eligible_copies_of_the_right_quality()
+    {
+        var stock = new CompanyStock().Add(1, false).Add(4, true).Protect(false);
+        Assert.False(stock.CanHandIn(false, 1, 1));
+        Assert.True(stock.CanHandIn(false, 1, 0));
+        Assert.True(stock.CanHandIn(true, 3, 1));
+        Assert.False(stock.CanHandIn(true, 3, 2));
+        Assert.False(stock.CanHandIn(true, 5, 0));
+        Assert.False(stock.Add(2, false).CanHandIn(false, 3, 0));
+        Assert.False(default(CompanyStock).CanHandIn(false, 1, 0));
+    }
+
     [Fact]
     public void Selects_the_exact_visible_request_after_an_earlier_job_has_been_handed_in()
     {

@@ -24,6 +24,7 @@ internal sealed partial class CompanyPreparation
     private readonly Crafter crafter;
     private readonly Gatherer gatherer;
     private readonly Shopper shopper;
+    private readonly CompanyPurchases equipment;
     private readonly Hunter hunter;
     private readonly BookBuyer exchange;
     private readonly BookReader reader = new();
@@ -40,6 +41,7 @@ internal sealed partial class CompanyPreparation
     private CompanyBaitRestocks baitRestocks = new();
     private readonly Dictionary<uint, GatherTarget> reductions = [];
     private readonly Dictionary<uint, string> blocked = [];
+    private readonly HashSet<uint> inArmoury = [];
     private IReadOnlyDictionary<uint, string> skipped = new Dictionary<uint, string>();
     private readonly Dictionary<uint, int> targetCounts = [];
     private uint reading;
@@ -50,15 +52,16 @@ internal sealed partial class CompanyPreparation
     private bool CheckingHunt => step == Step.Hunt || step == Step.Plan && hunter.PostDrop;
 
     private Shopper? ActiveShopper => step == Step.Shop ? shopper : fisher?.ActiveShopper;
+    public bool VerifyingTransfer => step == Step.Shop && equipment.Verifying;
 
     /// <summary>
     /// A craft, a catch, a fight or a visit to a vendor under way: a stop lets it end first (<see cref="PauseToStop"/>). Walking,
     /// travelling or going to a vendor, a trip for bait too, stops at once.
     /// </summary>
-    public bool FinishesActionFirst => ActiveShopper is { } buying ? buying.OnStop != StopShopping.EndNow
-        : step is Step.Craft or Step.Fish or Step.ReelIn || CheckingHunt;
+    public bool FinishesActionFirst => VerifyingTransfer || (ActiveShopper is { } buying ? buying.OnStop != StopShopping.EndNow
+        : step is Step.Craft or Step.Fish or Step.ReelIn || CheckingHunt);
     /// <summary>A stop that waits for the vendor to be left can end now, on a second one: nothing is ordered any more.</summary>
-    public bool CanEndNow => leavingVendor && ActiveShopper is { } buying && StopShoppingRule.EndsOnSecondStop(buying.OnStop);
+    public bool CanEndNow => leavingVendor && !VerifyingTransfer && ActiveShopper is { } buying && StopShoppingRule.EndsOnSecondStop(buying.OnStop);
     private DateTime deadline, nextSafety, nextFieldCheck;
     private readonly VendorSpending spending = new();
     private long startGil;
@@ -71,6 +74,14 @@ internal sealed partial class CompanyPreparation
         // The player can edit their saved order in the field. Check protection before each reduction.
         gatherer = new Gatherer(core, Log, automaticReduction: false);
         shopper = new Shopper(core, Log, GilLeft, spending, (item, leaveOut) => MaterialStops.OtherVendor(core, item, leaveOut));
+        equipment = new CompanyPurchases(core);
+        shopper.PurchaseBlocker = (id, count, price) => equipment.Before(id, count, price, reserved.GetValueOrDefault(id) == 1)
+            ? null : L("Could not read the supplies for the next step.");
+        shopper.Received = (id, count) =>
+        {
+            // Finish this vendor's list and close its windows before handling newly bought gear.
+            if (equipment.Received(id, count)) shopper.RequestPause();
+        };
         hunter = new Hunter(core, Log, Usable);
         exchange = new BookBuyer(core, Log) { OtherExchange = core.Plans.OtherExchange };
         travel = new Homecoming(core, Log);
@@ -100,6 +111,7 @@ internal sealed partial class CompanyPreparation
         requests = fullRequests;
         reserved = requests.GroupBy(r => r.ItemId).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity));
         blocked.Clear();
+        inArmoury.Clear();
         sourceRetries = new();
         baitRestocks = new();
         skipped = new Dictionary<uint, string>();
@@ -114,6 +126,15 @@ internal sealed partial class CompanyPreparation
     public void Tick()
     {
         if (step is Step.Idle or Step.Finished || Paused) return;
+        // A sent move has its own ten-second deadline. Check both ends even if the destination
+        // filled the last allowed slot. No new move or shop action on this update.
+        if (VerifyingTransfer)
+        {
+            equipment.Observe();
+            if (equipment.Tick() == GearMoveStep.Stop) TransferFailed();
+            nextSafety = default;
+            return;
+        }
         var postDrop = CheckingHunt && hunter.ObserveDrops();
         var now = DateTime.UtcNow;
         // Only asked once the deadline has passed: it scans the object table.
@@ -141,6 +162,16 @@ internal sealed partial class CompanyPreparation
             }
             End(timeout, review: step == Step.Craft && crafter.MidCraft || LeftUnderAttack);
             return;
+        }
+        // Continue observing both sides during scene tasks. Only the transfer waits for an idle frame.
+        if (step == Step.Shop)
+        {
+            // A late item can still settle the vendor's accounts. It cannot grant permission to move equipment.
+            equipment.Observe(spending.ReceiptExpired(now, shopper));
+            if (shopper.IsPaused && equipment.Expired) { TransferFailed(); return; }
+            // The shopper normally settles on the item count alone. Give this same order
+            // the rest of its receipt window for the matching gil debit, never a new timeout.
+            if (!pauseRequested && equipment.AwaitingDebit(shopper.OrderedItem)) return;
         }
         if (Scene.Busy) return;
         if (CheckingHunt)
@@ -184,6 +215,17 @@ internal sealed partial class CompanyPreparation
             case Step.Shop:
                 shopper.Tick();
                 Status = shopper.Status;
+                if (shopper.IsPaused)
+                {
+                    if (equipment.NextItem is > 0 and var item)
+                    {
+                        Status = L($"Moving {Catalog.ItemName(item)} into your bags");
+                        var result = equipment.Tick();
+                        if (result == GearMoveStep.Stop) { TransferFailed(); return; }
+                        if (result != GearMoveStep.Done) return;
+                    }
+                    shopper.Resume();
+                }
                 if (shopper.Finished) BoughtOrHunted(shopper.Failure);
                 break;
             case Step.Hunt:
@@ -256,7 +298,7 @@ internal sealed partial class CompanyPreparation
     public void PauseToStop()
     {
         Pause();
-        if (leavingVendor || ActiveShopper is not { } buying) return;
+        if (VerifyingTransfer || leavingVendor || ActiveShopper is not { } buying) return;
         buying.RequestPause(beforeNextPurchase: true);
         // The step's own limit is far longer, and a game that stays busy keeps the shopper from ending by itself.
         leavingVendor = true;
@@ -309,8 +351,13 @@ internal sealed partial class CompanyPreparation
         Status = L("Paused");
     }
 
+    public static string TransferProblem => L("Couldn't confirm the equipment transfer. Check your bags and Armoury Chest before restarting.");
+
+    private void TransferFailed() => End(TransferProblem, review: true);
+
     public void InterruptQuiet()
     {
+        equipment.Interrupt();
         if (CheckingHunt) hunter.InterruptQuiet();
     }
 
@@ -334,6 +381,7 @@ internal sealed partial class CompanyPreparation
 
     private void ReleaseWorker()
     {
+        equipment.Clear();
         leavingVendor = false;
         switch (step)
         {
@@ -357,22 +405,38 @@ internal sealed partial class CompanyPreparation
     {
         ReleaseWorker();
         var reasons = new List<string>();
+        var chest = new List<uint>();
         if (!string.IsNullOrWhiteSpace(problem)) reasons.Add(problem);
         foreach (var request in requests)
         {
             var stock = CompanyOfficer.Stock(request.ItemId);
             if (stock.LargestStack >= request.Quantity) continue;
+            if (inArmoury.Contains(request.ItemId)) { chest.Add(request.ItemId); continue; }
             var name = core.Plans.Catalog?.ItemName(request.ItemId) ?? L($"item {request.ItemId}");
             if (stock.NormalQuality + stock.HighQuality >= request.Quantity)
                 reasons.Add(L($"{name} needs one stack of the same quality for hand-in."));
             else if (skipped.TryGetValue(request.ItemId, out var why)) reasons.Add(why);
             else reasons.Add(L($"Still short of {name} in your bags ({stock.LargestStack} of {request.Quantity})."));
         }
+        if (chest.Count > 0) reasons.Add(ArmouryMessage(chest));
         Failure = reasons.Count > 0 ? string.Join(" ", reasons.Distinct()) : null;
-        NeedsReview = review;
+        NeedsReview = review || CompanyPlan.OnlyArmouryLeft(requests, inArmoury, CompanyOfficer.HandInQuantity);
         Paused = pauseRequested = false;
         step = Step.Finished;
         Status = Failure ?? L("The requested items are ready");
+    }
+
+    public string? ArmouryProblem(IReadOnlyCollection<CompanyRequest> remaining)
+        => CompanyPlan.OnlyArmouryLeft(remaining, inArmoury, CompanyOfficer.HandInQuantity)
+            ? ArmouryMessage(remaining.Select(r => r.ItemId)) : null;
+
+    private string ArmouryMessage(IEnumerable<uint> items)
+    {
+        var names = string.Join(", ", items.Distinct().Select(Catalog.ItemName));
+        var message = L($"Check your Armoury Chest for {names}. Move only the pieces you want to hand in to your bags, then start again.");
+        if (Stock.PagesForRun(null, null) is not (2 or 4))
+            message += " " + L("Before future purchases, open your chocobo saddlebag so Provenance can check for other copies.");
+        return message;
     }
 
     private void Replan() => Set(Step.Plan, L("Checking the items in your bags"), TimeSpan.FromMinutes(1));

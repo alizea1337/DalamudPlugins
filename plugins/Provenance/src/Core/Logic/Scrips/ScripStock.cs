@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Inventory;
 
 namespace Provenance.Core.Logic.Scrips;
 
@@ -13,12 +14,7 @@ internal sealed class ScripStock
 
     // Main bags have 35 slots each. A loaded flag alone can precede their storage during a transfer.
     public static bool CompleteBag(bool storage, int size, Func<int, bool> readable)
-    {
-        if (!storage || size != 35) return false;
-        for (var slot = 0; slot < size; ++slot)
-            if (!readable(slot)) return false;
-        return true;
-    }
+        => new BagPage(true, storage, size).Complete(readable);
 
     // Copies earlier rounds of this run made and left behind. Anything else in the bags at a round's start is protected.
     private readonly Dictionary<uint, IReadOnlyList<int>> leftovers = new();

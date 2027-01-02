@@ -191,10 +191,14 @@ public sealed class LeveRunState
         AllowancesBefore = allowancesBefore;
     }
 
-    public void BeginHandIn(IReadOnlyDictionary<uint, int> bagsBefore)
+    internal bool CanStartSet => Accepted && ConfirmedSets < ChosenSets && Pending is LevePending.None or LevePending.Continue;
+
+    public bool BeginHandIn(IReadOnlyDictionary<uint, int> bagsBefore)
     {
+        if (!CanStartSet || Pending != LevePending.None) return false;
         Pending = LevePending.HandIn;
         BagsBefore = new Dictionary<uint, int>(bagsBefore);
+        return true;
     }
 
     public void BeginContinue() => Pending = LevePending.Continue;
