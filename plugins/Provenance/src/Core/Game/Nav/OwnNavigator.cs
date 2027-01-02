@@ -992,18 +992,18 @@ internal sealed unsafe class OwnNavigator : IDisposable
     private IReadOnlyList<ZoneExit>? planningExits;
 
     /// <summary>
-    /// The zone's exits as they are now, each compared with the shipped table of zone lines (<see cref="ZoneExit.Compared"/>); null while the
+    /// The exits of <paramref name="zone"/>, where the character is, as they are now, each compared with the shipped table of zone lines (<see cref="ZoneExit.Compared"/>); null while the
     /// layout isn't settled: a plan is then kept out of none, as the trips always were.
     /// </summary>
-    private List<ZoneExit>? ReadExits()
+    private List<ZoneExit>? ReadExits(uint zone)
     {
         if (RangeReader.Exits() is not { } read) return null;
-        var exits = ZoneExit.Compared(read, saidZone, Borders.Table);
-        var here = (saidZone, GameState.AreaLoads.Sequence);
+        var exits = ZoneExit.Compared(read, zone, Borders.Table);
+        var here = (zone, GameState.AreaLoads.Sequence);
         if (exitsCounted != here)
         {
             exitsCounted = here;
-            Note($"zone exits here: {read.Count}, {read.Count(e => e.Active)} of them on, {exits.Count(e => e.Listed)} as the shipped table has them (it has {Borders.Table.From(saidZone).Count()})");
+            Note($"zone exits here: {read.Count}, {read.Count(e => e.Active)} of them on, {exits.Count(e => e.Listed)} as the shipped table has them (it has {Borders.Table.From(zone).Count()})");
         }
         return exits;
     }
@@ -1176,7 +1176,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         var variation = trip.Variation;
         var times = TimeModel();
         NoteAsked(request, variation, links, times);
-        var exits = planningExits = ReadExits();
+        var exits = planningExits = ReadExits(saidZone);
         planning = Task.Run(() => tripMaps.PlanOnMap(request, token, links, variation, times, exits), token);
     }
 
@@ -1228,7 +1228,7 @@ internal sealed unsafe class OwnNavigator : IDisposable
         var here = zone == Services.ClientState.TerritoryType;
         var links = UsableLinks(zone, here ? Services.Objects.LocalPlayer?.Position : null, rules);
         return travelTimes.Estimate(zone, goal, range, froms, mayFly, times ?? TimesIn(zone), cancel,
-            mayMount: mayMount && MayRideIn(zone), links: links, exits: here ? ReadExits() : null);
+            mayMount: mayMount && MayRideIn(zone), links: links, exits: here ? ReadExits(zone) : null);
     }
 
     public void LoadAhead(uint zone)
