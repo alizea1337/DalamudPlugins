@@ -562,7 +562,7 @@ public readonly record struct TurnCorner(int First, int Last, Vector3 Before, Ve
 /// <summary>
 /// One eased curve being ridden (<see cref="RiddenTurn.Ride"/>): each frame the curve's own heading half a frame's step further
 /// along than the nearest point (so the turn rate eases in and out as the profile does, whatever the frames and the speed do),
-/// with a gentle pull back onto it where the character has drifted beside it (a long frame, the wander); it is left along the
+/// with a gentle pull back onto it where the character has drifted beside it (a long frame); it is left along the
 /// way out.
 /// </summary>
 public sealed class RiddenCurve

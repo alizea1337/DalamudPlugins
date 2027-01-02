@@ -34,7 +34,7 @@ public class NavMoveSteeringTests
     [Fact]
     public void TurnsTheShortWayRoundAcrossTheBackOfTheCircle()
     {
-        var s = new Steering(SteerLimits.OnFoot, seed: 1, wobble: false);
+        var s = new Steering(SteerLimits.OnFoot);
         s.Reset(Deg(170));
         var (h, _) = s.Step(Deg(-170), 0, 0.016f);
         // From 170 towards -170 is 20 degrees through 180, not 340 the other way.
@@ -44,7 +44,7 @@ public class NavMoveSteeringTests
     [Fact]
     public void NeverSnapsRoundEvenForAFullAboutTurn()
     {
-        var s = new Steering(SteerLimits.OnFoot, seed: 1, wobble: false);
+        var s = new Steering(SteerLimits.OnFoot);
         s.Reset(0);
         var before = 0f;
         for (var i = 0; i < 10; i++)
@@ -60,7 +60,7 @@ public class NavMoveSteeringTests
     [Fact]
     public void SettlesOnTheHeadingWithoutOvershooting()
     {
-        var s = new Steering(SteerLimits.OnFoot, seed: 1, wobble: false);
+        var s = new Steering(SteerLimits.OnFoot);
         s.Reset(0);
         var h = 0f;
         for (var i = 0; i < 200; i++)
@@ -74,7 +74,7 @@ public class NavMoveSteeringTests
     [Fact]
     public void ASlowFrameTurnsNoFurtherThanItsTimeAllows()
     {
-        var s = new Steering(SteerLimits.OnFoot, seed: 1, wobble: false);
+        var s = new Steering(SteerLimits.OnFoot);
         s.Reset(0);
         var (h, _) = s.Step(MathF.PI * 0.99f, 0, 0.5f);
         // Half a second at the cap at most; frames longer than a fifth of a second count as a fifth.
@@ -84,26 +84,20 @@ public class NavMoveSteeringTests
     [Fact]
     public void PitchChangesGraduallyToo()
     {
-        var s = new Steering(SteerLimits.Flying, seed: 1, wobble: false);
+        var s = new Steering(SteerLimits.Flying);
         s.Reset(0);
         var (_, p) = s.Step(0, Deg(-80), 0.016f);
         Assert.True(p < 0 && p > Deg(-10), $"pitch snapped to {p}");
     }
 
     [Fact]
-    public void TheWobbleIsSmallAndNotAlwaysTheSame()
+    public void OnceRoundTheHeadingStaysExactlyOnTheWay()
     {
-        var s = new Steering(SteerLimits.OnFoot, seed: 7, wobble: true);
+        var s = new Steering(SteerLimits.OnFoot);
         s.Reset(0);
-        float min = 0, max = 0;
-        for (var i = 0; i < 2000; i++)
-        {
-            var (h, _) = s.Step(0, 0, 0.016f);
-            min = MathF.Min(min, h);
-            max = MathF.Max(max, h);
-        }
-        Assert.True(max - min > Deg(0.5f), "no variation at all");
-        Assert.True(max <= SteerLimits.OnFoot.Wobble + 1e-4f && min >= -SteerLimits.OnFoot.Wobble - 1e-4f, $"wobble {min}..{max}");
+        for (var i = 0; i < 2000; i++) Assert.Equal((0f, 0f), s.Step(0, 0, 0.016f));
+        // A mount in the air, told its way at once, as well.
+        for (var i = 0; i < 2000; i++) Assert.Equal((0.5f, 0.2f), s.Straight(0.5f, 0.2f));
     }
 
     /// <summary>
@@ -117,7 +111,7 @@ public class NavMoveSteeringTests
     public void TheSustainedTurnRateIsOneTheSteeringKeepsUpWithASmallLag(bool flying, float mostLagDegrees)
     {
         var limits = flying ? SteerLimits.Flying : SteerLimits.OnFoot;
-        var s = new Steering(limits, seed: 1, wobble: false);
+        var s = new Steering(limits);
         s.Reset(0);
         var wanted = 0f;
         var lag = 0f;

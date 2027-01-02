@@ -410,7 +410,7 @@ public sealed partial class Trip
     public bool ToEndSpot => !Over && endSpot != null && ReferenceEquals(endSpotFor, request);
 
     /// <param name="seed">
-    /// The trip's seed: for the small variations of the movement (the wander, pauses, where it stops) and, as
+    /// The trip's seed: for the small variations of the movement (pauses, where it stops) and, as
     /// <see cref="Variation"/>, for every plan of the trip.
     /// </param>
     /// <param name="openAhead">Null: never said.</param>
@@ -2514,7 +2514,7 @@ public sealed partial class Trip
         {
             // The mount goes along the way it is told at once, its body coming round behind: every corner at speed.
             lifting = flightHeld = turnsBack = false;
-            var (way, climb) = steering.Straight(wanted, pitch, dt);
+            var (way, climb) = steering.Straight(wanted, pitch);
             return new TripOrder(true, way, climb, TripPress.None, false);
         }
         FlyOnFromLift(s, steering, wanted, pitch);
@@ -2859,8 +2859,7 @@ public sealed partial class Trip
     {
         if (steering == null || steeringInAir != inAir)
         {
-            // Exact mode steers without the wander, so two trips of the same way move alike.
-            steering = new Steering(inAir ? SteerLimits.Flying : SteerLimits.OnFoot, rng.Next(), wobble: !variation.Exact);
+            steering = new Steering(inAir ? SteerLimits.Flying : SteerLimits.OnFoot);
             steering.Reset(initialHeading ?? s.Facing);
             steeringInAir = inAir;
         }
