@@ -8,7 +8,8 @@ using Provenance.Core.Logic.Timing;
 namespace Provenance.Modules.Logbook.Logic;
 
 /// <summary>Point is zero if this discovery cannot share a node. Site-wide cooldowns use the base ID instead.</summary>
-internal readonly record struct DiscoveryStop(uint Point, bool Local, bool SameJob, DateTimeOffset? ScheduledClose = null)
+internal readonly record struct DiscoveryStop(uint Point, bool Local, bool SameJob, DateTimeOffset? ScheduledClose = null,
+    DateTimeOffset? ScheduledOpen = null)
 {
     // Trip estimates, not gil, separate destinations outside the current zone.
     public long Priority => NodeChoice.Score(false, Local ? 0 : 1, null, SameJob);
@@ -49,8 +50,8 @@ internal static class GatheringRoute
             DepartsAt = ScheduleClock.Translate(trip.DepartsAt, at, now),
             ArrivesAt = ScheduleClock.Translate(trip.ArrivesAt, at, now),
             ClosesAt = ScheduleClock.Translate(trip.ClosesAt, at, now),
-            // Same server deadline, different frames. Keep one stable key for comparing the stops.
-            Land = trip.Land is { } stop ? stop with { ScheduledClose = trip.ClosesAt } : null,
+            // Samples from different frames still share the same server opening and closing times.
+            Land = trip.Land is { } stop ? stop with { ScheduledClose = trip.ClosesAt, ScheduledOpen = trip.OpensAt } : null,
         };
 
     /// <summary>

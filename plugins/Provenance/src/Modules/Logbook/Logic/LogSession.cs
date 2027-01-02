@@ -61,6 +61,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private LogEntry? windowEntry, pausedHunt;
     /// <summary><see cref="windowEntry"/> waits for another try (a used-up node, a spot that was no use), not for a window.</summary>
     private bool windowIsRest;
+    private DateTimeOffset? scheduledOpening;
     private bool resurveyAfterHunt;
     private bool confirmedKill;
 
@@ -88,7 +89,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private readonly HashSet<(uint Territory, uint Group)> yieldedSites = [];
     private DateTimeOffset? finishSearchFrom;
     private readonly List<(LogEntry Entry, DateTimeOffset? Opens)> landEntries = [];
-    private readonly Dictionary<LogEntry, DiscoveryStop> landStops = [];
+    private readonly Dictionary<LogEntry, (DiscoveryStop Stop, DateTimeOffset? LocalOpen)> landStops = [];
     private readonly SortedSet<int> gatheredSections = [];
     private readonly HashSet<int> creditedSections = [];
     private readonly Dictionary<LogEntry, RodOptions> fishingSpots = [];
@@ -295,6 +296,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         firstBlock = otherExpedition = null;
         consumed = false;
         NextWindow = null;
+        scheduledOpening = null;
         windowEntry = null;
         landEntries.Clear();
         landStops.Clear();
@@ -370,7 +372,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (worker is IGatheringLogWorker)
             landEntries.Add((entry, opportunity.OpensAt > now ? opportunity.OpensAt : null));
         if (WaitForWindow(entry, opportunity, now, runUntil)) return;
-        if (opportunity.Land is { } stop) landStops[entry] = stop;
+        if (opportunity.Land is { } stop) landStops[entry] = (stop, opportunity.OpensAt);
         if (RodVisit.Ordinary(opportunity) is { } rod) fishingSpots[entry] = rod;
         ready.Enqueue(entry, RankOf(entry, opportunity, now));
     }
@@ -383,7 +385,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if (worker is IGatheringLogWorker)
         {
             if (opportunity.OpensAt is { } opens && opens > now)
-                return (EarlyTrip, 0, opens, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
+                return (EarlyTrip, 0, opportunity.Land?.ScheduledOpen ?? opens, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
             if (opportunity.ClosesAt is { } closes && closes <= now + ClosingSoon)
                 return (OpenNode, 0, opportunity.Land?.ScheduledClose ?? closes, opportunity.TravelCost, entry.Level, entry.JobId, entry.Id);
             // All reachable discoveries compete on one route. Sections are still reported by actual level.
@@ -436,21 +438,28 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         // A fish can require travel, bait or predators before it bites. The run must last until the bite itself.
         var depart = opens >= runUntil ? opens : opportunity.DepartsAt ?? opens;
         if (depart <= now) return false;
-        TrackWindow(entry, depart, opens);
+        TrackWindow(entry, depart, opens, scheduled: opportunity.Land?.ScheduledOpen);
         return true;
     }
 
+    // Retry timers have only a local clock. Compare server times only if both trips have one.
+    private int CompareOpening(DateTimeOffset opens, DateTimeOffset? scheduled)
+        => scheduled is { } start && scheduledOpening is { } other
+            ? start.CompareTo(other) : opens.CompareTo(NextWindow.GetValueOrDefault());
+
     /// <summary>For land gathering the first opening wins, even if a later site has a longer trip.
     /// For the other logs preserve the first departure, including time for preparation.</summary>
-    private void TrackWindow(LogEntry entry, DateTimeOffset depart, DateTimeOffset opens, bool rest = false)
+    private void TrackWindow(LogEntry entry, DateTimeOffset depart, DateTimeOffset opens, bool rest = false, DateTimeOffset? scheduled = null)
     {
         if (rest && worker is IGatheringLogWorker) landEntries.Add((entry, opens));
+        var order = CompareOpening(opens, scheduled);
         if (NextWindow == null || (worker is IGatheringLogWorker
-            ? opens < NextWindow || opens == NextWindow && depart < nextDeparture
+            ? order < 0 || order == 0 && depart < nextDeparture
             : depart < nextDeparture || depart == nextDeparture && opens < NextWindow))
         {
             nextDeparture = depart;
             NextWindow = opens;
+            scheduledOpening = scheduled;
             windowEntry = entry;
             windowIsRest = rest;
         }
@@ -508,15 +517,32 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             || !landStops.ContainsKey(ready.Peek())) return default;
         var choices = ready.UnorderedItems.Where(r => r.Priority.Section == first.Section && r.Priority.Window == first.Window
             && landStops.ContainsKey(r.Element));
-        var shared = NodeChoice.SharedItems(choices.Where(r => landStops[r.Element].Point != 0)
-            .Select(r => (landStops[r.Element].Point, r.Element.ItemId)));
+        var shared = NodeChoice.SharedItems(choices.Where(r => landStops[r.Element].Stop.Point != 0)
+            .Select(r => (landStops[r.Element].Stop.Point, r.Element.ItemId)));
         var best = choices.MinBy(r =>
         {
-            var stop = landStops[r.Element];
+            var stop = landStops[r.Element].Stop;
             return (stop.Priority, r.Priority.Cost, -shared.GetValueOrDefault(stop.Point, 1), r.Priority);
         }).Element;
-        var point = landStops[best].Point;
+        var point = landStops[best].Stop.Point;
         return (best, shared.GetValueOrDefault(point) > 1 ? point : 0);
+    }
+
+    // Only the chosen point needs a fresh check. A long survey can outlive a guide update or a retry.
+    private bool StillShared(uint point, Rank rank, LogOpportunity lead, DateTimeOffset now)
+    {
+        if (lead.Land?.Point != point) return false;
+        foreach (var (entry, prior) in ready.UnorderedItems)
+        {
+            if (prior.Section != rank.Section || prior.Window != rank.Window
+                || landStops.GetValueOrDefault(entry).Stop.Point != point) continue;
+            if (worker.Recorded(entry) != false) return false;
+            var trip = worker.Inspect(entry, now);
+            if (trip.Blocked != null || trip.Land?.Point != point || trip.RetryAt > now || trip.ArrivesAt >= endsAt) return false;
+            var current = RankOf(entry, trip, now);
+            if (current.Section != rank.Section || current.Window != rank.Window) return false;
+        }
+        return true;
     }
 
     private (RodVisit? Visit, LogOpportunity? Trip) NextRodVisit(Rank first, DateTimeOffset now)
@@ -560,7 +586,11 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         if ((NextWindow != null && (!windowIsRest || worker is IGatheringLogWorker) && now >= nextDeparture)
             || landEntries.Any(t => t.Opens <= now)) { NewSurvey(); return; }
         var early = ready.TryPeek(out _, out var first) && first.Section == EarlyTrip;
-        if (early && NextWindow < first.Window && now < nextDeparture) { NothingToStart(now, runUntil); return; }
+        if (early && NextWindow != null && now < nextDeparture)
+        {
+            var (stop, localOpen) = landStops.GetValueOrDefault(ready.Peek());
+            if (CompareOpening(localOpen ?? first.Window, stop.ScheduledOpen) > 0) { NothingToStart(now, runUntil); return; }
+        }
         if (!early && SectionDone(now, runUntil)) return;
         if (ComparingStops(now, out var preferred)) return;
         var discovery = NextDiscovery(first);
@@ -572,7 +602,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
             if (worker.Recorded(entry) != false) return;
             var opportunity = trip ?? worker.Inspect(entry, now);
             if (opportunity.Blocked != null || WaitForWindow(entry, opportunity, now, runUntil)) return;
-            if (worker is IGatheringLogWorker && RankOf(entry, opportunity, now).Section != rank.Section)
+            if (worker is IGatheringLogWorker && (RankOf(entry, opportunity, now).Section != rank.Section
+                || discovery.SharedPoint != 0 && !StillShared(discovery.SharedPoint, rank, opportunity, now)))
             {
                 NewSurvey();
                 return;
@@ -1210,7 +1241,8 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private IEnumerable<LogEntry> AvailableDiscoveries(DateTimeOffset now)
     {
         foreach (var (candidate, rank) in ready.UnorderedItems)
-            if (rank.Section != EarlyTrip || rank.Window <= now) yield return candidate;
+            if (rank.Section != EarlyTrip || (landStops.GetValueOrDefault(candidate).LocalOpen ?? rank.Window) <= now)
+                yield return candidate;
 
         // A missing slot may finish its retry delay while we gather another item at this node.
         // It skipped inspection during the survey. Check it now, then the worker checks the live slot.
