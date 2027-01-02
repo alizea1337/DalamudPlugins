@@ -135,6 +135,23 @@ public sealed class GatheringLogTests
     }
 
     [Fact]
+    public void A_new_trip_skips_a_missed_window_but_respects_arrival_and_an_authorised_early_departure()
+    {
+        var windows = new TimedNodeWindows();
+        var now = DateTimeOffset.UnixEpoch.AddSeconds(172);
+        var site = new TimedNodeSite(139, 232, 1, [Vector3.Zero], []);
+        Assert.Equal(TimeSpan.FromSeconds(4028), windows.TripWait(site, now, 139, Vector3.Zero));
+        Assert.Equal(TimeSpan.Zero, windows.TripWait(site, now, 139, Vector3.Zero, onVisit: true));
+        windows.RetryUnconfirmed(139, 232, 1, now);
+        Assert.Equal(TimeSpan.FromSeconds(4028), windows.TripWait(site, now, 139, Vector3.Zero, onVisit: true));
+        Assert.Equal(TimeSpan.FromSeconds(4028), windows.TripWait(site, now, 139, Vector3.Zero, opensAhead: now.AddSeconds(1)));
+        var before = now.AddSeconds(4000);
+        Assert.Equal(TimeSpan.FromSeconds(28), windows.TripWait(site, before, 138, Vector3.Zero));
+        Assert.Equal(TimeSpan.Zero, windows.TripWait(site, before, 138, Vector3.Zero, opensAhead: before.AddSeconds(28)));
+        Assert.Equal(TimeSpan.FromSeconds(28), windows.TripWait(site, before, 138, Vector3.Zero, opensAhead: before));
+    }
+
+    [Fact]
     public void Trip_windows_allow_the_fastest_approach_to_any_spawn_and_follow_the_current_position()
     {
         var windows = new TimedNodeWindows();

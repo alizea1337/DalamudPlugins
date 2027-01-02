@@ -152,9 +152,7 @@ internal sealed partial class RunEngine
         var here = Services.ClientState.TerritoryType;
         var visiting = Gather.CurrentItem == item && Gather.NodeUnderWay;
         var position = Services.Objects.LocalPlayer?.Position;
-        return AvailableSites(item, now).Select(p => visiting
-                ? Gather.TimedWindows.Wait(p.TerritoryId, p.BaseId, p.Mask, now)
-                : Gather.TimedWindows.TripWait(p, now, here, position))
+        return AvailableSites(item, now).Select(p => Gather.TimedWindows.TripWait(p, now, here, position, onVisit: visiting))
             .Where(wait => !closed || wait > TimeSpan.Zero).Min();
     }
 
