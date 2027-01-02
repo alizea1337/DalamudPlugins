@@ -101,12 +101,19 @@ internal sealed class PlanService : IDisposable
 
     public bool CanDispatch() => StockReady && Stock.ReadyForDispatch(LogStock == null && config().Stock.Saddlebag, requiredPages);
 
-    /// <summary>What the player can do about it when <see cref="CanDispatch"/> says no.</summary>
-    public string DispatchProblem()
-        => !GameState.AreaLoads.Loading
-            && Stock.MissesSaddlebag(LogStock == null && config().Stock.Saddlebag, requiredPages ?? stockSource?.requiredPages)
-            ? L("Open your chocobo saddlebag once to refresh its contents.")
-            : L("Wait for your bags to finish loading.");
+    /// <summary>What the player can do about it when <see cref="CanDispatch"/> says no. Reads the bags: on the framework thread only.</summary>
+    public string DispatchProblem() => BagsProblem(MissesSaddlebag());
+
+    /// <summary>The same for <see cref="StockReady"/>, as the last stock check found it, so that a page can show it.</summary>
+    public string StockProblem => BagsProblem((stockSource ?? this).saddlebagMissing);
+
+    private volatile bool saddlebagMissing;
+    private bool MissesSaddlebag() => !GameState.AreaLoads.Loading
+        && Stock.MissesSaddlebag(LogStock == null && config().Stock.Saddlebag, requiredPages ?? stockSource?.requiredPages);
+
+    private static string BagsProblem(bool saddlebag) => saddlebag
+        ? L("Open your chocobo saddlebag once to refresh its contents.")
+        : L("Wait for your bags to finish loading.");
 
     // PerCraft also runs from Draw. Only the framework update checks the bags for its estimate.
     private volatile bool hasDelineations;
@@ -450,6 +457,7 @@ internal sealed class PlanService : IDisposable
             || requiredPages.HasValue && Stock.PagesForRun(null, null) != requiredPages)
         {
             stockAvailable = false;
+            if (Services.Framework.IsInFrameworkUpdateThread) saddlebagMissing = Services.PlayerState.IsLoaded && MissesSaddlebag();
             nextStockCheck = DateTime.MinValue;
             return;
         }
@@ -460,6 +468,7 @@ internal sealed class PlanService : IDisposable
         // Collectable copies are materials only for an order that wants the collectable itself.
         var snapshot = Stock.Snapshot(config(), hq, lessReserved: true, collectable: NeedsCollectable, stashed: saddlebag);
         stockAvailable = snapshot != null;
+        saddlebagMissing = snapshot == null && MissesSaddlebag();
         if (snapshot == null) return;
         if (SameCounts(snapshot, owned) && SameCounts(hq, ownedHq) && SameCounts(saddlebag, stashed)) return;
         owned = snapshot;
