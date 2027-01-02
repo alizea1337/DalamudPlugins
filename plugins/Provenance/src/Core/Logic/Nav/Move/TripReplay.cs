@@ -26,6 +26,9 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     /// </summary>
     public IReadOnlyList<RouteKind> Dropped { get; init; } = Array.Empty<RouteKind>();
 
+    /// <summary>Which search found the ways over the ground (<c>--search</c>); null where the line doesn't say: one typed by hand, or logged by 0.62.0 or before, all of whose ways were Detour's.</summary>
+    public WaySearch? Search { get; init; }
+
     /// <summary>The searches that are extras (<see cref="TripPlanner"/>), by their names in <c>--drop-extra</c>.</summary>
     private static readonly (RouteKind Kind, string Name)[] ExtraNames =
         [(RouteKind.Links, "links"), (RouteKind.SecondGround, "second-ground"), (RouteKind.SecondFlight, "second-flight"),
@@ -96,7 +99,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         "--range", "--seed", "--exact", "--air", "--dive", "--unmounted", "--no-mount", "--no-fly", "--precise", "--no-walk-off",
         "--floor", "--links", "--walk", "--around", "--keep", "--times", "--best", "--no-shortcuts", "--drop-extra", "--bow-side", "--raise",
         "--varied-end", "--end-spot", "--raised-by", "--landing", "--exact-landing", "--land-on-goal", "--end-range", "--blocked-end", "--blocked-landing",
-        "--refused-landing", "--refused-before", "--refused-known", "--occupied", "--ride-follows", "--through", "--rise", "--floor-hint",
+        "--refused-landing", "--refused-before", "--refused-known", "--occupied", "--ride-follows", "--through", "--rise", "--floor-hint", "--search",
     };
 
     /// <summary>
@@ -112,8 +115,9 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
     /// the floor rule, the links and how much ground to build round the trip (<see cref="Around"/>), which are always there.
     /// </summary>
     /// <param name="dropped">The extra searches the plan dropped for time (known once it is made; <see cref="DropOption"/>).</param>
+    /// <param name="search">Which search the maps are asked with.</param>
     public static string Arguments(uint zone, TripRequest r, TripVariation variation, IReadOnlyList<NavLink>? links, TripTimeModel? times = null,
-        IReadOnlyCollection<RouteKind>? dropped = null)
+        IReadOnlyCollection<RouteKind>? dropped = null, WaySearch? search = null)
     {
         var parts = new List<string> { zone.ToString(CultureInfo.InvariantCulture) };
         Point(parts, r.From);
@@ -213,6 +217,11 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         {
             parts.Add("--times");
             parts.Add(measured);
+        }
+        if (search is { } ground)
+        {
+            parts.Add("--search");
+            parts.Add(ground.ToString().ToLowerInvariant());
         }
         if (DropOption(dropped) is { Length: > 0 } drop) parts.Add(drop);
         return string.Join(" ", parts);
@@ -332,6 +341,9 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
         RouteKind? keep = Value("--keep") is { } keepText
             ? Enum.TryParse<RouteKind>(keepText, ignoreCase: true, out var k) && Enum.IsDefined(k) ? k : throw new FormatException($"--keep: \"{keepText}\" is none of {string.Join(", ", Enum.GetNames<RouteKind>()).ToLowerInvariant()}.")
             : null;
+        WaySearch? search = Value("--search") is { } searchText
+            ? Enum.TryParse<WaySearch>(searchText, ignoreCase: true, out var w) && Enum.IsDefined(w) ? w : throw new FormatException($"--search: \"{searchText}\" is none of {string.Join(", ", Enum.GetNames<WaySearch>()).ToLowerInvariant()}.")
+            : null;
         int? bowSide = Value("--bow-side") switch
         {
             null => null,
@@ -353,7 +365,7 @@ public sealed record TripReplay(string Zone, TripRequest Request, TripVariation 
                 RefusedKnown = Values("--refused-known").Select(text => ReadSpot(text, "--refused-known")).ToArray() is { Length: > 0 } known ? known : null,
             },
             ReadLinks(Value("--links")),
-            ReadTimes(Value("--times"))) { Dropped = ReadDropped(args) };
+            ReadTimes(Value("--times"))) { Dropped = ReadDropped(args), Search = search };
     }
 
     /// <summary>The zone's links that were usable, in the zone's order (the order the plugin hands them to the planner).</summary>

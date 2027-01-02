@@ -30,7 +30,7 @@ public sealed class MapEnvironment
     public WorkerPlan Plan { get; set; } = WorkerPlan.For(MapBuildSpeed.Normal, Environment.ProcessorCount, Environment.ProcessorCount, 0);
 
     /// <summary>Which search finds the ways over the ground (<see cref="NavMaps.WaySearch"/>).</summary>
-    public WaySearch WaySearch { get; set; } = WaySearch.Polyanya;
+    public WaySearch WaySearch { get; set; } = WaySearches.Default;
 
     /// <summary>For the log: zone numbers, counts and kinds of error only (no paths: they carry the Windows user name).</summary>
     public Action<string> Log { get; init; } = _ => { };
@@ -177,7 +177,8 @@ internal sealed class MapSession
         guard = Guard(env);
         focus = env.Ground.TileOf(at);
         startedAt = at;
-        Ground = inherit?.Ground ?? new GroundMap(env.Ground) { WaySearch = env.WaySearch };
+        var territory = layout.Territory; // the map outlives this visit and must not keep its layout
+        Ground = inherit?.Ground ?? new GroundMap(env.Ground) { WaySearch = env.WaySearch, Report = line => env.Log($"zone {territory}: {line}") };
         flight = layout.Flight ? FlightState.Waiting : FlightState.NotHere;
         if (inherit != null)
         {

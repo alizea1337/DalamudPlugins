@@ -1562,6 +1562,32 @@ public class NavMapsTests
         Assert.InRange(height.Value!.Value, -0.3f, 0.3f);
     }
 
+    /// <summary>In the zone one is in and on a saved map: an error in the any-angle search leaves the trip Detour's way, not "still being built".</summary>
+    [Fact]
+    public async Task AnErrorInTheAnyAngleSearchLeavesTheTripDetoursWay()
+    {
+        var setup = new Setup();
+        using var maps = setup.Maps();
+        maps.Enter(Zone(territory: 501), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        maps.Enter(Zone(), new Vector3(8, 0, 8));
+        Assert.True(maps.WaitSettled(Long));
+        var saved = maps.SavedMaps.Get(501)!;
+        maps.WaySearch = WaySearch.Polyanya;
+        maps.Ground!.FailAnyAngle = saved.Ground.FailAnyAngle = true;
+        Vector3 from = new(4, 0, 4), to = new(40, 0, 40);
+
+        var trip = await maps.FindTripPath(from, to, Long, default);
+        await maps.FindTripPath(to, from, Long, default);
+
+        Assert.Equal(NavStatus.Ready, trip.Status);
+        Assert.Equal(PathEnd.Complete, trip.Value!.End);
+        Assert.Null(trip.Value.SearchCost);
+        Assert.True(saved.Ground.FindPath(from, to).IsComplete);
+        Assert.Single(setup.Log, line => line.StartsWith("zone 500: The any-angle search failed", StringComparison.Ordinal));
+        Assert.Single(setup.Log, line => line.StartsWith("zone 501: The any-angle search failed", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void TheChosenGroundSearchIsUsedByTheZoneEnteredTheOneAtHandAndSavedOnes()
     {
@@ -1569,9 +1595,11 @@ public class NavMapsTests
         using var maps = setup.Maps();
         maps.Enter(Zone(territory: 501), new Vector3(8, 0, 8));
         Assert.True(maps.WaitSettled(Long));
-        Assert.Equal(WaySearch.Polyanya, maps.Ground!.WaySearch);
+        Assert.Equal(WaySearches.Default, maps.Ground!.WaySearch);
+        Assert.Contains($"ground search {WaySearches.Default}", maps.Report(MapBuildSpeed.Normal, false));
         maps.WaySearch = WaySearch.Detour;
         Assert.Equal(WaySearch.Detour, maps.Ground!.WaySearch);
+        Assert.Contains("ground search Detour", maps.Report(MapBuildSpeed.Normal, false));
 
         maps.Enter(Zone(), new Vector3(8, 0, 8));
         var saved = maps.SavedMaps.Get(501)!;

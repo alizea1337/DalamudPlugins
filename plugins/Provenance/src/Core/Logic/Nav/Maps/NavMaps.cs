@@ -500,7 +500,7 @@ public sealed class NavMaps : INavMaps, IDisposable
         var (zones, bytes) = SavedSize();
         var plan = Plan;
         return $"Own navigation: building {speed} ({plan.Workers} threads, {plan.Priority}{(plan.EfficiencyCoresOnly ? ", efficiency cores" : "")}), "
-               + $"show path and map {(shown ? "on" : "off")}; map of zone {Territory}: {p.Words} ({p.TilesDone}/{p.TilesTotal} tiles, {c.Built} built, "
+               + $"ground search {WaySearch}, show path and map {(shown ? "on" : "off")}; map of zone {Territory}: {p.Words} ({p.TilesDone}/{p.TilesTotal} tiles, {c.Built} built, "
                + $"{c.Loaded} saved, {c.Problems} problems, {c.Failed} failed, flight {p.Flight}{(c.FlightLoaded ? " saved" : "")}); "
                + $"{Stopping} visit(s) still stopping; saved maps {zones} zones, {bytes / 1024} KB";
     }

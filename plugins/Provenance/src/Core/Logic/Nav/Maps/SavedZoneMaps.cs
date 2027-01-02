@@ -67,7 +67,7 @@ public sealed class SavedZoneMaps : IDisposable
         this.log = log;
     }
 
-    private WaySearch waySearch;
+    private WaySearch waySearch = WaySearches.Default;
 
     /// <summary>Which search finds the ways over the ground, on the zones loaded and on those still to come.</summary>
     public WaySearch WaySearch
@@ -144,7 +144,7 @@ public sealed class SavedZoneMaps : IDisposable
             return null;
         }
         MakeRoom(size);
-        var ground = new GroundMap(settings);
+        var ground = new GroundMap(settings) { Report = line => log($"zone {territory}: {line}") };
         var skipped = 0;
         AirMap? air = null;
         try

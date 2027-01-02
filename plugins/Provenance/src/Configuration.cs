@@ -246,7 +246,6 @@ public sealed class Configuration : IPluginConfiguration
         c.Security ??= new();
         c.Navigation ??= new();
         if (!Enum.IsDefined(c.Navigation.BuildSpeed)) c.Navigation.BuildSpeed = Core.Logic.Nav.Maps.MapBuildSpeed.Normal;
-        if (!Enum.IsDefined(c.Navigation.WaySearch)) c.Navigation.WaySearch = Core.Logic.Nav.Ground.WaySearch.Polyanya;
         c.Retainers ??= new();
         c.Timings ??= new();
         c.Consumables.CraftFood ??= new();
@@ -409,10 +408,11 @@ public sealed class NavigationSettings
     /// <summary>"Map building": how much of the PC building maps may take.</summary>
     public Core.Logic.Nav.Maps.MapBuildSpeed BuildSpeed { get; set; } = Core.Logic.Nav.Maps.MapBuildSpeed.Normal;
     /// <summary>
-    /// Which search finds the ways over the ground. Not on the page: it is changed in the saved file, to go back to the old search without a
-    /// new version should the new one lead somewhere wrong.
+    /// Which search finds the ways over the ground; null: what the version uses (<see cref="Core.Logic.Nav.Ground.WaySearches.Default"/>). Not on the page:
+    /// it is changed in the saved file (0: Detour's), to go back to the old search without a new version should the new one lead somewhere wrong.
+    /// Null, not the version's search by name: the file is written whole, and would hold every player to it when a later version turns back.
     /// </summary>
-    public Core.Logic.Nav.Ground.WaySearch WaySearch { get; set; } = Core.Logic.Nav.Ground.WaySearch.Polyanya;
+    public Core.Logic.Nav.Ground.WaySearch? WaySearch { get; set; }
     /// <summary>"Show the path and map": the ground map near the character and the last path, drawn in the world.</summary>
     public bool ShowPathAndMap { get; set; }
     /// <summary>"Also draw the mapped ground", under "Show the path and map": off, only the trip's path is drawn.</summary>

@@ -115,7 +115,7 @@ public sealed partial class GroundMap : IDisposable
 
     public GroundSettings Settings { get; }
 
-    private volatile WaySearch waySearch;
+    private volatile WaySearch waySearch = WaySearches.Default;
 
     /// <summary>Which search answers <see cref="FindPath"/> from the next question on. Any thread may change it while others ask.</summary>
     public WaySearch WaySearch
@@ -123,6 +123,15 @@ public sealed partial class GroundMap : IDisposable
         get => waySearch;
         set => waySearch = value;
     }
+
+    /// <summary>
+    /// Where the map says for the log that its any-angle search failed; Detour answers then. Without it (tests, tools) the error is thrown on:
+    /// nobody would learn of it.
+    /// </summary>
+    internal Action<string>? Report { get; set; }
+
+    /// <summary>For tests: makes the any-angle search fail.</summary>
+    internal bool FailAnyAngle { get; set; }
 
     /// <summary>The character missed this crossing. Every following search in this visit avoids it, through tile rebuilds.</summary>
     internal void RejectLink(uint link) => ImmutableInterlocked.Update(ref rejectedLinks, static (set, id) => set.Add(id), link);
@@ -793,7 +802,7 @@ public sealed partial class GroundMap : IDisposable
 
         var anyAngle = waySearch == WaySearch.Polyanya;
         s.GaveUp = false;
-        var way = (anyAngle ? AnyAngle(s, startRef, start, goalRef, goal, filter, rules) : null)
+        var way = AnyAngleIfItCan(ref anyAngle, s, startRef, start, goalRef, goal, filter, rules)
             ?? RoundStuck(s, ByDetour(s, to, reachXz, reachY, startRef, start, goalRef, goal, filter, rules, anyAngle), startRef, start, rules);
         way.Path.SearchGaveUp = s.GaveUp;
         if (rules?.Learned?.Crossings(way.Path) is { Count: > 0 } crossings) failedAt = crossings[0];
@@ -844,7 +853,7 @@ public sealed partial class GroundMap : IDisposable
                 || MathF.Abs(joined.X - to.X) <= 1e-3f && MathF.Abs(joined.Z - to.Z) <= 1e-3f
                 || Closed(joinedRef, PocketLimit) == null))
         {
-            if (anyAngle && AnyAngle(s, startRef, start, joinedRef, joined, filter, rules) is { } better) return better;
+            if (AnyAngleIfItCan(ref anyAngle, s, startRef, start, joinedRef, joined, filter, rules) is { } better) return better;
             var again = s.Query.FindPath(startRef, joinedRef, Rc(start), Rc(joined), filter, s.Path, out var joinedCount, MaxPathPolygons);
             if (again.Succeeded() && joinedCount > 0 && s.Path[joinedCount - 1] == joinedRef)
             {

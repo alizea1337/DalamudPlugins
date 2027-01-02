@@ -514,6 +514,53 @@ public class NavPolyanyaTests(ITestOutputHelper output)
         Assert.Equal(42, late.SearchCost!.Value, 0.01);
     }
 
+    /// <summary>A cost that throws at one of the times it is asked, and only then.</summary>
+    private sealed class ThrowsOnce(int at) : IStepCosts
+    {
+        private int asked;
+
+        public float Extra(Vector3 from, Vector3 to) => ++asked == at ? throw new IndexOutOfRangeException() : 0;
+    }
+
+    /// <summary>
+    /// An error in the any-angle search costs the player nothing but the straighter way: Detour answers, the log hears of it once, and the next question starts afresh.
+    /// Costs that throw once do so on that search's turn, which comes first: in what weighs its way (the first time), and in what is asked beside it (the later ones).
+    /// </summary>
+    [Theory]
+    [InlineData(1), InlineData(2), InlineData(10), InlineData(40)]
+    public void WhereTheSearchThrowsDetourAnswersAndTheNextQuestionIsAsBefore(int at)
+    {
+        var said = new List<string>();
+        using var map = Map(Scattered(4, 58, 60), Small);
+        map.Report = said.Add;
+        Vector3 from = new(1, 0, 1), to = new(57, 0, 57);
+        NavRules Costs(int throws) => new() { StepCosts = new ThrowsOnce(throws) };
+        var before = map.FindPath(from, to, rules: Costs(0));
+        map.WaySearch = WaySearch.Detour;
+        var detours = map.FindPath(from, to, rules: Costs(0));
+        map.WaySearch = WaySearch.Polyanya;
+        Assert.NotEqual(detours.Corners, before.Corners);
+
+        var failed = map.FindPath(from, to, rules: Costs(at));
+        var again = map.FindPath(from, to, rules: Costs(at));
+        var after = map.FindPath(from, to, rules: Costs(0));
+
+        Assert.Equal(PathEnd.Complete, failed.End);
+        Assert.Equal(detours.Corners, failed.Corners);
+        Assert.Equal(detours.Corners, again.Corners);
+        Assert.Equal(before.Corners, after.Corners);
+        Assert.Contains(nameof(IndexOutOfRangeException), Assert.Single(said));
+    }
+
+    /// <summary>Without anybody to tell, in tests and tools, an error isn't covered up.</summary>
+    [Fact]
+    public void WithNobodyToTellAnErrorOfTheSearchIsThrownOn()
+    {
+        using var map = Map(Scattered(4, 58, 60), Small);
+
+        Assert.Throws<IndexOutOfRangeException>(() => map.FindPath(new(1, 0, 1), new(46, 0, 46), rules: new NavRules { StepCosts = new ThrowsOnce(1) }));
+    }
+
     /// <summary>An unreachable goal makes the map find out what is joined to what: that holds until a tile changes.</summary>
     [Fact]
     public void WhatALongVainSearchFoundOutIsForgottenOnceATileChanges()

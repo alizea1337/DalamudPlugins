@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Threading;
 using DotRecast.Detour;
 using Provenance.Core.Logic.Nav.Ground.Search;
+using Provenance.Core.Logic.Nav.Move;
 
 namespace Provenance.Core.Logic.Nav.Ground;
 
@@ -61,6 +62,31 @@ public sealed partial class GroundMap
         islands = null;
     }
 
+    /// <summary>The log has heard that the search failed: once for a map is enough, each further question there may fail the same way.</summary>
+    private int failureSaid;
+
+    /// <summary>
+    /// <see cref="AnyAngle"/>, but an error in it is no answer either, so Detour is asked as it is where that search finds nothing. The error is reported once
+    /// (<see cref="Report"/>), and this question doesn't try again.
+    /// </summary>
+    /// <param name="anyAngle">Whether to ask that search at all; false from an error on.</param>
+    private Way? AnyAngleIfItCan(ref bool anyAngle, Searcher s, long startRef, Vector3 start, long goalRef, Vector3 goal, NavFilter filter, NavRules? rules)
+    {
+        if (!anyAngle) return null;
+        try
+        {
+            return AnyAngle(s, startRef, start, goalRef, goal, filter, rules);
+        }
+        catch (Exception e) when (Report != null && e is not (OperationCanceledException or OutOfMemoryException))
+        {
+            anyAngle = false;
+            s.AnyAngle = null; // Left half-way through: the next question gets a new one.
+            if (Interlocked.Exchange(ref failureSaid, 1) == 0)
+                Report($"The any-angle search failed ({e.GetType().Name} in {e.TargetSite?.Name}) on the ground from {NavText.Where(start)} to {NavText.Where(goal)}; Detour's search answered. Said once for this map.");
+            return null;
+        }
+    }
+
     /// <summary>
     /// The way by the any-angle search, its corridor in the searcher's path as Detour's search would leave it, or null for anything but a way
     /// found: then Detour is asked, which also knows how near one can get and which tiles are missing.
@@ -81,6 +107,7 @@ public sealed partial class GroundMap
     /// </remarks>
     private Way? AnyAngle(Searcher s, long startRef, Vector3 start, long goalRef, Vector3 goal, NavFilter filter, NavRules? rules)
     {
+        if (FailAnyAngle) throw new InvalidOperationException("made to fail");
         if (Volatile.Read(ref islands) is { } pieces && !pieces.Joined(startRef, goalRef, filter)) return null;
         var further = SearchLimit;
         HashSet<long>? open = null, beside = null; // These and the corridor kept so far are the searcher's own, for the next question again.
@@ -296,9 +323,17 @@ public sealed partial class GroundMap
             first += Math.Max(0, corridor[first..].IndexOf(polygon));
             var next = s.Straight[i + 1].refs is not 0 and var there ? corridor[first..].IndexOf(there) : -1;
             var under = next < 0 ? corridor[first..] : corridor.Slice(first, next + 1);
-            var swum = water ? length * (1 - Cheap(s, under, a, b, NoWater, Dry)) : 0;
-            var avoided = filter.AvoidPolygons == null ? 0 : length * (1 - Cheap(s, under, a, b, OffLine, Kept));
-            extra += (Settings.SwimCost - 1) * swum + AvoidLine.Factor * avoided;
+            var dry = water ? Cheap(s, under, a, b, NoWater, Dry) : 1;
+            var swum = length * (1 - dry);
+            var (avoided, either) = (0.0, 0.0);
+            if (filter.AvoidPolygons != null)
+            {
+                var off = Cheap(s, under, a, b, OffLine, OffLine);
+                avoided = length * (1 - off);
+                // Dry only on the line's ground, and off that only in the water: a corridor there costs one or the other, so the cheaper of them.
+                if (water) either = length * Math.Max(0, dry + off - Cheap(s, under, a, b, DryOrOff, DryOrOff) - Cheap(s, under, a, b, DryAndOff, DryAndOff));
+            }
+            extra += (Settings.SwimCost - 1) * swum + AvoidLine.Factor * avoided + Math.Min(Settings.SwimCost - 1, AvoidLine.Factor) * either;
             swims |= swum > 0;
             if (avoided > 0 || rules?.Extra(a, b) > 0) s.Dear.Add(polygon);
         }
@@ -313,7 +348,8 @@ public sealed partial class GroundMap
         bool Dry(long beyond) => mesh.GetPolyArea(beyond, out var area).Succeeded() && area == GroundTileBuilder.DetourGround;
         bool NoWater(long under) => !(mesh.GetPolyArea(under, out var area).Succeeded() && area == GroundTileBuilder.DetourWater);
         bool OffLine(long under) => !filter.AvoidPolygons!.Contains(under);
-        bool Kept(long beyond) => Dry(beyond) && OffLine(beyond);
+        bool DryAndOff(long under) => Dry(under) && OffLine(under);
+        bool DryOrOff(long under) => Dry(under) || OffLine(under);
     }
 
     /// <summary>
