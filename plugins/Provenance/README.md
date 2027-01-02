@@ -179,7 +179,7 @@ supplies, safety and the interface with the real settings; *Take the tour again*
   When a timed node stays closed for a while and nothing else is left to do for the batch, it works on other recipes meanwhile.
   The Crafting Log and Fish Guide work in groups of ten levels. They sell spare items after each group.
   The Gathering Log can finish the available route before selling. All three can sell with fewer than
-  10 bag slots free. The Crafting Log first checks for a ready recipe that will make room.
+  10 bag slots free. Before selling, the Crafting Log can make room with a recipe that is ready to craft.
   *Sell spare Logbook items* is on by default for crafting, gathering and fishing. *Start a Fish Guide voyage* chooses a
   sailing where you can catch a missing fish. The fourth tab, *Hunting Log*, groups remaining targets by area
   for each class and your Grand Company. Pick a target to travel there or hunt it with the displayed job.

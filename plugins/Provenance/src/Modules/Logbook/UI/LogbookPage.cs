@@ -492,9 +492,9 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         if (Ui.Checkbox(L("Sell spare Logbook items"), ref sell,
                 Selected switch
                 {
-                    LogKind.Crafting => L("Sell spare items after each group of ten levels or with fewer than 10 bag slots free. Logbook can craft a recipe that frees space first. It only sells what it made, gathered, caught or bought since login, including crafted gear in the Armoury Chest. It keeps materials for your order, the current levels and recipes waiting for timed nodes."),
-                    LogKind.Gathering => L("Sell spare items after gathering the available items or with fewer than 10 bag slots free. Logbook only sells what it made or collected since login, including crafted gear in the Armoury Chest. It keeps materials for your order."),
-                    _ => L("Sell spare items after each group of ten levels or with fewer than 10 bag slots free. Logbook only sells what it made or collected since login, including crafted gear in the Armoury Chest. It keeps materials for your order."),
+                    LogKind.Crafting => L("Sell spare items after each group of ten levels or with fewer than 10 bag slots free. Logbook can craft a recipe that frees space first. It only sells what it made, gathered, caught or bought for gil since login, including crafted gear in the Armoury Chest. It keeps materials for your order, the current levels and recipes waiting for timed nodes."),
+                    LogKind.Gathering => L("Sell spare items after gathering the available items or with fewer than 10 bag slots free. Logbook only sells what it made, gathered, caught or bought for gil since login, including crafted gear in the Armoury Chest. It keeps materials for your order."),
+                    _ => L("Sell spare items after each group of ten levels or with fewer than 10 bag slots free. Logbook only sells what it made, gathered, caught or bought for gil since login, including crafted gear in the Armoury Chest. It keeps materials for your order."),
                 }))
         {
             Config.LogbookSellWhenLow = sell;

@@ -629,6 +629,8 @@ space before continuing. Hidden items and collectables need their own visit.
 
 Yes. While fishing for an ordinary fish, Logbook can also hook up to seven other missing species
 from the same group of ten levels. They must use the same spot, bait and Snagging setting.
+When trips have the same cost, Logbook prefers a spot with more missing fish. It can choose
+another spot for the first fish if the estimated journey takes no longer and costs no more gil.
 Bag space can reduce the group. Each catch counts once the game records it in the Fish Guide.
 Fish with special requirements, such as a time or weather window, still get their own trips.
 
@@ -739,7 +741,8 @@ It doesn't sell bait or gear it bought, items bought with scrips or items fetche
 The Gathering Log sells after working through the available entries across levels.
 The Fish Guide sells after each group of ten levels, starting with levels 1 to 10. Within each
 group, it gives priority to fish whose window closes soon or that it is time to set off for.
-Both can also sell with fewer than 10 bag slots free.
+Both can also sell with fewer than 10 bag slots free. They can sell spare materials the Crafting Log
+bought for gil earlier in the same login session, too.
 They keep what your current order needs, but nothing for the Crafting Log, which gathers its materials itself. Items and
 fish waiting for their time or weather don't hold other entries up. If Logbook goes back for one
 after a sale, it can keep that item until the next sale or the last window of the run.
