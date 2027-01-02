@@ -1,3 +1,4 @@
+using System;
 using Provenance.Core.Logic.Planning;
 
 namespace Provenance.Modules.Orders.Logic;
@@ -8,14 +9,21 @@ namespace Provenance.Modules.Orders.Logic;
 /// </summary>
 internal sealed class LastGains
 {
-    private StockGains? last;
+    private StockGains? whole;
+    private StockGains? bags;
 
-    /// <summary>A look at the bags; null when they couldn't be read, which leaves the look before it.</summary>
-    public void Look(StockGains? now) => last = now ?? last;
+    /// <summary>A look at what the run has gained. Null for both when nothing could be read, which leaves the look before it.</summary>
+    /// <param name="whole">Everything the run counts.</param>
+    /// <param name="bags">Without the saddlebag, when its pages have gone again: what was in it at the start hides as much of what was made.</param>
+    public void Look(StockGains? whole, StockGains? bags = null)
+        => (this.whole, this.bags) = whole != null ? (whole, null) : (this.whole, bags ?? this.bags);
 
     /// <summary>A new run, or something is being used up or handed in: what was read before it could be too much.</summary>
-    public void Forget() => last = null;
+    public void Forget() => whole = bags = null;
 
-    /// <summary>What the run ends with: <paramref name="now"/> when the bags can be read, otherwise the last look. Null: never read.</summary>
-    public StockGains? AtEnd(StockGains? now) => now ?? last;
+    /// <summary>
+    /// How many of an item the run is known to have made or bought, 0 when it never could look. Neither look says too much, as both are
+    /// dropped when something is used up, so the higher one holds.
+    /// </summary>
+    public int Of(uint item, bool hqOnly) => Math.Max(whole?.Of(item, hqOnly) ?? 0, bags?.Of(item, hqOnly) ?? 0);
 }
