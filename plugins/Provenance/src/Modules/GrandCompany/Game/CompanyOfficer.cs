@@ -310,11 +310,14 @@ internal sealed unsafe partial class CompanyOfficer
         Status = status;
         deadline = DateTime.UtcNow.AddSeconds(seconds);
         nextAction = default;
+        fillWait = "not looked yet";
     }
 
     private bool CanTick()
     {
         if (DateTime.UtcNow < deadline) return DateTime.UtcNow >= nextAction;
+        if (step is Step.Request or Step.Options or Step.Filled)
+            DebugLog.Write("gc-supply", $"[!] filling the request timed out: {fillWait}, scene busy {Scene.Busy}, windows [{OpenWindows()}]");
         if (step == Step.Verify) DebugLog.Write("gc-supply", $"[!] hand-in confirmation timed out: {verifyWait}");
         if (step == Step.Leave) DebugLog.Write("gc-supply", $"[!] leaving timed out: scene busy {Scene.Busy}, in the talk {Services.Condition[ConditionFlag.OccupiedInQuestEvent]}, windows [{OpenWindows()}]");
         Fail(L($"Timed out. {Status}."));
