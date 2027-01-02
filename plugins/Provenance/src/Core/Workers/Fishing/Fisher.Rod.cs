@@ -304,6 +304,16 @@ internal sealed unsafe partial class Fisher
             if (travel.TicketFailure is { } ticket) { Fail(ticket); return; }
             var why = travel.Failure ?? L("the way there failed");
             var sameZone = Services.ClientState.TerritoryType == spot!.TerritoryId;
+            if (!sameZone && straightTrip)
+            {
+                // It set off inside the zone and ran out of it over a zone line: choose again from here, the hole isn't to blame.
+                log(L($"Couldn't get to {SpotLabel(spot)}: {why} Choosing again."), false);
+                travel.Cancel();
+                Navigator.Stop();
+                standKey = null;
+                Go(Step.Choose);
+                return;
+            }
             if (!sameZone)
             {
                 // Not even in the zone (the teleport failed): another stand won't help.

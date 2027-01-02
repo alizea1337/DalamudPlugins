@@ -147,6 +147,12 @@ public class ArchitectureTests
         Assert.Contains("ordinaryHole = spot.Id", again.Value);
         Assert.Contains("TravelToStand(spot)", again.Value);
         Assert.True(again.Index < tick.IndexOf("StandFailed(", StringComparison.Ordinal));
+        // A refused or open ticket question ends the trip, and a trip that left the zone is not tried again from there.
+        var ticket = tick.IndexOf("travel.TicketFailure", StringComparison.Ordinal);
+        var left = Regex.Match(tick, @"if \(!sameZone && straightTrip\).*?\n            \}", RegexOptions.Singleline);
+        Assert.True(ticket > 0 && left.Success && ticket < left.Index && left.Index < again.Index);
+        Assert.Contains("Go(Step.Choose)", left.Value);
+        Assert.DoesNotContain("Rest(", left.Value);
         Assert.Contains("LimitStandTravel(StandTrips.Straight(SharedTrip,", rod);
     }
 
@@ -161,8 +167,10 @@ public class ArchitectureTests
         var guard = Regex.Match(tick.Value[..dispatch], @"if \(StandTrips\.ChooseAgain\(SharedTrip.*?\n        \}", RegexOptions.Singleline);
         Assert.True(guard.Success);
         Assert.Contains("TerritoryType", guard.Value);
-        foreach (var phase in new[] { "Travel", "Land", "Face", "CastCheck", "Jiggle" })
+        foreach (var phase in new[] { "Land", "Face", "CastCheck", "Jiggle" })
             Assert.Contains("Step." + phase, guard.Value);
+        // Travel itself tells a zone line the trip ran over from a player who left, and stops the run for the latter.
+        Assert.DoesNotContain("Step.Travel", guard.Value);
         Assert.Contains("travel.Cancel()", guard.Value);
         Assert.Contains("Navigator.Stop()", guard.Value);
         Assert.Contains("Go(Step.Choose)", guard.Value);

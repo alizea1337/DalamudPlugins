@@ -41,13 +41,10 @@ public class StandTripTests
     }
 
     [Theory]
-    [InlineData(true, false, true, false, false, true)]   // at the stand, but the zone changed
-    [InlineData(true, false, false, true, true, true)]    // on the straight way there, the zone changed
-    [InlineData(true, false, false, true, false, false)]  // an ordinary trip passes through other zones
-    [InlineData(true, true, true, false, false, false)]   // still in the zone
-    [InlineData(true, true, false, true, true, false)]
-    [InlineData(false, false, true, false, false, false)] // one fish alone keeps its own handling
-    [InlineData(true, false, false, false, false, false)] // choosing, buying bait or fishing: not on the way to a stand
-    public void A_zone_change_makes_a_shared_trip_choose_again(bool shared, bool sameZone, bool atStand, bool travelling, bool straight, bool again)
-        => Assert.Equal(again, StandTrips.ChooseAgain(shared, sameZone, atStand, travelling, straight));
+    [InlineData(true, false, true, true)]    // at the stand, but the zone changed
+    [InlineData(true, false, false, false)]  // still travelling (the trip judges it), choosing, buying bait or fishing
+    [InlineData(true, true, true, false)]    // still in the zone
+    [InlineData(false, false, true, false)]  // one fish alone keeps its own handling
+    public void A_zone_change_at_the_stand_makes_a_shared_trip_choose_again(bool shared, bool sameZone, bool atStand, bool again)
+        => Assert.Equal(again, StandTrips.ChooseAgain(shared, sameZone, atStand));
 }

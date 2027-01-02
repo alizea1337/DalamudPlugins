@@ -14,9 +14,8 @@ internal static class StandTrips
     public static bool TryOrdinary(bool straight, bool sameZone) => straight && sameZone;
 
     /// <summary>
-    /// The zone changed on a shared trip's last steps or on its straight way: the place's coordinates mean nothing
-    /// here, so choose again. An ordinary trip may pass through other zones.
+    /// The zone changed on a shared trip's last steps at the place: its coordinates mean nothing here, so choose again.
+    /// Not while still travelling there: the trip itself tells a zone line it ran over from a player who left.
     /// </summary>
-    public static bool ChooseAgain(bool shared, bool sameZone, bool atStand, bool travelling, bool straight)
-        => shared && !sameZone && (atStand || travelling && straight);
+    public static bool ChooseAgain(bool shared, bool sameZone, bool atStand) => shared && !sameZone && atStand;
 }

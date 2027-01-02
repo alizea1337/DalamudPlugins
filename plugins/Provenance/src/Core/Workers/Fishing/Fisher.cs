@@ -408,10 +408,9 @@ internal sealed unsafe partial class Fisher : IDisposable
         }
 
         // A zone change can invalidate the final walk even after Travel reports arrival.
-        // A normal trip from another area still needs to reach its destination.
+        // On the way there Travel judges it: over a zone line the trip failed, taken away by anything else the run stops.
         if (StandTrips.ChooseAgain(SharedTrip, sameZone: spot?.TerritoryId == Services.ClientState.TerritoryType,
-            atStand: step is Step.Land or Step.Face or Step.CastCheck or Step.Jiggle,
-            travelling: step == Step.Travel, straightTrip))
+            atStand: step is Step.Land or Step.Face or Step.CastCheck or Step.Jiggle))
         {
             travel.Cancel();
             Navigator.Stop();
