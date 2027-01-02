@@ -969,6 +969,8 @@ internal sealed unsafe partial class Travel
         if (here == territory || here == line.To)
         {
             Note($"{what}: crossed the zone line from zone {line.Territory} into zone {here}");
+            // Most walks cross before they arrive at the line: what they paid counts all the same, should a later line be shut.
+            border.PaidInZone |= crystalTrip is { TeleportedInZone: true };
             DropBorderLeg();
             if (here == territory)
             {
