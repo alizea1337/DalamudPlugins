@@ -1475,7 +1475,6 @@
  "Gathering includes {0} of waiting for GP before collectables, after {1}.": "Das Sammeln enthält {0} Warten auf GP vor den Sammlerstücken, nach {1}.",
  "Gathering includes {0} of waiting for GP before collectables.": "Das Sammeln enthält {0} Warten auf GP vor den Sammlerstücken.",
  "Gathering log": "Sammellogbuch",
- "Gathering log, Miner and Botanist": "Sammellogbuch, Minenarbeiter und Gärtner",
  "Gathering materials": "Materialien werden gesammelt",
  "Gathering stopped.": "Das Sammeln wurde beendet.",
  "Gathering target": "Sammelziel",
@@ -6390,5 +6389,17 @@
  "Couldn't get {0} for now. Trying again at {1} local time.": "{0} ist gerade nicht zu bekommen. Nächster Versuch um {1} Uhr Ortszeit.",
  "Couldn't get what {0} needs for now. Trying again later.": "Was {0} braucht, ist gerade nicht zu bekommen. Ich versuche es später noch einmal.",
  "{0}. Trying {1} again later.": "{0}. {1} versuche ich später noch einmal.",
- "No fishing spot for {0} is any use right now.": "Für {0} ist gerade kein Angelplatz zu gebrauchen."
+ "No fishing spot for {0} is any use right now.": "Für {0} ist gerade kein Angelplatz zu gebrauchen.",
+ "Both": "Beide",
+ "Miner": "Minenarbeiter",
+ "Botanist": "Gärtner",
+ "Stop Logbook before changing jobs.": "Stoppe das Logbuch, bevor du die Klasse wechselst.",
+ "Couldn't check the timed node. Check your gathering actions and try again.": "Der zeitliche Sammelpunkt ließ sich nicht prüfen. Überprüfe deine Sammelkommandos und versuche es erneut.",
+ "The Diadem · {0:N0} more × {1} after inspection.": "Das Diadem · Nach der Prüfung fehlen noch {0:N0} × {1}.",
+ "Accept the final Skysteel quest on the matching gathering class first.": "Nimm zuerst den letzten Himmelsstahl-Auftrag mit der passenden Sammlerklasse an.",
+ "Check the active Skysteel quest, your gathering class and the equipped Skysung tool.": "Prüfe den aktiven Himmelsstahl-Auftrag, deine Sammlerklasse und das angelegte Himmelslied-Werkzeug.",
+ "Select Gathering to choose your gathering class.": "Wähle „Sammeln“, um deine Sammlerklasse festzulegen.",
+ "Choose Miner, Botanist or both.": "Wähle Minenarbeiter, Gärtner oder beide.",
+ "Missing at the start of this Diadem trip": "Zu Beginn dieser Diadem-Expedition fehlten",
+ "Open Relics": "Relikte öffnen"
 }

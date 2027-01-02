@@ -70,11 +70,11 @@ internal sealed class LogButtons(Configuration config, Action<uint> openRecipe, 
             var diameter = MathF.Max(34 * scale, 24);
             var iconSize = diameter + 2 * padding;
             var button = lineHeight <= 30 * scale && 34 * scale >= 24
-                ? LogButtonLayout.Place(target.Window, area, new Vector2(width, 34 * scale) + new Vector2(2 * padding),
-                    gap, occupied, target.Title, iconSize)
+                ? LogButtonLayout.ForLog(target, area, new Vector2(width, 34 * scale) + new Vector2(2 * padding),
+                    gap, occupied, iconSize)
                 : default;
             // Keep a labelled tooltip and a usable target if only a narrow strip is free.
-            if (button.IsEmpty) button = LogButtonLayout.Place(target.Window, area, new(iconSize), gap, occupied, target.Title);
+            if (button.IsEmpty) button = LogButtonLayout.ForLog(target, area, new(iconSize), gap, occupied);
             if (button.IsEmpty) return default;
             var compact = button.Width == iconSize;
             var hint = target.Log != LogButtonKind.Gathering ? L("Open the selected recipe in the Provenance simulator.")

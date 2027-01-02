@@ -6,7 +6,7 @@ namespace Provenance.Core.Logic.Gathering;
 internal enum LeaveGathering { Wait, CloseCollectable, CloseGathering, Done, NeedsReview }
 
 /// <summary>Waits for an interaction already sent, then closes the collectable and gathering windows in that order.</summary>
-internal sealed class GatheringDeparture(DateTimeOffset now, GatheringInteraction interaction, bool landWorker = true)
+internal sealed class GatheringDeparture(DateTimeOffset now, GatheringInteraction interaction, bool landWorker = true, Action? onClosed = null)
 {
     public static string ManualClose => L("Close the gathering window before continuing.");
     public static readonly TimeSpan OpeningTime = TimeSpan.FromSeconds(2);
@@ -22,9 +22,17 @@ internal sealed class GatheringDeparture(DateTimeOffset now, GatheringInteractio
         // A window that opens or closes while the game is busy is noted all the same: missed, ours would pass for the player's, or theirs for ours.
         var seen = readable ? interaction.Observe(observed, window, hardTarget) : NodeAccess.Pending;
         var access = safe ? seen : NodeAccess.Pending;
-        if (access == NodeAccess.Foreign) return LeaveGathering.NeedsReview;
-        if (access == NodeAccess.Closed && !(interaction.PendingUntil > observed)) return LeaveGathering.Done;
-        if (observed >= closeBy) return LeaveGathering.NeedsReview;
+        if (access == NodeAccess.Closed && !(interaction.PendingUntil > observed))
+        {
+            onClosed?.Invoke();
+            onClosed = null;
+            return LeaveGathering.Done;
+        }
+        if (access == NodeAccess.Foreign || observed >= closeBy)
+        {
+            onClosed = null;
+            return LeaveGathering.NeedsReview;
+        }
         if (access != NodeAccess.Owned || observed < nextClose || (!gathering && !collectable)) return LeaveGathering.Wait;
         nextClose = observed.AddSeconds(1);
         return collectable ? LeaveGathering.CloseCollectable : LeaveGathering.CloseGathering;

@@ -128,6 +128,13 @@ full batches. Add an item from Enie to the shopping list to earn and spend Skybu
 In *Kupo of Fortune*, choose an eligible delivery to earn a voucher or use vouchers you already hold.
 Pick the left stamp for second to fourth prize, the right side for a chance at first or fifth, or *Choose in game* to keep the voucher.
 
+For the final Skysteel stage, *Relics* lists the Diadem materials you still need, even if you gather them yourself.
+To have Provenance fetch them, turn on *Let Provenance exchange relic tools* and *Make missing items for the stage*,
+then review the stage before starting. Provenance checks your bags after each trip. Crafters need two approved
+materials. For Miner or Botanist, accept the final quest on that class and equip the matching Skysung tool.
+Oddly Delicate Raw Jade and Oddly Delicate Birch Logs go straight to the exchange without inspection.
+During a relic trip, **Plan** also shows what was missing at departure when no order is open.
+
 ### Can I queue several orders?
 
 On **Plan**, open **Order queue** and add favourite orders in the order you want to run them. With an empty order, the first favourite becomes the current one. Start the current order as usual. The queue keeps a copy of each favourite. While something is running, a favourite you load or a Teamcraft list you import to replace the order goes to the queue instead. A failed or stopped order holds the remaining queue for you. The time, gil and knock-out limits cover the whole queue. A pause at the end of an order holds the queue. Use **Load next order** on Plan to continue when ready. The trip home follows the last order, or a blocked order when the character can still travel safely.
@@ -244,11 +251,13 @@ Waits for timed nodes and fish windows are counted in.
 
 ### How do I try a recipe or gathering node without using supplies?
 
-Select an entry in the game's Crafting Log or Gathering Log and click **Simulate**. Look for the
-button or calculator icon on the title bar or beside the log. If there's too little space, move the
-log or use the command below. If the gathering row cannot be read, search for the item in the
-simulator. The window shows the stats it used. Choose 1 to 5,000 trials and select **Simulate**.
-No game actions, materials or GP are needed.
+In the Crafting Log, select a recipe and click **Simulate** below **Characteristics**. In the
+Gathering Log, select an item and click **Simulate** on the title bar. If space is tight, look for
+a calculator icon or a button beside the log. You can also move the log or use the command below.
+
+If the gathering row cannot be read, search for the item in the simulator. The window shows the
+stats it used. Choose 1 to 5,000 trials and select **Simulate**. No game actions, materials or GP
+are needed.
 
 With one log selected, `/prov simulate` opens the window and `/prov simulate 5000` runs 5,000 trials.
 If both logs are open, use the button on the one you want. **Cancel** or `/prov simulate cancel` keeps
@@ -601,6 +610,12 @@ The game records the recipe you made, the gathering entry you discovered or the 
 item or bringing it out of storage does not earn that record. Logbook can use materials you already own.
 If two crafters have recipes for the same item, each recipe earns its own check mark. A shared Miner and
 Botanist discovery counts once.
+
+### Can I fill the Gathering Log with just one job?
+
+Choose **Miner** or **Botanist** on **Logbook** → **Gathering**. The count, missing entries and
+run follow your choice. For a shared entry, the run uses only the job you picked. **Both** is
+the default and lets the run choose either job. Stop the run before changing jobs.
 
 ### How do I work on the Hunting Log?
 

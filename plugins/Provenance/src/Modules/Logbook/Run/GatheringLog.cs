@@ -38,7 +38,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
 
     public static CatalogPart GameData => CatalogPart.Of(GatheringBookReader.Read);
 
-    public IReadOnlyList<LogEntry> Entries(GameCatalog catalog) => catalog.Part<GatheringBook>().Entries;
+    public IReadOnlyList<LogEntry> Entries(GameCatalog catalog) => catalog.Part<GatheringBook>().ForJobs(core.Config.LogbookGatheringJobs);
 
     public string Status { get; private set; } = "";
     public bool Finished { get; private set; } = true;
@@ -67,7 +67,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         if (!LogbookCharacter.Ready || core.Plans.Catalog is not { } catalog) return new LogOpportunity(Blocked: L("Waiting for your character."));
         if (survey == null || now >= surveyUntil || surveyCharacter != Services.PlayerState.ContentId || surveyZone != Services.ClientState.TerritoryType)
         {
-            survey = new GatheringSurvey(core, catalog, failedGroups);
+            survey = new GatheringSurvey(core, catalog, failedGroups, gatherer.TimedWindows);
             surveyUntil = now.AddSeconds(1);
             surveyCharacter = Services.PlayerState.ContentId;
             surveyZone = Services.ClientState.TerritoryType;
@@ -94,7 +94,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
         if (Recorded(entry) is not false || core.Plans.Catalog is not { } catalog) return;
         if (gatherer.NodeWindowOpen) { NeedsReview = true; pendingFailure = L("Close the gathering window before starting Logbook."); return; }
         var now = GameState.ScheduleNow;
-        var (opportunity, chosen) = new GatheringSurvey(core, catalog, failedGroups).Inspect(entry, now);
+        var (opportunity, chosen) = new GatheringSurvey(core, catalog, failedGroups, gatherer.TimedWindows).Inspect(entry, now);
         if (chosen == null) { pendingFailure = opportunity.Blocked; return; }
         if (opportunity.DepartsAt > now) { WindowClosed = true; return; }
         site = chosen.Value;
@@ -154,11 +154,12 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline
             pendingFailure = why;
             Failed(current.Id, site.BaseId);
             // Another place to gather it that hasn't been tried is worth another go, whatever was wrong with this one.
-            TryLater = gatherer.TryAgain.Count > 0 || new GatheringSurvey(core, core.Plans.Catalog!, failedGroups)
+            TryLater = gatherer.TryAgain.Count > 0 || new GatheringSurvey(core, core.Plans.Catalog!, failedGroups, gatherer.TimedWindows)
                 .Inspect(current, GameState.ScheduleNow).Site is { } next && !failedGroups[current.Id].Contains(next.BaseId);
             RequestStop();
         }
-        else if (gatherer.Waiting && site.Timed && !Eorzea.IsUp(site.Mask, GameState.ScheduleNow))
+        else if (gatherer.Waiting && site.Timed &&
+            gatherer.TimedWindows.Wait(site.Territory, site.BaseId, site.Mask, GameState.ScheduleNow) != TimeSpan.Zero)
         { WindowClosed = true; RequestStop(); }
     }
 

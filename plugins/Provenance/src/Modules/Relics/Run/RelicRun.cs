@@ -70,6 +70,8 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
     {
         var who = Who;
         if (who == Character) return;
+        if (who == 0 && Active && phase == Phase.Diadem && State == run && supply != null &&
+            TripCharacter(supply, Environment.TickCount64, who) == RelicSupply.Traveller.Waiting) return;
         Stop(now: true);
         settlement = null;
         ForgetReview = null;
@@ -286,7 +288,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
 
     private void Advance()
     {
-        if (Who != Character || State != run) { Stop(now: true); return; }
+        if (State != run || phase != Phase.Diadem && Who != Character) { Stop(now: true); return; }
         var now = Environment.TickCount64;
         if (phase == Phase.Diadem) { TickTrip(now); return; }
         if (phase == Phase.Produce) { TickProduction(now); return; }
@@ -606,7 +608,7 @@ internal sealed partial class RelicRun(CoreContext core) : IActivity
                     && GameState.Equip(required)) Fired("productionTool");
                 return;
             }
-            if (status.Trip is { } request) BeginTrip(request, stock, preview);
+            if (status.Trip is { } request) BeginTrip(request, stock, preview, status.Diadem);
             else BeginProduction(plan, stock, preview);
         }
         else if (plan.Trade != null) Go(Phase.Shop);

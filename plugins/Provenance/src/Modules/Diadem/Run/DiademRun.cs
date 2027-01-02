@@ -39,6 +39,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     private uint recipe, selectedItem;
     private DiademTarget? target;
     private DiademTool? tool;
+    private SkysteelRoute? relic;
     private int quantity, goalCount, beforeInspection, rawAtStart, inspectLimit;
     private bool gathered, inspect, stay, stoppingFortune;
     private ulong character;
@@ -63,6 +64,8 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     public string Name => Key;
     public string BusyMessage => L("The Diadem expedition is running.");
     public bool Active => step != Step.Idle;
+    private bool Crossing => step is Step.Enter or Step.Leave;
+    private bool GatheringOrLeavingNode => step == Step.Gather || step == Step.Stopping && !gatherer.Finished;
     public bool Paused => false;
     public bool Working => Active;
     private bool ForSkyward => goal == DiademGoal.Skyward || owner is DiademRun { goal: DiademGoal.Skyward };
@@ -102,16 +105,30 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     string? IDiademTrip.Failure => Problem ? Status : null;
     bool IDiademTrip.NeedsReview => needsReview;
     bool IDiademTrip.SafetyStop => safetyStop;
+    bool IDiademTrip.NeedsObservation => Crossing || GatheringOrLeavingNode;
     int IDiademTrip.Received => approved?.Received ?? GameState.BagCount(selectedItem, false) - rawAtStart;
     void IDiademTrip.Stop(bool now) => Stop(now: now);
     void IDiademTrip.Stop(bool now, bool problem) => Stop(problem: problem, now: now);
 
     void IDiademTrip.OwnerWaiting(DateTime now)
     {
-        // The owner withholds the entire trip tick during a scene. Only observe the tool wait.
-        if (DiademWindows.Ready && GameState.CurrentJob != 0 && Scene.Busy && Stock.BagsReady())
-            CheckTool(now, scene: true);
-        else tool?.Pause(now);
+        // A scene can span the last seconds of a zone change. Keep observing without driving the queue or Leave menu.
+        if (DiademWindows.Ready && Services.PlayerState.ContentId == character && GameState.CurrentJob != 0 && Scene.Busy && Stock.BagsReady())
+        {
+            if (GatheringOrLeavingNode && DiademAccess.Inside) gatherer.ObserveNode();
+            if (CheckTool(now, scene: true) && Crossing) UpdateAccess(now, observeOnly: true);
+        }
+        else PauseForLoad(now);
+    }
+
+    private void PauseForLoad(DateTime now)
+    {
+        if (Crossing)
+            access.PauseArrival(now, DiademWindows.CharacterLoaded && Services.PlayerState.ContentId == character
+                ? Services.ClientState.TerritoryType : 0u);
+        else if (GatheringOrLeavingNode && DiademAccess.Inside && Services.PlayerState.ContentId == character)
+            gatherer.ObserveNode();
+        tool?.Pause(now);
     }
 
     public string? Start(DiademRequest? request = null)
@@ -126,7 +143,9 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         if (OtherPlugins.StartBlocker(lookFirst: true) is { } other) return other;
         if (core.PlaceTest.Running) return L("Finish the trip on the Places page first.");
         if (!Services.ClientState.IsLoggedIn || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0
-            || Loading || Services.Objects.LocalPlayer is not { IsDead: false }) return L("Wait for your character to finish loading.");
+            || Loading || Services.ClientState.TerritoryType == 0 || Services.Objects.LocalPlayer is not { IsDead: false }
+            || GameState.CurrentJob == 0) return L("Wait for your character to finish loading.");
+        if (!Stock.BagsReady()) return L("Wait for your bags to finish loading.");
         if (InOtherDuty) return L("Leave your current duty before starting the Diadem expedition.");
         if (Fisher.GearInUse || core.Angler.Active || core.Activities.All.Any(a => a.ReelingIn)) return L("Put away your fishing gear first.");
         if (core.Plans.Catalog is not { } catalog) return L("The game data is still loading.");
@@ -136,11 +155,15 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         goal = chosenGoal;
         selectedItem = request?.ItemId ?? Settings.GatherItem;
         if (request is { Inspected: true } && DiademInspection.RawFor(selectedItem) is > 0 and var raw) selectedItem = raw;
+        var resources = catalog.Part<DiademResources>();
+        relic = owner == null ? null : SkysteelRoute.For(request, resources.RelicPoints, catalog.ItemName);
         target = goal is DiademGoal.Gather or DiademGoal.Shopping
-            ? DiademGatherer.Targets(catalog).FirstOrDefault(t => t.ItemId == selectedItem) : null;
+            ? relic?.Target ?? resources.Targets.FirstOrDefault(t => t.ItemId == selectedItem) : null;
         if (goal == DiademGoal.Skyward && PrepareSkyward(catalog) is { } problem) return problem;
-        if (request != null && DiademNodes.Refusal(catalog.Part<DiademResources>().Unconfirmed, selectedItem) is { } refusal)
+        if (request != null && relic == null && DiademNodes.Refusal(resources.Unconfirmed, selectedItem) is { } refusal)
             return refusal;
+        if (relic != null && (!QuestSteps.Accepted(SkysteelRoute.Quest) || QuestSteps.AcceptJob(SkysteelRoute.Quest) != relic.Target.Job))
+            return L("Accept the final Skysteel quest on the matching gathering class first.");
         if (goal == DiademGoal.Gather && target == null) return L("Choose an item to gather first.");
         if (goal == DiademGoal.Gather && target != null && !CanEquip(target)) return L("The selected item needs a higher level or a saved gathering gearset.");
         tool = request is { MainHand: > 0 } orderTool && target != null
@@ -207,12 +230,14 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         if (!Services.ClientState.IsLoggedIn || Services.Condition[ConditionFlag.LoggingOut] ||
             Services.PlayerState.IsLoaded && Services.PlayerState.ContentId != 0 && Services.PlayerState.ContentId != character)
         { Stop(L("The character changed or logged out."), true, true); return; }
-        if (Loading || !Services.PlayerState.IsLoaded || goal == DiademGoal.Skyward && Services.PlayerState.ContentId == 0 || Services.Objects.LocalPlayer == null ||
-            (owner != null || goal == DiademGoal.Skyward && step is not (Step.Choose or Step.Enter)) && !Stock.BagsReady())
+        if (Services.Objects.LocalPlayer is { IsDead: true })
+        { Stop(L("Your character can no longer continue this expedition."), true, true); return; }
+        if (Loading || !Services.PlayerState.IsLoaded || Services.PlayerState.ContentId == 0 || Services.Objects.LocalPlayer == null ||
+            Services.ClientState.TerritoryType == 0 || GameState.CurrentJob == 0 || !Stock.BagsReady())
         {
             ingredient?.OwnerWaiting(now);
-            tool?.Pause(now);
-            if (loadingBy == default) loadingBy = now.AddMinutes(2);
+            PauseForLoad(now);
+            if (loadingBy == default) loadingBy = now + DiademOrder.LoadLimit;
             if (now >= loadingBy) Stop(L("The area did not finish loading."), true, true);
             return;
         }
@@ -220,7 +245,9 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
         if (step == Step.Stopping) { WindDown(); return; }
         var minutes = core.Config.Security.MaxRunMinutes;
         if (minutes > 0 && now - started >= TimeSpan.FromMinutes(minutes)) { Stop(L("The expedition reached your run time limit."), owner != null); return; }
-        if ((InOtherDuty && !access.Entering && step != Step.Ingredient) || Services.Objects.LocalPlayer.IsDead)
+        // The duty flags can outlast the return to 886. Access still waits for them to clear there.
+        var returning = step == Step.Leave && Services.ClientState.TerritoryType == Travel.Firmament;
+        if (InOtherDuty && !access.Entering && !returning && step != Step.Ingredient)
         { Stop(L("Your character can no longer continue this expedition."), true, true); return; }
         if (!CheckTool(now)) return;
         if (goal == DiademGoal.Skyward) scoreWeather.Observe(DiademAccess.Inside ? DiademGatherer.CurrentWeather() : 0);
@@ -232,10 +259,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
             case Step.Equip: Equip(now); break;
             case Step.Enter:
             case Step.Leave:
-                access.Tick();
-                Status = access.Status;
-                if (access.Failure is { } why) { ClassFailure(why, access.SafetyStop, review: true); break; }
-                if (!access.Done) break;
+                if (!UpdateAccess(now, observeOnly: false)) break;
                 if (step == Step.Enter && goal == DiademGoal.Skyward) Move(Step.Choose, access.Status);
                 else if (step == Step.Enter && tool != null) PrepareGear();
                 else if (step == Step.Enter) Gather();
@@ -305,6 +329,15 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
                 else RequestScore(ScoreStep.AfterTrade);
                 break;
         }
+    }
+
+    private bool UpdateAccess(DateTime now, bool observeOnly)
+    {
+        access.Tick(now, observeOnly);
+        Status = access.Status;
+        if (access.Failure is not { } why) return access.Done;
+        ClassFailure(why, access.SafetyStop, review: true);
+        return false;
     }
 
     private void ClassFailure(string reason, bool safety = false, bool review = false)
@@ -496,7 +529,7 @@ internal sealed partial class DiademRun : IActivity, IDiademTrip
     {
         if (target == null || !DiademAccess.Inside) { ClassFailure(L("Could not enter the Diadem.")); return; }
         Move(Step.Gather, L($"Gathering {target.Name}"));
-        gatherer.Start(target, quantity, forScore: ForSkyward);
+        gatherer.Start(target, quantity, forScore: ForSkyward, relic: relic);
     }
 
     private void Inspect()

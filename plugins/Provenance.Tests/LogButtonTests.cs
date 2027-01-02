@@ -10,6 +10,87 @@ public sealed class LogButtonTests
     private static readonly RectangleF Screen = new(0, 0, 1600, 900);
 
     [Fact]
+    public void The_crafting_shortcut_sits_below_the_recommendation_in_the_middle_column()
+    {
+        // Measured on the 947 x 668 Crafting Log capture. The last line of text ends at y=578.
+        var log = new LogButtonTarget(LogButtonKind.Crafting, new(22, 23, 896, 638), 1, new(209, 579, 320, 70));
+        var button = LogButtonLayout.ForLog(log, new(0, 0, 947, 668), new(110, 40), 6, compactSize: 40);
+
+        Assert.Equal(110, button.Width);
+        Assert.True(new RectangleF(203, 585, 327, 65).Contains(button));
+        Assert.Equal(649, button.Bottom);
+        Assert.InRange(button.Left + button.Width / 2, 365, 369);
+        Assert.False(new RectangleF(26, 26, 888, 31).IntersectsWith(button));
+    }
+
+    [Theory]
+    [InlineData(.8f, 1f)]
+    [InlineData(1f, 1.5f)]
+    [InlineData(1.5f, 1f)]
+    [InlineData(2f, 2f)]
+    public void The_button_stays_at_the_bottom_centre_when_the_game_and_plugin_scale_independently(float game, float ui)
+    {
+        var window = new RectangleF(60, 110, 900 * game, 650 * game);
+        var space = new RectangleF(60 + 189 * game, 110 + 556 * game, 320 * game, 70 * game);
+        var log = new LogButtonTarget(LogButtonKind.Crafting, window, 1, space);
+        var button = LogButtonLayout.ForLog(log, new(0, 0, 2048, 1536), new Vector2(130, 40) * ui, 6);
+
+        Assert.True(space.Contains(button));
+        Assert.Equal(130 * ui, button.Width);
+        Assert.Equal(space.Left + space.Width / 2, button.Left + button.Width / 2, 2);
+        Assert.Equal(space.Bottom, button.Bottom, 2);
+    }
+
+    [Fact]
+    public void The_calculator_stays_below_characteristics_when_another_log_covers_only_the_label()
+    {
+        var space = new RectangleF(309, 676, 320, 70);
+        var craft = new LogButtonTarget(LogButtonKind.Crafting, new(120, 120, 900, 650), 1, space);
+        var gathering = new RectangleF(510, 100, 800, 700);
+        var button = LogButtonLayout.ForLog(craft, Screen, new(130, 40), 6, [gathering], 40);
+
+        Assert.Equal(new RectangleF(449, 706, 40, 40), button);
+        Assert.False(RectangleF.Inflate(button, 6, 6).IntersectsWith(gathering));
+    }
+
+    [Fact]
+    public void A_full_missing_covered_or_clipped_panel_uses_a_clear_edge_and_never_the_job_name()
+    {
+        var window = new RectangleF(120, 120, 900, 650);
+        var space = new RectangleF(309, 676, 320, 70);
+        var craft = new LogButtonTarget(LogButtonKind.Crafting, window, 1, space);
+        var other = new RectangleF(400, 600, 800, 200);
+        var size = new Vector2(130, 40);
+        var clipped = new RectangleF(0, 0, 1600, 700);
+        RectangleF[] buttons =
+        [
+            LogButtonLayout.ForLog(craft with { Anchor = new(309, 732, 320, 14) }, Screen, size, 6),
+            LogButtonLayout.ForLog(craft with { Anchor = default }, Screen, size, 6),
+            LogButtonLayout.ForLog(craft, Screen, size, 6, [other], 40),
+            LogButtonLayout.ForLog(craft, clipped, size, 6)
+        ];
+        foreach (var button in buttons)
+        {
+            Assert.False(button.IsEmpty);
+            Assert.False(window.IntersectsWith(button));
+        }
+        Assert.False(other.IntersectsWith(buttons[2]));
+        Assert.True(clipped.Contains(buttons[3]));
+        Assert.True(LogButtonLayout.ForLog(craft, window, size, 6, [other], 40).IsEmpty);
+    }
+
+    [Fact]
+    public void The_other_logs_keep_their_title_bar_button()
+    {
+        var title = new RectangleF(100, 100, 700, 48);
+        foreach (var kind in new[] { LogButtonKind.Gathering, LogButtonKind.Cosmic })
+        {
+            var log = new LogButtonTarget(kind, new(100, 100, 700, 500), 1, title);
+            Assert.True(title.Contains(LogButtonLayout.ForLog(log, Screen, new(130, 40), 6)));
+        }
+    }
+
+    [Fact]
     public void The_button_tracks_the_upper_right_corner_of_the_scaled_native_frame()
     {
         var window = new RectangleF(180, 95, 820, 590);

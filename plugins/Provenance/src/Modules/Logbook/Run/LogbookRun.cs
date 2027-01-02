@@ -24,6 +24,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
     public string Name => Key;
     public string BusyMessage => L("The Logbook expedition is running.");
     public LogKind Kind { get; private set; }
+    public GatheringLogJobs GatheringJobs { get; private set; }
     public bool Active => session?.Active == true;
     public bool Paused => session?.Paused == true;
     public bool Pausing => session?.Pausing == true;
@@ -69,6 +70,7 @@ internal sealed class LogbookRun(CoreContext core, IReadOnlyDictionary<LogKind, 
         started = DateTimeOffset.UtcNow;
         loadingBy = default;
         Kind = kind;
+        GatheringJobs = core.Config.LogbookGatheringJobs;
         var gil = GameState.BagCount(1);
         discipline.StartSession(gil);
         outputs.Start(discipline);

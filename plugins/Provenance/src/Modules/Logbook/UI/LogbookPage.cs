@@ -113,8 +113,9 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         Ui.Heading(L("Logbook"), Vistas == null ? L("Fill missing crafting, gathering and fishing entries or choose a Hunting Log target.")
             : L("Fill missing crafting, gathering and fishing entries, choose a Hunting Log target or visit a vista."));
         ImGui.Dummy(new Vector2(0, 2 * s));
-        if (Ui.Collecting) { DrawOptions(width); return; }
-        if (Ui.Segmented("Logbook logs", Tabs, ref tab, MathF.Min(width, (Vistas == null ? 580 : 720) * s))) ResetList();
+        if (Ui.Collecting) { DrawGatheringJobs(); DrawOptions(width); return; }
+        using (Ui.Anchor(LogTabs))
+            if (Ui.Segmented("Logbook logs", Tabs, ref tab, MathF.Min(width, (Vistas == null ? 580 : 720) * s))) ResetList();
         ImGui.Dummy(new Vector2(0, 2 * s));
         if (OnVistas)
         {
@@ -337,6 +338,33 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
 
     // ------------------------------------------------------------------ progress and jobs
 
+    private static Ui.SettingRef LogTabs => new(L("Logbook"));
+
+    private void DrawGatheringJobs()
+    {
+        using var visible = Ui.Reveal(Selected == LogKind.Gathering, LogTabs, L("Select Gathering to choose your gathering class."));
+        if (!visible) return;
+        using var setting = Ui.Setting(L("Gathering log"), L("Choose Miner, Botanist or both."));
+        if (Ui.Collecting) return;
+        var jobs = Enum.IsDefined(Config.LogbookGatheringJobs) ? (int)Config.LogbookGatheringJobs : 0;
+        string[] labels = [L("Both"), L("Miner"), L("Botanist")];
+        if (Run.Active)
+        {
+            Ui.Text(labels[jobs]);
+            Ui.Wrapped(L("Stop Logbook before changing jobs."), Palette.TextMuted);
+            return;
+        }
+        if (!Ui.Choice("##logbookGatherers", labels, ref jobs)) return;
+        ResetList();
+        OnFramework(() =>
+        {
+            if (Run.Active) return;
+            Config.LogbookGatheringJobs = (GatheringLogJobs)jobs;
+            Config.Save();
+            module.Rescan(LogKind.Gathering);
+        });
+    }
+
     private void DrawProgress(LogProgress? snapshot, float width)
     {
         var s = Ui.S;
@@ -344,9 +372,10 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
         using (Ui.F.Strong.Push()) Ui.Text(Selected switch
         {
             LogKind.Crafting => L("Crafting log"),
-            LogKind.Gathering => L("Gathering log, Miner and Botanist"),
+            LogKind.Gathering => L("Gathering log"),
             _ => L("Fish Guide, rod and spearfishing"),
         });
+        DrawGatheringJobs();
         if (snapshot == null || snapshot.Total == 0)
         {
             Ui.Wrapped(!module.LoggedIn ? L("Log in to see your progress.") : snapshot == null ? L("Reading your log…") : L("The game has supplied no entries for this log."));
@@ -566,27 +595,29 @@ internal sealed class LogbookPage(CoreContext core, LogbookModule module) : Page
 
     Page? ICompactView.Home => this;
     CompactClaim ICompactView.Claim => new(Run.Active, false, LogbookRun.Key, false);
-    private LogKind CompactKind => Run.Status.Length == 0 ? Selected : Run.Kind;
+    private (LogKind Kind, bool SameRun) CompactLog => LogJobs.Compact(OnVistas ? null : Selected, Run.Kind, Run.Active,
+        Config.LogbookGatheringJobs, Run.GatheringJobs);
     CompactState ICompactView.State
     {
         get
         {
-            var kind = CompactKind;
+            var (kind, sameRun) = CompactLog;
             module.Watch(kind);
             var progress = module.Preview(kind);
             var title = kind switch { LogKind.Crafting => L("Crafting log"), LogKind.Gathering => L("Gathering log"), LogKind.Hunting => L("Hunting"), _ => L("Fishing log") };
-            var added = Run.Added > 0 ? L($", {Run.Added:N0} this run") : "";
+            var status = sameRun ? Run.Status : "";
+            var added = sameRun && Run.Added > 0 ? L($", {Run.Added:N0} this run") : "";
             // The crafting log counts the class being worked on (else the first picked), not every crafter together.
             if (kind == LogKind.Crafting && progress != null
-                && LogJobs.Shown(module.CraftTally(), Run.Current?.JobId ?? 0, PickedJobs) is { Total: > 0 } job)
-                return new(Run.Paused ? Palette.Warn : Palette.Accent, title, Run.Status, (float)job.Completed / job.Total,
+                && LogJobs.Shown(module.CraftTally(), sameRun ? Run.Current?.JobId ?? 0 : 0, PickedJobs) is { Total: > 0 } job)
+                return new(Run.Paused ? Palette.Warn : Palette.Accent, title, status, (float)job.Completed / job.Total,
                     L($"{CrafterName(job.JobId)}: {job.Completed:N0} of {job.Total:N0} complete") + added);
-            return new(Run.Paused ? Palette.Warn : Palette.Accent, title, Run.Status,
+            return new(Run.Paused ? Palette.Warn : Palette.Accent, title, status,
                 progress is { Total: > 0 } ? (float)progress.Completed / progress.Total : null,
                 progress == null ? "" : L($"{progress.Completed:N0} of {progress.Total:N0} complete") + added);
         }
     }
-    IReadOnlyList<FooterAction> ICompactView.Actions => ActionsFor(CompactKind).ToArray();
+    IReadOnlyList<FooterAction> ICompactView.Actions => ActionsFor(CompactLog.Kind).ToArray();
 
     /// <summary>The entry worked on, the next missing entries of the picked jobs, and the run's log.</summary>
     CompactDetails ICompactView.Details

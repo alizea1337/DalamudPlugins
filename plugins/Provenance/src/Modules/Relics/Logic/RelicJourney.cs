@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Provenance.Core.Logic.Run;
 using Provenance.Core.Logic.Text;
 using static Provenance.Core.Logic.Text.Loc;
 
@@ -93,6 +94,8 @@ public sealed record RelicApproval(uint Job, int Number, uint Quest, uint Previo
 {
     public RelicPurchase? Purchase { get; init; }
     internal bool CheckStorage { get; init; }
+    // A forecast for the confirmation text only. Spending approval still uses the saved offers.
+    internal IReadOnlyList<DiademRequest> Diadem { get; init; } = [];
     public bool StorageConfirmed { get; init; }
     public List<RelicSupplyOrder> Supplies { get; init; } = [];
     public uint Payment { get; init; }
@@ -107,6 +110,7 @@ public sealed record RelicApproval(uint Job, int Number, uint Quest, uint Previo
             CheckStorage = status.CheckStorage,
             Purchases = status.Purchases.ToList(),
             Supplies = status.Orders.ToList(),
+            Diadem = status.Diadem,
             Payment = stage.Series == RelicSeries.Resplendent ? stage.Components.Single().Item : 0,
         };
     }
@@ -136,7 +140,8 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
     };
 
     internal bool Matches(RelicRoute shown) => CheckStorage == shown.CheckStorage && Jobs.SequenceEqual(shown.Jobs) && Stages.Count == shown.Stages.Count
-        && Stages.Zip(shown.Stages).All(pair => pair.First.Covers(pair.Second) && pair.Second.Covers(pair.First));
+        && Stages.Zip(shown.Stages).All(pair => pair.First.Covers(pair.Second) && pair.Second.Covers(pair.First)
+            && pair.First.Diadem.SequenceEqual(pair.Second.Diadem));
 
     internal string Consent(Func<uint, string> jobName, Func<uint, string> itemName, string vendor, Func<uint, string> currency)
     {
@@ -160,6 +165,8 @@ internal sealed record RelicRoute(List<uint> Jobs, List<RelicApproval> Stages, b
                     lines.Add(L($"Stage {step.Number} · Give up {previous} and your components for {itemName(step.Tool)}."));
                 else if (step.Payment != 0)
                     lines.Add(L($"Exchange 60 × {itemName(step.Payment)} for {itemName(step.Tool)}. You keep your current tool."));
+                foreach (var request in step.Diadem)
+                    lines.Add(RelicSupply.Describe(request, itemName));
                 foreach (var order in step.Supplies)
                 {
                     var item = itemName(order.Offer.Item);

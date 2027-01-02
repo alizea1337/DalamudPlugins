@@ -21,6 +21,33 @@ public class AirCheckTests
     }
 
     [Fact]
+    public void Timed_landing_accepts_a_late_spawn_and_does_not_count_an_empty_opening_frame()
+    {
+        var now = DateTime.UnixEpoch;
+        var check = new TimedLanding(Spot, now);
+        for (int i = 0; i < 30; i++)
+            Assert.Equal(SpotArrival.WaitForNode, check.Observe(now.AddSeconds(i), 4, Spot, true, false, TimeSpan.FromSeconds(i)));
+        Assert.Equal(SpotArrival.Approach, check.Observe(now.AddSeconds(30), 4, Spot, true, true, TimeSpan.FromSeconds(30)));
+    }
+
+    [Fact]
+    public void A_landing_needs_continuous_observations_in_the_same_load_and_has_a_bound()
+    {
+        var now = DateTime.UnixEpoch;
+        var check = new TimedLanding(Spot, now);
+        var age = TimeSpan.FromMinutes(2);
+        SpotArrival Look(int seconds, uint sequence = 1, bool ready = true)
+            => check.Observe(now.AddSeconds(seconds), sequence, Spot, ready, false, age);
+        for (var i = 0; i <= 4; i++) Assert.Equal(SpotArrival.WaitForNode, Look(i));
+        Assert.Equal(SpotArrival.WaitForNode, Look(5, 2));
+        Assert.Equal(SpotArrival.WaitForNode, Look(8, 2));
+        for (var i = 9; i <= 12; i++) Assert.Equal(SpotArrival.WaitForNode, Look(i, 2));
+        Assert.Equal(SpotArrival.Empty, Look(13, 2));
+        Assert.Equal(SpotArrival.WaitForNode, Look(14, 2, false));
+        Assert.Equal(SpotArrival.Unreachable, Look(60, 2, false));
+    }
+
+    [Fact]
     public void AVisibleNodeIsPresentWhateverElseIsTrue()
     {
         var air = new AirCheck([Spot]);

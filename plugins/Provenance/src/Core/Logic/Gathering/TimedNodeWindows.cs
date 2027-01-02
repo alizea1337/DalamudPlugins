@@ -42,6 +42,10 @@ internal sealed class TimedNodeWindows
         return true;
     }
 
+    // A survey can look ahead without expiring the current character's actual cooldown.
+    public DateTimeOffset? DeferredUntil(uint territory, uint group, uint mask)
+        => resumeAt.TryGetValue((territory, group, mask), out var resume) ? resume : null;
+
     public TimeSpan? Wait(uint territory, uint group, uint mask, DateTimeOffset now)
     {
         var key = (territory, group, mask);
@@ -64,6 +68,18 @@ internal sealed class TimedNodeWindows
         return retry == null ? wait : $"{wait.TrimEnd('.')}. {retry}";
     }
 
+    // The log can award credit while the gathering action is still ending. Keep the original site,
+    // opening and owner until the handover confirms the node actually closed.
+    public Action? HarvestOnClose(GatherPoint? site, DateTimeOffset? openedAt, bool finalSwing)
+    {
+        if (!finalSwing || site is not { OncePerWindow: true } || openedAt is not { } opened) return null;
+        var who = owner;
+        return () =>
+        {
+            if (owner == who) Harvested(site.TerritoryId, site.BaseId, site.Mask, opened);
+        };
+    }
+
     // At the end of this opening the sheet supplies the next opening, including windows across midnight.
     public void Harvested(uint territory, uint group, uint mask, DateTimeOffset opened)
     {
@@ -82,7 +98,13 @@ internal sealed class TimedNodeWindows
     {
         var key = (territory, group, mask);
         if (!sweeps.TryGetValue(key, out var sweep) || now >= sweep.Close)
+        {
+            // Logbook may travel before the opening. Count a failed approach against that window,
+            // even though UpFor would be zero right now. Match Eorzea's millisecond clock.
+            if (Eorzea.UntilOpen(mask, now) is { } wait && wait > TimeSpan.Zero)
+                now = now.AddMilliseconds(Math.Round(wait.TotalMilliseconds));
             sweeps[key] = sweep = new(Closing(mask, now));
+        }
         return sweep;
     }
 
@@ -107,6 +129,14 @@ internal sealed class TimedNodeWindows
         var sweep = CurrentSweep(site.TerritoryId, site.BaseId, site.Mask, now);
         sweep.Failed.Add(spot);
         sweep.Failure = reason;
+    }
+
+    // Exhausting the spots closes a visit only on an approach failure or a second empty sweep.
+    // The first empty sweep gets a short confirmation wait without charging the caller a retry.
+    public (bool Closed, string? Failure) FinishSweep(GatherPoint site, DateTimeOffset now)
+    {
+        if (DeferFailedSweep(site, now) is { } why) return (true, why);
+        return (RetryAfterSweep(site.TerritoryId, site.BaseId, site.Mask, now), null);
     }
 
     // Called after exhausting the recorded spots. Keep this failure out of the scheduler until a fresh

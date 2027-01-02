@@ -2,6 +2,7 @@ using System.Drawing;
 using Dalamud.Utility;
 using ECommons;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Common.Math;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Text.Payloads;
@@ -24,7 +25,7 @@ internal static unsafe class LogSelection
         // Both crafting logs share one selection. While the windows switch, its owner is ambiguous.
         LogButtonTarget recipe = (normal.IsEmpty, cosmic.IsEmpty) switch
         {
-            (false, true) => new(LogButtonKind.Crafting, normal, Recipe(), TitleBar(crafting)),
+            (false, true) => new(LogButtonKind.Crafting, normal, Recipe(), BelowCharacteristics((AddonRecipeNote*)crafting)),
             (true, false) => new(LogButtonKind.Cosmic, cosmic, Recipe(), TitleBar(mission)),
             (false, false) => new(LogButtonKind.Crafting, RectangleF.Union(normal, cosmic), 0),
             _ => default
@@ -44,6 +45,36 @@ internal static unsafe class LogSelection
         if (bounds.Width <= 0 || bounds.Height <= 0) return null;
         window = new(bounds.Pos1.X, bounds.Pos1.Y, bounds.Width, bounds.Height);
         return addon;
+    }
+
+    private static RectangleF BelowCharacteristics(AddonRecipeNote* addon)
+    {
+        // RecipeNote's five characteristic rows share a panel. Only its unused space is safe to cover.
+        if (addon == null) return default;
+        var rows = addon->CharacteristicsComponents;
+        var texts = addon->CharacteristicsTexts;
+        var first = rows[0].Value;
+        if (first == null || first->OwnerNode == null) return default;
+        var firstNode = &first->OwnerNode->AtkResNode;
+        var panel = firstNode->ParentNode;
+        if (panel == null || !panel->IsVisible()) return default;
+
+        // Always reserve the heading and first line, even while the recipe is changing.
+        var top = firstNode->Y + firstNode->Height;
+        for (var i = 1; i < rows.Length; i++)
+        {
+            var row = rows[i].Value;
+            if (row == null || row->OwnerNode == null) return default;
+            var node = &row->OwnerNode->AtkResNode;
+            if (node->ParentNode != panel) return default;
+            if (!node->IsVisible()) continue;
+            var text = texts[i].Value;
+            if (text != null && (!text->IsVisible() || text->NodeText.Length == 0)) continue;
+            top = float.Max(top, node->Y + node->Height);
+        }
+        if (top <= 0 || top >= panel->Height) return default;
+        var scale = addon->GetScale();
+        return new(panel->ScreenX, panel->ScreenY + top * scale, panel->Width * scale, (panel->Height - top) * scale);
     }
 
     private static RectangleF TitleBar(AtkUnitBase* addon)

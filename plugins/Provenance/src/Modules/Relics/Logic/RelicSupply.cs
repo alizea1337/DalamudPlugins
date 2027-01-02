@@ -8,16 +8,40 @@ using static Provenance.Core.Logic.Text.Loc;
 namespace Provenance.Modules.Relics.Logic;
 
 /// <summary>One expedition for the shortfall in this reading. Re-read stock before requesting another.</summary>
-internal sealed class RelicSupply(IDiademSupply supply, IActivity owner, DiademRequest request, long now)
+internal sealed class RelicSupply(IDiademSupply supply, IActivity owner, DiademRequest request, long now,
+    IReadOnlyList<DiademRequest>? materials = null)
 {
     private readonly long deadline = now + RelicGuard.ProductionLimit;
+    private readonly DiademRequest[] atDeparture = materials?.ToArray() ?? [request];
+    private long? loadBy;
     private bool expired;
     internal uint Item => request.ItemId;
     internal DiademOrder Order { get; } = supply.GatherFor(owner, request);
+    internal IReadOnlyList<DiademRequest> Plan => Order.Result == DiademResult.Working ? atDeparture : [];
     internal string Status => expired ? L("The Diadem trip took too long.") : Order.Status;
+
+    internal enum Traveller { Ready, Waiting, Changed, TimedOut }
+
+    // Both the frame observer and the active trip see the temporary zero while the player is loading.
+    internal Traveller CheckCharacter(long at, ulong expected, ulong current, bool connected, bool loading)
+    {
+        if (!connected || expected == 0 || current != 0 && current != expected) return Traveller.Changed;
+        if (at >= loadBy) return Traveller.TimedOut;
+        if (current == 0 || loading)
+        {
+            loadBy ??= at + (long)DiademOrder.LoadLimit.TotalMilliseconds;
+            return Traveller.Waiting;
+        }
+        loadBy = null;
+        return Traveller.Ready;
+    }
 
     internal static string? Preflight(IDiademSupply supply, DiademRequest request, string item) =>
         supply.Refusal(request) is { } why ? L($"Bring {request.Count:N0} more × {item} yourself. {why}") : null;
+
+    internal static string Describe(DiademRequest request, Func<uint, string> itemName) => request.Inspected
+        ? L($"The Diadem · {request.Count:N0} more × {itemName(request.ItemId)} after inspection.")
+        : L($"The Diadem · {request.Count:N0} more × {itemName(request.ItemId)}.");
 
     internal static DiademRequest? Need(RelicStage stage, PlanLine line, IReadOnlySet<uint> inspected)
     {

@@ -40,6 +40,7 @@ internal sealed class RelicsModule : IModule, IFrameObserver, IReservationOwner
     public IActivity Activity => Run;
     public ISelfCheckPart SelfCheck { get; }
     public ICompactView CompactView => Page;
+    public IPlanSection PlanSection => Page;
     public IReservationOwner ReservationOwner => this;
     string IReservationOwner.Key => RelicExchange.Owner;
     string IReservationOwner.Name => L("Relics");

@@ -1,6 +1,9 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Provenance.Modules.Logbook.Logic;
+
+public enum GatheringLogJobs { Both, Miner, Botanist }
 
 /// <summary>A notebook discovery and the item to select at its node. A sublime discovery uses its prime item's slot.</summary>
 internal sealed record GatheringDiscovery(uint Id, uint ItemId, int Level, string Name, uint NodeItemId, uint QuestId,
@@ -11,6 +14,15 @@ internal sealed class GatheringBook
     private readonly Dictionary<uint, GatheringDiscovery> discoveries = new();
     public IReadOnlyList<LogEntry> Entries { get; }
     public GatheringDiscovery this[uint id] => discoveries[id];
+
+    public IReadOnlyList<LogEntry> ForJobs(GatheringLogJobs jobs)
+    {
+        var job = jobs switch { GatheringLogJobs.Miner => 16u, GatheringLogJobs.Botanist => 17u, _ => 0u };
+        if (job == 0) return Entries;
+        // A shared discovery has one credit bit. Keep its ID but let the survey consider only the chosen job.
+        return Entries.Where(e => e.JobId == job || e.OtherJobId == job)
+            .Select(e => e.OtherJobId == 0 ? e : e with { JobId = job, OtherJobId = 0 }).ToArray();
+    }
 
     public GatheringBook(IEnumerable<(uint Page, uint SpecialJob, GatheringDiscovery Discovery)> slots)
     {

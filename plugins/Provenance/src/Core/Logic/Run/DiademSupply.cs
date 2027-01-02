@@ -38,6 +38,7 @@ internal enum DiademResult { Working, Done, Unavailable, Interrupted }
 internal interface IDiademTrip
 {
     bool Active { get; }
+    bool NeedsObservation => false;
     string Status { get; }
     string? Failure { get; }
     bool NeedsReview => false;
@@ -54,12 +55,13 @@ internal interface IDiademTrip
 internal sealed class DiademOrder
 {
     internal static readonly TimeSpan InactivityLimit = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan LoadLimit = TimeSpan.FromMinutes(2);
     private readonly DiademRequest request;
     private readonly IDiademTrip? trip;
     private readonly Func<bool>? owned, bagsReady;
     private Func<string?>? start;
     private DateTime lastTick = DateTime.UtcNow;
-    private readonly DateTime loadBy = DateTime.UtcNow.AddMinutes(2);
+    private readonly DateTime loadBy = DateTime.UtcNow + LoadLimit;
     private bool stopping;
 
     public DiademOrder(string refusal, DiademResult result = DiademResult.Unavailable) { Status = refusal; Result = result; }
@@ -93,7 +95,7 @@ internal sealed class DiademOrder
     public void OwnerWaiting(DateTime now)
     {
         lastTick = now;
-        if (request.MainHand == 0 || Result != DiademResult.Working || start != null || trip == null) return;
+        if (Result != DiademResult.Working || start != null || trip == null || request.MainHand == 0 && !trip.NeedsObservation) return;
         trip.OwnerWaiting(now);
         Check(trip);
     }

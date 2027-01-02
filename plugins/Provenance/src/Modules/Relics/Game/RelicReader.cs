@@ -83,7 +83,7 @@ internal static unsafe class RelicReader
             held[item] = stock.FreeInBags(item, hq: true);
         collectables.RemoveAll(s => reservations.HeldCollectables(s.Item, RelicExchange.Owner) > 0);
         var reading = new RelicReading(completed, accepted, held, collectables, loaded, balances, CompletedStages: completedStages,
-            StorageUnknown: true, CompletedUpgrades: upgrades);
+            StorageUnknown: true, CompletedUpgrades: upgrades) { Inspected = catalogue.Inspected };
         if (catalogue.Track.Series is RelicSeries.Lucis or RelicSeries.Resplendent)
         {
             var player = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState.Instance();
