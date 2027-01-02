@@ -45,6 +45,40 @@ public class RodCompanionTests
         Assert.Equal(best, veto.Prefer(fish, best, [best, other]));
     }
 
+    [Fact]
+    public void A_regional_fare_is_not_a_quote_for_another_fishing_hole()
+    {
+        var fish = Straight with { Spots = [59, 60] };
+        var primary = SpotChoice.ForOneCatch(new(fish.ItemId, 59, false, TimeSpan.Zero, TimeSpan.MaxValue, false, 0), fish, null);
+        var other = primary with { SpotId = 60 };
+        var match = Match with { Spot = 60 };
+        var choices = RodOptions.For(fish, primary, [primary, other])!;
+        Assert.True(choices.Offers(match));
+        Assert.False(choices.CanLead(match));
+        var visit = new RodCompanions(match, [Late.ItemId]);
+        Assert.Equal(primary, visit.Prefer(fish, primary, [primary, other]));
+        Assert.Equal(other, visit.Prefer(fish, other, [primary, other]));
+    }
+
+    [Fact]
+    public void A_retry_reconsiders_the_actual_stand_and_the_last_spare_slot()
+    {
+        var fish = Straight with { Spots = [1, 2] };
+        var space = true;
+        var visit = new RodCompanions(Match with { Spot = 2 }, [Late.ItemId]) { MayHook = _ => space };
+        SpotCandidate At(uint spot, int distance) => SpotChoice.ForOneCatch(
+            new(fish.ItemId, spot, false, TimeSpan.Zero, TimeSpan.MaxValue, true, 0), fish, distance);
+        var primary = At(1, 40);
+        var close = At(2, 30);
+        Assert.Equal(close, visit.Prefer(fish, primary, [primary, close]));
+        var moved = At(1, 10);
+        Assert.Equal(moved, visit.Prefer(fish, moved, [moved, close]));
+        Assert.Equal(primary, visit.Prefer(fish, primary, [primary, At(2, 80)]));
+        Assert.Equal(primary, visit.Prefer(fish, primary, [primary]));
+        space = false;
+        Assert.Equal(primary, visit.Prefer(fish, primary, [primary, close]));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

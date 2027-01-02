@@ -33,7 +33,9 @@ internal sealed record RodVisit(LogEntry Lead, LogOpportunity Trip, RodMatch Mat
                 if (!groups.TryGetValue(match, out var group)) groups[match] = group = [];
                 if (group.Any(e => e.ItemId == entry.ItemId)) return;
                 group.Add(entry);
-                if (cost == first.Cost && canLead) leads.Add((entry, match));
+                // A regional fare can hide different arrivals. Share the original remote trip only.
+                if (cost == first.Cost && canLead && (entry == first.Entry || !first.Options.Remote && !options.Remote))
+                    leads.Add((entry, match));
             }
         }
         // Compare current prices first. Even a full group can lose to a cheaper trip.
@@ -41,7 +43,7 @@ internal sealed record RodVisit(LogEntry Lead, LogOpportunity Trip, RodMatch Mat
         RodVisit? best = null;
         foreach (var (lead, match) in leads)
         {
-            if (open(lead) is not { } trip || trip.Rod is not { } options) continue;
+            if (open(lead) is not { } trip || trip.Rod is not { } options || options.Remote != first.Options.Remote) continue;
             // Only the first eligible lead quotes a group, even if its price has risen.
             List<LogEntry>? members = null;
             if (options.CanLead(match)) groups.Remove(match, out members);
@@ -54,6 +56,7 @@ internal sealed record RodVisit(LogEntry Lead, LogOpportunity Trip, RodMatch Mat
                 .Take(extra).ToArray();
             if (others.Length > best.Companions.Length) best = new(lead, trip, match, others);
         }
+        if (first.Options.Remote) return best;
         if (!refreshed)
         {
             if (best == null || best.Trip.TravelCost <= first.Cost) return best;
@@ -67,7 +70,7 @@ internal sealed record RodVisit(LogEntry Lead, LogOpportunity Trip, RodMatch Mat
         // while its quote holds and no other available spot is cheaper.
         if (best?.Trip.TravelCost > first.Cost) best = null;
         foreach (var (entry, _, _) in ranked)
-            if (open(entry) is { Rod: { } rod } trip && (best == null || trip.TravelCost < best.Trip.TravelCost))
+            if (open(entry) is { Rod: { Remote: false } rod } trip && (best == null || trip.TravelCost < best.Trip.TravelCost))
                 best = new(entry, trip, rod.Primary, []);
         return best;
     }

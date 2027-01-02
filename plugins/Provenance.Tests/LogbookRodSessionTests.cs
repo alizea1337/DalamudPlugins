@@ -83,6 +83,26 @@ public partial class LogbookSessionTests
     }
 
     [Theory]
+    [InlineData(51u)]
+    [InlineData(35u)]
+    public void Companions_can_share_the_original_remote_hole_but_cannot_choose_a_different_arrival(uint first)
+    {
+        var worker = RodTrip();
+        foreach (var entry in new[] { Shad, Perch, Carp })
+        {
+            var hole = entry == Shad ? first : Hole.Spot;
+            var fish = FishCases.Straight with { ItemId = entry.ItemId, Spots = [hole], Bait = Hole.Bait };
+            var spot = SpotChoice.ForOneCatch(new(entry.ItemId, hole, false, TimeSpan.Zero, TimeSpan.MaxValue, false, 0), fish, null);
+            worker.Routes[entry.Id] = new(10_000, Rod: RodOptions.For(fish, spot, [spot]));
+        }
+        var run = InSections(worker, new SaleVisit(), Shad, Perch, Carp);
+        Go(run, Now);
+        Assert.Equal(Shad, run.Current);
+        if (first == Hole.Spot) Assert.Equal([Perch, Carp], worker.Companions);
+        else Assert.Empty(worker.Companions);
+    }
+
+    [Theory]
     [InlineData("dearer")]
     [InlineData("cheaper singleton")]
     [InlineData("different bait")]

@@ -17,6 +17,8 @@ internal readonly record struct RodMatch(uint Spot, uint Bait, bool Snag)
 /// <summary>Another open hole may supply a companion. The lead may only change to one with no extra trip cost.</summary>
 internal sealed record RodOptions(RodMatch Primary, params (RodMatch Match, bool CanLead)[] Alternatives)
 {
+    // A territory's lowest fare cannot price the particular aetheryte a different hole would use.
+    public bool Remote { get; private init; }
     public bool Offers(RodMatch match) => Primary == match || Alternatives.Any(p => p.Match == match);
     public bool CanLead(RodMatch match) => Primary == match || Alternatives.Any(p => p.CanLead && p.Match == match);
 
@@ -29,10 +31,10 @@ internal sealed record RodOptions(RodMatch Primary, params (RodMatch Match, bool
         foreach (var spot in places)
         {
             if (spot.SpotId == best.SpotId || Open(spot) is not { } other) continue;
-            var canLead = spot.Here == best.Here && spot.TeleportCost <= best.TeleportCost && spot.TravelTime <= best.TravelTime;
+            var canLead = best.Here && spot.Here && spot.TeleportCost <= best.TeleportCost && spot.TravelTime <= best.TravelTime;
             alternatives.Add((other, canLead));
         }
-        return new(primary, alternatives.ToArray());
+        return new(primary, alternatives.ToArray()) { Remote = !best.Here };
     }
 }
 

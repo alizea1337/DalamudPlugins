@@ -629,8 +629,9 @@ space before continuing. Hidden items and collectables need their own visit.
 
 Yes. While fishing for an ordinary fish, Logbook can also hook up to seven other missing species
 from the same group of ten levels. They must use the same spot, bait and Snagging setting.
-When trips have the same cost, Logbook prefers a spot with more missing fish. It can choose
-another spot for the first fish if the estimated journey takes no longer and costs no more gil.
+In your current area, Logbook prefers a spot with more missing fish if the estimated journey
+takes no longer. It checks again before setting off. For another area, it keeps the original
+destination so an extra fish cannot send you to a more expensive aetheryte.
 Bag space can reduce the group. Each catch counts once the game records it in the Fish Guide.
 Fish with special requirements, such as a time or weather window, still get their own trips.
 

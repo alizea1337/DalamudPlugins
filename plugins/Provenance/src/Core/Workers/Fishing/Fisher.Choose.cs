@@ -284,6 +284,9 @@ internal sealed partial class Fisher
     {
         if (Services.Objects.LocalPlayer is not { } me) return null;
         var from = me.Position;
+        // A wary fish can pin a different stand from the nearest one at the same hole.
+        if (SingleCatch && rodCompanions != null && standKey is { } key && key.Spot == spot.Id && !failedStands.Contains(key))
+            return Vector3.Distance(from, standPos);
         return PositionsFor(spot).Select(p => (double?)Vector3.Distance(from, p)).Min();
     }
 
@@ -371,7 +374,7 @@ internal sealed partial class Fisher
     /// The fish that can be worked on now, best first, each at its best spot (remembered for a second; the run
     /// asks often). Fish that can't be had at all go to <see cref="Unreachable"/> on the way.
     /// </summary>
-    private List<Pick> Ranked(bool fresh = false)
+    private List<Pick> Ranked(bool fresh = false, bool departing = false)
     {
         if (!fresh && ranked is { } r && DateTime.UtcNow - r.At < TimeSpan.FromSeconds(1)) return r.Picks;
         var picks = new List<Pick>();
@@ -391,7 +394,11 @@ internal sealed partial class Fisher
             var f = Data.Fish(t.ItemId)!;
             var candidates = Places(t.ItemId).Spots.Select(p => (p.Spot, Candidate: Candidate(t.ItemId, f, p, now, here))).ToList();
             if (SpotChoice.Best(candidates.Select(c => c.Candidate), Lead(f)) is not { } b) continue;
-            if (SingleCatch && rodCompanions != null) b = rodCompanions.Prefer(f, b, candidates.Select(c => c.Candidate));
+            if (SingleCatch && rodCompanions != null && b.Here && (!departing || bait == f.Bait))
+            {
+                var open = candidates.Where(c => c.Candidate.Here && PositionsFor(c.Spot).Any());
+                b = rodCompanions.Prefer(f, b, open.Select(c => c.Candidate));
+            }
             best.Add(new Pick(t, f, candidates.First(c => c.Candidate.SpotId == b.SpotId).Spot, b));
         }
         foreach (var c in SpotChoice.Rank(best.Select(p => p.Candidate), spot?.Id ?? 0))
@@ -469,7 +476,7 @@ internal sealed partial class Fisher
         Settle(Step.Choose);
     }
 
-    private void SetTarget(Pick pick)
+    private void SetTarget(Pick pick, bool keepBait = false)
     {
         CurrentWindowCloses = pick.Candidate.Closes == TimeSpan.MaxValue
             ? DateTimeOffset.MaxValue : GameState.ScheduleNow + pick.Candidate.Closes;
@@ -484,8 +491,8 @@ internal sealed partial class Fisher
         }
         if (!sameSpot || current?.ItemId != pick.Target.ItemId)
         {
-            // The bait step picks this fish's bait.
-            bait = 0;
+            // A new hole for the same fish at departure keeps the bait already prepared.
+            if (!keepBait) bait = 0;
             var window = WindowText(pick.Fish, pick.Spot, true);
             log(window.Length > 0 ? L($"Fishing for {Name(pick.Target.ItemId)} at {SpotLabel(pick.Spot)} ({window}).") : L($"Fishing for {Name(pick.Target.ItemId)} at {SpotLabel(pick.Spot)}."), false);
         }

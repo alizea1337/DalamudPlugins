@@ -59,6 +59,7 @@ internal sealed unsafe partial class Fisher
 
     private void ResetRod()
     {
+        LimitStandTravel(false);
         failedStands.Clear();
         unbuyable.Clear();
         buyFails.Clear();
@@ -227,6 +228,15 @@ internal sealed unsafe partial class Fisher
     private void StartStand(IGameObject me)
     {
         if (spot is not { } s || fish == null) { Go(Step.Choose); return; }
+        if (SingleCatch && rodCompanions != null)
+        {
+            // Gear, bait, a failed stand or a wary relocation can all change the cheaper choice.
+            if (GameState.BagCount(bait) <= 0) { Go(Step.Bait); return; }
+            var pick = Ranked(fresh: true, departing: true).FirstOrDefault();
+            if (pick == null || pick.Target.ItemId != current?.ItemId) { Go(Step.Choose); return; }
+            SetTarget(pick, keepBait: true);
+            s = pick.Spot;
+        }
         if (standKey is { } k && k.Spot == s.Id && !failedStands.Contains(k)) { TravelToStand(s); return; }
         var stands = Data.StandsFor(s.Id);
         var positions = stands.Select(x => new Vector3(x.X, x.Y, x.Z)).ToList();
@@ -256,20 +266,37 @@ internal sealed unsafe partial class Fisher
         standKey = Key(s.Id, standPos);
     }
 
+    private void LimitStandTravel(bool local)
+    {
+        // Local group estimates assume a direct journey with no fare.
+        travel.AllowInZoneTeleport = !local;
+        travel.NoPaidLinks = local;
+    }
+
     private void TravelToStand(FishingSpotInfo s)
     {
         standWalks = faceTries = jiggles = 0;
         landing = default;
         lastJiggle = default;
         var target = standPos;
+        var local = SingleCatch && rodCompanions != null && s.TerritoryId == Services.ClientState.TerritoryType;
+        LimitStandTravel(local);
         // The exact point: the stand's height decides between a pier and the beach under it.
-        travel.GoTo(SpotName(s), s.TerritoryId, Xz(target), SpotStands.StandRange, () => target);
+        travel.GoTo(SpotName(s), s.TerritoryId, Xz(target), SpotStands.StandRange, () => target,
+            useAethernet: !local, useSavedLanding: !local);
         nextCheck = DateTime.UtcNow.AddSeconds(5);
         Go(Step.Travel);
     }
 
     private void TravelTick(IGameObject me)
     {
+        if (!travel.AllowInZoneTeleport && Services.ClientState.TerritoryType != spot!.TerritoryId)
+        {
+            travel.Cancel();
+            Navigator.Stop();
+            Go(Step.Choose);
+            return;
+        }
         travel.Tick();
         Status = travel.Status;
         if (travel.Current == Travel.State.Failed)
@@ -614,6 +641,7 @@ internal sealed unsafe partial class Fisher
                 return;
             }
             var at = Teleporter.Position(leaveTo.AetheryteId) ?? Vector3.Zero;
+            LimitStandTravel(false);
             travel.GoTo(leaveTo.Name, leaveTo.TerritoryId, Xz(at), 1000f, null);
         }
         travel.Tick();
