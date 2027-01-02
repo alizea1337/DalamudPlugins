@@ -89,6 +89,14 @@ public class NodeChoiceTests
     }
 
     [Fact]
+    public void Opening_exactly_at_the_boundary_is_already_too_late_for_this_node()
+    {
+        var left = System.TimeSpan.FromSeconds(NodeChoice.OpeningSeconds);
+        Assert.True(NodeChoice.ClosesFirst(left, teleport: false, yalms: 0));
+        Assert.False(NodeChoice.ClosesFirst(left.Add(System.TimeSpan.FromTicks(1)), teleport: false, yalms: 0));
+    }
+
+    [Fact]
     public void A_timed_node_that_closes_before_the_trip_ends_comes_after_everything_else()
     {
         var second = System.TimeSpan.FromSeconds(1);

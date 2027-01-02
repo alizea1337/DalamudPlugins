@@ -105,7 +105,8 @@ internal sealed partial class RunEngine
             {
                 if (tripFailed.Contains(s) && s.TerritoryId != Services.ClientState.TerritoryType) continue;
                 if (!AvailableSites(t.ItemId, now).Any(p => p.BaseId == s.BaseId && p.TerritoryId == s.TerritoryId && p.Mask == s.Mask)) continue;
-                if (Gather.TimedWindows.Wait(s.TerritoryId, s.BaseId, s.Mask, now) is not { } wait) continue;
+                if (Gather.TimedWindows.TripWait(s.TerritoryId, s.BaseId, s.Mask, now,
+                    s.TerritoryId != Services.ClientState.TerritoryType) is not { } wait) continue;
                 if (wait > bestWait || (wait == bestWait && s.TerritoryId != Services.ClientState.TerritoryType)) continue;
                 best = (t.ItemId, s, wait);
                 bestWait = wait;
@@ -136,8 +137,14 @@ internal sealed partial class RunEngine
     }
 
     private TimeSpan? LandWait(uint item, DateTimeOffset now, bool closed = false)
-        => AvailableSites(item, now).Select(p => Gather.TimedWindows.Wait(p.TerritoryId, p.BaseId, p.Mask, now))
+    {
+        var here = Services.ClientState.TerritoryType;
+        var visiting = Gather.CurrentItem == item && Gather.NodeUnderWay;
+        return AvailableSites(item, now).Select(p => visiting
+                ? Gather.TimedWindows.Wait(p.TerritoryId, p.BaseId, p.Mask, now)
+                : Gather.TimedWindows.TripWait(p.TerritoryId, p.BaseId, p.Mask, now, p.TerritoryId != here))
             .Where(wait => !closed || wait > TimeSpan.Zero).Min();
+    }
 
     private static bool Near(TimedSpot spot)
     {

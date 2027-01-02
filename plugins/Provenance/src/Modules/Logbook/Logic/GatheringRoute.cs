@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Provenance.Core.Logic.Gathering;
-using Provenance.Core.Logic.Timing;
 
 namespace Provenance.Modules.Logbook.Logic;
 
@@ -45,39 +44,14 @@ internal static class GatheringRoute
         foreach (var site in sites)
         {
             var deferred = windows?.DeferredUntil(site.Territory, site.BaseId, site.Mask);
-            if (ReachableWindow(site, now, deferred) is not var (wait, until)) continue;
+            var window = site.Timed ? NodeWindow.Reachable(site.Mask, now, site.TravelSeconds, deferred)
+                : new NodeWindow(TimeSpan.Zero, DateTimeOffset.MaxValue);
+            if (window is not var (wait, until)) continue;
             if (wait == TimeSpan.Zero && until > closes) closes = until;
             if (wait > earliest || (wait == earliest && best is { } b && b.Site.TravelSeconds <= site.TravelSeconds)) continue;
             earliest = wait;
             best = new(site, wait == TimeSpan.Zero ? null : now + wait);
         }
         return earliest == TimeSpan.Zero && closes < DateTimeOffset.MaxValue ? best!.Value with { ClosesAt = closes } : best;
-    }
-
-    /// <summary>The wait for the first window that can be reached, and when it closes (<see cref="DateTimeOffset.MaxValue"/> for a node that is always open).</summary>
-    private static (TimeSpan Wait, DateTimeOffset Closes)? ReachableWindow(GatheringSite site, DateTimeOffset now, DateTimeOffset? deferred)
-    {
-        var mask = site.Mask & Eorzea.AllHours;
-        if (!site.Timed) return (TimeSpan.Zero, DateTimeOffset.MaxValue);
-        if (mask == Eorzea.AllHours) return (deferred > now ? deferred.Value - now : TimeSpan.Zero, DateTimeOffset.MaxValue);
-        if (mask == 0) return null;
-        // Travel can overlap a confirmation wait. Opening the node cannot.
-        var arrival = now.AddSeconds(site.TravelSeconds);
-        if (deferred > arrival) arrival = deferred.Value;
-        arrival = arrival.AddSeconds(NodeChoice.OpeningSeconds);
-        var hour = (long)Math.Floor(arrival.ToUnixTimeSeconds() / Eorzea.RealSecondsPerHour);
-        bool IsOpen(long etHour) => (mask & (1u << (int)((etHour % 24 + 24) % 24))) != 0;
-        // Find the opening of the interval containing arrival, or the next opening if arrival is during a gap.
-        if (IsOpen(hour))
-        {
-            while (IsOpen(hour - 1)) hour--;
-        }
-        else
-        {
-            while (!IsOpen(hour)) hour++;
-        }
-        var opens = DateTimeOffset.UnixEpoch.AddSeconds(hour * Eorzea.RealSecondsPerHour);
-        var ready = deferred > opens ? deferred.Value : opens;
-        return (ready > now ? ready - now : TimeSpan.Zero, opens + Eorzea.UpFor(mask, opens));
     }
 }

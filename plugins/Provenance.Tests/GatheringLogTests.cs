@@ -120,6 +120,20 @@ public sealed class GatheringLogTests
     }
 
     [Fact]
+    public void Trip_estimates_skip_unreachable_windows_without_changing_a_visit_already_under_way()
+    {
+        var windows = new TimedNodeWindows();
+        var now = DateTimeOffset.UnixEpoch.AddSeconds(169);
+        Assert.Equal(TimeSpan.Zero, windows.TripWait(139, 232, 1, now, teleport: false));
+        Assert.Equal(TimeSpan.FromSeconds(4031), windows.TripWait(139, 232, 1, now, teleport: true));
+        Assert.Equal(TimeSpan.Zero, windows.Wait(139, 232, 1, now));
+        windows.RetryUnconfirmed(139, 232, 1, now);
+        Assert.Equal(TimeSpan.FromSeconds(4031), windows.TripWait(139, 232, 1, now, teleport: false));
+        Assert.Equal(now.AddSeconds(30), windows.DeferredUntil(139, 232, 1));
+        Assert.Null(windows.TripWait(139, 232, 0, now, teleport: false));
+    }
+
+    [Fact]
     public void A_late_confirmation_needs_enough_time_to_open_the_node()
     {
         var site = new GatheringSite(683, 816, Vector3.Zero, 3, true, 1);

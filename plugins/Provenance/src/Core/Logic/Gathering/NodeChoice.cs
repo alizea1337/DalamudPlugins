@@ -60,7 +60,10 @@ public static class NodeChoice
     /// </summary>
     /// <param name="yalms">From the character, or from the aetheryte with <paramref name="teleport"/>; 0 when unknown.</param>
     public static bool ClosesFirst(TimeSpan openFor, bool teleport, float yalms)
-        => openFor.TotalSeconds < (teleport ? SavedPlaces.TripTime.TeleportSeconds : 0) + yalms / TripTimeModel.StartingFlySpeed + OpeningSeconds;
+        => openFor.TotalSeconds <= FastestTrip(teleport, yalms) + OpeningSeconds;
+
+    internal static double FastestTrip(bool teleport, float yalms)
+        => (teleport ? SavedPlaces.TripTime.TeleportSeconds : 0) + yalms / TripTimeModel.StartingFlySpeed;
 
     /// <summary>Landing and opening the node.</summary>
     public const double OpeningSeconds = 5;
