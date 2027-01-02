@@ -13,6 +13,14 @@ internal readonly record struct GatheringSite(uint BaseId, uint Territory, Vecto
     // These are ranking weights. Window, departure and run-limit checks use the actual trip estimate.
     public double RankCost(uint currentJob, bool otherSites)
         => TravelSeconds + (otherSites ? 10 : 0) + (JobId == currentJob ? 0 : 5);
+
+    // A site-wide delay already protects its whole group. Only a missing slot needs an item delay.
+    public (TimeSpan? Delay, bool AvoidGroup) AfterFailure(bool retryable, TimedNodeWindows windows, DateTimeOffset now)
+    {
+        if (!Timed || !retryable) return (null, true);
+        return windows.DeferredUntil(Territory, BaseId, Mask) > now
+            ? (TimeSpan.Zero, false) : (TimedNodeWindows.RecheckAfter, true);
+    }
 }
 
 internal readonly record struct GatheringWindow(GatheringSite Site, DateTimeOffset? OpensAt, DateTimeOffset? ClosesAt = null)

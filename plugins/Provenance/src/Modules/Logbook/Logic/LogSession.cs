@@ -1034,12 +1034,12 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
     private void Work(DateTimeOffset now, bool saleDue)
     {
         if (batcher != null) { WorkBatch(batcher, now, saleDue); return; }
+        bool CanContinueVisit() => !workerStopping && now < deadline && !worker.Finished && !worker.NeedsReview && worker.Failure == null;
         var entry = Current!;
         // A stun or an interruption during defence can hide the log after it has already credited the kill.
         if (!confirmedKill && (!workerStopping || worker.TrackKillCredit) && worker.Recorded(entry) == true)
         {
-            if (worker is IGatheringLogWorker gathering && !workerStopping && !saleDue && now < deadline
-                && !worker.Finished && !worker.NeedsReview && worker.Failure == null && ready.Count != 0
+            if (worker is IGatheringLogWorker gathering && !saleDue && ready.Count != 0 && CanContinueVisit()
                 && gathering.ContinueAtNode(ready.UnorderedItems
                     .Where(r => r.Priority.Section != EarlyTrip || r.Priority.Window <= now).Select(r => r.Element)) is { } next)
             {
@@ -1054,8 +1054,7 @@ internal sealed class LogSession(ILogWorker worker, IReadOnlyList<LogEntry> entr
         }
         worker.Tick();
         Status = requestedStop ?? requestedPause ?? worker.Status;
-        if (!workerStopping && worker is IGatheringLogWorker land && !worker.NeedsReview && !worker.Finished
-            && worker.Failure == null && now < deadline) CheckOtherWindows(land, entry, now);
+        if (worker is IGatheringLogWorker land && CanContinueVisit()) CheckOtherWindows(land, entry, now);
         var review = worker.NeedsReview;
         if (!review && !worker.Finished && worker.Failure == null)
         {

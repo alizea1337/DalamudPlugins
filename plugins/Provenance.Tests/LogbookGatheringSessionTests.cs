@@ -134,15 +134,52 @@ public partial class LogbookSessionTests
     }
 
     [Fact]
+    public void A_pending_site_retry_and_a_missing_item_have_separate_cooldowns()
+    {
+        var windows = new TimedNodeWindows();
+        var site = new GatheringSite(232, 139, default, 8, true, 0x380, 17);
+        var item = site.AfterFailure(true, windows, Seven);
+        Assert.Equal(TimeSpan.FromSeconds(30), item.Delay);
+        Assert.True(item.AvoidGroup);
+
+        windows.RetryUnconfirmed(139, 232, site.Mask, Seven);
+        var group = site.AfterFailure(true, windows, Seven.AddSeconds(1));
+        Assert.Equal(TimeSpan.Zero, group.Delay);
+        Assert.False(group.AvoidGroup);
+        Assert.Equal(item, site.AfterFailure(true, windows, Seven.AddSeconds(30)));
+        Assert.Equal(item, (site with { Territory = 140 }).AfterFailure(true, windows, Seven));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Ordinary_or_final_failures_leave_the_normal_retry_policy_in_place(bool timed, bool retryable)
+    {
+        var windows = new TimedNodeWindows();
+        var site = new GatheringSite(232, 139, default, 8, timed, 0x380, 17);
+        windows.RetryUnconfirmed(139, 232, site.Mask, Seven);
+        var failure = site.AfterFailure(retryable, windows, Seven);
+        Assert.Null(failure.Delay);
+        Assert.True(failure.AvoidGroup);
+    }
+
+    [Fact]
     public void A_missing_slot_rests_only_its_own_item_then_retries_during_the_same_window()
     {
-        var worker = new GatheringWorker { InSections = true, RetryDelay = TimeSpan.FromSeconds(30) };
+        var site = new GatheringSite(232, 139, default, 8, true, 0x380, 17);
+        var worker = new GatheringWorker { InSections = true, RetryDelay = site.AfterFailure(true, new(), Seven).Delay };
         worker.Routes[Orange.Id] = worker.Routes[Bamboo.Id] = new(8, ClosesAt: Seven.AddMinutes(6));
         var run = InSections(worker, new SaleVisit { Available = false }, Orange, Bamboo);
         Go(run, Seven);
         Assert.Equal(Orange, run.Current);
         NoUseNow(worker);
         Go(run, Seven.AddSeconds(5));
+        Assert.Equal(Bamboo, run.Current);
+        worker.Offered.Add(Orange.ItemId);
+        worker.Credit[Bamboo.Id] = true;
+        Go(run, Seven.AddSeconds(8));
+        Assert.True(worker.Stopping);
         Assert.Equal(Bamboo, run.Current);
         Complete(worker);
         Go(run, Seven.AddSeconds(10));

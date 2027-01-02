@@ -76,7 +76,8 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         var perception = GameState.LiveStats(Discipline.Land)[1];
         foreach (var entry in candidates)
         {
-            if (!offer.Items.Contains(entry.ItemId) || failedGroups.GetValueOrDefault(entry.Id)?.Contains(site.BaseId) == true) continue;
+            // Failed groups influence travel. For entries past their retry delay we can see the slot directly.
+            if (!offer.Items.Contains(entry.ItemId)) continue;
             if (!GatheringBook.CanShare(entry, book[entry.Id], site, offer, catalog.GatherPoints(entry.ItemId), level, perception, ItemUnlocks.IsLearned)
                 || Recorded(entry) != false || !gatherer.ContinueVisit(entry.ItemId)) continue;
             current = entry;
@@ -206,10 +207,9 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         {
             pendingFailure = why;
             var retryable = gatherer.TryAgain.Count > 0;
-            var deferred = site.Timed && retryable
-                && gatherer.TimedWindows.DeferredUntil(site.Territory, site.BaseId, site.Mask) > GameState.ScheduleNow;
-            if (site.Timed && retryable) RetryDelay = deferred ? TimeSpan.Zero : TimedNodeWindows.RecheckAfter;
-            if (!deferred) Failed(current.Id, site.BaseId);
+            var retry = site.AfterFailure(retryable, gatherer.TimedWindows, GameState.ScheduleNow);
+            RetryDelay = retry.Delay;
+            if (retry.AvoidGroup) Failed(current.Id, site.BaseId);
             // Another place to gather it that hasn't been tried is worth another go, whatever was wrong with this one.
             TryLater = retryable || new GatheringSurvey(core, core.Plans.Catalog!, failedGroups, gatherer.TimedWindows)
                 .Inspect(current, GameState.ScheduleNow).Site is { } next && !failedGroups[current.Id].Contains(next.BaseId);

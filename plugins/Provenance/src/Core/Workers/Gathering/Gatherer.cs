@@ -1716,7 +1716,7 @@ internal sealed unsafe class Gatherer
             var next = follow.Offer.Next(follow.Item, lastClick.Item, DateTime.UtcNow < lastClick.Until, window.Integrity, slots);
             if (next.Wait) { Wait(0.1); return; }
             slot = next.Slot;
-            if (slot == null || !Fits(slot) || !OwnsNode || node == null || node.ClassJobId != job
+            if (slot == null || !FitsCrystalLimit(slot) || !OwnsNode || node == null || node.ClassJobId != job
                 || node.TerritoryId != Services.ClientState.TerritoryType || !OnGatheringWorld(node)
                 || !RoomForDiscovery)
             { VisitEnded = true; return; }
@@ -1788,32 +1788,32 @@ internal sealed unsafe class Gatherer
         Wait(0.6);
     }
 
+    private static bool FitsCrystalLimit(GatherSlot s) => !Items.IsCrystal(s.ItemId) || GameState.BagCount(s.ItemId) + Math.Max(1, s.Yield) <= MostCrystals;
+
     /// <summary>
     /// The slot to take: spread a rare node's swings across the order, otherwise prefer the current item;
     /// with nothing needed any more the node is still gathered to the end (the wanted item, crystals,
     /// anything else). UseSkills is false for leftovers.
     /// </summary>
-    private static bool Fits(GatherSlot s) => !Items.IsCrystal(s.ItemId) || GameState.BagCount(s.ItemId) + Math.Max(1, s.Yield) <= MostCrystals;
-
     private (bool UseSkills, GatherSlot? Slot) PickSlot(List<GatherSlot> slots)
     {
         bool Needed(GatherSlot s) => targets.Any(t => t.ItemId == s.ItemId && left(t) > 0);
-        bool Wanted(GatherSlot s) => Needed(s) && Fits(s);
+        bool Wanted(GatherSlot s) => Needed(s) && FitsCrystalLimit(s);
         // No node can bring it any more: without this the run would go from node to node for it.
         foreach (var s in slots)
-            if (Needed(s) && !Fits(s)) fullAt[s.ItemId] = GameState.BagCount(s.ItemId);
+            if (Needed(s) && !FitsCrystalLimit(s)) fullAt[s.ItemId] = GameState.BagCount(s.ItemId);
         if (rareOpenedAt.HasValue && visit == null)
         {
             var wanted = from s in slots
                          join t in targets on s.ItemId equals t.ItemId
-                         where Fits(s)
+                         where FitsCrystalLimit(s)
                          select (s.ItemId, left(t), s.Yield);
             var item = TimedNodeWindows.PickItem(wanted, rareSlotsTried, current?.ItemId ?? 0);
             if (item != 0) return (true, slots.First(s => s.ItemId == item));
         }
         if (current is { } cur && slots.FirstOrDefault(s => s.ItemId == cur.ItemId && Wanted(s)) is { } mine) return (true, mine);
         if (slots.FirstOrDefault(Wanted) is { } other) return (true, other);
-        if (!reviving && current is { } c2 && slots.FirstOrDefault(s => s.ItemId == c2.ItemId && Fits(s)) is { } same)
+        if (!reviving && current is { } c2 && slots.FirstOrDefault(s => s.ItemId == c2.ItemId && FitsCrystalLimit(s)) is { } same)
             return (false, same);
         var take = NodeRevival.Filler(slots.Where(s => !s.Collectable).Select(s => s.ItemId).ToList(), Items.IsCrystal,
             i => GameState.BagCount(i, false), roomForNew: !reviving || Stock.FreeSlots() > core.Config.Security.MinFreeSlots + 1);
