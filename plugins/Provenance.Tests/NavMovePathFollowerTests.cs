@@ -254,9 +254,10 @@ public class NavMovePathFollowerTests
     {
         var path = new[] { new Vector3(0, 0, 0), new Vector3(0.1f, 5, 0), new Vector3(0.1f, 5, 40) };
         var f = new PathFollower(path, flying: true, arrive: 1f) { Close = new Dictionary<int, float> { [1] = 0.2f } };
-        f.Advance(new Vector3(0, 4, 0), new Vector3(0.05f, 4.4f, 0));
+        // A third of a yalm off on the far side: never within the mark, and never "across" to a corner that lies hardly to any side.
+        f.Advance(new Vector3(-0.25f, 4, 0), new Vector3(-0.25f, 4.4f, 0));
         Assert.Equal(1, f.Next);
-        f.Advance(new Vector3(0.05f, 4.4f, 0), new Vector3(0.05f, 5.6f, 0));
+        f.Advance(new Vector3(-0.25f, 4.4f, 0), new Vector3(-0.25f, 5.6f, 0));
         Assert.Equal(2, f.Next);
     }
 

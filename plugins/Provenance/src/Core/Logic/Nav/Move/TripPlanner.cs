@@ -368,7 +368,8 @@ public sealed record TripLeg(LegKind Kind, IReadOnlyList<Vector3> Points, AirMod
 
     /// <summary>
     /// The corners (by index) of a flight that are left only nearer to them than elsewhere, and how near: turned for the next one sooner, the
-    /// mount would leave the free air (<see cref="AirSwing.Close"/>).
+    /// mount would leave the free air (<see cref="AirSwing.Close"/>). Worked out for the way as planned: a new start keeps the marks of the
+    /// corners it keeps, and the end of a take-off ramp is passed as the ramp says, marked or not.
     /// </summary>
     internal IReadOnlyDictionary<int, float> Close { get; init; } = NoneClose;
     internal static readonly IReadOnlyDictionary<int, float> NoneClose = new Dictionary<int, float>();
