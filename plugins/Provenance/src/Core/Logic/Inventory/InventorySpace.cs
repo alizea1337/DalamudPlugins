@@ -128,7 +128,7 @@ internal static class InventorySpace
             var released = 0;
             foreach (var (id, amount) in inputs)
                 if (!Items.IsCrystal(id))
-                    released += stack(id).Released(amount * count);
+                    released += stack(id).GuaranteedRelease(amount * count);
             return released;
         }
     }

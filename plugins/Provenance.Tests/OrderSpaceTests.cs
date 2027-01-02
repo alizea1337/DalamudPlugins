@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Provenance.Core.Logic.Catalog;
+using Provenance.Core.Logic.Crafting;
 using Provenance.Core.Logic.Inventory;
 using Provenance.Core.Logic.Orders;
 using Provenance.Core.Logic.Planning;
@@ -264,10 +265,19 @@ public class OrderSpaceTests
         {
             44034 => new(4, 2, 999),
             44071 => new(4, 0, 999),
+            44040 => new(2, 1, 999),
             13 => new(16, 0, 9999),
             _ => new(1992, 996, 999)
         };
-        Assert.Equal(1, InventorySpace.Batch(Water, 2, 3, 2, Stock));
+        // There is room for one synthesis of either quality, not two. A one-copy ingredient
+        // with one of each quality in the bags always empties a stack, whichever the game picks.
+        var withHerb = Water with { Ingredients = [.. Water.Ingredients, new(44040, 1)] };
+        Assert.Equal(1, InventorySpace.Batch(withHerb, 2, 3, 2, Stock));
+
+        // Two NQ plus two HQ can look like the same opportunity. The game also accepts one of each,
+        // leaving both stacks occupied. The original ingredients alone can't promise a free slot.
+        Assert.Equal(IngredientPick.Ready, CraftStartCheck.Pick(2, (1, 1), (2, 2), hqFirst: false));
+        Assert.Equal(0, InventorySpace.Batch(Water, 2, 3, 2, Stock));
     }
 
     [Fact]
