@@ -6408,6 +6408,7 @@
  "Stop Logbook before changing jobs.": "Stoppe das Logbuch, bevor du die Klasse wechselst.",
  "Couldn't check the timed node. Check your gathering actions and try again.": "Der zeitliche Sammelpunkt ließ sich nicht prüfen. Überprüfe deine Sammelkommandos und versuche es erneut.",
  "The Diadem · {0:N0} more × {1} after inspection.": "Das Diadem · Nach der Prüfung fehlen noch {0:N0} × {1}.",
+ "Only what’s in your bags counts here. Take materials out of your saddlebag and retainers first.": "Hier zählt nur, was in deinen Taschen ist. Hol Materialien zuerst aus deiner Satteltasche und von deinen Gehilfen.",
  "Accept the final Skysteel quest on the matching gathering class first.": "Nimm zuerst den letzten Himmelsstahl-Auftrag mit der passenden Sammlerklasse an.",
  "Check the active Skysteel quest, your gathering class and the equipped Skysung tool.": "Prüfe den aktiven Himmelsstahl-Auftrag, deine Sammlerklasse und das angelegte Himmelslied-Werkzeug.",
  "Select Gathering to choose your gathering class.": "Wähle „Sammeln“, um deine Sammlerklasse festzulegen.",
