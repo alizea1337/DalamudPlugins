@@ -89,9 +89,10 @@ internal sealed partial class RelicRun
             Stop(L("The components couldn’t be reserved. Check your bags."));
             return;
         }
+        var trip = run.NextTrip(request);
         if (!run.BeginSupply(request)) { Stop(); return; }
         core.Config.Save();
-        supply = new RelicSupply(core.DiademSupply, this, request, Environment.TickCount64, materials);
+        supply = new RelicSupply(core.DiademSupply, this, trip, Environment.TickCount64, materials);
         Enter(Phase.Diadem, supply.Status, RelicGuard.ProductionLimit);
     }
 

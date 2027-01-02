@@ -709,6 +709,23 @@ public class SkysteelTests
     }
 
     [Fact]
+    public void A_further_trip_counts_the_raw_items_an_unfinished_one_left_uninspected()
+    {
+        var logs = new DiademRequest(31991, 100, Inspected: true);
+        var jade = new DiademRequest(31769, 750, MainHand: 30302);
+        var run = new RelicRunState { Job = 8, Quest = 69519 };
+        // Raw items the player had before the first trip are theirs.
+        Assert.Equal(logs, run.NextTrip(logs));
+        Assert.True(run.BeginSupply(logs));
+        Assert.True(run.BeginSupply(jade));
+        run = JsonConvert.DeserializeObject<RelicRunState>(JsonConvert.SerializeObject(run))!;
+        Assert.Equal(logs with { Held = int.MaxValue }, run.NextTrip(logs));
+        // Jade needs no inspection: what is in the bags is already off the count.
+        Assert.Equal(jade, run.NextTrip(jade));
+        Assert.Equal(0, run.NextTrip(new(31995, 100, Inspected: true)).Held);
+    }
+
+    [Fact]
     public void Each_Continue_allows_one_more_trip_for_what_the_bags_still_lack()
     {
         var stage = RelicTrack.Skysteel.Stage(16, 5, 30302, 31723, 510,

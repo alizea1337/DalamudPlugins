@@ -237,6 +237,10 @@ public sealed partial class RelicRunState
     internal void AllowTrips() => trips.Clear();
     internal bool MayTrip(DiademRequest request) => !trips.Contains(request.ItemId);
 
+    // An unfinished trip can leave raw items in the bags. Any of them go to the inspection before more are gathered.
+    internal DiademRequest NextTrip(DiademRequest request) =>
+        request.Inspected && Supplied.Contains(request.ItemId) ? request with { Held = int.MaxValue } : request;
+
     internal bool BeginSupply(DiademRequest request)
     {
         if (Pending != null || Delivered || !trips.Add(request.ItemId)) return false;
