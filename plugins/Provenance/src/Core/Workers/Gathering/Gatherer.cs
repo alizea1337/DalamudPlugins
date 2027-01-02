@@ -205,9 +205,9 @@ internal sealed unsafe class Gatherer
     public bool ProtectManualNodes { get; init; }
     public bool NeedsReview { get; private set; }
     public bool OwnsNode => interaction.Confirmed;
-    private (uint Item, DateTime Until) lastClick;
+    private GatheringClick lastClick;
     /// <summary>The item clicked at the gatherer's own node a moment ago, or 0.</summary>
-    public uint ClickedItem => OwnsNode && DateTime.UtcNow <= lastClick.Until ? lastClick.Item : 0;
+    public uint ClickedItem => lastClick.OwnedItem(DateTime.UtcNow, OwnsNode, extra?.Item);
     /// <summary>The item the gatherer chose last (0 before its first choice), for the run to say why it gathers that one.</summary>
     public uint CurrentItem => extra?.Item ?? current?.ItemId ?? 0;
 
@@ -1735,7 +1735,7 @@ internal sealed unsafe class Gatherer
             offered = visit is { MaximumCollectability: false } && area == null && OwnsNode && slot.ItemId == CurrentItem
                 ? GatheringOffer.After(lastNodePoint, window.Integrity, slot, slots) : null;
             lastRareSwing = rareOpenedAt.HasValue && interaction.Confirmed && !slot.Collectable && window.Integrity == 1;
-            lastClick = (slot.ItemId, DateTime.UtcNow.AddSeconds(3));
+            lastClick = new(slot.ItemId, DateTime.UtcNow.AddSeconds(3));
             window.Gather(slot.Index);
             if (rareOpenedAt.HasValue) rareSlotsTried.Add(slot.ItemId);
         }

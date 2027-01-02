@@ -44,6 +44,44 @@ public class GatheringVisitTests
     }
 
     [Fact]
+    public void Selecting_another_discovery_ends_output_ownership_before_the_next_click()
+    {
+        var now = DateTime.UnixEpoch;
+        var clicked = new GatheringClick(Orange.ItemId, now.AddSeconds(3));
+        Assert.Equal(Orange.ItemId, clicked.OwnedItem(now, true, null));
+        Assert.Equal(0u, clicked.OwnedItem(now, false, null));
+        Assert.Equal(0u, clicked.OwnedItem(now.AddSeconds(4), true, null));
+        Assert.Equal(0u, clicked.OwnedItem(now.AddSeconds(1), true, Bamboo.ItemId));
+        var second = new GatheringClick(Bamboo.ItemId, now.AddSeconds(4));
+        Assert.Equal(Bamboo.ItemId, second.OwnedItem(now.AddSeconds(2), true, Bamboo.ItemId));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_second_manual_gather_during_handoff_cannot_become_saleable(bool sameStack)
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var click = new GatheringClick(Orange.ItemId, start.UtcDateTime.AddSeconds(3));
+        var bags = new LogBagItem[LogOutputLedger.Slots];
+        var ledger = new LogOutputLedger();
+        ledger.Observe(bags, start);
+        void Result(int slot, DateTimeOffset now, uint? followUp)
+        {
+            LogOutputAction? action = click.OwnedItem(now.UtcDateTime, true, followUp) == Orange.ItemId ? LogOutputAction.Gather : null;
+            bags[slot] = new(Orange.ItemId, false, bags[slot].Quantity + 1);
+            ledger.Observe(bags, now, _ => action);
+            ledger.BagIncrease(slot, Orange.ItemId, false, 1, now, action);
+            ledger.Produced(Orange.ItemId, false, 1, now, action: LogOutputAction.Gather, ownsAction: action != null);
+        }
+        Result(0, start, null);
+        Result(sameStack ? 0 : 1, start.AddMilliseconds(700), Bamboo.ItemId);
+        ledger.Observe(bags, start.AddSeconds(4));
+        Assert.True(ledger.InBags(Orange.ItemId, false) <= 1);
+        if (sameStack) Assert.Null(ledger.Next(_ => 0));
+    }
+
+    [Fact]
     public void Next_swing_uses_the_new_slot_index_only_after_integrity_changes()
     {
         var offer = GatheringOffer.After(31026, 4, Orange, [Orange, Bamboo])!;

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -7,6 +8,13 @@ namespace Provenance.Core.Logic.Gathering;
 internal sealed record GatherSlot(int Index, uint ItemId, int Yield, int BoonChance, bool Bonus, bool GivingLand, bool Collectable, bool Hidden, bool Rare)
 {
     public bool Ordinary => ItemId != 0 && Yield > 0 && !Collectable && !Hidden && !Rare;
+}
+
+internal readonly record struct GatheringClick(uint Item, DateTime Until)
+{
+    // The old swing still gates the next click, but selecting a different item ends its claim on drops.
+    public uint OwnedItem(DateTime now, bool ownsNode, uint? followUp)
+        => ownsNode && now <= Until && (followUp == null || followUp == Item) ? Item : 0;
 }
 
 /// <summary>Other discoveries seen at the last swing. Keep item IDs only, never a window or slot index.</summary>

@@ -30,7 +30,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
     private uint nodeItem;
     private GatheringSite site;
     private int startingCount;
-    private bool visitedNode, stopping;
+    private bool visitedNode, gained, stopping;
     private DateTimeOffset nextCheck;
     private GatheringDeparture? departure;
     private string? pendingFailure;
@@ -54,7 +54,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
     private DateTimeOffset? busySince;
     public bool OwnsOutput(LogOutputAction action, uint itemId)
     {
-        if (action != LogOutputAction.Gather || current == null) return false;
+        if (action != LogOutputAction.Gather || current == null || gained) return false;
         var selected = gatherer.ClickedItem;
         return selected != 0 && (itemId == selected || (selected == nodeItem && itemId == current.ItemId));
     }
@@ -81,6 +81,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
                 || Recorded(entry) != false || !gatherer.ContinueVisit(entry.ItemId)) continue;
             current = entry;
             nodeItem = entry.ItemId;
+            gained = false;
             startingCount = GameState.GatheredInBags(entry.ItemId);
             nextCheck = default;
             Status = L($"Gathering {entry.Name}");
@@ -126,7 +127,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
     {
         pendingFailure = null;
         RetryDelay = null;
-        NeedsReview = WindowClosed = TryLater = visitedNode = stopping = false;
+        NeedsReview = WindowClosed = TryLater = visitedNode = gained = stopping = false;
         busySince = null;
         Finished = true;
         Status = L($"Gathering {entry.Name}");
@@ -161,6 +162,10 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         var now = DateTimeOffset.UtcNow;
         if (stopping) { CloseNode(now); return; }
         if (!LogbookCharacter.Ready) { busySince = null; return; }
+        // A single discovery can claim only its first gain. A late notebook update must not
+        // let a manual swing on the same slot become part of this run's sale.
+        if (!gained && gatherer.ClickedItem == nodeItem && GameState.GatheredInBags(current.ItemId) > startingCount)
+            gained = true;
         if (Scene.Busy)
         {
             gatherer.ObserveNode();
@@ -182,7 +187,7 @@ internal sealed unsafe class GatheringLog(CoreContext core) : ILogDiscipline, IG
         {
             nextCheck = now.AddMilliseconds(300);
             // A fresh item from this visit ends the physical attempt. Only the game's notebook can award credit.
-            if (Recorded(current) == true || (visitedNode && GameState.GatheredInBags(current.ItemId) > startingCount))
+            if (gained || Recorded(current) == true || (visitedNode && GameState.GatheredInBags(current.ItemId) > startingCount))
             { RequestStop(); return; }
             var need = core.Plans.Catalog!.Part<GatheringBook>()[current.Id].Perception;
             if (need > 0 && GameState.CurrentJob == site.JobId && GameState.LiveStats(Discipline.Land)[1] < need)
